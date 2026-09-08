@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Hearthkey</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.5 system-ui, sans-serif; background: #fafaf9; color: #1c1917; }
+      @media (prefers-color-scheme: dark) { body { background: #0c0a09; color: #f5f5f4; } }
+      main { max-width: 34rem; padding: 2rem; }
+      h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
+      h1::before { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: #f28c4c; margin-right: .5rem; }
+      code { font-family: ui-monospace, monospace; font-size: .9em; }
+      p { margin: .5rem 0; color: #78716c; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Hearthkey server is running</h1>
+      <p>This build does not include the web UI. The API is available under <code>/api</code>; try <code>/api/v1/status</code>.</p>
+      <p>To bundle the UI, run <code>make ui</code> (pinned release) or <code>make ui-local</code> (from a sibling checkout) before building, or set <code>HEARTHKEY_STATIC_DIR</code> to a built frontend.</p>
+    </main>
+  </body>
+</html>

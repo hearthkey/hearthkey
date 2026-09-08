@@ -1,0 +1,61 @@
+# Hearthkey server
+
+The Hearthkey API server. Go, [chi](https://github.com/go-chi/chi) for routing, [pgx](https://github.com/jackc/pgx) for PostgreSQL, [goose](https://github.com/pressly/goose) for embedded SQL migrations, `log/slog` for logging.
+
+Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hearthkey-frontend](https://github.com/hearthkey/hearthkey-frontend) and the CLI in [hearthkey/hearthkey-cli](https://github.com/hearthkey/hearthkey-cli).
+
+## Layout
+
+```
+cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
+internal/config/        HEARTHKEY_* environment loading and validation
+internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
+internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
+internal/httpx/         JSON response and error envelope helpers
+internal/logging/       slog setup
+internal/server/        router, middleware, handlers
+internal/version/       build info set via -ldflags
+internal/web/           serves the embedded web UI (dist/) or a placeholder page
+```
+
+## Run
+
+Requires Go 1.26+ and Docker.
+
+```sh
+make env      # .env with a freshly generated root encryption key
+make db       # PostgreSQL 18 in Docker
+make run      # migrates, then listens on :8080
+```
+
+`make help` lists the rest (build, image, test, lint, migrate, psql, db-reset).
+
+Endpoints: `GET /healthz` (liveness), `GET /readyz` (database reachable), `GET /api/v1/status`. Every other path serves the web UI.
+
+## Web UI
+
+The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://github.com/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
+
+```sh
+make ui         # download that release into internal/web/dist (uses gh if installed, else curl)
+make ui-local   # or build ../frontend from source and bundle that
+make build      # embeds whatever is in internal/web/dist
+make ui-clean   # back to the placeholder page
+```
+
+Without a bundled UI the server still runs and serves a placeholder page on non-API paths. `HEARTHKEY_STATIC_DIR` overrides the embedded UI with a directory on disk, which is handy when iterating on a frontend build. `GET /api/v1/status` reports the bundled UI version.
+
+Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
+
+## Releasing
+
+Push a tag like `v0.1.0`. The release workflow downloads the pinned UI, runs the tests, publishes binaries for Linux and macOS with goreleaser, and pushes a multi-arch image to `ghcr.io/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. While the frontend repo is private the workflow needs a `FRONTEND_RELEASE_TOKEN` secret with read access to it.
+
+Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everything at port 8080; the server needs no path-based routing in front of it.
+
+## Conventions
+
+- Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
+- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405.
+- Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
+- Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has a known-answer test; changes there need line-by-line review.

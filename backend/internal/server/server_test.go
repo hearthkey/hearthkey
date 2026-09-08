@@ -1,0 +1,98 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+)
+
+func newTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	h := New(config.Config{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func TestHealthz(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+}
+
+func TestReadyzWithoutDatabase(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status %d, want 503", res.StatusCode)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var body StatusResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Name != "hearthkey" || body.Database != "unavailable" {
+		t.Fatalf("unexpected body %+v", body)
+	}
+}
+
+func TestNonAPIPathServesHTML(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/projects/abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "text/html; charset=utf-8" {
+		t.Fatalf("content-type %q", ct)
+	}
+}
+
+func TestAPINotFoundIsJSON(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/api/v1/nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var body httpx.ErrorResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != "not_found" {
+		t.Fatalf("code %q", body.Error.Code)
+	}
+}

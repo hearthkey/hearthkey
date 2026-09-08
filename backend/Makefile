@@ -1,0 +1,105 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+MODULE  := github.com/hearthkey/hearthkey-backend
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT) -X $(MODULE)/internal/version.Date=$(DATE)
+
+# Web UI, released separately from github.com/hearthkey/hearthkey-frontend and embedded at build time.
+FRONTEND_REPO    := hearthkey/hearthkey-frontend
+FRONTEND_VERSION ?= $(shell cat FRONTEND_VERSION)
+UI_DIR           := internal/web/dist
+IMAGE            ?= ghcr.io/hearthkey/hearthkey-backend
+
+.PHONY: help
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+.PHONY: env
+env: ## Create .env from .env.example with a freshly generated root key
+	@if [ -f .env ]; then echo ".env already exists; not overwriting"; exit 1; fi
+	@key=$$(openssl rand -base64 32); sed "s|^HEARTHKEY_ROOT_ENCRYPTION_KEY=.*|HEARTHKEY_ROOT_ENCRYPTION_KEY=$$key|" .env.example > .env
+	@echo "wrote .env"
+
+.PHONY: db
+db: ## Start PostgreSQL in Docker
+	docker compose up -d --wait postgres
+
+.PHONY: db-down
+db-down: ## Stop PostgreSQL (data volume is kept)
+	docker compose down
+
+.PHONY: db-reset
+db-reset: ## Stop PostgreSQL and delete its data volume
+	docker compose down -v
+
+.PHONY: psql
+psql: ## Open a psql shell in the database container
+	docker compose exec postgres psql -U hearthkey -d hearthkey
+
+.PHONY: run
+run: ## Run the server with settings from .env (migrates first)
+	@set -a && . ./.env && set +a && go run ./cmd/hearthkey-server
+
+.PHONY: migrate
+migrate: ## Apply pending migrations and exit
+	@set -a && . ./.env && set +a && go run ./cmd/hearthkey-server -migrate
+
+.PHONY: build
+build: ## Build bin/hearthkey-server
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/hearthkey-server ./cmd/hearthkey-server
+
+.PHONY: image
+image: ## Build the Docker image (bundles whatever is in internal/web/dist; run `make ui` first for a UI)
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t $(IMAGE):$(VERSION) .
+
+## ---- web ui ----------------------------------------------------------------
+
+.PHONY: ui
+ui: ui-clean ## Download the frontend release pinned in FRONTEND_VERSION into internal/web/dist
+	@if command -v gh >/dev/null 2>&1; then \
+	  gh release download v$(FRONTEND_VERSION) -R $(FRONTEND_REPO) -p '*.tar.gz' -O - | tar -xz -C $(UI_DIR); \
+	else \
+	  curl -fsSL https://github.com/$(FRONTEND_REPO)/releases/download/v$(FRONTEND_VERSION)/hearthkey-frontend-$(FRONTEND_VERSION).tar.gz | tar -xz -C $(UI_DIR); \
+	fi
+	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
+
+.PHONY: ui-local
+ui-local: ui-clean ## Build ../frontend from source and bundle it (side-by-side checkout)
+	cd ../frontend && pnpm install --frozen-lockfile && pnpm build
+	cp -r ../frontend/dist/. $(UI_DIR)/
+	@echo "dev-$$(git -C ../frontend rev-parse --short HEAD 2>/dev/null || echo local)" > $(UI_DIR)/VERSION
+	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
+
+.PHONY: ui-clean
+ui-clean: ## Remove the bundled UI (the server then serves a placeholder page)
+	@mkdir -p $(UI_DIR) && find $(UI_DIR) -mindepth 1 -not -name .gitkeep -delete
+
+## ---- quality ---------------------------------------------------------------
+
+.PHONY: test
+test: ## Run tests
+	go test ./...
+
+.PHONY: lint
+lint: ## go vet, plus golangci-lint if installed
+	go vet ./...
+	@command -v golangci-lint >/dev/null && golangci-lint run ./... || echo "golangci-lint not installed; skipped"
+
+.PHONY: fmt
+fmt: ## gofmt
+	gofmt -w .
+
+.PHONY: tidy
+tidy: ## go mod tidy
+	go mod tidy
+
+.PHONY: snapshot
+snapshot: ## Local goreleaser build without publishing
+	goreleaser release --snapshot --clean
+
+.PHONY: clean
+clean: ui-clean ## Remove build outputs
+	rm -rf bin dist

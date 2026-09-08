@@ -1,0 +1,18 @@
+# hearthkey/hearthkey-backend
+
+Go API server for Hearthkey, a self-hosted secrets manager. Sibling repos: hearthkey/hearthkey-cli, hearthkey/hearthkey-frontend. The current plan is the workspace's `design/milestone-1-homelab-mvp/index.html` (sections 04 to 06 specify the schema, auth and API); the feasibility report in `design/infisical-fork-report/` is background.
+
+## Commands
+
+- `make run` (needs `.env` from `make env` and Postgres from `make db`), `make test`, `make lint`, `make build`.
+- Web UI: `make ui` (pinned release from `FRONTEND_VERSION`) or `make ui-local` (build `../frontend`) fills `internal/web/dist`, which is gitignored except `.gitkeep`. Never commit built UI files. Tests must pass with or without a bundled UI.
+
+## Conventions
+
+- Config is env-only, prefixed `HEARTHKEY_`; add settings to `internal/config` and `.env.example` together.
+- API errors always use the `httpx.Error` envelope; API 404/405 are JSON.
+- New migrations: `internal/db/migrations/NNNNN_name.sql` with goose Up/Down markers.
+- `internal/crypto` must stay byte-exact with its known-answer test; changes there need human review.
+- Non-API paths are served by `internal/web` (embedded SPA or placeholder). Register API routes under `/api` in `internal/server` so they take precedence.
+- Infisical compatibility: use its vocabulary and keep shapes compatible (camelCase JSON, UUID ids, UUID identity client ids, universal-auth-shaped identity login response). Do not mirror its paths in the main API. Infisical-shaped endpoints belong in `internal/compat/infisical`, over service interfaces only, on the `HEARTHKEY_COMPAT_ADDR` listener, toggled at runtime (state in the database, no restart). Keep the package free of HTTP-handler dependencies so it can also be built as a standalone binary later.
+- Never read Infisical's `ee/` directory when using upstream as a reference.

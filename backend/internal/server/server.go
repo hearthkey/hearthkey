@@ -1,0 +1,113 @@
+// Package server wires the HTTP router, middleware and handlers.
+package server
+
+import (
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/web"
+)
+
+// Server holds the dependencies handlers need.
+type Server struct {
+	cfg       config.Config
+	pool      *pgxpool.Pool
+	log       *slog.Logger
+	started   time.Time
+	uiVersion string
+}
+
+// New builds the root http.Handler. pool may be nil in tests; readiness then reports unavailable.
+func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
+	s := &Server{cfg: cfg, pool: pool, log: log, started: time.Now()}
+
+	// The web UI: a directory on disk if configured, else whatever was embedded at build time.
+	var ui fs.FS
+	switch bundled, ok := web.Bundled(); {
+	case cfg.StaticDir != "":
+		ui = os.DirFS(cfg.StaticDir)
+	case ok:
+		ui = bundled
+	}
+	s.uiVersion = web.Version(ui)
+	log.Info("web ui", "version", s.uiVersion, "source", uiSource(cfg.StaticDir, ui))
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(requestLogger(log))
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Timeout(60 * time.Second))
+	r.Use(middleware.Compress(5))
+
+	r.Get("/healthz", s.healthz)
+	r.Get("/readyz", s.readyz)
+
+	r.Route("/api", func(api chi.Router) {
+		api.Use(middleware.AllowContentType("application/json"))
+		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
+			httpx.Error(w, http.StatusNotFound, "not_found", "no such route")
+		})
+		api.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+			httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		})
+		api.Route("/v1", func(v1 chi.Router) {
+			v1.Get("/status", s.status)
+		})
+	})
+
+	// Everything that is not an API route is the single-page app (or the placeholder page).
+	r.NotFound(web.Handler(ui).ServeHTTP)
+	return r
+}
+
+func uiSource(staticDir string, ui fs.FS) string {
+	switch {
+	case staticDir != "":
+		return staticDir
+	case ui != nil:
+		return "embedded"
+	default:
+		return "none"
+	}
+}
+
+// requestLogger logs one line per request with slog.
+func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			start := time.Now()
+			defer func() {
+				attrs := []any{
+					"method", r.Method,
+					"path", r.URL.Path,
+					"status", ww.Status(),
+					"bytes", ww.BytesWritten(),
+					"duration", time.Since(start),
+					"remote", r.RemoteAddr,
+					"request_id", middleware.GetReqID(r.Context()),
+				}
+				switch {
+				case ww.Status() >= 500:
+					log.Error("request", attrs...)
+				case strings.HasPrefix(r.URL.Path, "/api/"):
+					log.Info("request", attrs...)
+				default:
+					log.Debug("request", attrs...)
+				}
+			}()
+			next.ServeHTTP(ww, r)
+		})
+	}
+}

@@ -1,0 +1,14 @@
+/bin/
+/dist/
+
+# Bundled web UI (make ui / make ui-local); only the placeholder is tracked
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep
+*.test
+coverage.out
+coverage.html
+.env
+.env.*.local
+.idea/
+.vscode/
+.DS_Store

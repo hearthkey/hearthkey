@@ -1,0 +1,35 @@
+# Binary releases for the server. The Docker image is built separately in .github/workflows/release.yml.
+# Run `make ui` before `goreleaser release` so the UI is embedded.
+version: 2
+project_name: hearthkey-backend
+
+before:
+  hooks:
+    - test -f internal/web/dist/index.html || echo "WARNING: no web UI bundled (run make ui)"
+
+builds:
+  - id: hearthkey-server
+    main: ./cmd/hearthkey-server
+    binary: hearthkey-server
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X {{ .ModulePath }}/internal/version.Version={{ .Version }}
+      - -X {{ .ModulePath }}/internal/version.Commit={{ .ShortCommit }}
+      - -X {{ .ModulePath }}/internal/version.Date={{ .Date }}
+
+archives:
+  - formats: [tar.gz]
+    files:
+      - none*
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
