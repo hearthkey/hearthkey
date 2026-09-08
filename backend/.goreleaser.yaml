@@ -1,4 +1,4 @@
-# Binary releases for the server. The Docker image is built separately in .github/workflows/release.yml.
+# Binary releases for the server. The Docker image is built separately in .gitea/workflows/release.yml.
 # Run `make ui` before `goreleaser release` so the UI is embedded.
 version: 2
 project_name: hearthkey-backend
@@ -31,5 +31,10 @@ checksum:
   name_template: checksums.txt
 
 changelog:
-  use: github
+  use: git
   sort: asc
+
+# Releases go to the Gitea instance; the repo owner and name come from the checkout's origin URL.
+gitea_urls:
+  api: https://src.rnda.dev/api/v1
+  download: https://src.rnda.dev

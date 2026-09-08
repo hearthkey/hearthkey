@@ -7,11 +7,13 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT) -X $(MODULE)/internal/version.Date=$(DATE)
 
-# Web UI, released separately from github.com/hearthkey/hearthkey-frontend and embedded at build time.
+# Web UI, released separately from src.rnda.dev/hearthkey/hearthkey-frontend and embedded at build time.
+# Set GITEA_TOKEN to a token that can read that repo while it is private.
 FRONTEND_REPO    := hearthkey/hearthkey-frontend
 FRONTEND_VERSION ?= $(shell cat FRONTEND_VERSION)
+FRONTEND_URL     := https://src.rnda.dev/$(FRONTEND_REPO)/releases/download/v$(FRONTEND_VERSION)/hearthkey-frontend-$(FRONTEND_VERSION).tar.gz
 UI_DIR           := internal/web/dist
-IMAGE            ?= ghcr.io/hearthkey/hearthkey-backend
+IMAGE            ?= src.rnda.dev/hearthkey/hearthkey-backend
 
 .PHONY: help
 help: ## Show this help
@@ -59,11 +61,7 @@ image: ## Build the Docker image (bundles whatever is in internal/web/dist; run 
 
 .PHONY: ui
 ui: ui-clean ## Download the frontend release pinned in FRONTEND_VERSION into internal/web/dist
-	@if command -v gh >/dev/null 2>&1; then \
-	  gh release download v$(FRONTEND_VERSION) -R $(FRONTEND_REPO) -p '*.tar.gz' -O - | tar -xz -C $(UI_DIR); \
-	else \
-	  curl -fsSL https://github.com/$(FRONTEND_REPO)/releases/download/v$(FRONTEND_VERSION)/hearthkey-frontend-$(FRONTEND_VERSION).tar.gz | tar -xz -C $(UI_DIR); \
-	fi
+	@curl -fsSL $${GITEA_TOKEN:+-H "Authorization: token $$GITEA_TOKEN"} "$(FRONTEND_URL)" | tar -xz -C $(UI_DIR)
 	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
 
 .PHONY: ui-local

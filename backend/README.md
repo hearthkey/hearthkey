@@ -2,7 +2,7 @@
 
 The Hearthkey API server. Go, [chi](https://github.com/go-chi/chi) for routing, [pgx](https://github.com/jackc/pgx) for PostgreSQL, [goose](https://github.com/pressly/goose) for embedded SQL migrations, `log/slog` for logging.
 
-Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hearthkey-frontend](https://github.com/hearthkey/hearthkey-frontend) and the CLI in [hearthkey/hearthkey-cli](https://github.com/hearthkey/hearthkey-cli).
+Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and the CLI in [hearthkey/hearthkey-cli](https://src.rnda.dev/hearthkey/hearthkey-cli).
 
 ## Layout
 
@@ -34,7 +34,7 @@ Endpoints: `GET /healthz` (liveness), `GET /readyz` (database reachable), `GET /
 
 ## Web UI
 
-The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://github.com/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
+The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
 
 ```sh
 make ui         # download that release into internal/web/dist (uses gh if installed, else curl)
@@ -49,7 +49,7 @@ Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
 
 ## Releasing
 
-Push a tag like `v0.1.0`. The release workflow downloads the pinned UI, runs the tests, publishes binaries for Linux and macOS with goreleaser, and pushes a multi-arch image to `ghcr.io/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. While the frontend repo is private the workflow needs a `FRONTEND_RELEASE_TOKEN` secret with read access to it.
+Push a tag like `v0.1.0`. The release workflow on Gitea downloads the pinned UI, runs the tests, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `read:repository` (to fetch the frontend release while that repo is private) and `write:package` (to push the image). Gitea's job token cannot do either, and is used only to create the release. Locally, `GITEA_TOKEN=... make ui` fetches the UI the same way.
 
 Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everything at port 8080; the server needs no path-based routing in front of it.
 

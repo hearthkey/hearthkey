@@ -1,13 +1,10 @@
 name: CI
-
 on:
   push:
     branches: [main]
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,7 +15,6 @@ jobs:
           POSTGRES_USER: hearthkey
           POSTGRES_PASSWORD: hearthkey
           POSTGRES_DB: hearthkey
-        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U hearthkey -d hearthkey"
           --health-interval 5s --health-timeout 3s --health-retries 10
@@ -31,13 +27,14 @@ jobs:
       - run: go test ./...
       - name: Migrations apply to a fresh database
         env:
-          HEARTHKEY_DATABASE_URL: postgres://hearthkey:hearthkey@localhost:5432/hearthkey?sslmode=disable
+          # The job runs in a container next to the service container, so the
+          # database is reached by service name, not localhost.
+          HEARTHKEY_DATABASE_URL: postgres://hearthkey:hearthkey@postgres:5432/hearthkey?sslmode=disable
           HEARTHKEY_ROOT_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
         run: go run ./cmd/hearthkey-server -migrate
       - uses: golangci/golangci-lint-action@v8
         with:
           version: latest
-
   image:
     runs-on: ubuntu-latest
     steps:
