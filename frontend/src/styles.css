@@ -1,0 +1,26 @@
+@import 'tailwindcss';
+
+/* Design tokens. Tailwind v4 turns these into utilities: bg-ember, text-ash, etc. */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
+
+  --color-ember-50: #fff4ec;
+  --color-ember-100: #ffe4d1;
+  --color-ember-300: #f9b78a;
+  --color-ember-500: #f28c4c;
+  --color-ember-600: #d96b2a;
+  --color-ember-700: #b8461b;
+  --color-ember: var(--color-ember-500);
+
+  --color-ash: #9a9a9a;
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100;
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tar.gz
+.vite/
+*.tsbuildinfo
+*.local
+.idea/
+.vscode/
+.DS_Store
