@@ -13,6 +13,7 @@ internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
 internal/httpx/         JSON response and error envelope helpers
 internal/logging/       slog setup
+internal/model/         domain types mirroring the schema, key and allow-pattern validation
 internal/server/        router, middleware, handlers
 internal/version/       build info set via -ldflags
 internal/web/           serves the embedded web UI (dist/) or a placeholder page
@@ -29,6 +30,8 @@ make run      # migrates, then listens on :8080
 ```
 
 `make help` lists the rest (build, image, test, lint, migrate, psql, db-reset).
+
+`make test` runs the unit tests. `make test-db` also runs the migration and schema tests against a throwaway `hearthkey_test` database in the Docker Postgres; they drop and recreate its schema, so `HEARTHKEY_TEST_DATABASE_URL` must never point at real data.
 
 Endpoints: `GET /healthz` (liveness), `GET /readyz` (database reachable), `GET /api/v1/status`. Every other path serves the web UI.
 
