@@ -8,7 +8,7 @@ Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack 
 
 ## Releasing
 
-- Tags `v*` trigger `.github/workflows/release.yml`, which runs `scripts/package.sh` and attaches `hearthkey-frontend-<version>.tar.gz` to a GitHub release. The backend embeds that tarball; keep `dist/` layout stable (index.html at the root, hashed files under `assets/`).
+- Tags `v*` trigger `.gitea/workflows/release.yml`, which runs `scripts/package.sh` and attaches `hearthkey-frontend-<version>.tar.gz` to a Gitea release with `scripts/release.sh`. The backend embeds that tarball; keep `dist/` layout stable (index.html at the root, hashed files under `assets/`).
 
 ## Conventions
 

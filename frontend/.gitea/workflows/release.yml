@@ -1,0 +1,30 @@
+# Tag a release with `git tag v0.1.0 && git push --tags`.
+# Attaches hearthkey-frontend-<version>.tar.gz to a Gitea release for the backend to embed.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  releases: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm test
+      - run: pnpm package "${{ gitea.ref_name }}"
+      - name: Gitea release
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_SERVER_URL: ${{ gitea.server_url }}
+          GITEA_REPOSITORY: ${{ gitea.repository }}
+        run: scripts/release.sh "${{ gitea.ref_name }}" hearthkey-frontend-*.tar.gz

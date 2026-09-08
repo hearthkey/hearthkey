@@ -22,11 +22,11 @@ pnpm build        # typecheck + production bundle in dist/
 pnpm lint && pnpm test
 ```
 
-The dev server expects [hearthkey/hearthkey-backend](https://github.com/hearthkey/hearthkey-backend) on port 8080; set `HEARTHKEY_BACKEND_URL` to proxy elsewhere. The built `dist/` can be served by the Go server via `HEARTHKEY_STATIC_DIR`.
+The dev server expects [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) on port 8080; set `HEARTHKEY_BACKEND_URL` to proxy elsewhere. The built `dist/` can be served by the Go server via `HEARTHKEY_STATIC_DIR`.
 
 ## Releasing
 
-The UI ships as a tarball that [hearthkey/hearthkey-backend](https://github.com/hearthkey/hearthkey-backend) embeds into its binary. Push a tag like `v0.1.0` and the release workflow builds, packages `dist/` as `hearthkey-frontend-0.1.0.tar.gz` (with a `VERSION` file inside), and attaches it to a GitHub release. The backend pins the version it bundles in its `FRONTEND_VERSION` file.
+The UI ships as a tarball that [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) embeds into its binary. Push a tag like `v0.1.0` and the release workflow builds, packages `dist/` as `hearthkey-frontend-0.1.0.tar.gz` (with a `VERSION` file inside), and attaches it to a Gitea release through `scripts/release.sh`, which uses the job token. The backend pins the version it bundles in its `FRONTEND_VERSION` file.
 
 ```sh
 pnpm package 0.1.0   # same thing locally, for inspection
