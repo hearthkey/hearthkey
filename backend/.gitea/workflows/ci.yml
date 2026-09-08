@@ -34,7 +34,7 @@ jobs:
         run: go run ./cmd/hearthkey-server -migrate
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          version: v2.13
   image:
     runs-on: ubuntu-latest
     steps:
