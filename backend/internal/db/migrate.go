@@ -26,7 +26,12 @@ func Migrate(ctx context.Context, databaseURL string, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer sqlDB.Close()
+
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			log.Warn("closing migration db", "err", err)
+		}
+	}()
 
 	fsys, err := fs.Sub(migrationFS, "migrations")
 	if err != nil {

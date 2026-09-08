@@ -44,7 +44,6 @@ func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(requestLogger(log))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
@@ -55,10 +54,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(middleware.AllowContentType("application/json"))
-		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			httpx.Error(w, http.StatusNotFound, "not_found", "no such route")
 		})
-		api.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		api.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 			httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		})
 		api.Route("/v1", func(v1 chi.Router) {
