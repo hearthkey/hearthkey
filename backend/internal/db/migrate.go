@@ -33,13 +33,9 @@ func Migrate(ctx context.Context, databaseURL string, log *slog.Logger) error {
 		}
 	}()
 
-	fsys, err := fs.Sub(migrationFS, "migrations")
+	provider, err := newProvider(sqlDB)
 	if err != nil {
 		return err
-	}
-	provider, err := goose.NewProvider(database.DialectPostgres, sqlDB, fsys, goose.WithTableName(MigrationsTable))
-	if err != nil {
-		return fmt.Errorf("init migrations: %w", err)
 	}
 
 	results, err := provider.Up(ctx)
@@ -55,4 +51,17 @@ func Migrate(ctx context.Context, databaseURL string, log *slog.Logger) error {
 	}
 	log.Info("database schema ready", "version", version, "applied", len(results))
 	return nil
+}
+
+// newProvider builds a goose provider over the embedded migrations.
+func newProvider(sqlDB *sql.DB) (*goose.Provider, error) {
+	fsys, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	provider, err := goose.NewProvider(database.DialectPostgres, sqlDB, fsys, goose.WithTableName(MigrationsTable))
+	if err != nil {
+		return nil, fmt.Errorf("init migrations: %w", err)
+	}
+	return provider, nil
 }

@@ -78,8 +78,14 @@ ui-clean: ## Remove the bundled UI (the server then serves a placeholder page)
 ## ---- quality ---------------------------------------------------------------
 
 .PHONY: test
-test: ## Run tests
+test: ## Run tests (database-backed tests skip unless HEARTHKEY_TEST_DATABASE_URL is set)
 	go test ./...
+
+.PHONY: test-db
+test-db: ## Run all tests including the database-backed ones against hearthkey_test in Docker
+	@docker compose exec -T postgres psql -U hearthkey -d hearthkey -tc "SELECT 1 FROM pg_database WHERE datname = 'hearthkey_test'" | grep -q 1 || \
+		docker compose exec -T postgres psql -U hearthkey -d hearthkey -c "CREATE DATABASE hearthkey_test"
+	HEARTHKEY_TEST_DATABASE_URL=postgres://hearthkey:hearthkey@localhost:5432/hearthkey_test?sslmode=disable go test ./...
 
 .PHONY: lint
 lint: ## go vet, plus golangci-lint if installed
