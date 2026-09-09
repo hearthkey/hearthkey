@@ -13,7 +13,8 @@ Go API server for Hearthkey, a self-hosted secrets manager. Sibling repos: heart
 - API errors always use the `httpx.Error` envelope; API 404/405 are JSON.
 - New migrations: `internal/db/migrations/NNNNN_name.sql` with goose Up/Down markers. Database-backed tests in `internal/db` run only when `HEARTHKEY_TEST_DATABASE_URL` is set (`make test-db`) and reset that database's schema.
 - Domain types mirror the schema in `internal/model`; key-name, value and allow-pattern validation live there and must stay in step with the CHECK constraints in the migration.
-- `internal/crypto` must stay byte-exact with its known-answer test; changes there need human review.
+- `internal/crypto` must stay byte-exact with its known-answer tests; changes there and in `internal/kms` need human review.
+- All SQL lives in `internal/store`. Allow-pattern and prefix filters are SQL predicates built with the helpers in `predicate.go`, never post-filtering in Go; `model.MatchPattern` is the specification and a store test checks the two agree.
 - Non-API paths are served by `internal/web` (embedded SPA or placeholder). Register API routes under `/api` in `internal/server` so they take precedence.
 - Infisical compatibility: use its vocabulary and keep shapes compatible (camelCase JSON, UUID ids, UUID identity client ids, universal-auth-shaped identity login response). Do not mirror its paths in the main API. Infisical-shaped endpoints belong in `internal/compat/infisical`, over service interfaces only, on the `HEARTHKEY_COMPAT_ADDR` listener, toggled at runtime (state in the database, no restart). Keep the package free of HTTP-handler dependencies so it can also be built as a standalone binary later.
 - Never read Infisical's `ee/` directory when using upstream as a reference.

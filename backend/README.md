@@ -12,9 +12,12 @@ internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
 internal/httpx/         JSON response and error envelope helpers
+internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
 internal/model/         domain types mirroring the schema, key and allow-pattern validation
 internal/server/        router, middleware, handlers
+internal/store/         all SQL; allow-pattern checks are part of the queries
+internal/testdb/        throwaway database for tests (imported by test files only)
 internal/version/       build info set via -ldflags
 internal/web/           serves the embedded web UI (dist/) or a placeholder page
 ```
@@ -61,4 +64,5 @@ Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everythi
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
 - Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405.
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
-- Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has a known-answer test; changes there need line-by-line review.
+- Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.
+- Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key.** The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.
