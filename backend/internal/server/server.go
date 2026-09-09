@@ -13,9 +13,11 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
 )
 
@@ -24,15 +26,20 @@ type Server struct {
 	cfg       config.Config
 	pool      *pgxpool.Pool
 	ring      *kms.Ring
+	auth      *auth.Service
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
-// readiness then reports unavailable and no data key version is reported.
+// readiness then reports unavailable, no data key version is reported, and
+// routes that need storage answer 503.
 func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger) http.Handler {
 	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
+	if pool != nil {
+		s.auth = auth.NewService(store.New(pool), log)
+	}
 
 	// The web UI: a directory on disk if configured, else whatever was embedded at build time.
 	var ui fs.FS
@@ -65,6 +72,19 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		})
 		api.Route("/v1", func(v1 chi.Router) {
 			v1.Get("/status", s.status)
+
+			v1.Group(func(db chi.Router) {
+				db.Use(s.requireDatabase)
+				db.Post("/setup", s.setup)
+				db.Post("/auth/login", s.login)
+
+				db.Group(func(authed chi.Router) {
+					authed.Use(s.requireAuth)
+					authed.Post("/auth/logout", s.logout)
+					authed.Get("/auth/me", s.me)
+					authed.With(requireUser).Put("/auth/password", s.changePassword)
+				})
+			})
 		})
 	})
 

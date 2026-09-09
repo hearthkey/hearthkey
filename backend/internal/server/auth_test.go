@@ -1,0 +1,308 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+)
+
+type dbServer struct {
+	*httptest.Server
+	pool *pgxpool.Pool
+	t    *testing.T
+}
+
+func newDBServer(t *testing.T) *dbServer {
+	t.Helper()
+	pool := testdb.Open(t)
+	h := New(config.Config{}, pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	return &dbServer{Server: ts, pool: pool, t: t}
+}
+
+// call sends a JSON request and decodes the response into out when non-nil.
+func (s *dbServer) call(method, path, token string, body any, out any) *http.Response {
+	s.t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if str, ok := body.(string); ok {
+			buf.WriteString(str)
+		} else if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	req, err := http.NewRequest(method, s.URL+path, &buf)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, _ := io.ReadAll(res.Body)
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			s.t.Fatalf("%s %s: decode %q: %v", method, path, raw, err)
+		}
+	}
+	return res
+}
+
+func (s *dbServer) setup() SessionResponse {
+	s.t.Helper()
+	var sess SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "admin@example.com", Password: "password1", DisplayName: "Admin"}, &sess)
+	if res.StatusCode != http.StatusCreated {
+		s.t.Fatalf("setup: status %d", res.StatusCode)
+	}
+	return sess
+}
+
+func (s *dbServer) login(password string) (SessionResponse, *http.Response) {
+	s.t.Helper()
+	var sess SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: password}, &sess)
+	return sess, res
+}
+
+func errorCode(t *testing.T, res *http.Response, body *httpx.ErrorResponse, want int, code string) {
+	t.Helper()
+	if res.StatusCode != want || body.Error.Code != code {
+		t.Fatalf("status %d code %q, want %d %q", res.StatusCode, body.Error.Code, want, code)
+	}
+}
+
+func TestAuthRoutesWithoutDatabase(t *testing.T) {
+	ts := newTestServer(t)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/setup"},
+		{http.MethodPost, "/api/v1/auth/login"},
+		{http.MethodGet, "/api/v1/auth/me"},
+	} {
+		req, _ := http.NewRequest(tc.method, ts.URL+tc.path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("%s %s: status %d, want 503", tc.method, tc.path, res.StatusCode)
+		}
+	}
+}
+
+func TestSetupOnceAndStatus(t *testing.T) {
+	s := newDBServer(t)
+
+	var st StatusResponse
+	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
+	if !st.SetupRequired {
+		t.Fatal("setupRequired false on an empty database")
+	}
+
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "nope", Password: "password1"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	res = s.call(http.MethodPost, "/api/v1/setup", "", `{"email": "a@b", "password": `, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+
+	sess := s.setup()
+	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.DisplayName != "Admin" {
+		t.Fatalf("session %+v", sess)
+	}
+	if ttl := time.Until(sess.ExpiresAt.Time()); ttl < auth.SessionTTL-time.Minute || ttl > auth.SessionTTL {
+		t.Fatalf("expiry %s", ttl)
+	}
+
+	var conflict httpx.ErrorResponse
+	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "b@example.com", Password: "password1"}, &conflict)
+	errorCode(t, res, &conflict, http.StatusConflict, "setup_complete")
+
+	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
+	if st.SetupRequired {
+		t.Fatal("setupRequired still true")
+	}
+
+	// Timestamps are RFC 3339 with exactly three fractional digits.
+	var raw map[string]json.RawMessage
+	s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &raw)
+	if ts := string(raw["expiresAt"]); len(ts) != len(`"2026-09-09T12:00:00.000Z"`) || !strings.HasSuffix(ts, `Z"`) {
+		t.Fatalf("expiresAt %s", ts)
+	}
+}
+
+func TestLoginLogoutMe(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+
+	var unauth httpx.ErrorResponse
+	_, res := s.login("wrong")
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", res.StatusCode)
+	}
+
+	sess, res := s.login("password1")
+	if res.StatusCode != http.StatusOK || sess.Token == "" {
+		t.Fatalf("login: %d %+v", res.StatusCode, sess)
+	}
+
+	var me MeResponse
+	res = s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &me)
+	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Admin" || me.Email != "admin@example.com" || me.AllowPatterns != nil {
+		t.Fatalf("me: %d %+v", res.StatusCode, me)
+	}
+
+	for _, header := range []string{"", "Bearer", "Basic abc", "Bearer nope"} {
+		req, _ := http.NewRequest(http.MethodGet, s.URL+"/api/v1/auth/me", nil)
+		if header != "" {
+			req.Header.Set("Authorization", header)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = json.NewDecoder(res.Body).Decode(&unauth)
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized || unauth.Error.Code != "unauthorized" || res.Header.Get("WWW-Authenticate") == "" {
+			t.Errorf("header %q: status %d code %q", header, res.StatusCode, unauth.Error.Code)
+		}
+	}
+
+	res = s.call(http.MethodPost, "/api/v1/auth/logout", sess.Token, nil, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("logout: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &unauth)
+	errorCode(t, res, &unauth, http.StatusUnauthorized, "unauthorized")
+}
+
+func TestExpiredTokenIsRejected(t *testing.T) {
+	s := newDBServer(t)
+	sess := s.setup()
+	st := store.New(s.pool)
+	ctx := context.Background()
+	tok, hash, _ := auth.NewToken()
+	user, err := st.GetUserByEmail(ctx, "admin@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalUser, ID: user.ID}, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var body httpx.ErrorResponse
+	res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &body)
+	errorCode(t, res, &body, http.StatusUnauthorized, "unauthorized")
+	if res := s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("live token: %d", res.StatusCode)
+	}
+}
+
+func TestLoginRateLimited(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+	for range 5 {
+		if _, res := s.login("wrong"); res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	}
+	var body httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &body)
+	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
+	if res.Header.Get("Retry-After") == "" {
+		t.Fatal("no Retry-After header")
+	}
+}
+
+func TestChangePassword(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+	keep, _ := s.login("password1")
+	other, _ := s.login("password1")
+
+	var body httpx.ErrorResponse
+	res := s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "nope", NewPassword: "password2"}, &body)
+	errorCode(t, res, &body, http.StatusUnauthorized, "invalid_credentials")
+	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "short"}, &body)
+	errorCode(t, res, &body, http.StatusBadRequest, "invalid_request")
+
+	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("change: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodGet, "/api/v1/auth/me", keep.Token, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("calling session: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodGet, "/api/v1/auth/me", other.Token, nil, nil); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("other session: %d", res.StatusCode)
+	}
+	if _, res := s.login("password1"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password: %d", res.StatusCode)
+	}
+	if _, res := s.login("password2"); res.StatusCode != http.StatusOK {
+		t.Fatalf("new password: %d", res.StatusCode)
+	}
+}
+
+// Identity tokens authenticate but may not use user-only routes. Identity
+// login itself arrives with the identities step; here the row and token are
+// inserted directly.
+func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+	ctx := context.Background()
+	var identityID string
+	err := s.pool.QueryRow(ctx,
+		"INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ('jellyfin', '$h', '{jellyfin/*,shared/TZ}') RETURNING id::text").Scan(&identityID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, hash, _ := auth.NewToken()
+	st := store.New(s.pool)
+	var id model.Identity
+	if _, err := s.pool.Exec(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(ctx, "SELECT id FROM identities WHERE name = 'jellyfin'").Scan(&id.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalIdentity, ID: id.ID}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	var me MeResponse
+	res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &me)
+	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalIdentity || me.Name != "jellyfin" || me.Email != "" || len(me.AllowPatterns) != 2 || me.ClientID == "" {
+		t.Fatalf("me: %d %+v", res.StatusCode, me)
+	}
+	var body httpx.ErrorResponse
+	res = s.call(http.MethodPut, "/api/v1/auth/password", tok, changePasswordRequest{CurrentPassword: "a", NewPassword: "password2"}, &body)
+	errorCode(t, res, &body, http.StatusForbidden, "forbidden")
+	if res := s.call(http.MethodPost, "/api/v1/auth/logout", tok, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("identity logout: %d", res.StatusCode)
+	}
+}

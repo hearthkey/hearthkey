@@ -1,0 +1,227 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+)
+
+// requireAuth resolves the bearer token and puts the caller in the context.
+// Every failure is a 401 with the same body, so a client cannot tell an
+// unknown token from an expired one.
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := bearerToken(r)
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="hearthkey"`)
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "a bearer token is required")
+			return
+		}
+		caller, err := s.auth.Authenticate(r.Context(), token)
+		switch {
+		case errors.Is(err, auth.ErrUnauthenticated):
+			w.Header().Set("WWW-Authenticate", `Bearer realm="hearthkey", error="invalid_token"`)
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "the token is invalid, expired or revoked")
+			return
+		case err != nil:
+			s.internalError(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.WithCaller(r.Context(), caller)))
+	})
+}
+
+// requireUser rejects identities. Everything an identity may do is listed
+// explicitly; the default for a route is users only.
+func requireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, ok := auth.CallerFrom(r.Context()); !ok || !c.IsUser() {
+			httpx.Error(w, http.StatusForbidden, "forbidden", "this action requires a user session")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireDatabase turns the nil-store test configuration into a clean 503
+// instead of a panic on routes that need storage.
+func (s *Server) requireDatabase(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.auth == nil {
+			httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "database is not available")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	token = strings.TrimSpace(token)
+	return token, token != ""
+}
+
+func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	httpx.Error(w, http.StatusInternalServerError, "internal_error", "internal server error")
+}
+
+// UserResponse is a user as the API returns it.
+type UserResponse struct {
+	ID          string     `json:"id"`
+	Email       string     `json:"email"`
+	DisplayName string     `json:"displayName"`
+	CreatedAt   httpx.Time `json:"createdAt"`
+	UpdatedAt   httpx.Time `json:"updatedAt"`
+}
+
+func newUserResponse(u model.User) UserResponse {
+	return UserResponse{
+		ID:          u.ID.String(),
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		CreatedAt:   httpx.NewTime(u.CreatedAt),
+		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
+	}
+}
+
+// SessionResponse is returned by setup and login.
+type SessionResponse struct {
+	Token     string       `json:"token"`
+	ExpiresAt httpx.Time   `json:"expiresAt"`
+	User      UserResponse `json:"user"`
+}
+
+func newSessionResponse(u model.User, sess auth.Session) SessionResponse {
+	return SessionResponse{Token: sess.Token, ExpiresAt: httpx.NewTime(sess.ExpiresAt), User: newUserResponse(u)}
+}
+
+// MeResponse is returned by GET /auth/me.
+type MeResponse struct {
+	Type model.PrincipalType `json:"type"`
+	ID   string              `json:"id"`
+	Name string              `json:"name"`
+	// Email and DisplayName are set for users.
+	Email       string `json:"email,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	// ClientID and AllowPatterns are set for identities.
+	ClientID       string              `json:"clientId,omitempty"`
+	AllowPatterns  model.AllowPatterns `json:"allowPatterns,omitempty"`
+	TokenExpiresAt httpx.Time          `json:"tokenExpiresAt"`
+}
+
+type setupRequest struct {
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+}
+
+// setup creates the admin user. 409 once any user exists.
+func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	var req setupRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, err)
+		return
+	}
+	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.DisplayName)
+	switch {
+	case errors.Is(err, auth.ErrSetupComplete):
+		httpx.Error(w, http.StatusConflict, "setup_complete", "setup has already been completed")
+	case errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, auth.ErrWeakPassword):
+		httpx.BadRequest(w, err)
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusCreated, newSessionResponse(user, sess))
+	}
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// login exchanges email and password for a session token.
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, err)
+		return
+	}
+	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password)
+	var limited *auth.RateLimitedError
+	switch {
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Round(time.Second)/time.Second)+1))
+		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", limited.Error())
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "email or password is incorrect")
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusOK, newSessionResponse(user, sess))
+	}
+}
+
+// logout revokes the calling token.
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	if err := s.auth.Logout(r.Context(), c); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// me describes the calling principal.
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	res := MeResponse{
+		Type:           c.Principal.Type,
+		ID:             c.Principal.ID.String(),
+		Name:           c.Name(),
+		TokenExpiresAt: httpx.NewTime(c.Token.ExpiresAt),
+	}
+	switch {
+	case c.User != nil:
+		res.Email, res.DisplayName = c.User.Email, c.User.DisplayName
+	case c.Identity != nil:
+		res.ClientID, res.AllowPatterns = c.Identity.ClientID.String(), c.Identity.AllowPatterns
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+// changePassword replaces the caller's password and revokes their other sessions.
+func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	var req changePasswordRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, err)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	err := s.auth.ChangePassword(r.Context(), c, req.CurrentPassword, req.NewPassword)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "current password is incorrect")
+	case errors.Is(err, auth.ErrWeakPassword):
+		httpx.BadRequest(w, err)
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

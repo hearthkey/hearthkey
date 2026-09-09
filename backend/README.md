@@ -8,6 +8,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
+internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change
 internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
@@ -36,7 +37,20 @@ make run      # migrates, then listens on :8080
 
 `make test` runs the unit tests. `make test-db` also runs the migration and schema tests against a throwaway `hearthkey_test` database in the Docker Postgres; they drop and recreate its schema, so `HEARTHKEY_TEST_DATABASE_URL` must never point at real data.
 
-Endpoints: `GET /healthz` (liveness), `GET /readyz` (database reachable), `GET /api/v1/status`. Every other path serves the web UI.
+## API
+
+Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as RFC 3339 in UTC with millisecond precision. `GET /healthz` (liveness) and `GET /readyz` (database reachable) sit outside the prefix. Every other path serves the web UI.
+
+| Method and path | Who | Purpose |
+| --- | --- | --- |
+| `GET /status` | anyone | Version, database and UI state, `setupRequired`, active `dataKeyVersion` |
+| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session |
+| `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user` |
+| `POST /auth/logout` | any token | Revoke the calling token |
+| `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
+| `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
+
+Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI
 
@@ -62,7 +76,7 @@ Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everythi
 ## Conventions
 
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
-- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405.
+- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. Codes in use: `invalid_request`, `unauthorized`, `invalid_credentials`, `forbidden`, `not_found`, `method_not_allowed`, `setup_complete`, `rate_limited`, `unavailable`, `internal_error`.
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
 - Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.
 - Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key.** The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.

@@ -18,6 +18,9 @@ type StatusResponse struct {
 	Uptime   string `json:"uptime"`
 	Database string `json:"database"`
 	UI       string `json:"ui"`
+	// SetupRequired is true until the admin user has been created; the UI
+	// and CLI send first-run callers to setup instead of login.
+	SetupRequired bool `json:"setupRequired"`
 	// DataKeyVersion is the active data key. A restore onto the wrong root
 	// key never gets this far, but a client can use it to tell installs apart.
 	DataKeyVersion int `json:"dataKeyVersion"`
@@ -32,8 +35,23 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Uptime:         time.Since(s.started).Truncate(time.Second).String(),
 		Database:       s.databaseState(r.Context()),
 		UI:             s.uiVersion,
+		SetupRequired:  s.setupRequired(r),
 		DataKeyVersion: s.dataKeyVersion(),
 	})
+}
+
+// setupRequired asks the store; an unreachable database reads as false so
+// the status page does not invite setup it cannot perform.
+func (s *Server) setupRequired(r *http.Request) bool {
+	if s.auth == nil {
+		return false
+	}
+	required, err := s.auth.SetupRequired(r.Context())
+	if err != nil {
+		s.log.Warn("setup check failed", "err", err)
+		return false
+	}
+	return required
 }
 
 // healthz reports process liveness only.
