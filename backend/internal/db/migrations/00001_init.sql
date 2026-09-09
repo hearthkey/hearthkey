@@ -98,10 +98,12 @@ CREATE UNIQUE INDEX kms_keys_one_active_idx ON kms_keys ((true)) WHERE active;
 
 -- Secrets are a flat namespace; "/" is a separator by convention only. Values live
 -- in secret_versions. Soft delete keeps history readable; the unique index covers
--- live rows only so a deleted key can be created again.
+-- live rows only so a deleted key can be created again. key is collated "C"
+-- (safe: keys are ASCII by constraint) so that access checks written as
+-- LIKE 'prefix%' can use the unique index and listings sort in byte order.
 CREATE TABLE secrets (
     id              uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-    key             text        NOT NULL,
+    key             text        COLLATE "C" NOT NULL,
     comment         text        NOT NULL DEFAULT '',
     current_version integer     NOT NULL DEFAULT 0,
     deleted_at      timestamptz,

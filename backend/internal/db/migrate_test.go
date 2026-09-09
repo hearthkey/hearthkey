@@ -2,10 +2,13 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -13,37 +16,61 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// testDB opens the database named by HEARTHKEY_TEST_DATABASE_URL, or skips.
-// The schema is dropped and recreated, so never point this at real data.
-func testDB(t *testing.T) *sql.DB {
+// testDB returns a connection to a fresh schema in the database named by
+// HEARTHKEY_TEST_DATABASE_URL, or skips. This mirrors internal/testdb, which
+// cannot be imported here without an import cycle.
+func testDB(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	url := os.Getenv("HEARTHKEY_TEST_DATABASE_URL")
-	if url == "" {
+	base := os.Getenv("HEARTHKEY_TEST_DATABASE_URL")
+	if base == "" {
 		t.Skip("HEARTHKEY_TEST_DATABASE_URL not set")
 	}
-	sqlDB, err := sql.Open("pgx", url)
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_" + hex.EncodeToString(suffix[:])
+	admin, err := sql.Open("pgx", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+			t.Errorf("drop schema: %v", err)
+		}
+	})
+	q := u.Query()
+	q.Set("options", "-c search_path="+schema)
+	u.RawQuery = q.Encode()
+	dsn := u.String()
+
+	sqlDB, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if _, err := sqlDB.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		t.Fatalf("reset schema: %v", err)
-	}
-	return sqlDB
+	return sqlDB, dsn
 }
 
 func TestMigrateUpDownUp(t *testing.T) {
-	sqlDB := testDB(t)
+	sqlDB, dsn := testDB(t)
 	ctx := context.Background()
-	url := os.Getenv("HEARTHKEY_TEST_DATABASE_URL")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	if err := Migrate(ctx, url, log); err != nil {
+	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
 	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions"} {
 		var n int
-		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
+		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
 		}
 	}
@@ -56,21 +83,21 @@ func TestMigrateUpDownUp(t *testing.T) {
 		t.Fatalf("down: %v", err)
 	}
 	var n int
-	if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> $1", MigrationsTable).Scan(&n); err != nil {
+	if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name <> $1", MigrationsTable).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
 		t.Fatalf("%d tables left after down", n)
 	}
-	if err := Migrate(ctx, url, log); err != nil {
+	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("second up: %v", err)
 	}
 }
 
 func TestSchemaConstraints(t *testing.T) {
-	sqlDB := testDB(t)
+	sqlDB, dsn := testDB(t)
 	ctx := context.Background()
-	if err := Migrate(ctx, os.Getenv("HEARTHKEY_TEST_DATABASE_URL"), slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if err := Migrate(ctx, dsn, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
 	mustExec := func(t *testing.T, q string, args ...any) {

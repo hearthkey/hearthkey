@@ -81,3 +81,24 @@ func MatchPattern(pattern, key string) bool {
 	}
 	return p == len(pattern)
 }
+
+// ToLike translates an allow pattern into a SQL LIKE pattern with the same
+// meaning: * becomes %, and the LIKE metacharacters _ % and \ are escaped
+// with a backslash. Use it with ESCAPE '\'. Of the three, only _ can occur in
+// a valid key or pattern; the others are escaped defensively.
+func ToLike(pattern string) string {
+	var b strings.Builder
+	b.Grow(len(pattern) + 4)
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; c {
+		case '*':
+			b.WriteByte('%')
+		case '_', '%', '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}

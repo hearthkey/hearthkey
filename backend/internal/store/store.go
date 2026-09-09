@@ -1,0 +1,43 @@
+// Package store is the data access layer over PostgreSQL. Every query the
+// server runs lives here, so access rules that belong in SQL (allow patterns,
+// soft deletes) are applied in one place.
+package store
+
+import (
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ErrNotFound is returned when a row does not exist or the caller may not see it.
+var ErrNotFound = errors.New("store: not found")
+
+// ErrConflict is returned when a unique constraint rejects a write.
+var ErrConflict = errors.New("store: conflict")
+
+// Store runs queries against a connection pool.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// New wraps a pool.
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool}
+}
+
+// wrapErr maps driver errors onto the package's sentinel errors.
+func wrapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}

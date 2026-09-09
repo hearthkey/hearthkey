@@ -87,3 +87,21 @@ func TestAllowPatternsAllows(t *testing.T) {
 		t.Error("empty pattern list must allow nothing")
 	}
 }
+
+func TestToLike(t *testing.T) {
+	tests := map[string]string{ //nolint:gosec // key names, not credentials
+		"*":                    "%",
+		"jellyfin/*":           "jellyfin/%",
+		"shared/TZ":            "shared/TZ",
+		"jellyfin/DB_PASSWORD": `jellyfin/DB\_PASSWORD`,
+		"jellyfin/DB_*":        `jellyfin/DB\_%`,
+		"a%b":                  `a\%b`,
+		`a\b`:                  `a\\b`,
+		"**":                   "%%",
+	}
+	for in, want := range tests {
+		if got := ToLike(in); got != want {
+			t.Errorf("ToLike(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
