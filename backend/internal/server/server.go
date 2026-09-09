@@ -15,6 +15,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
 )
 
@@ -22,14 +23,16 @@ import (
 type Server struct {
 	cfg       config.Config
 	pool      *pgxpool.Pool
+	ring      *kms.Ring
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
 }
 
-// New builds the root http.Handler. pool may be nil in tests; readiness then reports unavailable.
-func New(cfg config.Config, pool *pgxpool.Pool, log *slog.Logger) http.Handler {
-	s := &Server{cfg: cfg, pool: pool, log: log, started: time.Now()}
+// New builds the root http.Handler. pool and ring may be nil in tests;
+// readiness then reports unavailable and no data key version is reported.
+func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger) http.Handler {
+	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
 
 	// The web UI: a directory on disk if configured, else whatever was embedded at build time.
 	var ui fs.FS

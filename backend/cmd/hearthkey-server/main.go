@@ -14,8 +14,10 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/db"
+	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/logging"
 	"github.com/hearthkey/hearthkey-backend/internal/server"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/version"
 )
 
@@ -60,9 +62,16 @@ func run() error {
 	}
 	defer pool.Close()
 
+	// Refuse to start if the root key cannot open the stored data key; better a
+	// clear message now than a decryption failure on the first read.
+	ring, err := kms.Load(ctx, store.New(pool), cfg.RootKey, log)
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(cfg, pool, log),
+		Handler:           server.New(cfg, pool, ring, log),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

@@ -18,17 +18,21 @@ type StatusResponse struct {
 	Uptime   string `json:"uptime"`
 	Database string `json:"database"`
 	UI       string `json:"ui"`
+	// DataKeyVersion is the active data key. A restore onto the wrong root
+	// key never gets this far, but a client can use it to tell installs apart.
+	DataKeyVersion int `json:"dataKeyVersion"`
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, StatusResponse{
-		Name:     "hearthkey",
-		Version:  version.Version,
-		Commit:   version.Commit,
-		Date:     version.Date,
-		Uptime:   time.Since(s.started).Truncate(time.Second).String(),
-		Database: s.databaseState(r.Context()),
-		UI:       s.uiVersion,
+		Name:           "hearthkey",
+		Version:        version.Version,
+		Commit:         version.Commit,
+		Date:           version.Date,
+		Uptime:         time.Since(s.started).Truncate(time.Second).String(),
+		Database:       s.databaseState(r.Context()),
+		UI:             s.uiVersion,
+		DataKeyVersion: s.dataKeyVersion(),
 	})
 }
 
@@ -58,4 +62,11 @@ func (s *Server) databaseState(ctx context.Context) string {
 		return "unavailable"
 	}
 	return "ok"
+}
+
+func (s *Server) dataKeyVersion() int {
+	if s.ring == nil {
+		return 0
+	}
+	return s.ring.ActiveVersion()
 }

@@ -14,7 +14,7 @@ import (
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	h := New(config.Config{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := New(config.Config{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return ts
