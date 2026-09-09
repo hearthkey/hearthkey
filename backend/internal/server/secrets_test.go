@@ -1,0 +1,205 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+func TestSecretsWithoutKeyRing(t *testing.T) {
+	ts := newTestServer(t)
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/secrets", nil)
+	req.Header.Set("Authorization", "Bearer x")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+}
+
+func TestSecretsCRUD(t *testing.T) {
+	s := newDBServer(t)
+	sess := s.setup()
+	tok := sess.Token
+
+	// Empty list.
+	var list SecretListResponse
+	res := s.call(http.MethodGet, "/api/v1/secrets", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 0 || list.Limit != store.MaxListRows || list.Truncated {
+		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
+	}
+
+	// Create, then update, then no-op.
+	var sec SecretResponse
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter2", "comment": "db"}, &sec)
+	if res.StatusCode != http.StatusCreated || sec.Key != "jellyfin/DB_PASSWORD" || sec.Version != 1 || sec.Comment != "db" {
+		t.Fatalf("create: %d %+v", res.StatusCode, sec)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter3"}, &sec)
+	if res.StatusCode != http.StatusOK || sec.Version != 2 || sec.Comment != "db" {
+		t.Fatalf("update: %d %+v", res.StatusCode, sec)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter3"}, &sec)
+	if res.StatusCode != http.StatusOK || sec.Version != 2 {
+		t.Fatalf("idempotent: %d %+v", res.StatusCode, sec)
+	}
+	s.call(http.MethodPut, "/api/v1/secrets/shared/TZ", tok, map[string]string{"value": "UTC"}, nil)
+
+	// Validation.
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"comment": "no value"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	res = s.call(http.MethodPut, "/api/v1/secrets/bad%20key", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	res = s.call(http.MethodPut, "/api/v1/secrets/big", tok, map[string]string{"value": strings.Repeat("x", model.MaxValueSize+1)}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+
+	// Read current and historical values.
+	var val SecretValueResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 || val.CreatedBy.ID.String() != sess.User.ID || val.Comment != "db" {
+		t.Fatalf("get: %d %+v", res.StatusCode, val)
+	}
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD?version=1", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "hunter2" || val.Version != 1 || val.CurrentVersion != 2 {
+		t.Fatalf("get v1: %d %+v", res.StatusCode, val)
+	}
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD?version=7", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD?version=zero", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	res = s.call(http.MethodGet, "/api/v1/secrets/nope", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+
+	// History.
+	var hist SecretVersionsResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &hist)
+	if res.StatusCode != http.StatusOK || hist.Key != "jellyfin/DB_PASSWORD" || hist.CurrentVersion != 2 || len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Admin" {
+		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusMethodNotAllowed, "method_not_allowed")
+
+	// List with prefix.
+	res = s.call(http.MethodGet, "/api/v1/secrets?prefix=jellyfin/", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Key != "jellyfin/DB_PASSWORD" || list.Secrets[0].Version != 2 {
+		t.Fatalf("list prefix: %d %+v", res.StatusCode, list)
+	}
+	raw := map[string]json.RawMessage{}
+	s.call(http.MethodGet, "/api/v1/secrets", tok, nil, &raw)
+	if strings.Contains(string(raw["secrets"]), "hunter") {
+		t.Fatal("list leaks values")
+	}
+
+	// Export.
+	var exp ExportResponse
+	res = s.call(http.MethodPost, "/api/v1/secrets:export", tok, ExportRequest{Prefixes: []string{"jellyfin/", "shared/"}}, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 || exp.Secrets[0].Value != "hunter3" || exp.Secrets[1].Key != "shared/TZ" {
+		t.Fatalf("export: %d %+v", res.StatusCode, exp)
+	}
+	res = s.call(http.MethodPost, "/api/v1/secrets:export", tok, nil, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
+		t.Fatalf("export all: %d %+v", res.StatusCode, exp)
+	}
+
+	// Delete, then the key is gone and its history with it.
+	if res := s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "fresh"}, &sec)
+	if res.StatusCode != http.StatusCreated || sec.Version != 1 {
+		t.Fatalf("recreate: %d %+v", res.StatusCode, sec)
+	}
+
+	// Unauthenticated.
+	res = s.call(http.MethodGet, "/api/v1/secrets", "", nil, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+}
+
+// A percent-encoded slash keeps a key whose last segment is "versions"
+// addressable as a secret rather than as the history sub-resource.
+func TestSecretKeyNamedVersions(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	var sec SecretResponse
+	res := s.call(http.MethodPut, "/api/v1/secrets/app%2Fversions", tok, map[string]string{"value": "1.2.3"}, &sec)
+	if res.StatusCode != http.StatusCreated || sec.Key != "app/versions" {
+		t.Fatalf("create: %d %+v", res.StatusCode, sec)
+	}
+	var val SecretValueResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/app%2Fversions", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "1.2.3" {
+		t.Fatalf("get: %d %+v", res.StatusCode, val)
+	}
+	var hist SecretVersionsResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/app%2Fversions/versions", tok, nil, &hist)
+	if res.StatusCode != http.StatusOK || hist.Key != "app/versions" || len(hist.Versions) != 1 {
+		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
+	}
+	// Unencoded, the same path is the history of "app", which does not exist.
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/app/versions", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+}
+
+func TestIdentitySecretsAccess(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	for _, k := range []string{"jellyfin/DB_PASSWORD", "homeassistant/TOKEN", "shared/TZ"} {
+		if res := s.call(http.MethodPut, "/api/v1/secrets/"+k, tok, map[string]string{"value": "v:" + k}, nil); res.StatusCode != http.StatusCreated {
+			t.Fatalf("put %s: %d", k, res.StatusCode)
+		}
+	}
+	ctx := context.Background()
+	var identityID model.Identity
+	if err := s.pool.QueryRow(ctx, "INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ('jellyfin', '$h', '{jellyfin/*,shared/TZ}') RETURNING id").Scan(&identityID.ID); err != nil {
+		t.Fatal(err)
+	}
+	itok, hash, _ := auth.NewToken()
+	if _, err := store.New(s.pool).InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalIdentity, ID: identityID.ID}, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	var list SecretListResponse
+	res := s.call(http.MethodGet, "/api/v1/secrets", itok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 || list.Secrets[0].Key != "jellyfin/DB_PASSWORD" || list.Secrets[1].Key != "shared/TZ" {
+		t.Fatalf("identity list: %d %+v", res.StatusCode, list)
+	}
+	var val SecretValueResponse
+	if res := s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/DB_PASSWORD" {
+		t.Fatalf("identity get: %d %+v", res.StatusCode, val)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	res = s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN/versions", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	var exp ExportResponse
+	if res := s.call(http.MethodPost, "/api/v1/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
+		t.Fatalf("identity export: %d %+v", res.StatusCode, exp)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	res = s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	if res := s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK {
+		t.Fatalf("still there for the user: %d", res.StatusCode)
+	}
+}

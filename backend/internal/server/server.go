@@ -17,6 +17,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
+	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
 )
@@ -27,6 +28,7 @@ type Server struct {
 	pool      *pgxpool.Pool
 	ring      *kms.Ring
 	auth      *auth.Service
+	secrets   *secrets.Service
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
@@ -38,7 +40,11 @@ type Server struct {
 func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger) http.Handler {
 	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
 	if pool != nil {
-		s.auth = auth.NewService(store.New(pool), log)
+		st := store.New(pool)
+		s.auth = auth.NewService(st, log)
+		if ring != nil {
+			s.secrets = secrets.NewService(st, ring, log)
+		}
 	}
 
 	// The web UI: a directory on disk if configured, else whatever was embedded at build time.
@@ -83,6 +89,15 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.Post("/auth/logout", s.logout)
 					authed.Get("/auth/me", s.me)
 					authed.With(requireUser).Put("/auth/password", s.changePassword)
+
+					authed.Group(func(sec chi.Router) {
+						sec.Use(s.requireKeyRing)
+						sec.Get("/secrets", s.listSecrets)
+						sec.Post("/secrets:export", s.exportSecrets)
+						sec.Get("/secrets/*", s.secretByKey)
+						sec.With(requireUser).Put("/secrets/*", s.putSecret)
+						sec.With(requireUser).Delete("/secrets/*", s.deleteSecret)
+					})
 				})
 			})
 		})

@@ -16,6 +16,7 @@ internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
 internal/model/         domain types mirroring the schema, key and allow-pattern validation
+internal/secrets/       secrets service: scope, seal and open values, one audit log line per write
 internal/server/        router, middleware, handlers
 internal/store/         all SQL; allow-pattern checks are part of the queries
 internal/testdb/        throwaway database for tests (imported by test files only)
@@ -49,7 +50,14 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/logout` | any token | Revoke the calling token |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
+| `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
+| `GET /secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
+| `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
+| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op |
+| `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
+| `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable) → current values in one round trip |
 
+Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
 Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI

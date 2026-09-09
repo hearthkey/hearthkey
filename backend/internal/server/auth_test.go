@@ -16,7 +16,9 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
@@ -31,7 +33,16 @@ type dbServer struct {
 func newDBServer(t *testing.T) *dbServer {
 	t.Helper()
 	pool := testdb.Open(t)
-	h := New(config.Config{}, pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	root, err := crypto.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring, err := kms.Load(context.Background(), store.New(pool), root, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(config.Config{}, pool, ring, log)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t}

@@ -1,0 +1,250 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/secrets"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+// SecretResponse is a secret without its value.
+type SecretResponse struct {
+	Key       string     `json:"key"`
+	Comment   string     `json:"comment"`
+	Version   int        `json:"version"`
+	CreatedAt httpx.Time `json:"createdAt"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
+}
+
+func newSecretResponse(s model.Secret) SecretResponse {
+	return SecretResponse{Key: s.Key, Comment: s.Comment, Version: s.CurrentVersion,
+		CreatedAt: httpx.NewTime(s.CreatedAt), UpdatedAt: httpx.NewTime(s.UpdatedAt)}
+}
+
+// SecretListResponse is returned by GET /secrets.
+type SecretListResponse struct {
+	Secrets []SecretResponse `json:"secrets"`
+	// Limit is the row cap; Truncated says it was hit.
+	Limit     int  `json:"limit"`
+	Truncated bool `json:"truncated"`
+}
+
+// SecretValueResponse is a secret with the value of one version.
+type SecretValueResponse struct {
+	Key     string `json:"key"`
+	Value   string `json:"value"`
+	Comment string `json:"comment"`
+	// Version is the version whose value this is; CurrentVersion the newest.
+	Version        int             `json:"version"`
+	CurrentVersion int             `json:"currentVersion"`
+	CreatedBy      model.Principal `json:"createdBy"`
+	CreatedAt      httpx.Time      `json:"createdAt"`
+	UpdatedAt      httpx.Time      `json:"updatedAt"`
+	VersionAt      httpx.Time      `json:"versionAt"`
+}
+
+func newSecretValueResponse(v secrets.Value) SecretValueResponse {
+	return SecretValueResponse{
+		Key: v.Secret.Key, Value: v.Value, Comment: v.Secret.Comment,
+		Version: v.Version.Version, CurrentVersion: v.Secret.CurrentVersion, CreatedBy: v.Version.CreatedBy,
+		CreatedAt: httpx.NewTime(v.Secret.CreatedAt), UpdatedAt: httpx.NewTime(v.Secret.UpdatedAt), VersionAt: httpx.NewTime(v.Version.CreatedAt),
+	}
+}
+
+// SecretVersionResponse is one history entry: who and when, no value.
+type SecretVersionResponse struct {
+	Version       int             `json:"version"`
+	CreatedBy     model.Principal `json:"createdBy"`
+	CreatedByName string          `json:"createdByName"`
+	CreatedAt     httpx.Time      `json:"createdAt"`
+}
+
+// SecretVersionsResponse is returned by GET /secrets/{key}/versions.
+type SecretVersionsResponse struct {
+	Key            string                  `json:"key"`
+	CurrentVersion int                     `json:"currentVersion"`
+	Versions       []SecretVersionResponse `json:"versions"`
+}
+
+// ExportRequest selects secrets by key prefix; no prefixes means everything readable.
+type ExportRequest struct {
+	Prefixes []string `json:"prefixes"`
+}
+
+// ExportResponse is returned by POST /secrets:export.
+type ExportResponse struct {
+	Secrets   []SecretValueResponse `json:"secrets"`
+	Limit     int                   `json:"limit"`
+	Truncated bool                  `json:"truncated"`
+}
+
+type putSecretRequest struct {
+	Value   *string `json:"value"`
+	Comment *string `json:"comment"`
+}
+
+func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	list, truncated, err := s.secrets.List(r.Context(), c, r.URL.Query().Get("prefix"))
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list)), Limit: store.MaxListRows, Truncated: truncated}
+	for _, sec := range list {
+		res.Secrets = append(res.Secrets, newSecretResponse(sec))
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// secretKey extracts the key from a /secrets/* route. The wildcard is taken
+// raw so a client can percent-encode a slash; the trailing "/versions"
+// sub-resource is recognised only when the slash before it is literal, which
+// keeps a key whose last segment is "versions" reachable as
+// /secrets/parent%2Fversions.
+func secretKey(r *http.Request) (key string, versions bool, err error) {
+	raw := chi.URLParam(r, "*")
+	if strings.HasSuffix(raw, "/versions") {
+		raw, versions = strings.TrimSuffix(raw, "/versions"), true
+	}
+	key, err = url.PathUnescape(raw)
+	if err != nil {
+		return "", false, err
+	}
+	if err := model.ValidateKey(key); err != nil {
+		return "", false, err
+	}
+	return key, versions, nil
+}
+
+// secretByKey dispatches GET /secrets/{key} and GET /secrets/{key}/versions.
+func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
+	key, versions, err := secretKey(r)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	if versions {
+		s.secretVersions(w, r, c, key)
+		return
+	}
+	version := 0
+	if q := r.URL.Query().Get("version"); q != "" {
+		if version, err = strconv.Atoi(q); err != nil || version < 1 {
+			httpx.BadRequest(w, secrets.ErrInvalidVersion)
+			return
+		}
+	}
+	v, err := s.secrets.Get(r.Context(), c, key, version)
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusOK, newSecretValueResponse(v))
+	}
+}
+
+func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.Caller, key string) {
+	sec, versions, err := s.secrets.Versions(r.Context(), c, key)
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		return
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	}
+	res := SecretVersionsResponse{Key: sec.Key, CurrentVersion: sec.CurrentVersion, Versions: make([]SecretVersionResponse, 0, len(versions))}
+	for _, v := range versions {
+		res.Versions = append(res.Versions, SecretVersionResponse{Version: v.Version, CreatedBy: v.CreatedBy, CreatedByName: v.CreatedByName, CreatedAt: httpx.NewTime(v.CreatedAt)})
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
+	key, versions, err := secretKey(r)
+	if err != nil {
+		httpx.BadRequest(w, err)
+		return
+	}
+	if versions {
+		httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "versions are read-only")
+		return
+	}
+	var req putSecretRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.BadRequest(w, err)
+		return
+	}
+	if req.Value == nil {
+		httpx.BadRequest(w, errors.New("value is required"))
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	res, err := s.secrets.Put(r.Context(), c, key, *req.Value, req.Comment)
+	switch {
+	case errors.Is(err, secrets.ErrForbidden):
+		httpx.Error(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, model.ErrValueTooLarge), errors.Is(err, model.ErrValueNotUTF8), errors.Is(err, model.ErrKeyInvalid), errors.Is(err, model.ErrKeyTooLong):
+		httpx.BadRequest(w, err)
+	case err != nil:
+		s.internalError(w, r, err)
+	case res.Created:
+		httpx.JSON(w, http.StatusCreated, newSecretResponse(res.Secret))
+	default:
+		httpx.JSON(w, http.StatusOK, newSecretResponse(res.Secret))
+	}
+}
+
+func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
+	key, versions, err := secretKey(r)
+	if err != nil || versions {
+		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	err = s.secrets.Delete(r.Context(), c, key)
+	switch {
+	case errors.Is(err, secrets.ErrForbidden):
+		httpx.Error(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, secrets.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
+	var req ExportRequest
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &req); err != nil {
+			httpx.BadRequest(w, err)
+			return
+		}
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	values, truncated, err := s.secrets.Export(r.Context(), c, req.Prefixes)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	res := ExportResponse{Secrets: make([]SecretValueResponse, 0, len(values)), Limit: store.MaxListRows, Truncated: truncated}
+	for _, v := range values {
+		res.Secrets = append(res.Secrets, newSecretValueResponse(v))
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}

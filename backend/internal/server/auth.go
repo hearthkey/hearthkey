@@ -61,6 +61,18 @@ func (s *Server) requireDatabase(next http.Handler) http.Handler {
 	})
 }
 
+// requireKeyRing is requireDatabase's counterpart for routes that need the
+// data key ring; only a test configuration lacks one.
+func (s *Server) requireKeyRing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.secrets == nil {
+			httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "encryption keys are not available")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func bearerToken(r *http.Request) (string, bool) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
