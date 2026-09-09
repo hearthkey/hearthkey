@@ -20,7 +20,9 @@ type Config struct {
 	Addr string
 	// DatabaseURL is a PostgreSQL connection string.
 	DatabaseURL string
-	// RootKey wraps every other key in the system.
+	// RootKey wraps every other key in the system. It comes from
+	// HEARTHKEY_ROOT_ENCRYPTION_KEY or from the file named by
+	// HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE (Docker and systemd secrets).
 	RootKey *crypto.Key
 	// AutoMigrate applies pending migrations on startup.
 	AutoMigrate bool
@@ -51,16 +53,11 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("%sDATABASE_URL is required", envPrefix))
 	}
 
-	switch raw := getenv("ROOT_ENCRYPTION_KEY", ""); raw {
-	case "":
-		errs = append(errs, fmt.Errorf("%sROOT_ENCRYPTION_KEY is required (generate one with: openssl rand -base64 32)", envPrefix))
-	default:
-		key, err := crypto.ParseKey(raw)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%sROOT_ENCRYPTION_KEY: %w", envPrefix, err))
-		}
-		cfg.RootKey = key
+	key, err := loadRootKey(getenv("ROOT_ENCRYPTION_KEY", ""), getenv("ROOT_ENCRYPTION_KEY_FILE", ""))
+	if err != nil {
+		errs = append(errs, err)
 	}
+	cfg.RootKey = key
 
 	autoMigrate, err := strconv.ParseBool(getenv("AUTO_MIGRATE", "true"))
 	if err != nil {
@@ -93,4 +90,32 @@ func getenv(name, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// loadRootKey resolves the root key from exactly one of the inline value and
+// the file path. Surrounding whitespace in the file, such as a trailing
+// newline, is ignored.
+func loadRootKey(inline, file string) (*crypto.Key, error) {
+	switch {
+	case inline != "" && file != "":
+		return nil, fmt.Errorf("set only one of %sROOT_ENCRYPTION_KEY and %sROOT_ENCRYPTION_KEY_FILE", envPrefix, envPrefix)
+	case inline == "" && file == "":
+		return nil, fmt.Errorf("%sROOT_ENCRYPTION_KEY or %sROOT_ENCRYPTION_KEY_FILE is required (generate a key with: openssl rand -base64 32)", envPrefix, envPrefix)
+	case file != "":
+		raw, err := os.ReadFile(file) //nolint:gosec // the path is operator configuration
+		if err != nil {
+			return nil, fmt.Errorf("%sROOT_ENCRYPTION_KEY_FILE: %w", envPrefix, err)
+		}
+		key, err := crypto.ParseKey(strings.TrimSpace(string(raw)))
+		if err != nil {
+			return nil, fmt.Errorf("%sROOT_ENCRYPTION_KEY_FILE: %w", envPrefix, err)
+		}
+		return key, nil
+	default:
+		key, err := crypto.ParseKey(inline)
+		if err != nil {
+			return nil, fmt.Errorf("%sROOT_ENCRYPTION_KEY: %w", envPrefix, err)
+		}
+		return key, nil
+	}
 }
