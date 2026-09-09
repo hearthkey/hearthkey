@@ -74,27 +74,39 @@ func (k *Key) aead() (cipher.AEAD, error) {
 
 // Seal encrypts plaintext and returns nonce ‖ ciphertext ‖ tag.
 func Seal(key *Key, plaintext []byte) ([]byte, error) {
+	return SealAD(key, plaintext, nil)
+}
+
+// SealAD is Seal with associated data. The data is authenticated but not
+// stored, so the caller must supply the same bytes to OpenAD. Secret values
+// use the secret's key name here so a blob cannot be moved between keys.
+func SealAD(key *Key, plaintext, associatedData []byte) ([]byte, error) {
 	nonce := make([]byte, NonceSize)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return sealWithNonce(key, nonce, plaintext)
+	return sealWithNonce(key, nonce, plaintext, associatedData)
 }
 
 // sealWithNonce exists so tests can produce deterministic output. Never reuse a
 // nonce with the same key outside of tests.
-func sealWithNonce(key *Key, nonce, plaintext []byte) ([]byte, error) {
+func sealWithNonce(key *Key, nonce, plaintext, associatedData []byte) ([]byte, error) {
 	aead, err := key.aead()
 	if err != nil {
 		return nil, err
 	}
 	out := make([]byte, NonceSize, NonceSize+len(plaintext)+TagSize)
 	copy(out, nonce)
-	return aead.Seal(out, nonce, plaintext, nil), nil
+	return aead.Seal(out, nonce, plaintext, associatedData), nil
 }
 
 // Open decrypts a blob produced by Seal.
 func Open(key *Key, blob []byte) ([]byte, error) {
+	return OpenAD(key, blob, nil)
+}
+
+// OpenAD decrypts a blob produced by SealAD with the same associated data.
+func OpenAD(key *Key, blob, associatedData []byte) ([]byte, error) {
 	if len(blob) < NonceSize+TagSize {
 		return nil, ErrInvalidBlob
 	}
@@ -102,7 +114,7 @@ func Open(key *Key, blob []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plaintext, err := aead.Open(nil, blob[:NonceSize], blob[NonceSize:], nil)
+	plaintext, err := aead.Open(nil, blob[:NonceSize], blob[NonceSize:], associatedData)
 	if err != nil {
 		return nil, ErrDecrypt
 	}

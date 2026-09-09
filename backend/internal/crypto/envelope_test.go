@@ -41,7 +41,7 @@ func TestLayoutIsNonceCiphertextTag(t *testing.T) {
 	// Known-answer test: AES-256-GCM with an all-zero key and nonce.
 	var key Key
 	nonce := make([]byte, NonceSize)
-	blob, err := sealWithNonce(&key, nonce, []byte("hearthkey"))
+	blob, err := sealWithNonce(&key, nonce, []byte("hearthkey"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +95,51 @@ func TestParseKey(t *testing.T) {
 	}
 	if _, err := ParseKey("c2hvcnQ="); err == nil || !strings.Contains(err.Error(), "32 bytes") {
 		t.Fatalf("expected length error, got %v", err)
+	}
+}
+
+func TestAssociatedDataRoundTrip(t *testing.T) {
+	key := mustKey(t)
+	blob, err := SealAD(key, []byte("s3cret"), []byte("jellyfin/DB_PASSWORD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := OpenAD(key, blob, []byte("jellyfin/DB_PASSWORD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != "s3cret" {
+		t.Fatalf("got %q", out)
+	}
+	// A blob moved to another key name, or opened without its associated data, must fail.
+	if _, err := OpenAD(key, blob, []byte("homeassistant/TOKEN")); !errors.Is(err, ErrDecrypt) {
+		t.Fatalf("wrong associated data: %v", err)
+	}
+	if _, err := Open(key, blob); !errors.Is(err, ErrDecrypt) {
+		t.Fatalf("missing associated data: %v", err)
+	}
+	// Empty and nil associated data are the same thing.
+	plain, err := SealAD(key, []byte("x"), []byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(key, plain); err != nil {
+		t.Fatalf("empty associated data: %v", err)
+	}
+}
+
+func TestAssociatedDataKnownAnswer(t *testing.T) {
+	// AES-256-GCM, all-zero key and nonce, plaintext "hearthkey", associated data "k".
+	// Computed independently with Python's cryptography:
+	// AESGCM(bytes(32)).encrypt(bytes(12), b"hearthkey", b"k").
+	var key Key
+	nonce := make([]byte, NonceSize)
+	blob, err := sealWithNonce(&key, nonce, []byte("hearthkey"), []byte("k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "000000000000000000000000" + "a6c2214f3908000b7e" + "bda20216d8a43ca71368db877dce17e6"
+	if got := hex.EncodeToString(blob); got != want {
+		t.Fatalf("known answer mismatch\n got %s\nwant %s", got, want)
 	}
 }
