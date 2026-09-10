@@ -28,6 +28,8 @@ pnpm lint && pnpm test
 
 The dev server expects [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) on port 8080; set `HEARTHKEY_BACKEND_URL` to proxy elsewhere. The built `dist/` can be served by the Go server via `HEARTHKEY_STATIC_DIR`.
 
+To make `hk login` and `hk init` open this dev server rather than the backend's placeholder page, set `HEARTHKEY_WEB_URL=http://localhost:5173` in the backend's `.env`. The backend then reports that URL in its status, the CLI builds its browser links from it, and any browser request to a non-API path on the backend redirects here. If Vite picks another port because 5173 is busy, match the setting to the port it prints.
+
 ## Releasing
 
 The UI ships as a tarball that [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) embeds into its binary. Push a tag like `v0.1.0` and the release workflow builds, packages `dist/` as `hearthkey-frontend-0.1.0.tar.gz` (with a `VERSION` file inside), and attaches it to a Gitea release through `scripts/release.sh`, which uses the job token. The backend pins the version it bundles in its `FRONTEND_VERSION` file.
