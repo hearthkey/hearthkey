@@ -1,6 +1,9 @@
-import { Link, Outlet, createRootRouteWithContext } from '@tanstack/react-router'
+import { Link, Outlet, createRootRouteWithContext, useNavigate } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { Devtools } from '@/components/Devtools'
+import { Ember } from '@/components/ui'
+import { logout } from '@/lib/api'
+import { clearSession, useSession, userLabel } from '@/lib/session'
 
 interface RouterContext {
   queryClient: QueryClient
@@ -19,22 +22,39 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 })
 
 function RootLayout() {
+  const session = useSession()
+  const navigate = useNavigate()
+
+  async function signOut() {
+    try {
+      await logout()
+    } catch {
+      // The token may already be gone; forgetting it locally is what matters.
+    }
+    clearSession()
+    void navigate({ to: '/login', search: {} })
+  }
+
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-stone-200 dark:border-stone-800">
         <nav className="mx-auto flex max-w-5xl items-center gap-6 px-6 py-4">
           <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <span className="inline-block size-2.5 rounded-full bg-ember" />
+            <Ember />
             Hearthkey
           </Link>
-          <Link
-            to="/"
-            className="text-sm text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
-            activeProps={{ className: 'text-stone-900 dark:text-stone-100' }}
-            activeOptions={{ exact: true }}
-          >
-            Status
-          </Link>
+          {session ? (
+            <div className="ml-auto flex items-center gap-4 text-sm">
+              <span className="text-stone-500">{userLabel(session.user)}</span>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-md px-2 py-1 text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
+              >
+                Sign out
+              </button>
+            </div>
+          ) : null}
         </nav>
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
