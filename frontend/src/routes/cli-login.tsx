@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { AuthPanel, Button, Ember, Problem } from '@/components/ui'
+import { Button, CopyTextButton, FieldError, Spinner, TextArea } from '@/components/primitive'
+import { AuthPanel, Ember } from '@/components/platform'
 import {
   ApiError,
   approveCliLogin,
@@ -21,10 +22,10 @@ export const Route = createFileRoute('/cli-login')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loaderDeps: ({ search }) => ({ id: search.id }),
   loader: ({ context, deps }) => context.queryClient.ensureQueryData(cliLoginQueryOptions(deps.id)),
-  pendingComponent: () => <p className="text-stone-500">Looking up the request…</p>,
+  pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: ({ error }) => (
     <AuthPanel title="This login request is no longer open">
-      <p className="text-[15px] leading-relaxed text-stone-500">
+      <p className="text-[15px] leading-relaxed text-accent">
         {error instanceof ApiError && error.status === 404
           ? 'It may have expired, or already been decided. Run the login command again in your terminal to get a fresh link.'
           : error instanceof Error
@@ -84,18 +85,29 @@ function CliLoginPage() {
       intro="A command line asked to sign in as you. Approve it only if you just ran the login command yourself."
     >
       <RequestSummary request={request} />
-      <Problem>
+      <FieldError>
         {error instanceof ApiError && error.code === 'already_decided'
           ? 'This request was already decided elsewhere.'
           : error instanceof Error
             ? error.message
             : null}
-      </Problem>
+      </FieldError>
       <div className="mt-6 flex items-center gap-3">
-        <Button onClick={() => approve.mutate()} disabled={busy} autoFocus>
-          {approve.isPending ? 'Approving…' : 'Approve'}
+        <Button
+          variant="primary"
+          onClick={() => approve.mutate()}
+          isPending={approve.isPending}
+          isDisabled={busy}
+          autoFocus
+        >
+          Approve
         </Button>
-        <Button variant="secondary" onClick={() => deny.mutate()} disabled={busy}>
+        <Button
+          variant="outline"
+          onClick={() => deny.mutate()}
+          isPending={deny.isPending}
+          isDisabled={busy}
+        >
           Deny
         </Button>
         <span className="ml-auto">
@@ -111,9 +123,9 @@ function RequestSummary({ request }: { request: CliLogin }) {
   const age = Math.max(0, Math.round((Date.now() - started.getTime()) / 1000))
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
-      <dt className="text-stone-500">Terminal</dt>
+      <dt className="text-accent">Terminal</dt>
       <dd className="font-mono">{request.label || 'unnamed'}</dd>
-      <dt className="text-stone-500">Started</dt>
+      <dt className="text-accent">Started</dt>
       <dd>
         {age < 5
           ? 'just now'
@@ -127,14 +139,6 @@ function RequestSummary({ request }: { request: CliLogin }) {
 
 function Undelivered({ token }: { token: string }) {
   const [shown, setShown] = useState(false)
-  const [copied, setCopied] = useState(false)
-
-  async function copy() {
-    await navigator.clipboard.writeText(token)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
   return (
     <AuthPanel
       title="Approved, but your terminal could not be reached"
@@ -142,19 +146,18 @@ function Undelivered({ token }: { token: string }) {
     >
       {shown ? (
         <div className="space-y-3">
-          <textarea
+          <TextArea
             readOnly
+            isMono
             value={token}
             rows={3}
             onFocus={(e) => e.currentTarget.select()}
-            className="block w-full resize-none rounded-md border border-stone-300 bg-white p-3 font-mono text-sm break-all dark:border-stone-700 dark:bg-stone-900"
+            className="resize-none break-all"
           />
-          <Button variant="secondary" onClick={copy}>
-            {copied ? 'Copied' : 'Copy token'}
-          </Button>
+          <CopyTextButton value={token} label="Copy token" />
         </div>
       ) : (
-        <Button variant="secondary" onClick={() => setShown(true)}>
+        <Button variant="outline" onClick={() => setShown(true)}>
           Show the token
         </Button>
       )}

@@ -18,8 +18,9 @@ src/lib/session.ts        session (token + user) in localStorage, verified once 
 src/lib/guard.ts          requireSession for protected routes
 src/lib/format.ts         relative times, key splitting, pattern parsing
 src/lib/header.ts         what the page puts in the shell's header: its path and its controls
-src/components/Shell.tsx  the application frame: top bar, left navigation, scrolling content column
-src/components/           shared components: ui primitives, Dialog, Panel, Menu, Copy, SecretField, AccountMenu
+src/components/primitive/ the component library: behaviour and styling with no product knowledge (see below)
+src/components/platform/  Hearthkey pieces built from it: Shell, AccountMenu, PageHeader, ConfirmDialog, SecretField, Devtools…
+src/lib/cn.ts             clsx plus tailwind-merge
 src/styles.css            Tailwind import and design tokens (@theme)
 ```
 
@@ -43,6 +44,15 @@ The UI ships as a tarball that [hearthkey/hearthkey-backend](https://src.rnda.de
 ```sh
 pnpm package 0.1.0   # same thing locally, for inspection
 ```
+
+## Component library
+
+`src/components/primitive` and `src/components/platform` share one pattern: one folder per component with a barrel, behaviour from [Radix](https://www.radix-ui.com/primitives) primitives, variants declared with [class-variance-authority](https://cva.style), and classes merged through `cn` (clsx plus tailwind-merge) so a caller's `className` can override a variant. Import from `@/components/primitive` and `@/components/platform`.
+
+- `primitive/` has no product knowledge: Button, IconButton, Badge, Input, TextArea, Label, Field, Dialog, AlertDialog (with optional typed confirmation), Sheet (side panel; `isDismissable={false}` for content that must be acknowledged), DropdownMenu, Tooltip, Table, Breadcrumb, Separator, CopyButton, Avatar, Spinner.
+- `platform/` composes them for Hearthkey: Shell, AccountMenu, StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel, Ember.
+
+Colours are semantic tokens defined in `src/styles.css` (`bg-container`, `text-accent`, `border-border`, `bg-primary`, `text-danger`) that switch with the colour scheme, so components carry no `dark:` variants. Add a component by copying a folder, keeping `data-slot` attributes and the `cn(variants(...), className)` order.
 
 ## Pages
 

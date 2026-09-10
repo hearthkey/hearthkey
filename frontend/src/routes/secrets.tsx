@@ -1,21 +1,31 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { ConfirmDialog } from '@/components/Dialog'
-import { Panel } from '@/components/Panel'
-import { SecretField } from '@/components/SecretField'
-import { CopyButton } from '@/components/Copy'
+import { PlusIcon } from 'lucide-react'
 import {
+  Badge,
   Button,
+  CopyButton,
   Field,
-  KeyName,
-  PageSummary,
-  Problem,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  Spinner,
   Table,
-  Td,
-  Th,
-  inputClass,
-} from '@/components/ui'
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/primitive'
+import { ConfirmDialog, KeyName, PageHeader, SecretField } from '@/components/platform'
 import {
   deleteSecret,
   describeError,
@@ -28,15 +38,15 @@ import {
   type Secret,
   type SecretVersion,
 } from '@/lib/api'
-import { fullTime, splitKey, timeAgo } from '@/lib/format'
+import { fullTime, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
 
 export const Route = createFileRoute('/secrets')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context }) => context.queryClient.ensureQueryData(secretsQueryOptions),
-  pendingComponent: () => <p className="text-stone-500">Loading secrets…</p>,
-  errorComponent: ({ error }) => <Problem>{describeError(error)}</Problem>,
+  pendingComponent: () => <Spinner className="text-accent" />,
+  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: SecretsPage,
 })
 
@@ -72,47 +82,52 @@ function SecretsPage() {
 
   return (
     <section className="space-y-4">
-      <PageSummary title="Secrets">
-        Every key holds one value, a comment and the history of the values before it. Group keys
-        with slashes, as in <code className="font-mono text-[13px]">jellyfin/DB_PASSWORD</code>;
-        identities are given prefixes to read, and the CLI turns a prefix into environment
-        variables.
-      </PageSummary>
+      <PageHeader
+        title="Secrets"
+        description={
+          <>
+            Every key holds one value, a comment and the history of the values before it. Group keys
+            with slashes, as in <code className="font-mono text-[13px]">jellyfin/DB_PASSWORD</code>;
+            identities are given prefixes to read, and the CLI turns a prefix into environment
+            variables.
+          </>
+        }
+      />
       <div className="flex flex-wrap items-center gap-3">
-        <input
+        <Input
           type="search"
+          isMono
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter by prefix, e.g. jellyfin/"
           spellCheck={false}
-          className={`${inputClass} max-w-sm font-mono text-[14px]`}
+          className="max-w-sm"
         />
-        <span className="text-sm text-stone-500">
+        <span className="text-sm text-accent">
           {rows.length === data.secrets.length
             ? `${data.secrets.length} ${data.secrets.length === 1 ? 'key' : 'keys'}`
             : `${rows.length} of ${data.secrets.length} keys`}
         </span>
-        <Button className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
+        <Button variant="primary" className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
+          <PlusIcon />
           New secret
         </Button>
       </div>
 
       <Table>
-        <thead>
-          <tr className="border-b border-stone-200 dark:border-stone-800">
-            <Th>Key</Th>
-            <Th>Comment</Th>
-            <Th className="text-right">Version</Th>
-            <Th>Updated</Th>
-          </tr>
-        </thead>
-        <tbody>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Key</TableHead>
+            <TableHead>Comment</TableHead>
+            <TableHead variant="numeric">Version</TableHead>
+            <TableHead>Updated</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.length === 0 ? (
-            <tr>
-              <Td colSpan={4} className="py-6 text-stone-500">
-                {data.secrets.length === 0 ? 'No secrets yet.' : 'Nothing under that prefix.'}
-              </Td>
-            </tr>
+            <TableEmpty colSpan={4}>
+              {data.secrets.length === 0 ? 'No secrets yet.' : 'Nothing under that prefix.'}
+            </TableEmpty>
           ) : (
             rows.map((s) => (
               <SecretRow
@@ -122,59 +137,58 @@ function SecretsPage() {
               />
             ))
           )}
-        </tbody>
+        </TableBody>
       </Table>
       {data.truncated ? (
-        <p className="text-sm text-stone-500">
+        <p className="text-sm text-accent">
           Showing the first {data.limit} keys. The CLI reaches the rest with a prefix.
         </p>
       ) : null}
 
-      <Panel
-        open={panel !== null}
-        onClose={closePanel}
-        title={panel?.mode === 'edit' ? <KeyName {...keyParts(panel.key)} /> : 'New secret'}
-      >
-        {panel?.mode === 'new' ? (
-          <SecretForm onDone={closePanel} />
-        ) : panel?.mode === 'edit' && editing ? (
-          <SecretForm secret={editing} onDone={closePanel} />
-        ) : null}
-      </Panel>
+      <Sheet open={panel !== null} onOpenChange={(o) => !o && closePanel()}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>
+              {panel?.mode === 'edit' ? <KeyName name={panel.key} /> : 'New secret'}
+            </SheetTitle>
+          </SheetHeader>
+          <SheetBody>
+            {panel?.mode === 'new' ? (
+              <SecretForm onDone={closePanel} />
+            ) : panel?.mode === 'edit' && editing ? (
+              <SecretForm secret={editing} onDone={closePanel} />
+            ) : null}
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
     </section>
   )
 }
 
-function keyParts(key: string) {
-  const [path, name] = splitKey(key)
-  return { path, name }
-}
-
 function SecretRow({ secret, onOpen }: { secret: Secret; onOpen: () => void }) {
   return (
-    <tr
-      onClick={onOpen}
-      className="cursor-pointer border-b border-stone-100 last:border-0 hover:bg-stone-50 dark:border-stone-800/60 dark:hover:bg-stone-900"
-    >
-      <Td>
+    <TableRow onClick={onOpen}>
+      <TableCell>
         <button
           type="button"
           onClick={onOpen}
           className="text-left outline-none focus-visible:underline"
         >
-          <KeyName {...keyParts(secret.key)} />
+          <KeyName name={secret.key} />
         </button>
-      </Td>
-      <Td className="max-w-md truncate text-stone-600 dark:text-stone-400">{secret.comment}</Td>
-      <Td className="text-right tabular-nums text-stone-600 dark:text-stone-400">
+      </TableCell>
+      <TableCell isTruncatable className="text-label">
+        {secret.comment}
+      </TableCell>
+      <TableCell variant="numeric" className="text-label">
         {secret.version}
-      </Td>
-      <Td className="whitespace-nowrap text-stone-600 dark:text-stone-400">
+      </TableCell>
+      <TableCell className="whitespace-nowrap text-label">
         <time dateTime={secret.updatedAt} title={fullTime(secret.updatedAt)}>
           {timeAgo(secret.updatedAt)}
         </time>
-      </Td>
-    </tr>
+      </TableCell>
+    </TableRow>
   )
 }
 
@@ -250,48 +264,59 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      {secret ? null : (
-        <Field
-          label="Key"
-          hint="jellyfin/DB_PASSWORD"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          autoFocus
-          required
-          spellCheck={false}
-          autoComplete="off"
-          className="font-mono text-[14px]"
+    <form onSubmit={submit} className="space-y-6">
+      <FieldGroup>
+        {secret ? null : (
+          <Field>
+            <FieldLabel htmlFor="key" hint="jellyfin/DB_PASSWORD">
+              Key
+            </FieldLabel>
+            <Input
+              id="key"
+              isMono
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              autoFocus
+              required
+              spellCheck={false}
+              autoComplete="off"
+              isError={!!keyProblem}
+            />
+            <FieldError>{keyProblem}</FieldError>
+          </Field>
+        )}
+        <SecretField
+          label="Value"
+          hint={secret ? 'leave blank to keep the current value' : undefined}
+          value={value}
+          onChange={(v) => {
+            setValue(v)
+            if (secret) setLoaded(true)
+          }}
+          onReveal={secret && !loaded ? reveal : undefined}
+          isRevealing={revealing}
+          error={revealError ? describeError(revealError) : null}
+          placeholder={secret ? '••••••••' : undefined}
+          autoFocus={!!secret}
         />
-      )}
-      {keyProblem ? <Problem>{keyProblem}</Problem> : null}
-      <SecretField
-        label="Value"
-        hint={secret ? 'leave blank to keep the current value' : undefined}
-        value={value}
-        onChange={(v) => {
-          setValue(v)
-          if (secret) setLoaded(true)
-        }}
-        onReveal={secret && !loaded ? reveal : undefined}
-        revealing={revealing}
-        placeholder={secret ? '••••••••' : undefined}
-        autoFocus={!!secret}
-      />
-      {revealError ? <Problem>{describeError(revealError)}</Problem> : null}
-      <Field
-        label="Comment"
-        hint="optional"
-        value={comment}
-        onChange={(e) => setComment(e.target.value)}
-        autoComplete="off"
-      />
-      <Problem>{save.isError ? describeError(save.error) : null}</Problem>
+        <Field>
+          <FieldLabel htmlFor="comment" hint="optional">
+            Comment
+          </FieldLabel>
+          <Input
+            id="comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            autoComplete="off"
+          />
+        </Field>
+        <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
+      </FieldGroup>
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={!canSave || save.isPending}>
-          {save.isPending ? 'Saving…' : secret ? 'Save' : 'Create'}
+        <Button type="submit" variant="primary" isDisabled={!canSave} isPending={save.isPending}>
+          {secret ? 'Save' : 'Create'}
         </Button>
-        <Button variant="secondary" onClick={onDone} disabled={save.isPending}>
+        <Button variant="ghost" onClick={onDone} isDisabled={save.isPending}>
           Cancel
         </Button>
         {secret ? (
@@ -302,11 +327,11 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
       </div>
 
       {secret ? (
-        <div className="border-t border-stone-200 pt-5 dark:border-stone-800">
+        <div className="border-t border-border pt-5">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">
               History{' '}
-              <span className="font-normal text-stone-500">
+              <span className="font-normal text-accent">
                 {secret.version} {secret.version === 1 ? 'version' : 'versions'}
               </span>
             </h3>
@@ -320,19 +345,15 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
 
       {secret ? (
         <ConfirmDialog
-          open={confirmDelete}
-          onClose={() => setConfirmDelete(false)}
+          isOpen={confirmDelete}
+          onOpenChange={setConfirmDelete}
           onConfirm={() => remove.mutate()}
           title={`Delete ${secret.key}?`}
+          description="Anything reading it stops getting a value. Its history stays until the key is created again."
           confirmLabel="Delete"
-          pending={remove.isPending}
+          isPending={remove.isPending}
           error={remove.error}
-        >
-          <p>
-            Anything reading it stops getting a value. Its history stays until the key is created
-            again.
-          </p>
-        </ConfirmDialog>
+        />
       ) : null}
     </form>
   )
@@ -340,8 +361,8 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
 
 function History({ secretKey }: { secretKey: string }) {
   const history = useQuery(secretHistoryQueryOptions(secretKey))
-  if (history.isPending) return <p className="mt-3 text-sm text-stone-500">Loading…</p>
-  if (history.isError) return <Problem>{describeError(history.error)}</Problem>
+  if (history.isPending) return <Spinner className="mt-3 text-accent" />
+  if (history.isError) return <FieldError>{describeError(history.error)}</FieldError>
   return (
     <ol className="mt-3 space-y-2">
       {history.data.versions.map((v) => (
@@ -371,43 +392,41 @@ function HistoryEntry({
     onSuccess: (v) => setValue(v.value),
   })
   return (
-    <li className="rounded-md border border-stone-200 px-3 py-2 text-sm dark:border-stone-800">
+    <li className="rounded-md border border-border px-3 py-2 text-sm">
       <div className="flex items-center gap-3">
-        <span className="font-medium tabular-nums">
-          v{entry.version}
-          {current ? <span className="ml-1.5 font-normal text-stone-500">current</span> : null}
-        </span>
-        <span className="text-stone-500">
+        <span className="font-medium tabular-nums">v{entry.version}</span>
+        {current ? <Badge variant="shaded">current</Badge> : null}
+        <span className="text-accent">
           {entry.createdByName || `deleted ${entry.createdBy.type}`}
           {' · '}
           <time dateTime={entry.createdAt} title={fullTime(entry.createdAt)}>
             {timeAgo(entry.createdAt)}
           </time>
         </span>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-1">
           {value === null ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => reveal.mutate()}
-              disabled={reveal.isPending}
+              isPending={reveal.isPending}
             >
-              {reveal.isPending ? 'Loading…' : 'Reveal'}
+              Reveal
             </Button>
           ) : (
-            <span className="flex gap-1">
-              <CopyButton text={value} />
+            <>
+              <CopyButton value={value} />
               <Button variant="ghost" size="sm" onClick={() => setValue(null)}>
                 Hide
               </Button>
-            </span>
+            </>
           )}
         </span>
       </div>
-      {reveal.isError ? <Problem>{describeError(reveal.error)}</Problem> : null}
+      <FieldError>{reveal.isError ? describeError(reveal.error) : null}</FieldError>
       {value !== null ? (
-        <pre className="mt-2 max-h-40 overflow-auto rounded bg-stone-50 p-2 font-mono text-[13px] break-all whitespace-pre-wrap dark:bg-stone-900">
-          {value === '' ? <span className="text-stone-400">(empty)</span> : value}
+        <pre className="mt-2 max-h-40 overflow-auto rounded bg-foreground/5 p-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+          {value === '' ? <span className="text-muted">(empty)</span> : value}
         </pre>
       ) : null}
     </li>

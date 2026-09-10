@@ -1,7 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
-import { AuthPanel, Button, Field, Problem } from '@/components/ui'
+import {
+  Button,
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@/components/primitive'
+import { AuthPanel } from '@/components/platform'
 import { describeError, login, statusQueryOptions } from '@/lib/api'
 import { safeRedirect, verifyStoredSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
@@ -22,7 +31,7 @@ export const Route = createFileRoute('/login')({
       throw redirect({ to: '/setup', search, replace: true })
     }
   },
-  pendingComponent: () => <p className="text-stone-500">Contacting server…</p>,
+  pendingComponent: () => <Spinner className="text-accent" />,
   component: LoginPage,
 })
 
@@ -46,30 +55,46 @@ function LoginPage() {
 
   return (
     <AuthPanel title="Sign in">
-      <form onSubmit={submit} className="space-y-5">
-        <Field
-          label="Email"
-          type="email"
-          name="email"
-          autoComplete="username"
-          autoFocus
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <Field
-          label="Password"
-          type="password"
-          name="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <Problem>{signIn.isError ? describeError(signIn.error) : null}</Problem>
-        <Button type="submit" disabled={signIn.isPending} className="w-full">
-          {signIn.isPending ? 'Signing in…' : 'Sign in'}
-        </Button>
+      <form onSubmit={submit}>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <Input
+              id="email"
+              type="email"
+              name="email"
+              size="lg"
+              autoComplete="username"
+              autoFocus
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password">Password</FieldLabel>
+            <Input
+              id="password"
+              type="password"
+              name="password"
+              size="lg"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <FieldError>{signIn.isError ? describeError(signIn.error) : null}</FieldError>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            isFullWidth
+            isPending={signIn.isPending}
+          >
+            Sign in
+          </Button>
+        </FieldGroup>
       </form>
     </AuthPanel>
   )

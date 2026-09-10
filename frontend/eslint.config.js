@@ -21,8 +21,9 @@ export default defineConfig([
     },
   },
   {
-    // TanStack file routes export the Route object next to its component.
-    files: ['src/routes/**/*.tsx'],
+    // TanStack file routes export the Route object next to its component, and
+    // library components export their CVA variants and small helpers beside them.
+    files: ['src/routes/**/*.tsx', 'src/components/**/*.tsx'],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
 ])

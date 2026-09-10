@@ -7,9 +7,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
-import { DevPanel } from '@/components/Devtools'
-import { Shell } from '@/components/Shell'
-import { Ember } from '@/components/ui'
+import { DevPanel, Ember, Shell } from '@/components/platform'
 import { verifyStoredSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
 
@@ -23,9 +21,9 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: () => verifyStoredSession(),
   component: RootLayout,
   notFoundComponent: () => (
-    <div className="p-8 text-stone-500">
+    <div className="p-8 text-accent">
       Nothing here.{' '}
-      <Link to="/" className="text-ember-600 underline">
+      <Link to="/" className="text-primary underline">
         Go to secrets
       </Link>
     </div>

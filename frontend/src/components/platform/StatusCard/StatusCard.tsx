@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { cn } from '@/lib/cn'
 import type { ServerStatus } from '@/lib/api'
 
 export function StatusCard({ status }: { status: ServerStatus }) {
@@ -27,7 +29,7 @@ export function StatusCard({ status }: { status: ServerStatus }) {
       <Row label="Database">
         <span className="inline-flex items-center gap-2">
           <span
-            className={`inline-block size-2 rounded-full ${dbOk ? 'bg-emerald-500' : 'bg-red-500'}`}
+            className={cn('inline-block size-2 rounded-full', dbOk ? 'bg-success' : 'bg-danger')}
           />
           {status.database}
         </span>
@@ -36,10 +38,10 @@ export function StatusCard({ status }: { status: ServerStatus }) {
   )
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-stone-500">{label}</dt>
+      <dt className="text-accent">{label}</dt>
       <dd>{children}</dd>
     </>
   )

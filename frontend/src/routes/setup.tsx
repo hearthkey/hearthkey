@@ -1,7 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AuthPanel, Button, Field, Problem } from '@/components/ui'
+import {
+  Button,
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@/components/primitive'
+import { AuthPanel } from '@/components/platform'
 import { describeError, setup, statusQueryOptions } from '@/lib/api'
 import { safeRedirect, verifyStoredSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
@@ -22,7 +31,7 @@ export const Route = createFileRoute('/setup')({
       throw redirect({ to: '/login', search, replace: true })
     }
   },
-  pendingComponent: () => <p className="text-stone-500">Contacting server…</p>,
+  pendingComponent: () => <Spinner className="text-accent" />,
   component: SetupPage,
 })
 
@@ -57,56 +66,84 @@ function SetupPage() {
       title="Create the admin account"
       intro="This server has no users yet. The first account is the administrator; there is no second role in this release."
     >
-      <form onSubmit={submit} className="space-y-5">
-        <Field
-          label="Email"
-          type="email"
-          name="email"
-          autoComplete="username"
-          autoFocus
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <Field
-          label="Name"
-          hint="optional"
-          type="text"
-          name="name"
-          autoComplete="name"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-        />
-        <Field
-          label="Password"
-          hint="at least 8 characters"
-          type="password"
-          name="password"
-          autoComplete="new-password"
-          required
-          minLength={8}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <Field
-          label="Confirm password"
-          type="password"
-          name="confirm"
-          autoComplete="new-password"
-          required
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-        />
-        <Problem>
-          {mismatch
-            ? 'The passwords do not match.'
-            : create.isError
-              ? describeError(create.error)
-              : null}
-        </Problem>
-        <Button type="submit" disabled={create.isPending || mismatch} className="w-full">
-          {create.isPending ? 'Creating…' : 'Create account and sign in'}
-        </Button>
+      <form onSubmit={submit}>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <Input
+              id="email"
+              type="email"
+              name="email"
+              size="lg"
+              autoComplete="username"
+              autoFocus
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="name" hint="optional">
+              Name
+            </FieldLabel>
+            <Input
+              id="name"
+              type="text"
+              name="name"
+              size="lg"
+              autoComplete="name"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password" hint="at least 8 characters">
+              Password
+            </FieldLabel>
+            <Input
+              id="password"
+              type="password"
+              name="password"
+              size="lg"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="confirm">Confirm password</FieldLabel>
+            <Input
+              id="confirm"
+              type="password"
+              name="confirm"
+              size="lg"
+              autoComplete="new-password"
+              required
+              isError={mismatch}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </Field>
+          <FieldError>
+            {mismatch
+              ? 'The passwords do not match.'
+              : create.isError
+                ? describeError(create.error)
+                : null}
+          </FieldError>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            isFullWidth
+            isPending={create.isPending}
+            isDisabled={mismatch}
+          >
+            Create account and sign in
+          </Button>
+        </FieldGroup>
       </form>
     </AuthPanel>
   )

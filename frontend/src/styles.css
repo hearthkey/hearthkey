@@ -1,10 +1,81 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
 
-/* Design tokens. Tailwind v4 turns these into utilities: bg-ember, text-ash, etc. */
-@theme {
+/*
+ * Semantic tokens. Components use these names (bg-container, text-muted,
+ * border-border, bg-primary) rather than palette shades, so a component
+ * written once reads correctly in both schemes and the palette can change
+ * in one place. The values are the stone palette with ember as the accent.
+ */
+:root {
+  --page: #f5f5f4;
+  --background: #fafaf9;
+  --foreground: #1c1917;
+  --border: #e7e5e4;
+  --popover: #ffffff;
+  --container: #ffffff;
+  --container-hover: #f5f5f4;
+  --muted: #a8a29e;
+  --accent: #78716c;
+  --label: #57534e;
+  --ring: #d96b2a;
+  --primary: #d96b2a;
+  --primary-hover: #b8461b;
+  --primary-foreground: #ffffff;
+  --danger: #b91c1c;
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #0369a1;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0c0a09;
+    --background: #0c0a09;
+    --foreground: #f5f5f4;
+    --border: #292524;
+    --popover: #1c1917;
+    --container: #1c1917;
+    --container-hover: #292524;
+    --muted: #78716c;
+    --accent: #a8a29e;
+    --label: #d6d3d1;
+    --ring: #f28c4c;
+    --primary: #d96b2a;
+    --primary-hover: #b8461b;
+    --primary-foreground: #ffffff;
+    --danger: #f87171;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --info: #38bdf8;
+  }
+}
+
+@theme inline {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
 
+  --color-page: var(--page);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-popover: var(--popover);
+  --color-container: var(--container);
+  --color-container-hover: var(--container-hover);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-label: var(--label);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
+  /* The ember scale, for the mark and anything that wants the raw accent. */
   --color-ember-50: #fff4ec;
   --color-ember-100: #ffe4d1;
   --color-ember-300: #f9b78a;
@@ -12,8 +83,6 @@
   --color-ember-600: #d96b2a;
   --color-ember-700: #b8461b;
   --color-ember: var(--color-ember-500);
-
-  --color-ash: #9a9a9a;
 
   /* One step past Tailwind's 7xl for the shell's content column. */
   --container-8xl: 90rem;
@@ -31,22 +100,8 @@
   }
 }
 
-@keyframes slide-in {
-  from {
-    transform: translateX(24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
 @layer base {
-  :root {
-    color-scheme: light dark;
-  }
   body {
-    @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100;
+    @apply bg-page text-foreground antialiased;
   }
 }

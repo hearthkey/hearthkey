@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
+import { WrenchIcon } from 'lucide-react'
+import { cn } from '@/lib/cn'
 import { closeDevtoolsPanel, toggleDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools'
 
 // The panels are stripped from production bundles, and nothing in the shell
@@ -31,12 +33,14 @@ export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
   const router = useRouter()
   const queryClient = useQueryClient()
   if (import.meta.env.PROD || !panel) return null
-  const placement = floating ? 'fixed inset-x-0 bottom-0 z-30' : 'shrink-0'
   return (
     <div
-      className={`${placement} h-[45vh] overflow-hidden border-t border-stone-300 dark:border-stone-700`}
+      className={cn(
+        'h-[45vh] overflow-hidden border-t border-border',
+        floating ? 'fixed inset-x-0 bottom-0 z-30' : 'shrink-0',
+      )}
     >
-      <Suspense fallback={<div className="p-3 text-xs text-stone-500">Loading devtools…</div>}>
+      <Suspense fallback={<div className="p-3 text-xs text-accent">Loading devtools…</div>}>
         {panel === 'router' ? (
           <RouterPanel
             router={router}
@@ -59,7 +63,13 @@ export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
 }
 
 /** The two devtools switches, as buttons for the nav or the floating pill. */
-export function DevtoolsButtons({ className = '' }: { className?: string }) {
+export function DevtoolsButtons({
+  className,
+  activeClassName,
+}: {
+  className: string
+  activeClassName: string
+}) {
   const panel = useDevtoolsPanel()
   return (
     <>
@@ -74,9 +84,9 @@ export function DevtoolsButtons({ className = '' }: { className?: string }) {
           type="button"
           onClick={() => toggleDevtoolsPanel(which)}
           aria-pressed={panel === which}
-          className={`${className} ${panel === which ? 'bg-stone-200/70 font-medium text-stone-900 dark:bg-stone-800 dark:text-stone-100' : ''}`}
+          className={panel === which ? activeClassName : className}
         >
-          <ToolIcon />
+          <WrenchIcon />
           {label}
         </button>
       ))}
@@ -90,33 +100,18 @@ export function DevtoolsButtons({ className = '' }: { className?: string }) {
  */
 export function DevPanel() {
   if (import.meta.env.PROD) return null
+  const pill =
+    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-label hover:bg-foreground/5 hover:text-foreground [&>svg]:size-3.5'
   return (
     <>
-      <div className="fixed right-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-stone-300 bg-white p-1 shadow-lg dark:border-stone-700 dark:bg-stone-900">
-        <span className="px-2 text-[11px] font-medium tracking-wide text-stone-500">Dev</span>
-        <DevtoolsButtons className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800" />
+      <div className="fixed right-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg">
+        <span className="px-2 text-[11px] font-medium tracking-wide text-accent">Dev</span>
+        <DevtoolsButtons
+          className={pill}
+          activeClassName={cn(pill, 'bg-foreground/5 font-medium text-foreground')}
+        />
       </div>
       <DevtoolsDrawer floating />
     </>
-  )
-}
-
-export function ToolIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path
-        d="M10.5 2.5a3 3 0 0 0-2.9 3.8L3 10.9V13h2.1l4.6-4.6a3 3 0 0 0 3.8-3.7l-1.8 1.8-1.6-.4-.4-1.6 1.8-1.8Z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
   )
 }
