@@ -1,28 +1,56 @@
 import { lazy, Suspense } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { closeDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools'
 
-// Devtools are stripped from production bundles.
-const RouterDevtools = import.meta.env.PROD
+// The panels are stripped from production bundles, and nothing in the shell
+// offers to open them there.
+const RouterPanel = import.meta.env.PROD
   ? () => null
   : lazy(() =>
       import('@tanstack/react-router-devtools').then((m) => ({
-        default: m.TanStackRouterDevtools,
+        default: m.TanStackRouterDevtoolsPanel,
       })),
     )
 
-const QueryDevtools = import.meta.env.PROD
+const QueryPanel = import.meta.env.PROD
   ? () => null
   : lazy(() =>
       import('@tanstack/react-query-devtools').then((m) => ({
-        default: m.ReactQueryDevtools,
+        default: m.ReactQueryDevtoolsPanel,
       })),
     )
 
-export function Devtools() {
-  if (import.meta.env.PROD) return null
+/**
+ * A drawer along the bottom of the shell holding the TanStack devtools,
+ * opened from the Development group in the left navigation. It takes its own
+ * room rather than floating over the page.
+ */
+export function DevtoolsDrawer() {
+  const panel = useDevtoolsPanel()
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  if (import.meta.env.PROD || !panel) return null
   return (
-    <Suspense>
-      <RouterDevtools position="bottom-right" />
-      <QueryDevtools buttonPosition="bottom-left" />
-    </Suspense>
+    <div className="h-[45vh] shrink-0 overflow-hidden border-t border-stone-300 dark:border-stone-700">
+      <Suspense fallback={<div className="p-3 text-xs text-stone-500">Loading devtools…</div>}>
+        {panel === 'router' ? (
+          <RouterPanel
+            router={router}
+            isOpen
+            setIsOpen={(open) => {
+              if (!open) closeDevtoolsPanel()
+            }}
+            style={{ height: '100%' }}
+          />
+        ) : (
+          <QueryPanel
+            client={queryClient}
+            onClose={closeDevtoolsPanel}
+            style={{ height: '100%' }}
+          />
+        )}
+      </Suspense>
+    </div>
   )
 }
