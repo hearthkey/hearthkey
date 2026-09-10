@@ -68,7 +68,6 @@ ui: ui-clean ## Download the frontend release pinned in FRONTEND_VERSION into in
 ui-local: ui-clean ## Build ../frontend from source and bundle it (side-by-side checkout)
 	cd ../frontend && pnpm install --frozen-lockfile && pnpm build
 	cp -r ../frontend/dist/. $(UI_DIR)/
-	@echo "dev-$$(git -C ../frontend rev-parse --short HEAD 2>/dev/null || echo local)" > $(UI_DIR)/VERSION
 	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
 
 .PHONY: ui-clean
