@@ -111,8 +111,12 @@ function IdentitiesPage() {
         </TableBody>
       </Table>
 
-      <Sheet open={panel !== null} onOpenChange={(o) => !o && closePanel()}>
-        <SheetContent isDismissable={panel?.mode !== 'credentials'}>
+      <Sheet
+        open={panel !== null}
+        onOpenChange={(o) => !o && closePanel()}
+        isDismissable={panel?.mode !== 'credentials'}
+      >
+        <SheetContent>
           <SheetHeader>
             <SheetTitle>
               {panel?.mode === 'credentials'

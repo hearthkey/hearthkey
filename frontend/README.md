@@ -47,9 +47,9 @@ pnpm package 0.1.0   # same thing locally, for inspection
 
 ## Component library
 
-`src/components/primitive` and `src/components/platform` share one pattern: one folder per component with a barrel, behaviour from [Radix](https://www.radix-ui.com/primitives) primitives, variants declared with [class-variance-authority](https://cva.style), and classes merged through `cn` (clsx plus tailwind-merge) so a caller's `className` can override a variant. Import from `@/components/primitive` and `@/components/platform`.
+`src/components/primitive` and `src/components/platform` share one pattern: one folder per component with a barrel, behaviour from [Base UI](https://base-ui.com) primitives (compose with the `render` prop), variants declared with [class-variance-authority](https://cva.style), and classes merged through `cn` (clsx plus tailwind-merge) so a caller's `className` can override a variant. Import from `@/components/primitive` and `@/components/platform`.
 
-- `primitive/` has no product knowledge: Button, IconButton, Badge, Input, TextArea, Label, Field, Dialog, AlertDialog (with optional typed confirmation), Sheet (side panel; `isDismissable={false}` for content that must be acknowledged), DropdownMenu, Tooltip, Table, Breadcrumb, Separator, CopyButton, Avatar, Spinner.
+- `primitive/` has no product knowledge: Button, IconButton, Badge, Input, TextArea, Label, Field, Dialog, AlertDialog (with optional typed confirmation), Sheet (side panel; `<Sheet isDismissable={false}>` for content that must be acknowledged, `<SheetContent initialFocus="panel">` to keep focus off its first field), DropdownMenu, Tooltip, Table, Breadcrumb, Separator, CopyButton, Avatar, Spinner.
 - `platform/` composes them for Hearthkey: Shell, AccountMenu, StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel, Ember.
 
 Colours are semantic tokens defined in `src/styles.css` (`bg-container`, `text-accent`, `border-border`, `bg-primary`, `text-danger`) that switch with the colour scheme, so components carry no `dark:` variants. Add a component by copying a folder, keeping `data-slot` attributes and the `cn(variants(...), className)` order.

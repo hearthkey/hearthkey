@@ -1,8 +1,12 @@
 import * as React from 'react'
-import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog'
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { cn } from '@/lib/cn'
 import { Button } from '../Button'
-import { DIALOG_CONTENT_WIDTH_CLASSNAME } from '../Dialog'
+import {
+  DIALOG_CONTENT_WIDTH_CLASSNAME,
+  DIALOG_OVERLAY_CLASSNAME,
+  DIALOG_POPUP_CLASSNAME,
+} from '../Dialog'
 import { Field, FieldLabel } from '../Field'
 import { Input } from '../Input'
 
@@ -19,14 +23,15 @@ const ConfirmationContext = React.createContext<ConfirmationContextValue>({
   setInputValue: () => undefined,
 })
 
-type AlertDialogProps = React.ComponentProps<typeof AlertDialogPrimitive.Root> & {
+type AlertDialogProps = AlertDialogPrimitive.Root.Props & {
   /** When set, the action stays disabled until this exact text is typed. */
   confirmationValue?: string
 }
 
 /**
- * A question that interrupts: Escape and the backdrop do not dismiss it, the
- * person has to choose. Optionally demands a typed confirmation first.
+ * A question that interrupts: clicking outside does not dismiss it, the person
+ * has to choose (Escape counts as Cancel). Optionally demands a typed
+ * confirmation first.
  */
 function AlertDialog({ confirmationValue, onOpenChange, ...props }: AlertDialogProps) {
   const [inputValue, setInputValue] = React.useState('')
@@ -38,10 +43,9 @@ function AlertDialog({ confirmationValue, onOpenChange, ...props }: AlertDialogP
   return (
     <ConfirmationContext.Provider value={value}>
       <AlertDialogPrimitive.Root
-        data-slot="alert-dialog"
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
           if (!open) setInputValue('')
-          onOpenChange?.(open)
+          onOpenChange?.(open, details)
         }}
         {...props}
       />
@@ -49,38 +53,29 @@ function AlertDialog({ confirmationValue, onOpenChange, ...props }: AlertDialogP
   )
 }
 
-function AlertDialogTrigger(props: React.ComponentProps<typeof AlertDialogPrimitive.Trigger>) {
+function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
   return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
 }
 
-function AlertDialogOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Overlay>) {
+function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {
   return (
-    <AlertDialogPrimitive.Overlay
+    <AlertDialogPrimitive.Backdrop
       data-slot="alert-dialog-overlay"
-      className={cn(
-        'fixed inset-0 z-50 bg-black/40 data-[state=closed]:animate-out data-[state=closed]:duration-100 data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-150 data-[state=open]:fade-in-0',
-        className,
-      )}
+      className={cn(DIALOG_OVERLAY_CLASSNAME, className)}
       {...props}
     />
   )
 }
 
-function AlertDialogContent({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+function AlertDialogContent({ className, ...props }: AlertDialogPrimitive.Popup.Props) {
   return (
     <AlertDialogPrimitive.Portal>
       <AlertDialogOverlay />
-      <AlertDialogPrimitive.Content
+      <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
         className={cn(
           'fixed top-1/2 left-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col gap-5 rounded-xl border border-border bg-popover p-6 text-foreground shadow-xl outline-none',
-          'data-[state=closed]:animate-out data-[state=closed]:duration-100 data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:duration-150 data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          DIALOG_POPUP_CLASSNAME,
           DIALOG_CONTENT_WIDTH_CLASSNAME,
           className,
         )}
@@ -110,10 +105,7 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>)
   )
 }
 
-function AlertDialogTitle({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Title>) {
+function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props) {
   return (
     <AlertDialogPrimitive.Title
       data-slot="alert-dialog-title"
@@ -123,10 +115,7 @@ function AlertDialogTitle({
   )
 }
 
-function AlertDialogDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.Description.Props) {
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
@@ -164,27 +153,34 @@ function AlertDialogConfirmationField({ className, ...props }: React.ComponentPr
   )
 }
 
-/** The committing button; closes the dialog on click unless the click is prevented. */
+type AlertDialogButtonProps = Omit<AlertDialogPrimitive.Close.Props, 'render' | 'disabled'> &
+  Pick<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'isDisabled' | 'isPending'>
+
+/**
+ * The committing button. Closes the dialog on click unless the handler calls
+ * `preventDefault()`, for callers that close it themselves once work is done.
+ */
 function AlertDialogAction({
   variant = 'danger',
   size = 'md',
   isDisabled = false,
   isPending = false,
+  onClick,
   ...props
-}: Omit<React.ComponentProps<typeof AlertDialogPrimitive.Action>, 'asChild'> &
-  Pick<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'isDisabled' | 'isPending'>) {
+}: AlertDialogButtonProps) {
   const { isConfirmed } = React.useContext(ConfirmationContext)
+  const disabled = isDisabled || isPending || !isConfirmed
   return (
-    <AlertDialogPrimitive.Action asChild>
-      <Button
-        data-slot="alert-dialog-action"
-        variant={variant}
-        size={size}
-        isPending={isPending}
-        isDisabled={isDisabled || !isConfirmed}
-        {...props}
-      />
-    </AlertDialogPrimitive.Action>
+    <AlertDialogPrimitive.Close
+      data-slot="alert-dialog-action"
+      disabled={disabled}
+      onClick={(e) => {
+        onClick?.(e)
+        if (e.defaultPrevented) e.preventBaseUIHandler()
+      }}
+      render={<Button variant={variant} size={size} isPending={isPending} isDisabled={disabled} />}
+      {...props}
+    />
   )
 }
 
@@ -193,12 +189,14 @@ function AlertDialogCancel({
   size = 'md',
   isDisabled = false,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Cancel> &
-  Pick<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'isDisabled'>) {
+}: Omit<AlertDialogButtonProps, 'isPending'>) {
   return (
-    <Button variant={variant} size={size} isDisabled={isDisabled} asChild>
-      <AlertDialogPrimitive.Cancel data-slot="alert-dialog-cancel" {...props} />
-    </Button>
+    <AlertDialogPrimitive.Close
+      data-slot="alert-dialog-cancel"
+      disabled={isDisabled}
+      render={<Button variant={variant} size={size} isDisabled={isDisabled} />}
+      {...props}
+    />
   )
 }
 

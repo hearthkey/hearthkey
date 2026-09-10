@@ -66,20 +66,20 @@ export function AccountMenu({ session }: { session: Session }) {
             <div className="truncate">{session.user.email}</div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setOpen('password')}>
+          <DropdownMenuItem onClick={() => setOpen('password')}>
             <KeyRoundIcon />
             Change password…
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setOpen('status')}>
+          <DropdownMenuItem onClick={() => setOpen('status')}>
             <ServerIcon />
             Server status…
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setOpen('everywhere')}>
+          <DropdownMenuItem onClick={() => setOpen('everywhere')}>
             <ShieldOffIcon />
             Sign out everywhere…
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void signOut(false)}>
+          <DropdownMenuItem onClick={() => void signOut(false)}>
             <LogOutIcon />
             Sign out
           </DropdownMenuItem>

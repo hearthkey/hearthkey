@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/cn'
 import { Spinner } from '../Spinner'
@@ -14,15 +14,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          'border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover data-[state=open]:bg-primary-hover',
+          'border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover data-popup-open:bg-primary-hover',
         outline:
-          'border-border bg-container text-foreground hover:border-foreground/20 hover:bg-foreground/5 data-[state=open]:bg-foreground/5',
+          'border-border bg-container text-foreground hover:border-foreground/20 hover:bg-foreground/5 data-popup-open:bg-foreground/5',
         ghost:
-          'border-transparent text-foreground hover:bg-foreground/5 data-[state=open]:bg-foreground/5',
+          'border-transparent text-foreground hover:bg-foreground/5 data-popup-open:bg-foreground/5',
         'ghost-muted':
-          'border-transparent text-accent hover:bg-foreground/5 hover:text-foreground data-[state=open]:text-foreground',
+          'border-transparent text-accent hover:bg-foreground/5 hover:text-foreground data-popup-open:text-foreground',
         danger:
-          'border-danger/30 bg-danger/5 text-danger hover:border-danger/50 hover:bg-danger/10 data-[state=open]:bg-danger/10',
+          'border-danger/30 bg-danger/5 text-danger hover:border-danger/50 hover:bg-danger/10 data-popup-open:bg-danger/10',
       },
       size: {
         xs: 'h-7 gap-1.5 rounded-sm px-2 text-xs [&>svg]:size-3',
@@ -37,15 +37,17 @@ const buttonVariants = cva(
   },
 )
 
-type ButtonProps = React.ComponentProps<'button'> &
+type ButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     isPending?: boolean
     isFullWidth?: boolean
     isDisabled?: boolean
-    /** Render the child element with the button's styling and behaviour instead of a button. */
-    asChild?: boolean
   }
 
+/**
+ * The one button. `render={<a />}` (or a router Link) keeps the styling and
+ * behaviour on another element; the props are merged onto it.
+ */
 function Button({
   className,
   variant,
@@ -53,41 +55,42 @@ function Button({
   isPending = false,
   isFullWidth = false,
   isDisabled = false,
-  asChild = false,
+  render,
+  ref,
   type = 'button',
   children,
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot : 'button'
-  return (
-    <Comp
-      data-slot="button"
-      data-variant={variant ?? 'outline'}
-      type={asChild ? undefined : type}
-      aria-busy={isPending || undefined}
-      disabled={isDisabled || isPending}
-      className={cn(buttonVariants({ variant, size, isPending, isFullWidth }), className)}
-      {...props}
-    >
-      {asChild ? (
-        children
-      ) : (
-        <>
-          {children}
-          {isPending ? (
-            <Spinner
-              aria-hidden
-              size="xs"
-              className={cn(
-                'absolute',
-                variant === 'primary' ? 'text-primary-foreground' : 'text-foreground',
-              )}
-            />
-          ) : null}
-        </>
-      )}
-    </Comp>
-  )
+  return useRender({
+    defaultTagName: 'button',
+    render,
+    ref,
+    props: {
+      'data-slot': 'button',
+      'data-variant': variant ?? 'outline',
+      ...mergeProps<'button'>(props, {
+        type: render ? undefined : type,
+        'aria-busy': isPending || undefined,
+        disabled: isDisabled || isPending || props.disabled,
+        className: cn(buttonVariants({ variant, size, isPending, isFullWidth }), className),
+        children: (
+          <>
+            {children}
+            {isPending ? (
+              <Spinner
+                aria-hidden
+                size="xs"
+                className={cn(
+                  'absolute',
+                  variant === 'primary' ? 'text-primary-foreground' : 'text-foreground',
+                )}
+              />
+            ) : null}
+          </>
+        ),
+      }),
+    },
+  })
 }
 
 export { Button, type ButtonProps, buttonVariants }

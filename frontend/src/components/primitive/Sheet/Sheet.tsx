@@ -1,30 +1,52 @@
 import * as React from 'react'
-import * as SheetPrimitive from '@radix-ui/react-dialog'
+import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { IconButton } from '../IconButton'
 
-function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+const DismissableContext = React.createContext(true)
+
+type SheetProps = SheetPrimitive.Root.Props & {
+  /**
+   * `false` removes the close button and ignores Escape and outside clicks,
+   * for content that must be acknowledged with its own button (a secret shown once).
+   */
+  isDismissable?: boolean
 }
 
-function SheetTrigger(props: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
+/** A panel from an edge, for editing beside the page. */
+function Sheet({ isDismissable = true, onOpenChange, ...props }: SheetProps) {
+  return (
+    <DismissableContext.Provider value={isDismissable}>
+      <SheetPrimitive.Root
+        disablePointerDismissal={!isDismissable}
+        onOpenChange={(open, details) => {
+          if (!open && !isDismissable && details.reason === 'escape-key') {
+            details.cancel()
+            return
+          }
+          onOpenChange?.(open, details)
+        }}
+        {...props}
+      />
+    </DismissableContext.Provider>
+  )
+}
+
+function SheetTrigger(props: SheetPrimitive.Trigger.Props) {
   return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
 }
 
-function SheetClose(props: React.ComponentProps<typeof SheetPrimitive.Close>) {
+function SheetClose(props: SheetPrimitive.Close.Props) {
   return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
 }
 
-function SheetOverlay({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
+function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   return (
-    <SheetPrimitive.Overlay
+    <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-black/30 data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:duration-200 data-[state=open]:fade-in-0',
+        'fixed inset-0 z-50 min-h-dvh bg-black/30 transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute',
         className,
       )}
       {...props}
@@ -32,64 +54,58 @@ function SheetOverlay({
   )
 }
 
-/**
- * A panel from an edge, for editing beside the page. `isDismissable={false}`
- * removes the close button and ignores Escape and outside clicks, for content
- * that must be acknowledged with its own button (a secret shown once).
- */
+type SheetContentProps = Omit<SheetPrimitive.Popup.Props, 'initialFocus'> & {
+  side?: 'top' | 'right' | 'bottom' | 'left'
+  /** Where focus lands on open; `'panel'` keeps it on the panel itself rather than its first field. */
+  initialFocus?: SheetPrimitive.Popup.Props['initialFocus'] | 'panel'
+}
+
 function SheetContent({
   className,
   children,
   side = 'right',
-  isDismissable = true,
-  onEscapeKeyDown,
-  onInteractOutside,
+  initialFocus,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: 'top' | 'right' | 'bottom' | 'left'
-  isDismissable?: boolean
-}) {
+}: SheetContentProps) {
+  const isDismissable = React.useContext(DismissableContext)
+  const panelRef = React.useRef<HTMLDivElement>(null)
   return (
     <SheetPrimitive.Portal>
       <SheetOverlay />
-      <SheetPrimitive.Content
+      <SheetPrimitive.Popup
+        ref={panelRef}
         data-slot="sheet-content"
-        onEscapeKeyDown={(e) => {
-          if (!isDismissable) e.preventDefault()
-          onEscapeKeyDown?.(e)
-        }}
-        onInteractOutside={(e) => {
-          if (!isDismissable) e.preventDefault()
-          onInteractOutside?.(e)
-        }}
+        initialFocus={initialFocus === 'panel' ? panelRef : initialFocus}
         className={cn(
-          'fixed z-50 flex flex-col bg-popover text-foreground shadow-2xl outline-none data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=open]:duration-200',
+          'fixed z-50 flex flex-col bg-popover text-foreground shadow-2xl outline-none transition-[translate,opacity] duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0',
           side === 'right' &&
-            'inset-y-0 right-0 h-full w-full border-l border-border data-[state=closed]:slide-out-to-right-8 data-[state=open]:slide-in-from-right-8 sm:max-w-lg',
+            'inset-y-0 right-0 h-full w-full border-l border-border data-starting-style:translate-x-8 data-ending-style:translate-x-8 sm:max-w-lg',
           side === 'left' &&
-            'inset-y-0 left-0 h-full w-full border-r border-border data-[state=closed]:slide-out-to-left-8 data-[state=open]:slide-in-from-left-8 sm:max-w-lg',
+            'inset-y-0 left-0 h-full w-full border-r border-border data-starting-style:-translate-x-8 data-ending-style:-translate-x-8 sm:max-w-lg',
           side === 'top' &&
-            'inset-x-0 top-0 h-auto border-b border-border data-[state=closed]:slide-out-to-top-8 data-[state=open]:slide-in-from-top-8',
+            'inset-x-0 top-0 h-auto border-b border-border data-starting-style:-translate-y-8 data-ending-style:-translate-y-8',
           side === 'bottom' &&
-            'inset-x-0 bottom-0 h-auto border-t border-border data-[state=closed]:slide-out-to-bottom-8 data-[state=open]:slide-in-from-bottom-8',
+            'inset-x-0 bottom-0 h-auto border-t border-border data-starting-style:translate-y-8 data-ending-style:translate-y-8',
           className,
         )}
         {...props}
       >
         {children}
         {isDismissable ? (
-          <SheetPrimitive.Close asChild>
-            <IconButton
-              variant="ghost-muted"
-              size="xs"
-              aria-label="Close"
-              className="absolute top-4 right-4"
-            >
-              <XIcon />
-            </IconButton>
+          <SheetPrimitive.Close
+            render={
+              <IconButton
+                variant="ghost-muted"
+                size="xs"
+                aria-label="Close"
+                className="absolute top-4 right-4"
+              />
+            }
+          >
+            <XIcon />
           </SheetPrimitive.Close>
         ) : null}
-      </SheetPrimitive.Content>
+      </SheetPrimitive.Popup>
     </SheetPrimitive.Portal>
   )
 }
@@ -124,7 +140,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Title>) {
+function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
@@ -134,10 +150,7 @@ function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPr
   )
 }
 
-function SheetDescription({
-  className,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Description>) {
+function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props) {
   return (
     <SheetPrimitive.Description
       data-slot="sheet-description"
@@ -152,9 +165,11 @@ export {
   SheetBody,
   SheetClose,
   SheetContent,
+  type SheetContentProps,
   SheetDescription,
   SheetFooter,
   SheetHeader,
+  type SheetProps,
   SheetTitle,
   SheetTrigger,
 }

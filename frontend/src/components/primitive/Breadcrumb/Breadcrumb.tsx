@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cn } from '@/lib/cn'
 
 function Breadcrumb(props: React.ComponentProps<'nav'>) {
@@ -26,24 +27,23 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<'li'>) {
   )
 }
 
-/** A step that can be gone back to. Renders a button by default; `asChild` for a router Link. */
-function BreadcrumbLink({
-  asChild,
-  className,
-  ...props
-}: React.ComponentProps<'button'> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : 'button'
-  return (
-    <Comp
-      data-slot="breadcrumb-link"
-      type={asChild ? undefined : 'button'}
-      className={cn(
-        'cursor-pointer truncate rounded px-1 py-0.5 outline-0 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
-        className,
-      )}
-      {...props}
-    />
-  )
+/** A step that can be gone back to. Renders a button by default; `render` a router Link instead. */
+function BreadcrumbLink({ className, render, ref, ...props }: useRender.ComponentProps<'button'>) {
+  return useRender({
+    defaultTagName: 'button',
+    render,
+    ref,
+    props: {
+      'data-slot': 'breadcrumb-link',
+      ...mergeProps<'button'>(props, {
+        type: render ? undefined : 'button',
+        className: cn(
+          'cursor-pointer truncate rounded px-1 py-0.5 outline-0 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
+          className,
+        ),
+      }),
+    },
+  })
 }
 
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {

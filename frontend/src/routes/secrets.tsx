@@ -146,7 +146,7 @@ function SecretsPage() {
       ) : null}
 
       <Sheet open={panel !== null} onOpenChange={(o) => !o && closePanel()}>
-        <SheetContent>
+        <SheetContent initialFocus="panel">
           <SheetHeader>
             <SheetTitle>
               {panel?.mode === 'edit' ? <KeyName name={panel.key} /> : 'New secret'}

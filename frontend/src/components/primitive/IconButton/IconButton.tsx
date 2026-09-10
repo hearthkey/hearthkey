@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/cn'
 import { Spinner } from '../Spinner'
@@ -14,13 +14,13 @@ const iconButtonVariants = cva(
     variants: {
       variant: {
         primary:
-          'border-primary bg-primary text-primary-foreground hover:bg-primary-hover data-[state=open]:bg-primary-hover',
+          'border-primary bg-primary text-primary-foreground hover:bg-primary-hover data-popup-open:bg-primary-hover',
         outline:
-          'border-border bg-container text-foreground hover:border-foreground/20 hover:bg-foreground/5 data-[state=open]:bg-foreground/5',
+          'border-border bg-container text-foreground hover:border-foreground/20 hover:bg-foreground/5 data-popup-open:bg-foreground/5',
         ghost:
-          'border-transparent text-foreground hover:bg-foreground/5 data-[state=open]:bg-foreground/5',
+          'border-transparent text-foreground hover:bg-foreground/5 data-popup-open:bg-foreground/5',
         'ghost-muted':
-          'border-transparent text-accent hover:bg-foreground/5 hover:text-foreground data-[state=open]:bg-foreground/5 data-[state=open]:text-foreground',
+          'border-transparent text-accent hover:bg-foreground/5 hover:text-foreground data-popup-open:bg-foreground/5 data-popup-open:text-foreground',
         danger: 'border-danger/30 bg-danger/5 text-danger hover:bg-danger/10',
       },
       size: {
@@ -35,13 +35,12 @@ const iconButtonVariants = cva(
   },
 )
 
-type IconButtonProps = React.ComponentProps<'button'> &
+type IconButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof iconButtonVariants> & {
     /** Icon-only controls need a name; it becomes the accessible label. */
     'aria-label': string
     isPending?: boolean
     isDisabled?: boolean
-    asChild?: boolean
   }
 
 function IconButton({
@@ -50,33 +49,34 @@ function IconButton({
   size,
   isPending = false,
   isDisabled = false,
-  asChild = false,
+  render,
+  ref,
   type = 'button',
   children,
   ...props
 }: IconButtonProps) {
-  const Comp = asChild ? Slot : 'button'
-  return (
-    <Comp
-      data-slot="icon-button"
-      type={asChild ? undefined : type}
-      aria-busy={isPending || undefined}
-      disabled={isDisabled || isPending}
-      className={cn(iconButtonVariants({ variant, size, isPending }), className)}
-      {...props}
-    >
-      {asChild ? (
-        children
-      ) : (
-        <>
-          {children}
-          {isPending ? (
-            <Spinner aria-hidden size="xs" className="absolute text-foreground" />
-          ) : null}
-        </>
-      )}
-    </Comp>
-  )
+  return useRender({
+    defaultTagName: 'button',
+    render,
+    ref,
+    props: {
+      'data-slot': 'icon-button',
+      ...mergeProps<'button'>(props, {
+        type: render ? undefined : type,
+        'aria-busy': isPending || undefined,
+        disabled: isDisabled || isPending || props.disabled,
+        className: cn(iconButtonVariants({ variant, size, isPending }), className),
+        children: (
+          <>
+            {children}
+            {isPending ? (
+              <Spinner aria-hidden size="xs" className="absolute text-foreground" />
+            ) : null}
+          </>
+        ),
+      }),
+    },
+  })
 }
 
 export { IconButton, type IconButtonProps, iconButtonVariants }

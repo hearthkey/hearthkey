@@ -1,5 +1,4 @@
 @import 'tailwindcss';
-@import 'tw-animate-css';
 
 /*
  * Semantic tokens. Components use these names (bg-container, text-muted,
@@ -102,6 +101,12 @@
 
 @layer base {
   body {
-    @apply bg-page text-foreground antialiased;
+    /* Relative so absolutely positioned popup backdrops cover the whole viewport on iOS Safari. */
+    @apply relative bg-page text-foreground antialiased;
+  }
+
+  /* Popups portal to <body>; isolating the app keeps its z-indexes from competing with them. */
+  #root {
+    isolation: isolate;
   }
 }

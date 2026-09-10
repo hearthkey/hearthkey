@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/cn'
 
@@ -26,18 +26,20 @@ const badgeVariants = cva(
   },
 )
 
-type BadgeProps = React.ComponentProps<'span'> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }
+type BadgeProps = useRender.ComponentProps<'span'> & VariantProps<typeof badgeVariants>
 
-function Badge({ className, variant, isTruncatable, asChild = false, ...props }: BadgeProps) {
-  const Comp = asChild ? Slot : 'span'
-  return (
-    <Comp
-      data-slot="badge"
-      className={cn(badgeVariants({ variant, isTruncatable }), className)}
-      {...props}
-    />
-  )
+function Badge({ className, variant, isTruncatable, render, ref, ...props }: BadgeProps) {
+  return useRender({
+    defaultTagName: 'span',
+    render,
+    ref,
+    props: {
+      'data-slot': 'badge',
+      ...mergeProps<'span'>(props, {
+        className: cn(badgeVariants({ variant, isTruncatable }), className),
+      }),
+    },
+  })
 }
 
 export { Badge, type BadgeProps, badgeVariants }
