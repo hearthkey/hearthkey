@@ -50,6 +50,11 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/logout` | any token | Revoke the calling token |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
+| `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `expiresAt`, `pollInterval`. At most 100 pending at once |
+| `GET /auth/cli/{id}` | user | Describe a pending login for the approval page |
+| `POST /auth/cli/{id}/approve` | user | Issue a fresh session for the CLI; returns it to the browser and stores it sealed for polling |
+| `POST /auth/cli/{id}/deny` | user | Refuse the request |
+| `POST /auth/cli/{id}/poll` | anyone | `{secret}` → `status` (pending, approved, denied, expired); an approved login hands over its token once and is deleted |
 | `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
 | `GET /secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
 | `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
@@ -58,6 +63,8 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable) → current values in one round trip |
 
 Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
+The CLI logs in through the browser: it starts a login, opens `/cli-login?id=…&port=…` in the web UI, and the page hands the approved session to the CLI on its local port, or the CLI polls for it, or the user pastes it. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
+
 Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI

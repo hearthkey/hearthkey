@@ -117,3 +117,34 @@ type SecretVersion struct {
 	CreatedBy     Principal `json:"createdBy"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
+
+// CLILoginStatus is the state of a browser login started by the CLI.
+type CLILoginStatus string
+
+const (
+	// CLILoginPending awaits a decision in the web UI.
+	CLILoginPending CLILoginStatus = "pending"
+	// CLILoginApproved has a session waiting for the CLI to claim.
+	CLILoginApproved CLILoginStatus = "approved"
+	// CLILoginDenied was refused in the web UI.
+	CLILoginDenied CLILoginStatus = "denied"
+)
+
+// CLILogin is a pending browser login started by the CLI. The CLI holds the
+// secret; only its SHA-256 is stored. Once approved, SealedToken holds the
+// CLI's session token under the data key until the CLI claims it.
+type CLILogin struct {
+	ID            uuid.UUID      `json:"id"`
+	SecretHash    []byte         `json:"-"`
+	Label         string         `json:"label"`
+	Status        CLILoginStatus `json:"status"`
+	SealedToken   []byte         `json:"-"`
+	KMSKeyVersion *int           `json:"-"`
+	AccessTokenID *uuid.UUID     `json:"-"`
+	ApprovedBy    *uuid.UUID     `json:"-"`
+	CreatedAt     time.Time      `json:"createdAt"`
+	ExpiresAt     time.Time      `json:"expiresAt"`
+}
+
+// Expired reports whether the login can no longer be acted on at now.
+func (l CLILogin) Expired(now time.Time) bool { return !now.Before(l.ExpiresAt) }

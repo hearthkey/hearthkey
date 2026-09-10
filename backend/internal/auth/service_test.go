@@ -19,7 +19,7 @@ import (
 func newTestService(t *testing.T) (*Service, *store.Store) {
 	t.Helper()
 	st := store.New(testdb.Open(t))
-	return newService(st, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params), st
+	return newService(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params), st
 }
 
 func TestSetupOnce(t *testing.T) {

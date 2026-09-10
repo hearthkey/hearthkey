@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -62,8 +63,10 @@ type Session struct {
 
 // Service implements setup, login, logout and password change over the store.
 type Service struct {
-	st      *store.Store
-	log     *slog.Logger
+	st  *store.Store
+	log *slog.Logger
+	// ring seals CLI login sessions; nil disables browser logins.
+	ring    *kms.Ring
 	params  Argon2Params
 	limiter *failureLimiter
 	// dummyHash is verified against when the email is unknown so that a
@@ -72,12 +75,13 @@ type Service struct {
 	now       func() time.Time
 }
 
-// NewService builds a service with the production hash parameters.
-func NewService(st *store.Store, log *slog.Logger) *Service {
-	return newService(st, log, DefaultArgon2Params)
+// NewService builds a service with the production hash parameters. ring may
+// be nil, which disables browser logins from the CLI.
+func NewService(st *store.Store, ring *kms.Ring, log *slog.Logger) *Service {
+	return newService(st, ring, log, DefaultArgon2Params)
 }
 
-func newService(st *store.Store, log *slog.Logger, params Argon2Params) *Service {
+func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2Params) *Service {
 	dummy, err := HashPassword(uuid.NewString(), params)
 	if err != nil {
 		panic(err) // crypto/rand failing at start-up is not recoverable
@@ -85,6 +89,7 @@ func newService(st *store.Store, log *slog.Logger, params Argon2Params) *Service
 	return &Service{
 		st:        st,
 		log:       log,
+		ring:      ring,
 		params:    params,
 		limiter:   newFailureLimiter(loginFailureLimit, loginFailureWindow),
 		dummyHash: dummy,

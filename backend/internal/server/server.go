@@ -41,7 +41,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
 	if pool != nil {
 		st := store.New(pool)
-		s.auth = auth.NewService(st, log)
+		s.auth = auth.NewService(st, ring, log)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, log)
 		}
@@ -83,12 +83,17 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Use(s.requireDatabase)
 				db.Post("/setup", s.setup)
 				db.Post("/auth/login", s.login)
+				db.Post("/auth/cli", s.startCLILogin)
+				db.Post("/auth/cli/{id}/poll", s.pollCLILogin)
 
 				db.Group(func(authed chi.Router) {
 					authed.Use(s.requireAuth)
 					authed.Post("/auth/logout", s.logout)
 					authed.Get("/auth/me", s.me)
 					authed.With(requireUser).Put("/auth/password", s.changePassword)
+					authed.With(requireUser).Get("/auth/cli/{id}", s.getCLILogin)
+					authed.With(requireUser).Post("/auth/cli/{id}/approve", s.approveCLILogin)
+					authed.With(requireUser).Post("/auth/cli/{id}/deny", s.denyCLILogin)
 
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
