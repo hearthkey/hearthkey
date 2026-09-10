@@ -22,7 +22,7 @@ src/styles.css            Tailwind import and design tokens (@theme)
 ```sh
 pnpm install
 pnpm dev          # http://localhost:5173, proxies /api to http://localhost:8080
-pnpm build        # typecheck + production bundle in dist/
+pnpm build        # typecheck + production bundle in dist/, with a VERSION file the server reports
 pnpm lint && pnpm test
 ```
 

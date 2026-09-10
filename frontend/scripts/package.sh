@@ -6,8 +6,7 @@ version="${1:?usage: scripts/package.sh <version>}"
 version="${version#v}"
 cd "$(dirname "$0")/.."
 
-pnpm build
-printf '%s\n' "$version" > dist/VERSION
+HEARTHKEY_UI_VERSION="$version" pnpm build
 out="hearthkey-frontend-${version}.tar.gz"
 tar -czf "$out" -C dist .
 echo "$out"

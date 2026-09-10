@@ -1,10 +1,48 @@
+import { execSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 
 const BACKEND = process.env.HEARTHKEY_BACKEND_URL ?? 'http://localhost:8080'
+
+/**
+ * The version the server reports for this UI. Releases set HEARTHKEY_UI_VERSION;
+ * local builds describe the git checkout so "unknown" never shows up.
+ */
+function uiVersion(): string {
+  const fromEnv = process.env.HEARTHKEY_UI_VERSION?.trim()
+  if (fromEnv) return fromEnv.replace(/^v/, '')
+  try {
+    const described = execSync('git describe --tags --always --dirty', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim()
+    return described ? `dev-${described.replace(/^v/, '')}` : 'dev'
+  } catch {
+    return 'dev'
+  }
+}
+
+/** Writes dist/VERSION at the end of every build; the server reads it for its status. */
+function versionFile(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'hearthkey-version-file',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir
+    },
+    closeBundle() {
+      mkdirSync(outDir, { recursive: true })
+      writeFileSync(join(outDir, 'VERSION'), uiVersion() + '\n')
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
@@ -12,6 +50,7 @@ export default defineConfig({
     tanstackRouter({ target: 'react', autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    versionFile(),
   ],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
