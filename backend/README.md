@@ -48,7 +48,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user` |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
-| `POST /auth/logout` | any token | Revoke the calling token |
+| `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}` |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
 | `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `expiresAt`, `pollInterval`. At most 100 pending at once |

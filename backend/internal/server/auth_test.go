@@ -212,6 +212,21 @@ func TestLoginLogoutMe(t *testing.T) {
 	errorCode(t, res, &unauth, http.StatusUnauthorized, "unauthorized")
 }
 
+func TestLogoutEverywhere(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+	first, _ := s.login("password1")
+	second, _ := s.login("password1")
+	if res := s.call(http.MethodPost, "/api/v1/auth/logout", first.Token, logoutRequest{Everywhere: true}, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("logout everywhere: %d", res.StatusCode)
+	}
+	var body httpx.ErrorResponse
+	for _, tok := range []string{first.Token, second.Token} {
+		res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &body)
+		errorCode(t, res, &body, http.StatusUnauthorized, "unauthorized")
+	}
+}
+
 func TestExpiredTokenIsRejected(t *testing.T) {
 	s := newDBServer(t)
 	sess := s.setup()

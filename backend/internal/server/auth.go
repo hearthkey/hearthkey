@@ -184,10 +184,29 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// logout revokes the calling token.
+type logoutRequest struct {
+	// Everywhere revokes every session of the caller, not only this one.
+	Everywhere bool `json:"everywhere"`
+}
+
+// logout revokes the calling token, or with {"everywhere": true} every
+// token of the caller's principal.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	var req logoutRequest
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &req); err != nil {
+			httpx.BadRequest(w, err)
+			return
+		}
+	}
 	c, _ := auth.CallerFrom(r.Context())
-	if err := s.auth.Logout(r.Context(), c); err != nil {
+	var err error
+	if req.Everywhere {
+		_, err = s.auth.LogoutEverywhere(r.Context(), c)
+	} else {
+		err = s.auth.Logout(r.Context(), c)
+	}
+	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}

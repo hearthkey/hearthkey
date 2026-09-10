@@ -258,6 +258,17 @@ func (s *Service) Logout(ctx context.Context, c Caller) error {
 	return nil
 }
 
+// LogoutEverywhere revokes every live token of the caller's principal,
+// including the calling one. It returns how many were revoked.
+func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error) {
+	revoked, err := s.st.RevokePrincipalTokens(ctx, c.Principal, uuid.Nil, s.now())
+	if err != nil {
+		return 0, fmt.Errorf("revoke tokens: %w", err)
+	}
+	s.log.Info("logout everywhere", "principal", c.Principal.Type, "id", c.Principal.ID, "tokens_revoked", revoked)
+	return revoked, nil
+}
+
 // ChangePassword verifies the current password, stores the new one and
 // revokes every other session of the user, keeping the calling one.
 func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next string) error {
