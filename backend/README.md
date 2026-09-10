@@ -47,6 +47,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /status` | anyone | Version, database and UI state, `setupRequired`, active `dataKeyVersion` |
 | `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user` |
+| `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
@@ -61,11 +62,19 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op |
 | `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
 | `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable) → current values in one round trip |
+| `GET /identities` | user | Every identity with its client id, allow patterns and last login |
+| `POST /identities` | user | `name`, `allowPatterns` → the identity plus `clientSecret`, the only time it is returned |
+| `GET /identities/{id}` | user | One identity |
+| `PATCH /identities/{id}` | user | `name` and/or `allowPatterns`; tokens already issued see the new patterns on their next request |
+| `POST /identities/{id}/rotate` | user | New `clientSecret`; the old one stops working, existing tokens live out their hour |
+| `DELETE /identities/{id}` | user | Delete the identity and revoke its tokens |
 
 Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
 The CLI logs in through the browser: it starts a login, opens `/cli-login?id=…&port=…` in the web UI, and the page hands the approved session to the CLI on its local port, or the CLI polls for it, or the user pastes it. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
 
-Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
+Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
+
+Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email or client id within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI
 

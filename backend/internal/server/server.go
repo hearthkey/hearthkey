@@ -87,6 +87,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Use(s.requireDatabase)
 				db.Post("/setup", s.setup)
 				db.Post("/auth/login", s.login)
+				db.Post("/auth/identity/login", s.identityLogin)
 				db.Post("/auth/cli", s.startCLILogin)
 				db.Post("/auth/cli/{id}/poll", s.pollCLILogin)
 
@@ -98,6 +99,16 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.With(requireUser).Get("/auth/cli/{id}", s.getCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/approve", s.approveCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/deny", s.denyCLILogin)
+
+					authed.Group(func(ids chi.Router) {
+						ids.Use(requireUser)
+						ids.Get("/identities", s.listIdentities)
+						ids.Post("/identities", s.createIdentity)
+						ids.Get("/identities/{id}", s.getIdentity)
+						ids.Patch("/identities/{id}", s.patchIdentity)
+						ids.Post("/identities/{id}/rotate", s.rotateIdentity)
+						ids.Delete("/identities/{id}", s.deleteIdentity)
+					})
 
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
@@ -130,7 +141,9 @@ func redirectToWeb(webURL string) http.HandlerFunc {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		http.Redirect(w, r, webURL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+		// The origin is the operator's configured web UI; only the path and
+		// query come from the request, so this cannot leave that origin.
+		http.Redirect(w, r, webURL+r.URL.RequestURI(), http.StatusTemporaryRedirect) //nolint:gosec // origin is config, not input
 	}
 }
 
