@@ -53,11 +53,32 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
-function post<T>(path: string, body?: unknown): Promise<T> {
-  return api<T>(path, {
-    method: 'POST',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+}
+
+const post = <T>(path: string, body?: unknown) => send<T>('POST', path, body)
+
+/** A readable message for any failure, with the server's codes translated. */
+export function describeError(error: unknown, fallback = 'Something went wrong.'): string {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case 'invalid_credentials':
+        return 'That email and password do not match.'
+      case 'rate_limited':
+        return 'Too many attempts. Wait a minute and try again.'
+      case 'setup_complete':
+        return 'The admin account already exists. Sign in instead.'
+      case 'unauthorized':
+        return 'Your session has ended. Sign in again.'
+      case 'conflict':
+        return error.message
+      default:
+        return error.message || fallback
+    }
+  }
+  if (error instanceof TypeError) return 'The server could not be reached.'
+  return error instanceof Error ? error.message : fallback
 }
 
 export interface ServerStatus {
@@ -91,8 +112,13 @@ export function login(input: { email: string; password: string }) {
   return post<Session>('/api/v1/auth/login', input)
 }
 
-export function logout() {
-  return post<void>('/api/v1/auth/logout')
+/** Revokes this session, or every session of the account with `everywhere`. */
+export function logout(everywhere = false) {
+  return post<void>('/api/v1/auth/logout', everywhere ? { everywhere: true } : undefined)
+}
+
+export function changePassword(input: { currentPassword: string; newPassword: string }) {
+  return send<void>('PUT', '/api/v1/auth/password', input)
 }
 
 export interface Me extends SessionUser {
@@ -149,3 +175,129 @@ export async function deliverToCli(port: number, id: string, token: string): Pro
     return false
   }
 }
+
+// Secrets. Values are only ever fetched one at a time, on request; the list
+// never carries them.
+
+export interface Secret {
+  key: string
+  comment: string
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SecretList {
+  secrets: Secret[]
+  limit: number
+  truncated: boolean
+}
+
+export interface Principal {
+  type: 'user' | 'identity'
+  id: string
+}
+
+export interface SecretValue extends Secret {
+  value: string
+  currentVersion: number
+  createdBy: Principal
+  versionAt: string
+}
+
+export interface SecretVersion {
+  version: number
+  createdBy: Principal
+  createdByName: string
+  createdAt: string
+}
+
+export interface SecretHistory {
+  key: string
+  currentVersion: number
+  versions: SecretVersion[]
+}
+
+/** Keys travel percent-encoded so a slash in a key is never a path separator. */
+const secretPath = (key: string) => `/api/v1/secrets/${encodeURIComponent(key)}`
+
+export const secretsQueryOptions = queryOptions({
+  queryKey: ['secrets'],
+  queryFn: () => api<SecretList>('/api/v1/secrets'),
+})
+
+/** One version's value; not kept around once the component that asked is gone. */
+export const secretValueQueryOptions = (key: string, version = 0) =>
+  queryOptions({
+    queryKey: ['secret-value', key, version],
+    queryFn: () => api<SecretValue>(secretPath(key) + (version > 0 ? `?version=${version}` : '')),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+
+export const secretHistoryQueryOptions = (key: string) =>
+  queryOptions({
+    queryKey: ['secret-history', key],
+    queryFn: () => api<SecretHistory>(secretPath(key) + '/versions'),
+  })
+
+export function getSecretValue(key: string, version = 0) {
+  return api<SecretValue>(secretPath(key) + (version > 0 ? `?version=${version}` : ''))
+}
+
+/** Create or update. A missing comment keeps the existing one. */
+export function putSecret(key: string, input: { value: string; comment?: string }) {
+  return send<Secret>('PUT', secretPath(key), input)
+}
+
+export function deleteSecret(key: string) {
+  return send<void>('DELETE', secretPath(key))
+}
+
+/** The key grammar the server enforces, for feedback before a request. */
+export const keyPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/
+export const maxKeyLength = 256
+
+// Machine identities.
+
+export interface Identity {
+  id: string
+  name: string
+  clientId: string
+  allowPatterns: string[]
+  lastLoginAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** Returned by create and rotate: the only time the secret is readable. */
+export interface IdentityCredentials extends Identity {
+  clientSecret: string
+}
+
+export const identitiesQueryOptions = queryOptions({
+  queryKey: ['identities'],
+  queryFn: () => api<{ identities: Identity[] }>('/api/v1/identities').then((r) => r.identities),
+})
+
+const identityPath = (id: string) => `/api/v1/identities/${encodeURIComponent(id)}`
+
+export function createIdentity(input: { name: string; allowPatterns: string[] }) {
+  return post<IdentityCredentials>('/api/v1/identities', input)
+}
+
+export function updateIdentity(id: string, input: { name?: string; allowPatterns?: string[] }) {
+  return send<Identity>('PATCH', identityPath(id), input)
+}
+
+export function rotateIdentity(id: string) {
+  return post<IdentityCredentials>(identityPath(id) + '/rotate')
+}
+
+export function deleteIdentity(id: string) {
+  return send<void>('DELETE', identityPath(id))
+}
+
+/** The allow-pattern grammar: a key with * standing for any run of characters. */
+export const patternPattern = /^[A-Za-z0-9_*][A-Za-z0-9_.*-]*(\/[A-Za-z0-9_*][A-Za-z0-9_.*-]*)*$/

@@ -3,8 +3,7 @@ import type { ServerStatus } from '@/lib/api'
 export function StatusCard({ status }: { status: ServerStatus }) {
   const dbOk = status.database === 'ok'
   return (
-    <dl className="grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-xl border border-stone-200 bg-white p-6 text-sm dark:border-stone-800 dark:bg-stone-900">
-      <Row label="Name">{status.name}</Row>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
       <Row label="Version">
         <code>{status.version}</code>
       </Row>
@@ -21,6 +20,9 @@ export function StatusCard({ status }: { status: ServerStatus }) {
         ) : (
           <code>{status.ui}</code>
         )}
+      </Row>
+      <Row label="Data key">
+        <code>v{status.dataKeyVersion}</code>
       </Row>
       <Row label="Database">
         <span className="inline-flex items-center gap-2">

@@ -11,7 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CliLoginRouteImport } from './routes/cli-login'
+import { Route as IdentitiesRouteImport } from './routes/identities'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as SecretsRouteImport } from './routes/secrets'
+import { Route as SetupRouteImport } from './routes/setup'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -23,40 +26,75 @@ const CliLoginRoute = CliLoginRouteImport.update({
   path: '/cli-login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IdentitiesRoute = IdentitiesRouteImport.update({
+  id: '/identities',
+  path: '/identities',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecretsRoute = SecretsRouteImport.update({
+  id: '/secrets',
+  path: '/secrets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
+  '/secrets': typeof SecretsRoute
+  '/setup': typeof SetupRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
+  '/secrets': typeof SecretsRoute
+  '/setup': typeof SetupRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
+  '/secrets': typeof SecretsRoute
+  '/setup': typeof SetupRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/cli-login' | '/login'
+  fullPaths:
+    '/' | '/cli-login' | '/identities' | '/login' | '/secrets' | '/setup'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/cli-login' | '/login'
-  id: '__root__' | '/' | '/cli-login' | '/login'
+  to: '/' | '/cli-login' | '/identities' | '/login' | '/secrets' | '/setup'
+  id:
+    | '__root__'
+    | '/'
+    | '/cli-login'
+    | '/identities'
+    | '/login'
+    | '/secrets'
+    | '/setup'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CliLoginRoute: typeof CliLoginRoute
+  IdentitiesRoute: typeof IdentitiesRoute
   LoginRoute: typeof LoginRoute
+  SecretsRoute: typeof SecretsRoute
+  SetupRoute: typeof SetupRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -75,11 +113,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CliLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/identities': {
+      id: '/identities'
+      path: '/identities'
+      fullPath: '/identities'
+      preLoaderRoute: typeof IdentitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/secrets': {
+      id: '/secrets'
+      path: '/secrets'
+      fullPath: '/secrets'
+      preLoaderRoute: typeof SecretsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -88,7 +147,10 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CliLoginRoute: CliLoginRoute,
+  IdentitiesRoute: IdentitiesRoute,
   LoginRoute: LoginRoute,
+  SecretsRoute: SecretsRoute,
+  SetupRoute: SetupRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
