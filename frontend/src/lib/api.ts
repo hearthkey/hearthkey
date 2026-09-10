@@ -69,6 +69,8 @@ export interface ServerStatus {
   database: 'ok' | 'unavailable'
   /** Bundled web UI version, 'none' when the server was built without one. */
   ui: string
+  /** Where the web UI is served when it is not the API origin. */
+  webUrl?: string
   /** True until the admin account exists. */
   setupRequired: boolean
   dataKeyVersion: number

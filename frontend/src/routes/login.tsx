@@ -1,15 +1,21 @@
 import { useState, type FormEvent } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { AuthPanel, Button, Field, Problem } from '@/components/ui'
 import { ApiError, login, setup, statusQueryOptions } from '@/lib/api'
-import { safeRedirect } from '@/lib/guard'
-import { setSession } from '@/lib/session'
+import { safeRedirect, verifyStoredSession } from '@/lib/guard'
+import { getSession, setSession } from '@/lib/session'
 
 export const Route = createFileRoute('/login')({
   validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
     const redirect = safeRedirect(search.redirect)
     return redirect ? { redirect } : {}
+  },
+  beforeLoad: async ({ search }) => {
+    await verifyStoredSession()
+    if (getSession()) {
+      throw redirect({ to: search.redirect ?? '/', replace: true })
+    }
   },
   loader: ({ context }) => context.queryClient.ensureQueryData(statusQueryOptions),
   pendingComponent: () => <p className="text-stone-500">Contacting server…</p>,

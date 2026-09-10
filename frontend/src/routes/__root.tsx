@@ -3,13 +3,17 @@ import type { QueryClient } from '@tanstack/react-query'
 import { Devtools } from '@/components/Devtools'
 import { Ember } from '@/components/ui'
 import { logout } from '@/lib/api'
-import { clearSession, useSession, userLabel } from '@/lib/session'
+import { forgetSession, verifyStoredSession } from '@/lib/guard'
+import { useSession, userLabel } from '@/lib/session'
 
 interface RouterContext {
   queryClient: QueryClient
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
+  // Settle a restored session before any page renders, so the header and
+  // the guards agree on who is signed in.
+  beforeLoad: () => verifyStoredSession(),
   component: RootLayout,
   notFoundComponent: () => (
     <div className="p-8 text-stone-500">
@@ -31,7 +35,7 @@ function RootLayout() {
     } catch {
       // The token may already be gone; forgetting it locally is what matters.
     }
-    clearSession()
+    forgetSession()
     void navigate({ to: '/login', search: {} })
   }
 

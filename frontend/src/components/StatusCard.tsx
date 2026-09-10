@@ -14,7 +14,13 @@ export function StatusCard({ status }: { status: ServerStatus }) {
       <Row label="Built">{status.date}</Row>
       <Row label="Uptime">{status.uptime}</Row>
       <Row label="Web UI">
-        <code>{status.ui}</code>
+        {status.webUrl ? (
+          <>
+            external at <code>{status.webUrl}</code>
+          </>
+        ) : (
+          <code>{status.ui}</code>
+        )}
       </Row>
       <Row label="Database">
         <span className="inline-flex items-center gap-2">

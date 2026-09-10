@@ -40,7 +40,7 @@ pnpm package 0.1.0   # same thing locally, for inspection
 
 ## Sessions and the CLI
 
-The session token lives in memory only: closing or reloading the tab signs you out, and there is no cookie yet. Protected routes call `requireSession` in `beforeLoad`, which sends visitors to `/login?redirect=…` and back.
+The session token is kept in localStorage so reloads and new tabs stay signed in; it is checked against the server once per page load and dropped on any 401. There is no cookie yet. Protected routes call `requireSession` in `beforeLoad`, which sends visitors to `/login?redirect=…` and back.
 
 `/cli-login?id=…&port=…` is where `hk login` sends people. After approval the page issues the CLI its own session and posts it to `http://127.0.0.1:<port>/callback` (browsers allow that from any origin; the CLI answers the CORS preflight). If the CLI cannot be reached, it collects the session from the server by polling, and the page offers the token to paste as a last resort.
 
