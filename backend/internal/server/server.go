@@ -56,7 +56,11 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		ui = bundled
 	}
 	s.uiVersion = web.Version(ui)
-	log.Info("web ui", "version", s.uiVersion, "source", uiSource(cfg.StaticDir, ui))
+	if cfg.WebURL != "" {
+		log.Info("web ui", "source", "external", "url", cfg.WebURL)
+	} else {
+		log.Info("web ui", "version", s.uiVersion, "source", uiSource(cfg.StaticDir, ui))
+	}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -108,9 +112,26 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		})
 	})
 
-	// Everything that is not an API route is the single-page app (or the placeholder page).
-	r.NotFound(web.Handler(ui).ServeHTTP)
+	// Everything that is not an API route is the single-page app (or the
+	// placeholder page), unless the UI lives elsewhere, in which case send the
+	// browser there with the same path and query.
+	if cfg.WebURL != "" {
+		r.NotFound(redirectToWeb(cfg.WebURL))
+	} else {
+		r.NotFound(web.Handler(ui).ServeHTTP)
+	}
 	return r
+}
+
+// redirectToWeb points non-API requests at the external web UI.
+func redirectToWeb(webURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		http.Redirect(w, r, webURL+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+	}
 }
 
 func uiSource(staticDir string, ui fs.FS) string {

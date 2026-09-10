@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -32,6 +33,11 @@ type Config struct {
 	LogFormat string
 	// StaticDir, when set, is a built frontend to serve from the same process.
 	StaticDir string
+	// WebURL, when set, is where the web UI is served from instead of this
+	// process: a Vite dev server, or a separate host. Non-API requests
+	// redirect there, the status endpoint reports it, and the CLI builds its
+	// browser links from it.
+	WebURL string
 	// ShutdownTimeout bounds graceful shutdown.
 	ShutdownTimeout time.Duration
 }
@@ -76,6 +82,10 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("%sLOG_FORMAT must be text or json", envPrefix))
 	}
 
+	if cfg.WebURL, err = parseWebURL(getenv("WEB_URL", "")); err != nil {
+		errs = append(errs, err)
+	}
+
 	if d := getenv("SHUTDOWN_TIMEOUT", ""); d != "" {
 		if cfg.ShutdownTimeout, err = time.ParseDuration(d); err != nil {
 			errs = append(errs, fmt.Errorf("%sSHUTDOWN_TIMEOUT: %w", envPrefix, err))
@@ -118,4 +128,19 @@ func loadRootKey(inline, file string) (*crypto.Key, error) {
 		}
 		return key, nil
 	}
+}
+
+// parseWebURL accepts an absolute http(s) origin, with or without a path,
+// and normalises it without a trailing slash. Empty means same-origin.
+func parseWebURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%sWEB_URL must be an absolute http(s) URL such as http://localhost:5173", envPrefix)
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	return u.String(), nil
 }

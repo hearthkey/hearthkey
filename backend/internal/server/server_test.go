@@ -96,3 +96,31 @@ func TestAPINotFoundIsJSON(t *testing.T) {
 		t.Fatalf("code %q", body.Error.Code)
 	}
 }
+
+func TestExternalWebURLRedirects(t *testing.T) {
+	h := New(config.Config{WebURL: "http://localhost:5173"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Get(ts.URL + "/cli-login?id=abc&port=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusTemporaryRedirect || res.Header.Get("Location") != "http://localhost:5173/cli-login?id=abc&port=1" {
+		t.Fatalf("status %d location %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	// API routes are unaffected and status reports the web URL.
+	res, err = http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var body StatusResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.WebURL != "http://localhost:5173" {
+		t.Fatalf("webUrl %q", body.WebURL)
+	}
+}

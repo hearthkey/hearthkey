@@ -18,6 +18,9 @@ type StatusResponse struct {
 	Uptime   string `json:"uptime"`
 	Database string `json:"database"`
 	UI       string `json:"ui"`
+	// WebURL is where the web UI is served when it is not this process;
+	// empty means the same origin as the API. Clients build browser links from it.
+	WebURL string `json:"webUrl,omitempty"`
 	// SetupRequired is true until the admin user has been created; the UI
 	// and CLI send first-run callers to setup instead of login.
 	SetupRequired bool `json:"setupRequired"`
@@ -35,6 +38,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Uptime:         time.Since(s.started).Truncate(time.Second).String(),
 		Database:       s.databaseState(r.Context()),
 		UI:             s.uiVersion,
+		WebURL:         s.cfg.WebURL,
 		SetupRequired:  s.setupRequired(r),
 		DataKeyVersion: s.dataKeyVersion(),
 	})

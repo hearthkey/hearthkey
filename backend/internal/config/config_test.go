@@ -44,3 +44,23 @@ func TestLoadRootKey(t *testing.T) {
 		t.Fatal("garbage file accepted")
 	}
 }
+
+func TestParseWebURL(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"", "", true},
+		{"http://localhost:5173", "http://localhost:5173", true},
+		{"https://hearthkey.example/", "https://hearthkey.example", true},
+		{"https://hearthkey.example/ui/", "https://hearthkey.example/ui", true},
+		{"localhost:5173", "", false},
+		{"ftp://x", "", false},
+		{"http://x/?a=b", "", false},
+	} {
+		got, err := parseWebURL(tc.in)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("parseWebURL(%q) = %q, %v; want %q ok=%v", tc.in, got, err, tc.want, tc.ok)
+		}
+	}
+}
