@@ -58,12 +58,7 @@ function SecretsPage() {
   })
   if (last) crumbs.push({ label: <code className="font-mono text-[13px]">{last}…</code> })
   if (crumbs.length === 1) crumbs[0] = { label: 'Secrets' }
-  useHeader(
-    crumbs,
-    <Button size="sm" onClick={() => setPanel({ mode: 'new' })}>
-      New secret
-    </Button>,
-  )
+  useHeader(crumbs)
 
   return (
     <section className="space-y-4">
@@ -81,6 +76,9 @@ function SecretsPage() {
             ? `${data.secrets.length} ${data.secrets.length === 1 ? 'key' : 'keys'}`
             : `${rows.length} of ${data.secrets.length} keys`}
         </span>
+        <Button className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
+          New secret
+        </Button>
       </div>
 
       <Table>

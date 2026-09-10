@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
+import { DevPanel } from '@/components/Devtools'
 import { Shell } from '@/components/Shell'
 import { Ember } from '@/components/ui'
 import { verifyStoredSession } from '@/lib/guard'
@@ -67,6 +68,7 @@ function RootLayout() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
         <Outlet />
       </main>
+      <DevPanel />
     </div>
   )
 }

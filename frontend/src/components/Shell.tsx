@@ -2,11 +2,10 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { statusQueryOptions } from '@/lib/api'
-import { toggleDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools'
 import { useHeaderState } from '@/lib/header'
 import type { Session } from '@/lib/session'
 import { AccountMenu } from './AccountMenu'
-import { DevtoolsDrawer } from './Devtools'
+import { DevtoolsButtons, DevtoolsDrawer } from './Devtools'
 import { Ember } from './ui'
 
 /**
@@ -95,7 +94,6 @@ const items = [
 
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const status = useQuery(statusQueryOptions)
-  const devPanel = useDevtoolsPanel()
   const item =
     'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[14px] text-stone-600 hover:bg-stone-200/60 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-stone-100'
   const active = {
@@ -126,23 +124,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
             <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-stone-500">
               Development
             </div>
-            {(
-              [
-                ['router', 'Router devtools'],
-                ['query', 'Query devtools'],
-              ] as const
-            ).map(([panel, label]) => (
-              <button
-                key={panel}
-                type="button"
-                onClick={() => toggleDevtoolsPanel(panel)}
-                aria-pressed={devPanel === panel}
-                className={devPanel === panel ? active.className : `${item} w-full`}
-              >
-                <ToolIcon />
-                {label}
-              </button>
-            ))}
+            <DevtoolsButtons className={`${item} w-full`} />
           </div>
         ) : null}
         <div className="border-t border-stone-200 px-4 py-3 text-xs text-stone-500 dark:border-stone-800">
@@ -162,26 +144,6 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
       </aside>
     </>
-  )
-}
-
-function ToolIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path
-        d="M10.5 2.5a3 3 0 0 0-2.9 3.8L3 10.9V13h2.1l4.6-4.6a3 3 0 0 0 3.8-3.7l-1.8 1.8-1.6-.4-.4-1.6 1.8-1.8Z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
   )
 }
 

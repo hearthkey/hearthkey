@@ -40,20 +40,20 @@ function IdentitiesPage() {
   const closePanel = useCallback(() => setPanel(null), [])
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
     setPanel({ mode: 'credentials', creds, why })
-  useHeader(
-    [{ label: 'Identities' }],
-    <Button size="sm" onClick={() => setPanel({ mode: 'new' })}>
-      New identity
-    </Button>,
-  )
+  useHeader([{ label: 'Identities' }])
 
   return (
     <section className="space-y-4">
-      <p className="max-w-2xl text-[15px] leading-relaxed text-stone-500">
-        A machine identity signs in with a client id and secret and can read the keys matching its
-        allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code> stands
-        for any run of characters, including slashes.
-      </p>
+      <div className="flex flex-wrap items-start gap-3">
+        <p className="max-w-2xl text-[15px] leading-relaxed text-stone-500">
+          A machine identity signs in with a client id and secret and can read the keys matching its
+          allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code> stands
+          for any run of characters, including slashes.
+        </p>
+        <Button className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
+          New identity
+        </Button>
+      </div>
 
       <Table>
         <thead>
