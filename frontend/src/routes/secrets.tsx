@@ -193,8 +193,8 @@ function SecretRow({ secret, onOpen }: { secret: Secret; onOpen: () => void }) {
 }
 
 /**
- * Create or edit. When editing, the value stays unfetched until revealed or
- * replaced; saving only a comment fetches the current value at that moment,
+ * Create or edit. When editing, the value stays unfetched until the field is
+ * focused; saving only a comment fetches the current value at that moment,
  * since a write always carries one.
  */
 function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void }) {
@@ -203,8 +203,8 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
   const [value, setValue] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [comment, setComment] = useState(secret?.comment ?? '')
-  const [revealing, setRevealing] = useState(false)
-  const [revealError, setRevealError] = useState<unknown>(null)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
 
@@ -233,18 +233,18 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
     },
   })
 
-  async function reveal() {
+  async function load() {
     if (!secret || loaded) return
-    setRevealing(true)
-    setRevealError(null)
+    setLoading(true)
+    setLoadError(null)
     try {
       setValue((await getSecretValue(secret.key)).value)
       setLoaded(true)
     } catch (e) {
-      setRevealError(e)
+      setLoadError(e)
       throw e
     } finally {
-      setRevealing(false)
+      setLoading(false)
     }
   }
 
@@ -287,17 +287,15 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
         )}
         <SecretField
           label="Value"
-          hint={secret ? 'leave blank to keep the current value' : undefined}
+          hint={secret ? 'leave untouched to keep the current value' : undefined}
           value={value}
           onChange={(v) => {
             setValue(v)
             if (secret) setLoaded(true)
           }}
-          onReveal={secret && !loaded ? reveal : undefined}
-          isRevealing={revealing}
-          error={revealError ? describeError(revealError) : null}
-          placeholder={secret ? '••••••••' : undefined}
-          autoFocus={!!secret}
+          onLoad={secret ? load : undefined}
+          isLoading={loading}
+          error={loadError ? describeError(loadError) : null}
         />
         <Field>
           <FieldLabel htmlFor="comment" hint="optional">
