@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { CopyBox, CopyButton } from '@/components/Copy'
 import { ConfirmDialog } from '@/components/Dialog'
 import { Panel } from '@/components/Panel'
-import { Button, Field, Problem, Table, Td, TextArea, Th } from '@/components/ui'
+import { Button, Field, PageSummary, Problem, Table, Td, TextArea, Th } from '@/components/ui'
 import {
   createIdentity,
   deleteIdentity,
@@ -44,15 +44,13 @@ function IdentitiesPage() {
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <p className="max-w-2xl text-[15px] leading-relaxed text-stone-500">
-          A machine identity signs in with a client id and secret and can read the keys matching its
-          allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code> stands
-          for any run of characters, including slashes.
-        </p>
-        <Button className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
-          New identity
-        </Button>
+      <PageSummary title="Identities">
+        A machine identity signs in with a client id and secret and can read the keys matching its
+        allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code> stands
+        for any run of characters, including slashes.
+      </PageSummary>
+      <div className="flex justify-end">
+        <Button onClick={() => setPanel({ mode: 'new' })}>New identity</Button>
       </div>
 
       <Table>

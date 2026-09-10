@@ -117,6 +117,16 @@ export function Ember({ glow = false, size = 'sm' }: { glow?: boolean; size?: 's
   )
 }
 
+/** The row above a page's controls: what this page is, in a sentence or two. */
+export function PageSummary({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-stone-500">{children}</p>
+    </div>
+  )
+}
+
 /** Table shell: the rows carry the page; the border is the only chrome. */
 export function Table({ children }: { children: ReactNode }) {
   return (

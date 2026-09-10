@@ -5,7 +5,17 @@ import { ConfirmDialog } from '@/components/Dialog'
 import { Panel } from '@/components/Panel'
 import { SecretField } from '@/components/SecretField'
 import { CopyButton } from '@/components/Copy'
-import { Button, Field, KeyName, Problem, Table, Td, Th, inputClass } from '@/components/ui'
+import {
+  Button,
+  Field,
+  KeyName,
+  PageSummary,
+  Problem,
+  Table,
+  Td,
+  Th,
+  inputClass,
+} from '@/components/ui'
 import {
   deleteSecret,
   describeError,
@@ -62,6 +72,12 @@ function SecretsPage() {
 
   return (
     <section className="space-y-4">
+      <PageSummary title="Secrets">
+        Every key holds one value, a comment and the history of the values before it. Group keys
+        with slashes, as in <code className="font-mono text-[13px]">jellyfin/DB_PASSWORD</code>;
+        identities are given prefixes to read, and the CLI turns a prefix into environment
+        variables.
+      </PageSummary>
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="search"
