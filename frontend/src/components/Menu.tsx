@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /** A small dropdown anchored to its trigger. Closes on Escape, outside clicks and any choice. */
-export function Menu({ trigger, children }: { trigger: ReactNode; children: ReactNode }) {
+export function Menu({
+  trigger,
+  label,
+  children,
+}: {
+  trigger: ReactNode
+  /** Accessible name when the trigger is an icon. */
+  label?: string
+  children: ReactNode
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -27,13 +36,11 @@ export function Menu({ trigger, children }: { trigger: ReactNode; children: Reac
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={label}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm hover:bg-stone-100 dark:hover:bg-stone-800"
+        className="inline-flex items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ember-600/40"
       >
         {trigger}
-        <span aria-hidden="true" className="text-stone-400">
-          ▾
-        </span>
       </button>
       {open ? (
         <div

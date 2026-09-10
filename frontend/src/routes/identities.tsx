@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { CopyBox, CopyButton } from '@/components/Copy'
 import { ConfirmDialog } from '@/components/Dialog'
 import { Panel } from '@/components/Panel'
-import { Button, Field, PageHeader, Problem, Table, Td, TextArea, Th } from '@/components/ui'
+import { Button, Field, Problem, Table, Td, TextArea, Th } from '@/components/ui'
 import {
   createIdentity,
   deleteIdentity,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/api'
 import { fullTime, parsePatterns, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
+import { useHeader } from '@/lib/header'
 
 export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -39,12 +40,15 @@ function IdentitiesPage() {
   const closePanel = useCallback(() => setPanel(null), [])
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
     setPanel({ mode: 'credentials', creds, why })
+  useHeader(
+    [{ label: 'Identities' }],
+    <Button size="sm" onClick={() => setPanel({ mode: 'new' })}>
+      New identity
+    </Button>,
+  )
 
   return (
-    <section className="space-y-5">
-      <PageHeader title="Identities">
-        <Button onClick={() => setPanel({ mode: 'new' })}>New identity</Button>
-      </PageHeader>
+    <section className="space-y-4">
       <p className="max-w-2xl text-[15px] leading-relaxed text-stone-500">
         A machine identity signs in with a client id and secret and can read the keys matching its
         allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code> stands

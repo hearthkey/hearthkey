@@ -117,16 +117,6 @@ export function Ember({ glow = false, size = 'sm' }: { glow?: boolean; size?: 's
   )
 }
 
-/** Page heading with the primary action beside it. */
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <div className="ml-auto flex items-center gap-2">{children}</div>
-    </div>
-  )
-}
-
 /** Table shell: the rows carry the page; the border is the only chrome. */
 export function Table({ children }: { children: ReactNode }) {
   return (

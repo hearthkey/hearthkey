@@ -17,6 +17,8 @@ src/lib/api.ts            fetch wrapper, error type, query options, typed calls 
 src/lib/session.ts        session (token + user) in localStorage, verified once per page load
 src/lib/guard.ts          requireSession for protected routes
 src/lib/format.ts         relative times, key splitting, pattern parsing
+src/lib/header.ts         what the page puts in the shell's header: its path and its controls
+src/components/Shell.tsx  the application frame: top bar, left navigation, scrolling content column
 src/components/           shared components: ui primitives, Dialog, Panel, Menu, Copy, SecretField, AccountMenu
 src/styles.css            Tailwind import and design tokens (@theme)
 ```
@@ -43,6 +45,8 @@ pnpm package 0.1.0   # same thing locally, for inspection
 ```
 
 ## Pages
+
+Signed-in pages sit in a shell: a top bar with the current path and the account avatar, a left navigation rail, and a content column that scrolls on its own, centred with a small padding and capped at 8xl. Each page owns the header while it is mounted through `useHeader`: the secrets page turns the prefix filter into a clickable path (`Secrets / jellyfin/ / media/`), and both pages put their primary action beside it. Signed-out screens (setup, login) render without the shell.
 
 The secrets table is the home page. Rows open a side panel where the value stays masked until revealed (fetched only then), a blank value keeps the current one when only the comment changes, and a history list can reveal any older version. Deleting asks first. The identities page lists client ids and allow patterns; creating or rotating shows the client secret once in a panel that only its own button dismisses; name and patterns edit inline in the row. The account menu holds password change, server status, sign out and sign out everywhere. No dashboard: with one secret the table is already the useful screen.
 

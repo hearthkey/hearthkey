@@ -5,17 +5,7 @@ import { ConfirmDialog } from '@/components/Dialog'
 import { Panel } from '@/components/Panel'
 import { SecretField } from '@/components/SecretField'
 import { CopyButton } from '@/components/Copy'
-import {
-  Button,
-  Field,
-  KeyName,
-  PageHeader,
-  Problem,
-  Table,
-  Td,
-  Th,
-  inputClass,
-} from '@/components/ui'
+import { Button, Field, KeyName, Problem, Table, Td, Th, inputClass } from '@/components/ui'
 import {
   deleteSecret,
   describeError,
@@ -30,6 +20,7 @@ import {
 } from '@/lib/api'
 import { fullTime, splitKey, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
+import { useHeader, type Crumb } from '@/lib/header'
 
 export const Route = createFileRoute('/secrets')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -54,12 +45,28 @@ function SecretsPage() {
 
   const editing = panel?.mode === 'edit' ? data.secrets.find((s) => s.key === panel.key) : undefined
 
-  return (
-    <section className="space-y-5">
-      <PageHeader title="Secrets">
-        <Button onClick={() => setPanel({ mode: 'new' })}>New secret</Button>
-      </PageHeader>
+  // The header shows the filter as a path: each segment narrows to itself.
+  const crumbs: Crumb[] = [{ label: 'Secrets', onSelect: () => setFilter('') }]
+  const segments = filter.trim().split('/')
+  const last = segments.pop() ?? ''
+  segments.forEach((seg, i) => {
+    const prefix = segments.slice(0, i + 1).join('/') + '/'
+    crumbs.push({
+      label: <code className="font-mono text-[13px]">{seg}/</code>,
+      onSelect: () => setFilter(prefix),
+    })
+  })
+  if (last) crumbs.push({ label: <code className="font-mono text-[13px]">{last}…</code> })
+  if (crumbs.length === 1) crumbs[0] = { label: 'Secrets' }
+  useHeader(
+    crumbs,
+    <Button size="sm" onClick={() => setPanel({ mode: 'new' })}>
+      New secret
+    </Button>,
+  )
 
+  return (
+    <section className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <input
           type="search"

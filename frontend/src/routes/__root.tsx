@@ -7,8 +7,8 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
-import { AccountMenu } from '@/components/AccountMenu'
 import { Devtools } from '@/components/Devtools'
+import { Shell } from '@/components/Shell'
 import { Ember } from '@/components/ui'
 import { verifyStoredSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
@@ -38,43 +38,35 @@ function RootLayout() {
   const session = useSession()
   const navigate = useNavigate()
   const location = useLocation()
+  const isPublic = publicPaths.includes(location.pathname)
 
   // A session dropped mid-page (revoked, expired) sends the person to sign in
   // and brings them back here afterwards.
   useEffect(() => {
-    if (!session && !publicPaths.includes(location.pathname)) {
+    if (!session && !isPublic) {
       void navigate({ to: '/login', search: { redirect: location.href }, replace: true })
     }
-  }, [session, location.pathname, location.href, navigate])
+  }, [session, isPublic, location.href, navigate])
 
-  const nav =
-    'rounded-md px-2 py-1 text-sm text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'
-  const active = { className: `${nav} font-medium text-stone-900 dark:text-stone-100` }
+  if (session && !isPublic) {
+    return (
+      <Shell session={session}>
+        <Outlet />
+        <Devtools />
+      </Shell>
+    )
+  }
 
+  // Signed-out screens: a quiet page with only the mark.
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="border-b border-stone-200 dark:border-stone-800">
-        <nav className="mx-auto flex max-w-6xl items-center gap-2 px-6 py-3">
-          <Link to="/secrets" className="mr-4 flex items-center gap-2 font-semibold tracking-tight">
-            <Ember />
-            Hearthkey
-          </Link>
-          {session ? (
-            <>
-              <Link to="/secrets" className={nav} activeProps={active}>
-                Secrets
-              </Link>
-              <Link to="/identities" className={nav} activeProps={active}>
-                Identities
-              </Link>
-              <div className="ml-auto">
-                <AccountMenu session={session} />
-              </div>
-            </>
-          ) : null}
-        </nav>
+      <header className="px-6 py-4">
+        <span className="flex items-center gap-2 font-semibold tracking-tight">
+          <Ember />
+          Hearthkey
+        </span>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
         <Outlet />
       </main>
       <Devtools />

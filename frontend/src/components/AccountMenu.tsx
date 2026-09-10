@@ -31,10 +31,16 @@ export function AccountMenu({ session }: { session: Session }) {
   return (
     <>
       <Menu
-        trigger={
-          <span className="text-stone-700 dark:text-stone-300">{userLabel(session.user)}</span>
-        }
+        trigger={<Avatar name={userLabel(session.user)} />}
+        label={`Account: ${userLabel(session.user)}`}
       >
+        <div className="px-3 py-1.5 text-xs text-stone-500">
+          <div className="truncate font-medium text-stone-800 dark:text-stone-200">
+            {userLabel(session.user)}
+          </div>
+          <div className="truncate">{session.user.email}</div>
+        </div>
+        <MenuRule />
         <MenuItem onSelect={() => setOpen('password')}>Change password…</MenuItem>
         <MenuItem onSelect={() => setOpen('status')}>Server status…</MenuItem>
         <MenuRule />
@@ -59,6 +65,21 @@ export function AccountMenu({ session }: { session: Session }) {
         </p>
       </ConfirmDialog>
     </>
+  )
+}
+
+/** Initials in an ember disc: the account, at a glance. */
+function Avatar({ name }: { name: string }) {
+  const initials = name
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join('')
+  return (
+    <span className="inline-flex size-8 items-center justify-center rounded-full bg-ember-600 text-xs font-semibold text-white hover:bg-ember-700">
+      {initials || '?'}
+    </span>
   )
 }
 
