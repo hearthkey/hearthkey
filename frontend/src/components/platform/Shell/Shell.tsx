@@ -18,7 +18,7 @@ import { statusQueryOptions } from '@/lib/api'
 import { useHeaderState } from '@/lib/header'
 import type { Session } from '@/lib/session'
 import { AccountMenu } from '../AccountMenu'
-import { DevtoolsButtons, DevtoolsDrawer } from '../Devtools'
+import { DevtoolsButtons, DevtoolsDrawer, StoriesLink } from '../Devtools'
 
 /**
  * The application frame: a top bar with the path and the account, a left
@@ -141,6 +141,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
               className={navItemVariants()}
               activeClassName={navItemVariants({ isActive: true })}
             />
+            <StoriesLink className={navItemVariants()} />
           </div>
         ) : null}
         <div className="border-t border-border px-4 py-3 text-xs text-accent">

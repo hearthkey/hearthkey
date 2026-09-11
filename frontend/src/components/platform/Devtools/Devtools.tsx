@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { WrenchIcon } from 'lucide-react'
+import { BookOpenIcon, WrenchIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { closeDevtoolsPanel, toggleDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools'
 
@@ -94,6 +94,16 @@ export function DevtoolsButtons({
   )
 }
 
+/** Opens the component gallery (`/stories/`, served by the dev server) in a new tab. */
+export function StoriesLink({ className }: { className: string }) {
+  return (
+    <a href="/stories/" target="_blank" rel="noreferrer" className={className}>
+      <BookOpenIcon />
+      Stories
+    </a>
+  )
+}
+
 /**
  * A small floating pill for screens outside the shell (setup, login), so the
  * devtools stay reachable there too. Dev builds only.
@@ -110,6 +120,7 @@ export function DevPanel() {
           className={pill}
           activeClassName={cn(pill, 'bg-foreground/5 font-medium text-foreground')}
         />
+        <StoriesLink className={pill} />
       </div>
       <DevtoolsDrawer floating />
     </>
