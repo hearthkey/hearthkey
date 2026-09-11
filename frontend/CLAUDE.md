@@ -1,6 +1,6 @@
 # hearthkey/hearthkey-frontend
 
-Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack Router (file-based) + TanStack Query, Tailwind v4, pnpm. Sibling repos: hearthkey/hearthkey-backend (API, proxied from `/api` in dev), hearthkey/hearthkey-cli.
+Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack Router (file-based) + TanStack Query, Tailwind v4, pnpm.
 
 ## Commands
 
