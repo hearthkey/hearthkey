@@ -1,7 +1,7 @@
 # Every push to main and every pull request runs the tests. On main, and on a manual
-# dispatch (the frontend's CI dispatches this after publishing a new UI build), the image
-# job bundles the frontend's newest main build and pushes a development image tagged
-# dev and sha-<commit>. Tagged releases go through release.yml and own the latest tag.
+# dispatch, the image job bundles the frontend's newest main build and pushes a
+# development image tagged dev and sha-<commit>. Tagged releases go through release.yml
+# and own the latest tag.
 #
 # Secrets, set on the hearthkey org: CI_USER, CI_TOKEN (see release.yml).
 name: CI
