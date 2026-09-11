@@ -12,6 +12,8 @@ LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/i
 FRONTEND_REPO    := hearthkey/hearthkey-frontend
 FRONTEND_VERSION ?= $(shell cat FRONTEND_VERSION)
 FRONTEND_URL     := https://src.rnda.dev/$(FRONTEND_REPO)/releases/download/v$(FRONTEND_VERSION)/hearthkey-frontend-$(FRONTEND_VERSION).tar.gz
+# The frontend's CI publishes every main build as the generic package hearthkey-frontend, version "dev".
+FRONTEND_DEV_URL := https://src.rnda.dev/api/packages/hearthkey/generic/hearthkey-frontend/dev/hearthkey-frontend.tar.gz
 UI_DIR           := internal/web/dist
 IMAGE            ?= src.rnda.dev/hearthkey/hearthkey-backend
 
@@ -62,6 +64,11 @@ image: ## Build the Docker image (bundles whatever is in internal/web/dist; run 
 .PHONY: ui
 ui: ui-clean ## Download the frontend release pinned in FRONTEND_VERSION into internal/web/dist
 	@curl -fsSL $${GITEA_TOKEN:+-H "Authorization: token $$GITEA_TOKEN"} "$(FRONTEND_URL)" | tar -xz -C $(UI_DIR)
+	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
+
+.PHONY: ui-dev
+ui-dev: ui-clean ## Download the frontend's newest main build (generic package "dev") into internal/web/dist
+	@curl -fsSL $${GITEA_TOKEN:+-H "Authorization: token $$GITEA_TOKEN"} "$(FRONTEND_DEV_URL)" | tar -xz -C $(UI_DIR)
 	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
 
 .PHONY: ui-local

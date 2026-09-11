@@ -97,6 +97,8 @@ Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
 
 Push a tag like `v0.1.0`. The release workflow on Gitea downloads the pinned UI, runs the tests, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `read:repository` (to fetch the frontend release while that repo is private) and `write:package` (to push the image). Gitea's job token cannot do either, and is used only to create the release. Locally, `GITEA_TOKEN=... make ui` fetches the UI the same way.
 
+Every push to `main` also publishes a development image tagged `dev` and `sha-<commit>`. It bundles the frontend's newest `main` build, which the frontend's CI publishes as the generic package `hearthkey-frontend` version `dev` and then triggers this workflow; `GITEA_TOKEN=... make ui-dev` fetches the same build locally. `latest` is written only by tagged releases.
+
 Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everything at port 8080; the server needs no path-based routing in front of it.
 
 ## Conventions
