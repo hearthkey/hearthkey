@@ -1,6 +1,6 @@
 # hearthkey/hearthkey-backend
 
-Go API server for Hearthkey, a self-hosted secrets manager. Sibling repos: hearthkey/hearthkey-cli, hearthkey/hearthkey-frontend. The current plan is the workspace's `design/milestone-1-homelab-mvp/index.html` (sections 04 to 06 specify the schema, auth and API); the feasibility report in `design/infisical-fork-report/` is background.
+Go API server for Hearthkey, a self-hosted secrets manager.
 
 ## Commands
 
