@@ -1,11 +1,9 @@
 # Every push to main and every pull request runs lint, format check, tests and a build.
 # On main the build is then published as a generic package, hearthkey-frontend, under two
-# versions: main-<commit> (immutable) and dev (replaced every push). The backend's CI is
-# dispatched afterwards; its image job bundles the dev package into a development image.
+# versions: main-<commit> (immutable) and dev (replaced every push).
 #
-# Secrets, set on the hearthkey org: CI_TOKEN, a personal access token with write:package
-# (publish the package) and write:repository (dispatch the backend workflow). The job token
-# can do neither.
+# Secrets, set on the hearthkey org: CI_TOKEN, a personal access token with write:package.
+# The job token cannot publish packages.
 name: CI
 on:
   push:
@@ -42,12 +40,3 @@ jobs:
           # Generic packages never overwrite, so the moving "dev" version is deleted and re-uploaded.
           curl -sS -o /dev/null -X DELETE -H "Authorization: token $CI_TOKEN" "$BASE/dev/hearthkey-frontend.tar.gz" || true
           curl -fsS -H "Authorization: token $CI_TOKEN" -T "$file" "$BASE/dev/hearthkey-frontend.tar.gz"
-      - name: Rebuild the backend development image with this UI
-        if: gitea.event_name == 'push'
-        env:
-          CI_TOKEN: ${{ secrets.CI_TOKEN }}
-        run: |
-          curl -fsS -X POST \
-            -H "Authorization: token $CI_TOKEN" -H "Content-Type: application/json" \
-            -d '{"ref":"main"}' \
-            "${{ gitea.server_url }}/api/v1/repos/${{ gitea.repository_owner }}/hearthkey-backend/actions/workflows/ci.yml/dispatches"
