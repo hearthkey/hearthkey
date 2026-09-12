@@ -21,6 +21,7 @@ internal/model/         domain types mirroring the schema, key and allow-pattern
 internal/secrets/       secrets service: scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
 internal/store/         all SQL; allow-pattern checks are part of the queries
+internal/telemetry/     telemetry reporter: no-op by default, or log the payload; one start-up version ping
 internal/testdb/        throwaway database for tests (imported by test files only)
 internal/version/       build info set via -ldflags
 internal/web/           serves the embedded web UI (dist/) or a placeholder page
@@ -108,6 +109,16 @@ Nothing sends mail yet; invitations and password reset will. The transport is ch
 | `HEARTHKEY_SMTP_USERNAME`, `HEARTHKEY_SMTP_PASSWORD` | PLAIN authentication when set; `HEARTHKEY_SMTP_PASSWORD_FILE` reads the password from a Docker or systemd secret |
 
 `hearthkey-server -send-test-mail you@example.com` sends one message through the configured transport and exits, which is the way to check a relay before it matters. In development, `docker compose --profile mail up -d` starts Mailpit: SMTP on `localhost:1025` with `HEARTHKEY_SMTP_TLS=none`, inbox at <http://localhost:8025>.
+
+## Telemetry
+
+Off by default: `HEARTHKEY_TELEMETRY=off` is the default and the server then makes no outbound request of its own (its only connections are to PostgreSQL and, when configured, the SMTP relay). There is no receiver yet, so the only other mode is `log`, which writes the payload that a future opt-in reporter would send. The one event is a version ping at start-up:
+
+```json
+{"event": "version_ping", "version": "0.1.0", "os": "linux", "arch": "arm64"}
+```
+
+That is the whole payload: the build version and the Go runtime's operating system and architecture. No hostname, address, install id, counts or key names. A new field or event means a change to this section.
 
 ## Releasing
 

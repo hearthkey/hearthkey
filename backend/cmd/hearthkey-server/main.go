@@ -19,6 +19,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/server"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey-backend/internal/telemetry"
 	"github.com/hearthkey/hearthkey-backend/internal/version"
 )
 
@@ -93,6 +94,9 @@ func run() error {
 		log.Info("hearthkey-server listening", "addr", cfg.Addr, "version", version.Version)
 		errCh <- srv.ListenAndServe()
 	}()
+	// The one telemetry event: which build runs on what. Off by default,
+	// in which case nothing leaves the process.
+	telemetry.New(cfg.Telemetry, log).Report(ctx, telemetry.VersionPing())
 
 	select {
 	case err := <-errCh:
