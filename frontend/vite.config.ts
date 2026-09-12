@@ -57,10 +57,13 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // The browser must see the UI and the API as one origin: the session
+    // cookie is SameSite=Strict. Host is kept so the server's same-site
+    // check sees the origin the browser used.
     proxy: {
-      '/api': BACKEND,
-      '/healthz': BACKEND,
-      '/readyz': BACKEND,
+      '/api': { target: BACKEND, changeOrigin: false },
+      '/healthz': { target: BACKEND, changeOrigin: false },
+      '/readyz': { target: BACKEND, changeOrigin: false },
     },
   },
   test: {
