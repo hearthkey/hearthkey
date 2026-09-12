@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -157,5 +158,37 @@ func TestIdentityLoginRateLimit(t *testing.T) {
 	now = now.Add(loginFailureWindow + time.Second)
 	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret); err != nil {
 		t.Fatalf("after window: %v", err)
+	}
+}
+
+// An unknown client id, a client id that is not even a UUID, and a wrong
+// secret for a real identity must all cost the same, or the difference
+// reveals which identities exist. Every path verifies one Argon2id hash.
+func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	admin := adminCaller(t, svc)
+	jf, _, err := svc.CreateIdentity(ctx, admin, "jellyfin", model.AllowPatterns{"jellyfin/*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bypass the rate limit: this test is about the hashing cost.
+	svc.limiter = newFailureLimiter(1000, time.Minute)
+
+	timeLogin := func(clientID string) time.Duration {
+		samples := make([]time.Duration, 9)
+		for i := range samples {
+			start := time.Now()
+			_, _, _ = svc.IdentityLogin(ctx, clientID, "wrong-secret")
+			samples[i] = time.Since(start)
+		}
+		slices.Sort(samples)
+		return samples[len(samples)/2]
+	}
+	wrong := timeLogin(jf.ClientID.String())
+	for name, id := range map[string]string{"unknown uuid": uuid.NewString(), "not a uuid": "jellyfin"} {
+		if got := timeLogin(id); got < wrong/4 {
+			t.Errorf("%s %s is much faster than a wrong secret %s", name, got, wrong)
+		}
 	}
 }
