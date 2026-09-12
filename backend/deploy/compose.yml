@@ -1,0 +1,64 @@
+# Reference install: Caddy for TLS, the server, PostgreSQL. Copy this directory to the
+# host, copy .env.example to .env and fill it in, then `docker compose up -d`.
+# The README's "Deploy" and "Backup and restore" sections walk through it.
+#
+# The root encryption key reaches the server as a Docker secret sourced from the
+# ROOT_ENCRYPTION_KEY variable in .env. Compose writes it into the container as a
+# root-owned, read-only file that the non-root server can read; it is not in the
+# container's environment and does not show in `docker inspect`. A file-backed secret
+# would keep the host file's owner and mode, which makes a 0600 key unreadable by the
+# server's uid (65532).
+name: hearthkey
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HEARTHKEY_HOST: ${HEARTHKEY_HOST:-hearthkey.lan}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - hearthkey
+
+  hearthkey:
+    # A release version, or latest for the newest release. .env sets dev until the first release.
+    image: src.rnda.dev/hearthkey/hearthkey-backend:${HEARTHKEY_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      HEARTHKEY_DATABASE_URL: postgres://hearthkey:${DB_PASSWORD}@postgres:5432/hearthkey?sslmode=disable
+      HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE: /run/secrets/root_key
+      HEARTHKEY_LOG_FORMAT: json
+    secrets:
+      - root_key
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hearthkey
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: hearthkey
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hearthkey -d hearthkey"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+secrets:
+  root_key:
+    environment: ROOT_ENCRYPTION_KEY
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

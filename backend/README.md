@@ -99,7 +99,54 @@ Push a tag like `v0.1.0`. The release workflow on Gitea downloads the pinned UI,
 
 Every push to `main` also publishes a development image tagged `dev` and `sha-<commit>`. It bundles the frontend's newest `main` build, which the frontend's CI publishes as the generic package `hearthkey-frontend` version `dev`; `GITEA_TOKEN=... make ui-dev` fetches the same build locally. A newer UI reaches the dev image on the next backend push, or by running this workflow by hand. `latest` is written only by tagged releases.
 
-Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everything at port 8080; the server needs no path-based routing in front of it.
+## Deploy
+
+`deploy/` is the reference install: one compose file with Caddy for TLS, the server, and PostgreSQL. The server listens on 8080 on the compose network only and needs no path-based routing in front of it. On the host:
+
+```sh
+mkdir -p /opt/hearthkey && cd /opt/hearthkey
+# copy deploy/compose.yml, deploy/Caddyfile and deploy/.env.example here
+cp .env.example .env && chmod 0600 .env
+openssl rand -base64 32            # paste as ROOT_ENCRYPTION_KEY in .env; set DB_PASSWORD and HEARTHKEY_HOST too
+docker login src.rnda.dev          # the images are private: a token with read:package
+docker compose up -d
+docker compose logs hearthkey      # ends with "hearthkey-server listening"
+```
+
+Open `https://<HEARTHKEY_HOST>`: with no user yet, the setup page creates the admin account. Caddy issues the certificate from its own CA (`tls internal` in the Caddyfile), so install that CA's root on the machines that must trust it, or remove the line for a public hostname and Caddy uses Let's Encrypt.
+
+The root key is the whole system. In `.env` it is `ROOT_ENCRYPTION_KEY`; compose turns that into the Docker secret `/run/secrets/root_key`, a root-owned read-only file inside the container that the non-root server reads through `HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE`. It is not in the container's environment and does not appear in `docker inspect`. Compose cannot do the same with a file-backed secret, because the host file's owner and mode carry into the container and a 0600 key is then unreadable by the server's uid.
+
+Upgrade with `docker compose pull && docker compose up -d`; migrations run at start.
+
+## Backup and restore
+
+A backup is two things: the database dump and the root key. Either one alone is useless. Keep them in different places.
+
+```sh
+cd /opt/hearthkey
+docker compose exec -T postgres pg_dump -U hearthkey --clean --if-exists hearthkey | gzip > hearthkey-$(date +%F).sql.gz
+cp .env hearthkey-$(date +%F).env   # the root key (and the database password)
+```
+
+Restore onto a fresh host: put `compose.yml`, `Caddyfile` and the backed-up `.env` in place, load the dump into the database, then start the rest.
+
+```sh
+docker compose up -d postgres
+gunzip -c hearthkey-YYYY-MM-DD.sql.gz | docker compose exec -T postgres psql -U hearthkey -d hearthkey -q >/dev/null
+docker compose up -d
+docker compose logs hearthkey | tail
+```
+
+The dump was taken with `--clean`, so loading it also works on a database the server has already migrated. Confirm the restore with `curl -sk https://<host>/api/v1/status`, which reports the active `dataKeyVersion`, then read one secret through the CLI or the UI; that is the proof the values decrypt.
+
+If the `.env` on the new host carries a different root key, the server refuses to start and the log says so:
+
+```
+root key does not unwrap the stored data key (version 1): HEARTHKEY_ROOT_ENCRYPTION_KEY is not the key this database was encrypted with; check that the database and the root key come from the same install or backup
+```
+
+That message means the database and the key come from different installs. No secret has been touched; fix the key and start again.
 
 ## Conventions
 
@@ -107,4 +154,4 @@ Deploy the image behind a TLS-terminating proxy such as Caddy, pointing everythi
 - Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. Codes in use: `invalid_request`, `unauthorized`, `invalid_credentials`, `forbidden`, `not_found`, `method_not_allowed`, `setup_complete`, `rate_limited`, `unavailable`, `internal_error`.
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
 - Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.
-- Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key.** The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.
+- Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key**; see Backup and restore. The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.

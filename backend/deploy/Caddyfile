@@ -1,0 +1,11 @@
+# TLS in front of the server. HEARTHKEY_HOST comes from .env through compose.
+#
+# `tls internal` issues the certificate from Caddy's own CA, which is right for a name
+# that only resolves on your network. Install its root on the machines that must trust
+# it: docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+# For a public name, delete that line and Caddy obtains a certificate from Let's Encrypt.
+{$HEARTHKEY_HOST} {
+	tls internal
+	encode zstd gzip
+	reverse_proxy hearthkey:8080
+}
