@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
@@ -44,7 +44,7 @@ import {
 } from '@/lib/api'
 import { fullTime, parsePatterns, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
-import { useHeader } from '@/lib/header'
+import { useHeader, type Crumb } from '@/lib/header'
 
 export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -53,6 +53,8 @@ export const Route = createFileRoute('/identities')({
   errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: IdentitiesPage,
 })
+
+const crumbs: Crumb[] = [{ label: 'Identities' }]
 
 type PanelState =
   | null
@@ -65,7 +67,7 @@ function IdentitiesPage() {
   const closePanel = useCallback(() => setPanel(null), [])
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
     setPanel({ mode: 'credentials', creds, why })
-  useHeader([{ label: 'Identities' }])
+  useHeader(crumbs)
 
   return (
     <section className="space-y-4">
@@ -154,8 +156,16 @@ function IdentityRow({
 }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useState(false)
   const [confirm, setConfirm] = useState<null | 'rotate' | 'delete'>(null)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['identities'] })
+
+  // The inline edit closes on save, so the row itself says it happened, briefly.
+  useEffect(() => {
+    if (!saved) return
+    const timer = setTimeout(() => setSaved(false), 4_000)
+    return () => clearTimeout(timer)
+  }, [saved])
 
   const rotate = useMutation({
     mutationFn: () => rotateIdentity(identity.id),
@@ -177,7 +187,13 @@ function IdentityRow({
     return (
       <TableRow className="bg-container-hover hover:bg-container-hover">
         <TableCell colSpan={5}>
-          <EditForm identity={identity} onDone={() => setEditing(false)} />
+          <EditForm
+            identity={identity}
+            onDone={(changed) => {
+              setEditing(false)
+              if (changed) setSaved(true)
+            }}
+          />
         </TableCell>
       </TableRow>
     )
@@ -185,7 +201,16 @@ function IdentityRow({
 
   return (
     <TableRow>
-      <TableCell className="font-medium">{identity.name}</TableCell>
+      <TableCell className="font-medium">
+        <span className="inline-flex items-center gap-2">
+          {identity.name}
+          {saved ? (
+            <Badge variant="success" role="status">
+              Saved
+            </Badge>
+          ) : null}
+        </span>
+      </TableCell>
       <TableCell>
         <span className="inline-flex items-center gap-1">
           <code className="font-mono text-[13px] text-label">{identity.clientId}</code>
@@ -262,8 +287,17 @@ function patternsProblem(patterns: string[]): string | null {
     : null
 }
 
-/** Inline edit of the name and patterns, inside the row. */
-function EditForm({ identity, onDone }: { identity: Identity; onDone: () => void }) {
+/**
+ * Inline edit of the name and patterns, inside the row. `onDone` says
+ * whether anything was written.
+ */
+function EditForm({
+  identity,
+  onDone,
+}: {
+  identity: Identity
+  onDone: (changed: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(identity.name)
   const [text, setText] = useState(identity.allowPatterns.join('\n'))
@@ -274,13 +308,11 @@ function EditForm({ identity, onDone }: { identity: Identity; onDone: () => void
       const input: { name?: string; allowPatterns?: string[] } = {}
       if (name.trim() !== identity.name) input.name = name.trim()
       if (patterns.join('\n') !== identity.allowPatterns.join('\n')) input.allowPatterns = patterns
-      return Object.keys(input).length
-        ? updateIdentity(identity.id, input)
-        : Promise.resolve(identity)
+      return Object.keys(input).length ? updateIdentity(identity.id, input) : Promise.resolve(null)
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['identities'] })
-      onDone()
+    onSuccess: async (updated) => {
+      if (updated) await queryClient.invalidateQueries({ queryKey: ['identities'] })
+      onDone(updated !== null)
     },
   })
 
@@ -329,7 +361,12 @@ function EditForm({ identity, onDone }: { identity: Identity; onDone: () => void
         >
           Save
         </Button>
-        <Button variant="ghost" size="sm" onClick={onDone} isDisabled={update.isPending}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onDone(false)}
+          isDisabled={update.isPending}
+        >
           Cancel
         </Button>
       </div>
