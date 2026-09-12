@@ -18,6 +18,9 @@ type StatusResponse struct {
 	Uptime   string `json:"uptime"`
 	Database string `json:"database"`
 	UI       string `json:"ui"`
+	// Mail is how outbound mail leaves: "smtp", or "log" when no relay is
+	// configured and messages only reach the server log.
+	Mail string `json:"mail"`
 	// WebURL is where the web UI is served when it is not this process;
 	// empty means the same origin as the API. Clients build browser links from it.
 	WebURL string `json:"webUrl,omitempty"`
@@ -38,6 +41,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Uptime:         time.Since(s.started).Truncate(time.Second).String(),
 		Database:       s.databaseState(r.Context()),
 		UI:             s.uiVersion,
+		Mail:           s.mail.Transport(),
 		WebURL:         s.cfg.WebURL,
 		SetupRequired:  s.setupRequired(r),
 		DataKeyVersion: s.dataKeyVersion(),

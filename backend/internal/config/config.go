@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 )
 
 const envPrefix = "HEARTHKEY_"
@@ -38,6 +39,15 @@ type Config struct {
 	// redirect there, the status endpoint reports it, and the CLI builds its
 	// browser links from it.
 	WebURL string
+	// SMTP is the relay outbound mail goes through, from HEARTHKEY_SMTP_*.
+	// With no host set, mail is written to the log instead.
+	SMTP mail.SMTPConfig
+	// Telemetry is off (the default) or log: the reporter that receives the
+	// start-up version ping.
+	Telemetry string
+	// MetricsAddr, when set, serves Prometheus metrics on its own listener.
+	// Empty disables metrics; they are never served on the API port.
+	MetricsAddr string
 	// ShutdownTimeout bounds graceful shutdown.
 	ShutdownTimeout time.Duration
 }
@@ -50,6 +60,8 @@ func Load() (Config, error) {
 		LogLevel:        strings.ToLower(getenv("LOG_LEVEL", "info")),
 		LogFormat:       strings.ToLower(getenv("LOG_FORMAT", "text")),
 		StaticDir:       getenv("STATIC_DIR", ""),
+		Telemetry:       strings.ToLower(getenv("TELEMETRY", "off")),
+		MetricsAddr:     getenv("METRICS_ADDR", ""),
 		ShutdownTimeout: 15 * time.Second,
 	}
 
@@ -84,6 +96,16 @@ func Load() (Config, error) {
 
 	if cfg.WebURL, err = parseWebURL(getenv("WEB_URL", "")); err != nil {
 		errs = append(errs, err)
+	}
+
+	if cfg.SMTP, err = loadSMTP(); err != nil {
+		errs = append(errs, err)
+	}
+
+	switch cfg.Telemetry {
+	case "off", "log":
+	default:
+		errs = append(errs, fmt.Errorf("%sTELEMETRY must be off or log", envPrefix))
 	}
 
 	if d := getenv("SHUTDOWN_TIMEOUT", ""); d != "" {
@@ -127,6 +149,61 @@ func loadRootKey(inline, file string) (*crypto.Key, error) {
 			return nil, fmt.Errorf("%sROOT_ENCRYPTION_KEY: %w", envPrefix, err)
 		}
 		return key, nil
+	}
+}
+
+// loadSMTP reads HEARTHKEY_SMTP_*. Everything but the host is optional
+// until the host is set; then the from address is required and the port
+// and TLS mode take their defaults for the submission port.
+func loadSMTP() (mail.SMTPConfig, error) {
+	cfg := mail.SMTPConfig{
+		Host:     strings.TrimSpace(getenv("SMTP_HOST", "")),
+		Port:     mail.DefaultSMTPPort,
+		Username: getenv("SMTP_USERNAME", ""),
+		From:     strings.TrimSpace(getenv("SMTP_FROM", "")),
+		TLS:      strings.ToLower(getenv("SMTP_TLS", mail.TLSStartTLS)),
+	}
+	var errs []error
+	if p := getenv("SMTP_PORT", ""); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%sSMTP_PORT: %w", envPrefix, err))
+		}
+		cfg.Port = n
+	}
+	password, err := secretValue("SMTP_PASSWORD")
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.Password = password
+	if cfg.Host == "" {
+		if cfg.From != "" || cfg.Username != "" || cfg.Password != "" {
+			errs = append(errs, fmt.Errorf("%sSMTP_HOST is required when other %sSMTP_* settings are set", envPrefix, envPrefix))
+		}
+		return cfg, errors.Join(errs...)
+	}
+	if err := cfg.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("%sSMTP_*: %w", envPrefix, err))
+	}
+	return cfg, errors.Join(errs...)
+}
+
+// secretValue reads HEARTHKEY_<name> or the file named by HEARTHKEY_<name>_FILE,
+// for settings that Docker and systemd secrets supply as files. Surrounding
+// whitespace in the file is ignored. Empty when neither is set.
+func secretValue(name string) (string, error) {
+	inline, file := getenv(name, ""), getenv(name+"_FILE", "")
+	switch {
+	case inline != "" && file != "":
+		return "", fmt.Errorf("set only one of %s%s and %s%s_FILE", envPrefix, name, envPrefix, name)
+	case file != "":
+		raw, err := os.ReadFile(file) //nolint:gosec // the path is operator configuration
+		if err != nil {
+			return "", fmt.Errorf("%s%s_FILE: %w", envPrefix, name, err)
+		}
+		return strings.TrimSpace(string(raw)), nil
+	default:
+		return inline, nil
 	}
 }
 

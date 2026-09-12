@@ -64,3 +64,57 @@ func TestParseWebURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSMTP(t *testing.T) {
+	unsetAll := func() {
+		for _, k := range []string{"HOST", "PORT", "USERNAME", "PASSWORD", "PASSWORD_FILE", "FROM", "TLS"} {
+			t.Setenv("HEARTHKEY_SMTP_"+k, "")
+			_ = os.Unsetenv("HEARTHKEY_SMTP_" + k)
+		}
+	}
+	unsetAll()
+	cfg, err := loadSMTP()
+	if err != nil || cfg.Host != "" || cfg.Port != 587 || cfg.TLS != "starttls" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+
+	t.Setenv("HEARTHKEY_SMTP_FROM", "x@example.com")
+	if _, err := loadSMTP(); err == nil || !strings.Contains(err.Error(), "SMTP_HOST is required") {
+		t.Fatalf("from without host: %v", err)
+	}
+	t.Setenv("HEARTHKEY_SMTP_HOST", "smtp.example.com")
+	if _, err := loadSMTP(); err != nil {
+		t.Fatalf("host and from: %v", err)
+	}
+
+	pw := filepath.Join(t.TempDir(), "smtp_password")
+	if err := os.WriteFile(pw, []byte("s3cret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HEARTHKEY_SMTP_PASSWORD_FILE", pw)
+	t.Setenv("HEARTHKEY_SMTP_USERNAME", "hearthkey")
+	t.Setenv("HEARTHKEY_SMTP_PORT", "465")
+	t.Setenv("HEARTHKEY_SMTP_TLS", "TLS")
+	cfg, err = loadSMTP()
+	if err != nil || cfg.Password != "s3cret" || cfg.Username != "hearthkey" || cfg.Port != 465 || cfg.TLS != "tls" {
+		t.Fatalf("full: %+v %v", cfg, err)
+	}
+	t.Setenv("HEARTHKEY_SMTP_PASSWORD", "inline")
+	if _, err := loadSMTP(); err == nil || !strings.Contains(err.Error(), "only one") {
+		t.Fatalf("both password forms: %v", err)
+	}
+	t.Setenv("HEARTHKEY_SMTP_PASSWORD_FILE", "")
+	t.Setenv("HEARTHKEY_SMTP_PORT", "seventy")
+	if _, err := loadSMTP(); err == nil || !strings.Contains(err.Error(), "SMTP_PORT") {
+		t.Fatalf("bad port: %v", err)
+	}
+	t.Setenv("HEARTHKEY_SMTP_PORT", "70000")
+	t.Setenv("HEARTHKEY_SMTP_TLS", "ssl")
+	t.Setenv("HEARTHKEY_SMTP_FROM", "nope")
+	_, err = loadSMTP()
+	for _, want := range []string{"out of range", "tls mode", "from address"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q missing from %v", want, err)
+		}
+	}
+}

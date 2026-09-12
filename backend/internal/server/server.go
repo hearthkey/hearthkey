@@ -18,6 +18,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
@@ -30,15 +31,17 @@ type Server struct {
 	ring      *kms.Ring
 	auth      *auth.Service
 	secrets   *secrets.Service
+	mail      mail.Sender
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
 }
 
 // Options are the seams main wires from configuration. A nil field takes
-// the default: an audit sink that writes to the log.
+// the default: an audit sink and a mail sender that write to the log.
 type Options struct {
 	Audit audit.Sink
+	Mail  mail.Sender
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -48,7 +51,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if opts.Audit == nil {
 		opts.Audit = audit.NewLogSink(log)
 	}
-	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
+	if opts.Mail == nil {
+		opts.Mail = mail.NewLogSender(log)
+	}
+	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
 	if pool != nil {
 		st := store.New(pool)
 		s.auth = auth.NewService(st, ring, log)

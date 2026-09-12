@@ -16,6 +16,7 @@ internal/db/            pgx pool, goose migrations (migrations/*.sql are embedde
 internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
+internal/mail/          mail sender: SMTP when HEARTHKEY_SMTP_HOST is set, else the log
 internal/model/         domain types mirroring the schema, key and allow-pattern validation
 internal/secrets/       secrets service: scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
@@ -45,7 +46,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /status` | anyone | Version, database and UI state, `setupRequired`, active `dataKeyVersion` |
+| `GET /status` | anyone | Version, database and UI state, `mail` transport, `setupRequired`, active `dataKeyVersion` |
 | `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
@@ -93,6 +94,20 @@ Without a bundled UI the server still runs and serves a placeholder page on non-
 When the UI runs somewhere else, set `HEARTHKEY_WEB_URL` to its origin (for development, `http://localhost:5173` with `pnpm dev` in the frontend repo, which proxies `/api` back here). Non-API requests then redirect there, status reports it as `webUrl`, and the CLI opens its browser login links there. The UI must reach the API on its own origin (the Vite dev server proxies `/api`; a separate host must do the same), because the session cookie is `SameSite=Strict` and is not sent cross-site.
 
 Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
+
+## Mail
+
+Nothing sends mail yet; invitations and password reset will. The transport is chosen at start-up from `HEARTHKEY_SMTP_*` so it is in place for them:
+
+| Variable | Meaning |
+| --- | --- |
+| `HEARTHKEY_SMTP_HOST` | Relay hostname. Unset means messages are written to the server log, body included, and `GET /api/v1/status` reports `"mail": "log"` |
+| `HEARTHKEY_SMTP_PORT` | Default 587 |
+| `HEARTHKEY_SMTP_TLS` | `starttls` (default; the relay must offer it, there is no downgrade), `tls` for an implicit-TLS port such as 465, or `none` for a relay on localhost or a private network |
+| `HEARTHKEY_SMTP_FROM` | Required with a host: `hearthkey@example.com` or `Hearthkey <hearthkey@example.com>` |
+| `HEARTHKEY_SMTP_USERNAME`, `HEARTHKEY_SMTP_PASSWORD` | PLAIN authentication when set; `HEARTHKEY_SMTP_PASSWORD_FILE` reads the password from a Docker or systemd secret |
+
+`hearthkey-server -send-test-mail you@example.com` sends one message through the configured transport and exits, which is the way to check a relay before it matters. In development, `docker compose --profile mail up -d` starts Mailpit: SMTP on `localhost:1025` with `HEARTHKEY_SMTP_TLS=none`, inbox at <http://localhost:8025>.
 
 ## Releasing
 

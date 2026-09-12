@@ -16,6 +16,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/db"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/logging"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/server"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/version"
@@ -31,6 +32,7 @@ func main() {
 func run() error {
 	migrateOnly := flag.Bool("migrate", false, "apply pending migrations and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	testMail := flag.String("send-test-mail", "", "send a test message to this `address` through the configured mail transport and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -46,6 +48,11 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	mailer := mail.NewSender(cfg.SMTP, log)
+	if *testMail != "" {
+		return sendTestMail(ctx, mailer, cfg, *testMail)
+	}
 
 	if cfg.AutoMigrate || *migrateOnly {
 		if err := db.Migrate(ctx, cfg.DatabaseURL, log); err != nil {
@@ -69,9 +76,15 @@ func run() error {
 		return err
 	}
 
+	if cfg.SMTP.Host != "" {
+		log.Info("mail", "transport", "smtp", "host", cfg.SMTP.Host, "port", cfg.SMTP.Port, "tls", cfg.SMTP.TLS, "from", cfg.SMTP.From)
+	} else {
+		log.Info("mail", "transport", "log", "hint", "set HEARTHKEY_SMTP_HOST to send mail")
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(cfg, pool, ring, log, server.Options{}),
+		Handler:           server.New(cfg, pool, ring, log, server.Options{Mail: mailer}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -94,4 +107,24 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// sendTestMail is the operator's check of HEARTHKEY_SMTP_*: one message
+// through whichever transport the configuration selects.
+func sendTestMail(ctx context.Context, mailer mail.Sender, cfg config.Config, to string) error {
+	msg := mail.Message{
+		To:      []string{to},
+		Subject: "Hearthkey test message",
+		Text: fmt.Sprintf("This message was sent by hearthkey-server %s with -send-test-mail.\n\nIf you are reading it, outbound mail is configured correctly.\n",
+			version.Version),
+	}
+	if err := mailer.Send(ctx, msg); err != nil {
+		return err
+	}
+	if cfg.SMTP.Host == "" {
+		fmt.Println("no SMTP host configured; the message was written to the log")
+		return nil
+	}
+	fmt.Printf("sent to %s via %s:%d\n", to, cfg.SMTP.Host, cfg.SMTP.Port)
+	return nil
 }
