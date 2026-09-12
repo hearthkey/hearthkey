@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
@@ -182,11 +184,41 @@ func uiSource(staticDir string, ui fs.FS) string {
 	}
 }
 
-// requestLogger logs one line per request with slog.
+// requestInfo is what the request log learns after the middleware chain has
+// started: the caller, once authentication resolved it, and on secret
+// routes the key name. Never a value. The logger puts one in the context;
+// requireAuth and the secret handlers fill it in.
+type requestInfo struct {
+	actor *model.Principal
+	key   string
+}
+
+type requestInfoKey struct{}
+
+// noteActor records the authenticated caller for the request log.
+func noteActor(ctx context.Context, p model.Principal) {
+	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
+		info.actor = &p
+	}
+}
+
+// noteKey records the secret key a request addresses for the request log.
+func noteKey(ctx context.Context, key string) {
+	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
+		info.key = key
+	}
+}
+
+// requestLogger logs one line per request with slog: method, path, status,
+// size, duration, remote, request id, plus the actor (principal type and id)
+// once known and the key name on secret routes, so reads are attributable
+// as well as writes.
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			info := &requestInfo{}
+			r = r.WithContext(context.WithValue(r.Context(), requestInfoKey{}, info))
 			start := time.Now()
 			defer func() {
 				attrs := []any{
@@ -197,6 +229,12 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 					"duration", time.Since(start),
 					"remote", r.RemoteAddr,
 					"request_id", middleware.GetReqID(r.Context()),
+				}
+				if info.actor != nil {
+					attrs = append(attrs, "actor_type", info.actor.Type, "actor_id", info.actor.ID)
+				}
+				if info.key != "" {
+					attrs = append(attrs, "key", info.key)
 				}
 				switch {
 				case ww.Status() >= 500:

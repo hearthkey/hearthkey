@@ -227,6 +227,7 @@ That message means the database and the key come from different installs. No sec
 ## Conventions
 
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
+- Every request logs one line (`msg=request`) with method, path, status, size, duration, remote address and request id, plus `actor_type` and `actor_id` when the caller authenticated and `key` on secret routes, so reads are attributable as well as writes. Secret writes additionally produce an `msg=audit` line through the audit sink. No log line ever carries a secret value.
 - Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. Codes in use: `invalid_request`, `unauthorized`, `invalid_credentials`, `forbidden`, `not_found`, `method_not_allowed`, `setup_complete`, `rate_limited`, `unavailable`, `internal_error`.
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
 - Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.

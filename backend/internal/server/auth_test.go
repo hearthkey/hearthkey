@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,12 +29,39 @@ type dbServer struct {
 	*httptest.Server
 	pool *pgxpool.Pool
 	t    *testing.T
+	// logs collects the server's log lines; handlers write from other goroutines.
+	logs *syncBuffer
+}
+
+// syncBuffer is a bytes.Buffer safe for the server goroutines and the test.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *syncBuffer) Reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf.Reset()
 }
 
 func newDBServer(t *testing.T) *dbServer {
 	t.Helper()
 	pool := testdb.Open(t)
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logs := &syncBuffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
 	root, err := crypto.NewKey()
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +73,7 @@ func newDBServer(t *testing.T) *dbServer {
 	h := New(config.Config{}, pool, ring, log, Options{})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return &dbServer{Server: ts, pool: pool, t: t}
+	return &dbServer{Server: ts, pool: pool, t: t, logs: logs}
 }
 
 // call sends a JSON request and decodes the response into out when non-nil.

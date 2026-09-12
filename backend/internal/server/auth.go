@@ -40,6 +40,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			s.internalError(w, r, err)
 			return
 		}
+		noteActor(r.Context(), caller.Principal)
 		ctx := auth.WithCaller(r.Context(), caller)
 		if viaCookie {
 			if !sameSiteRequest(r) {

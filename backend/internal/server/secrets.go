@@ -123,6 +123,7 @@ func secretKey(r *http.Request) (key string, versions bool, err error) {
 	if err := model.ValidateKey(key); err != nil {
 		return "", false, err
 	}
+	noteKey(r.Context(), key)
 	return key, versions, nil
 }
 
