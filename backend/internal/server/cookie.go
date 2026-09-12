@@ -76,9 +76,12 @@ func sessionFromCookie(r *http.Request) (string, bool) {
 
 // sameSiteRequest reports whether a state-changing request authenticated by
 // the cookie came from this site. Browsers say so in Sec-Fetch-Site; older
-// ones send Origin on cross-site POSTs. A request carrying neither is not a
-// browser form or fetch, and the cookie's SameSite=Strict already keeps
-// browsers from sending it cross-site; this check is the second lock.
+// ones send Origin on cross-site POSTs, which is compared with the origin the
+// browser used: X-Forwarded-Host and X-Forwarded-Proto when a proxy set
+// them, else the request's own Host and scheme. A request carrying neither
+// header is not a browser form or fetch, and the cookie's SameSite=Strict
+// already keeps browsers from sending it cross-site; this check is the
+// second lock.
 func sameSiteRequest(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -88,13 +91,22 @@ func sameSiteRequest(r *http.Request) bool {
 		return site == "same-origin"
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
-		scheme := "http"
-		if requestIsTLS(r) {
-			scheme = "https"
-		}
-		return strings.EqualFold(origin, scheme+"://"+r.Host)
+		return strings.EqualFold(origin, requestOrigin(r))
 	}
 	return true
+}
+
+// requestOrigin is the origin the browser addressed, as far as we can tell.
+func requestOrigin(r *http.Request) string {
+	scheme := "http"
+	if requestIsTLS(r) {
+		scheme = "https"
+	}
+	host := r.Host
+	if fwd := r.Header.Get("X-Forwarded-Host"); fwd != "" {
+		host = fwd
+	}
+	return scheme + "://" + host
 }
 
 type cookieAuthKey struct{}

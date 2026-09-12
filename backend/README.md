@@ -74,7 +74,7 @@ The CLI logs in through the browser: it starts a login, opens `/cli-login?id=…
 
 Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
 
-Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or an `Origin` matching the request host when a browser sends no fetch metadata; anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email or client id within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
+Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or, when a browser sends no fetch metadata, an `Origin` matching the origin the browser used (`X-Forwarded-Host` and `X-Forwarded-Proto` from a proxy, else the request's own host and scheme); anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email or client id within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI
 
@@ -118,6 +118,37 @@ Open `https://<HEARTHKEY_HOST>`: with no user yet, the setup page creates the ad
 The root key is the whole system. In `.env` it is `ROOT_ENCRYPTION_KEY`; compose turns that into the Docker secret `/run/secrets/root_key`, a root-owned read-only file inside the container that the non-root server reads through `HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE`. It is not in the container's environment and does not appear in `docker inspect`. Compose cannot do the same with a file-backed secret, because the host file's owner and mode carry into the container and a 0600 key is then unreadable by the server's uid.
 
 Upgrade with `docker compose pull && docker compose up -d`; migrations run at start.
+
+### Separate hosts
+
+The web UI and the API can run on different machines, with one rule: the browser must see them as one origin, because the session cookie is `SameSite=Strict` and is never sent cross-site. Give the deployment one public hostname and let the proxy split the paths. With Caddy in front of both:
+
+```
+hearthkey.example {
+	handle /api/* {
+		reverse_proxy api-host:8080
+	}
+	handle /healthz /readyz {
+		reverse_proxy api-host:8080
+	}
+	handle {
+		reverse_proxy web-host:80    # or: root * /srv/hearthkey-ui, file_server, try_files {path} /index.html
+	}
+}
+```
+
+Caddy passes `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto` by default. With nginx, set them yourself; the server needs `X-Forwarded-Proto` to issue the `__Host-` cookie and `Host` or `X-Forwarded-Host` for the same-site check:
+
+```nginx
+location /api/ {
+    proxy_pass         http://api-host:8080;
+    proxy_set_header   Host              $host;
+    proxy_set_header   X-Forwarded-Host  $host;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+}
+```
+
+Whichever server hands out the UI files needs the single-page fallback (`try_files $uri /index.html`) and nothing else; it never sees the API. Set `HEARTHKEY_WEB_URL=https://hearthkey.example` on the API so the CLI's browser links point at the public name. Two separate hostnames, `ui.example` and `api.example`, are not supported: that would need `SameSite=None` cookies and CORS with credentials, which reopens what the cookie closes.
 
 ## Backup and restore
 
