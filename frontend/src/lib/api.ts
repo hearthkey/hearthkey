@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { clearSession, getSession, type Session, type SessionUser } from './session'
+import { clearSession, type Session, type SessionUser } from './session'
 
 /** Non-2xx response from the server, carrying its JSON error envelope when present. */
 export class ApiError extends Error {
@@ -19,20 +19,16 @@ interface ErrorEnvelope {
 
 /**
  * fetch wrapper for the Hearthkey API. Relative paths are proxied to the
- * backend in dev. The session token is attached when one is held; a 401 on
- * such a request clears it, since the server has stopped honouring it.
+ * backend in dev. The browser attaches the http-only session cookie itself;
+ * a 401 that says the session is gone clears what we remember of it.
  */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const session = getSession()
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
     ...(init?.headers as Record<string, string> | undefined),
   }
-  if (session && !('Authorization' in headers)) {
-    headers.Authorization = `Bearer ${session.token}`
-  }
-  const res = await fetch(path, { ...init, headers })
+  const res = await fetch(path, { credentials: 'same-origin', ...init, headers })
   if (!res.ok) {
     let envelope: ErrorEnvelope = {}
     try {
@@ -40,7 +36,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // body was not JSON
     }
-    if (res.status === 401 && session && headers.Authorization === `Bearer ${session.token}`) {
+    if (res.status === 401 && envelope.error?.code === 'unauthorized') {
       clearSession()
     }
     throw new ApiError(
@@ -103,13 +99,16 @@ export const statusQueryOptions = queryOptions({
   refetchInterval: 15_000,
 })
 
-/** Setup and login both answer with a session. */
+/**
+ * Setup and login both answer with a session. `cookie: true` asks the server
+ * to set it as an http-only cookie rather than return the token.
+ */
 export function setup(input: { email: string; password: string; displayName: string }) {
-  return post<Session>('/api/v1/setup', input)
+  return post<Session>('/api/v1/setup', { ...input, cookie: true })
 }
 
 export function login(input: { email: string; password: string }) {
-  return post<Session>('/api/v1/auth/login', input)
+  return post<Session>('/api/v1/auth/login', { ...input, cookie: true })
 }
 
 /** Revokes this session, or every session of the account with `everywhere`. */
@@ -148,8 +147,13 @@ export const cliLoginQueryOptions = (id: string) =>
     retry: false,
   })
 
+/** The CLI's own session: this one is handed over as a token on purpose. */
+export interface CliSession extends Session {
+  token: string
+}
+
 export function approveCliLogin(id: string) {
-  return post<Session>(`/api/v1/auth/cli/${encodeURIComponent(id)}/approve`)
+  return post<CliSession>(`/api/v1/auth/cli/${encodeURIComponent(id)}/approve`)
 }
 
 export function denyCliLogin(id: string) {

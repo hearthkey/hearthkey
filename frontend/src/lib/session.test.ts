@@ -1,49 +1,48 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError } from './api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError, login } from './api'
 import { clearSession, getSession, setSession } from './session'
 
 const session = {
-  token: 'tok-1',
   expiresAt: '2026-09-10T00:00:00.000Z',
   user: { id: 'u1', email: 'admin@example.com', displayName: 'Admin' },
 }
 
-// A minimal localStorage for the node test environment.
-function fakeStorage() {
-  const items = new Map<string, string>()
-  return {
-    getItem: (k: string) => items.get(k) ?? null,
-    setItem: (k: string, v: string) => void items.set(k, v),
-    removeItem: (k: string) => void items.delete(k),
-    items,
-  }
-}
-
 describe('session', () => {
-  const storage = fakeStorage()
-  beforeEach(() => vi.stubGlobal('localStorage', storage))
   afterEach(() => {
     vi.unstubAllGlobals()
     clearSession()
   })
 
-  it('persists to localStorage and clears it on sign-out', () => {
+  it('lives in memory only', () => {
+    const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() }
+    vi.stubGlobal('localStorage', storage)
     setSession(session)
-    expect(JSON.parse(storage.items.get('hearthkey.session') ?? 'null')).toEqual(session)
+    expect(getSession()).toEqual(session)
     clearSession()
-    expect(storage.items.has('hearthkey.session')).toBe(false)
+    expect(getSession()).toBeNull()
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect(storage.getItem).not.toHaveBeenCalled()
   })
 
-  it('attaches the bearer token to requests', async () => {
+  it('lets the browser send the cookie and attaches no token', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
     setSession(session)
     await api('/api/v1/auth/me')
     const init = fetchMock.mock.calls[0][1] as RequestInit
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok-1')
+    expect(init.credentials).toBe('same-origin')
+    expect('Authorization' in (init.headers as Record<string, string>)).toBe(false)
   })
 
-  it('clears the session when the server rejects the token', async () => {
+  it('asks for the session as a cookie on sign-in', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(session))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(login({ email: 'a@b', password: 'pw' })).resolves.toEqual(session)
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(init.body as string)).toEqual({ email: 'a@b', password: 'pw', cookie: true })
+  })
+
+  it('signs out when the server no longer honours the session', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -55,10 +54,9 @@ describe('session', () => {
     setSession(session)
     await expect(api('/api/v1/auth/me')).rejects.toBeInstanceOf(ApiError)
     expect(getSession()).toBeNull()
-    expect(storage.items.has('hearthkey.session')).toBe(false)
   })
 
-  it('keeps the session on a 401 from an unauthenticated call', async () => {
+  it('keeps the session on a failed sign-in attempt', async () => {
     vi.stubGlobal(
       'fetch',
       vi
@@ -68,9 +66,7 @@ describe('session', () => {
         ),
     )
     setSession(session)
-    await expect(
-      api('/api/v1/auth/login', { headers: { Authorization: '' } }),
-    ).rejects.toBeInstanceOf(ApiError)
+    await expect(api('/api/v1/auth/login', { method: 'POST' })).rejects.toBeInstanceOf(ApiError)
     expect(getSession()).toEqual(session)
   })
 })

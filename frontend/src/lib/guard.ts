@@ -2,32 +2,29 @@ import { redirect } from '@tanstack/react-router'
 import { api, type Me } from './api'
 import { clearSession, getSession, setSession } from './session'
 
-let verified: Promise<void> | null = null
+let restored: Promise<void> | null = null
 
 /**
- * Checks a session restored from storage against the server once per page
- * load, so an expired or revoked token is dropped before any page relies on
- * it. Sessions created in this page load are already known good.
+ * Asks the server who the session cookie belongs to, once per page load.
+ * Script cannot see the cookie, so this is the only way to know whether
+ * someone is signed in; a 401 simply means nobody is.
  */
-export function verifyStoredSession(): Promise<void> {
-  if (!verified) {
-    verified = (async () => {
-      const session = getSession()
-      if (!session) return
+export function restoreSession(): Promise<void> {
+  if (!restored) {
+    restored = (async () => {
       try {
         const me = await api<Me>('/api/v1/auth/me')
         setSession({
-          ...session,
           expiresAt: me.tokenExpiresAt,
           user: { id: me.id, email: me.email, displayName: me.displayName },
         })
       } catch {
-        // api() already cleared the session on a 401; a network error keeps
-        // it, and the next request will report the problem in context.
+        // 401: no session. A network error also leaves the visitor signed
+        // out; the next request will report the problem in context.
       }
     })()
   }
-  return verified
+  return restored
 }
 
 /**
@@ -35,7 +32,7 @@ export function verifyStoredSession(): Promise<void> {
  * and brings them back here afterwards.
  */
 export async function requireSession(href: string) {
-  await verifyStoredSession()
+  await restoreSession()
   if (!getSession()) {
     throw redirect({ to: '/login', search: { redirect: href } })
   }
@@ -50,6 +47,6 @@ export function safeRedirect(value: unknown): string | undefined {
 
 /** Forget the session locally, whatever the server thinks. */
 export function forgetSession() {
-  verified = null
+  restored = null
   clearSession()
 }

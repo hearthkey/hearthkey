@@ -8,7 +8,7 @@ import {
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { DevPanel, Ember, Shell } from '@/components/platform'
-import { verifyStoredSession } from '@/lib/guard'
+import { restoreSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
 
 interface RouterContext {
@@ -18,7 +18,7 @@ interface RouterContext {
 export const Route = createRootRouteWithContext<RouterContext>()({
   // Settle a restored session before any page renders, so the header and
   // the guards agree on who is signed in.
-  beforeLoad: () => verifyStoredSession(),
+  beforeLoad: () => restoreSession(),
   component: RootLayout,
   notFoundComponent: () => (
     <div className="p-8 text-accent">

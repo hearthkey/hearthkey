@@ -14,7 +14,7 @@ src/routes/secrets.tsx    the home page: keys table with prefix filter, side pan
 src/routes/identities.tsx machine identities: create with the one-time secret step, inline edit, rotate, delete
 src/routes/cli-login.tsx  approve a terminal that ran "hk login"; hands the session to its local port
 src/lib/api.ts            fetch wrapper, error type, query options, typed calls for every route
-src/lib/session.ts        session (token + user) in localStorage, verified once per page load
+src/lib/session.ts        who is signed in, in memory; the credential is an http-only cookie
 src/lib/guard.ts          requireSession for protected routes
 src/lib/format.ts         relative times, key splitting, pattern parsing
 src/lib/header.ts         what the page puts in the shell's header: its path and its controls
@@ -64,7 +64,7 @@ The secrets table is the home page. Rows open a side panel where the value is lo
 
 ## Sessions and the CLI
 
-The session token is kept in localStorage so reloads and new tabs stay signed in; it is checked against the server once per page load and dropped on any 401. There is no cookie yet. Protected routes call `requireSession` in `beforeLoad`, which sends visitors to `/login?redirect=…` and back.
+The session is an http-only, `SameSite=Strict` cookie the server sets when sign-in and setup are called with `cookie: true`; script never sees the token. On each page load the root route asks `/api/v1/auth/me` who the cookie belongs to (`restoreSession`) and keeps only the user and expiry in memory. A 401 with code `unauthorized` on any request clears that, and the root layout sends the person to sign in. Because the cookie is first-party, the UI must be served from the API's origin or proxy `/api` to it, as the dev server does. Protected routes call `requireSession` in `beforeLoad`, which sends visitors to `/login?redirect=…` and back.
 
 `/cli-login?id=…&port=…` is where `hk login` sends people. After approval the page issues the CLI its own session and posts it to `http://127.0.0.1:<port>/callback` (browsers allow that from any origin; the CLI answers the CORS preflight). If the CLI cannot be reached, it collects the session from the server by polling, and the page offers the token to paste as a last resort.
 

@@ -12,7 +12,7 @@ import {
 } from '@/components/primitive'
 import { AuthPanel } from '@/components/platform'
 import { describeError, login, statusQueryOptions } from '@/lib/api'
-import { safeRedirect, verifyStoredSession } from '@/lib/guard'
+import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
 
 export const Route = createFileRoute('/login')({
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/login')({
     return redirect ? { redirect } : {}
   },
   beforeLoad: async ({ context, search }) => {
-    await verifyStoredSession()
+    await restoreSession()
     if (getSession()) {
       throw redirect({ to: search.redirect ?? '/secrets', replace: true })
     }

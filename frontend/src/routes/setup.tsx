@@ -12,7 +12,7 @@ import {
 } from '@/components/primitive'
 import { AuthPanel } from '@/components/platform'
 import { describeError, setup, statusQueryOptions } from '@/lib/api'
-import { safeRedirect, verifyStoredSession } from '@/lib/guard'
+import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
 
 /** Creates the admin account on a fresh server; goes away once one exists. */
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/setup')({
     return redirect ? { redirect } : {}
   },
   beforeLoad: async ({ context, search }) => {
-    await verifyStoredSession()
+    await restoreSession()
     if (getSession()) {
       throw redirect({ to: search.redirect ?? '/secrets', replace: true })
     }
