@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from '@/components/primitive'
 import { FieldError } from '@/components/primitive'
+import { describeError } from '@/lib/api'
 
 type ConfirmDialogProps = {
   isOpen: boolean
@@ -57,7 +58,7 @@ function ConfirmDialog({
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
         </AlertDialogHeader>
         <AlertDialogConfirmationField />
-        <FieldError>{error instanceof Error ? error.message : null}</FieldError>
+        <FieldError>{error ? describeError(error) : null}</FieldError>
         <AlertDialogFooter>
           <AlertDialogCancel isDisabled={isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
