@@ -13,6 +13,8 @@ src/routes/login.tsx      sign in; redirects to /setup while the server has no u
 src/routes/secrets.tsx    the home page: keys table with prefix filter, side panel to add/edit, history, delete
 src/routes/identities.tsx machine identities: create with the one-time secret step, inline edit, rotate, delete
 src/routes/cli-login.tsx  approve a terminal that ran "hk login"; hands the session to its local port
+src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
+src/test/                 the fake API and render harness those tests share, and the jsdom setup
 src/lib/api.ts            fetch wrapper, error type, query options, typed calls for every route
 src/lib/session.ts        who is signed in, in memory; the credential is an http-only cookie
 src/lib/guard.ts          requireSession for protected routes
@@ -32,6 +34,8 @@ pnpm dev          # http://localhost:5173, proxies /api to http://localhost:8080
 pnpm build        # typecheck + production bundle in dist/, with a VERSION file the server reports
 pnpm lint && pnpm test
 ```
+
+`pnpm test` runs the unit tests in `src/lib` under node and the route tests in `src/routes/*.test.tsx` under jsdom. A route test renders the whole application at a path, with `fetch` replaced by the in-memory API in `src/test/harness.tsx`, and drives it the way a person would: the guard, setup, sign-in, secrets and identities flows are covered that way. No test reaches the network.
 
 The dev server expects [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) on port 8080; set `HEARTHKEY_BACKEND_URL` to proxy elsewhere. The built `dist/` can be served by the Go server via `HEARTHKEY_STATIC_DIR`.
 

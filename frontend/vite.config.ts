@@ -47,7 +47,12 @@ function versionFile(): Plugin {
 export default defineConfig({
   plugins: [
     // Must run before the React plugin: generates src/routeTree.gen.ts from src/routes.
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true,
+      // Route tests sit beside the routes they cover.
+      routeFileIgnorePattern: '\\.test\\.tsx?$',
+    }),
     react(),
     tailwindcss(),
     versionFile(),
@@ -67,7 +72,10 @@ export default defineConfig({
     },
   },
   test: {
+    // Unit tests run in node; route and component tests opt into jsdom with
+    // a `// @vitest-environment jsdom` line and render against src/test/harness.
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    setupFiles: ['src/test/setup.ts'],
   },
 })
