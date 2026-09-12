@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
@@ -21,7 +22,7 @@ import (
 type fixture struct {
 	svc      *Service
 	st       *store.Store
-	logs     *bytes.Buffer
+	audit    *audit.Memory
 	admin    auth.Caller
 	jellyfin auth.Caller
 }
@@ -45,10 +46,11 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	identity := model.Identity{ID: uuid.New(), Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*", "shared/TZ"}}
+	sink := &audit.Memory{}
 	return &fixture{
-		svc:      NewService(st, ring, log),
+		svc:      NewService(st, ring, sink),
 		st:       st,
-		logs:     &logs,
+		audit:    sink,
 		admin:    auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: u.ID}, User: &u},
 		jellyfin: auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, Identity: &identity},
 	}
@@ -63,8 +65,11 @@ func TestPutGetRoundTrip(t *testing.T) {
 	if err != nil || !res.Created || !res.Changed || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("create: %+v %v", res, err)
 	}
-	if !strings.Contains(f.logs.String(), `msg="secret created"`) || !strings.Contains(f.logs.String(), "actor=Admin") || !strings.Contains(f.logs.String(), "key=jellyfin/DB_PASSWORD") {
-		t.Fatalf("no audit line:\n%s", f.logs.String())
+	if len(f.audit.Events) != 1 {
+		t.Fatalf("audit events: %+v", f.audit.Events)
+	}
+	if e := f.audit.Events[0]; e.Action != audit.SecretCreated || e.Actor != f.admin.Principal || e.ActorName != "Admin" || e.Key != "jellyfin/DB_PASSWORD" || e.Version != 1 || e.At.IsZero() {
+		t.Fatalf("audit event: %+v", e)
 	}
 
 	v, err := f.svc.Get(ctx, f.admin, "jellyfin/DB_PASSWORD", 0)
@@ -73,19 +78,22 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 
 	// Same value again: no new version.
-	f.logs.Reset()
+	f.audit.Events = nil
 	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", nil)
 	if err != nil || res.Created || res.Changed || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("idempotent put: %+v %v", res, err)
 	}
-	if f.logs.Len() != 0 {
-		t.Fatalf("no-op logged:\n%s", f.logs.String())
+	if len(f.audit.Events) != 0 {
+		t.Fatalf("no-op recorded: %+v", f.audit.Events)
 	}
 	// Same value, new comment: comment changes, still no version.
 	other := "database password"
 	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", &other)
 	if err != nil || res.Changed != true || res.Secret.CurrentVersion != 1 || res.Secret.Comment != other {
 		t.Fatalf("comment-only put: %+v %v", res, err)
+	}
+	if n := len(f.audit.Events); n != 1 || f.audit.Events[0].Action != audit.SecretCommentUpdated || f.audit.Events[0].Version != 1 {
+		t.Fatalf("comment-only audit: %+v", f.audit.Events)
 	}
 
 	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter3", nil)
@@ -171,8 +179,8 @@ func TestDeleteAndRecreate(t *testing.T) {
 	if err := f.svc.Delete(ctx, f.admin, "k"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.logs.String(), `msg="secret deleted"`) {
-		t.Fatalf("no audit line:\n%s", f.logs.String())
+	if n := len(f.audit.Events); n != 2 || f.audit.Events[1].Action != audit.SecretDeleted || f.audit.Events[1].Key != "k" || f.audit.Events[1].Version != 0 {
+		t.Fatalf("audit events: %+v", f.audit.Events)
 	}
 	if err := f.svc.Delete(ctx, f.admin, "k"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete: %v", err)

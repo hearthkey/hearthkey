@@ -8,6 +8,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
+internal/audit/         audit sink: every secret write is an event naming the actor and key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change
 internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
@@ -16,7 +17,7 @@ internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
 internal/model/         domain types mirroring the schema, key and allow-pattern validation
-internal/secrets/       secrets service: scope, seal and open values, one audit log line per write
+internal/secrets/       secrets service: scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
 internal/store/         all SQL; allow-pattern checks are part of the queries
 internal/testdb/        throwaway database for tests (imported by test files only)

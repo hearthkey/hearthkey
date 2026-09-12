@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -34,16 +35,25 @@ type Server struct {
 	uiVersion string
 }
 
+// Options are the seams main wires from configuration. A nil field takes
+// the default: an audit sink that writes to the log.
+type Options struct {
+	Audit audit.Sink
+}
+
 // New builds the root http.Handler. pool and ring may be nil in tests;
 // readiness then reports unavailable, no data key version is reported, and
 // routes that need storage answer 503.
-func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger) http.Handler {
+func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger, opts Options) http.Handler {
+	if opts.Audit == nil {
+		opts.Audit = audit.NewLogSink(log)
+	}
 	s := &Server{cfg: cfg, pool: pool, ring: ring, log: log, started: time.Now()}
 	if pool != nil {
 		st := store.New(pool)
 		s.auth = auth.NewService(st, ring, log)
 		if ring != nil {
-			s.secrets = secrets.NewService(st, ring, log)
+			s.secrets = secrets.NewService(st, ring, opts.Audit)
 		}
 	}
 

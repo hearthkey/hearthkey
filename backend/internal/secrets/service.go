@@ -1,15 +1,15 @@
 // Package secrets is the service behind the secrets API: it applies the
-// caller's scope, seals and opens values with the data key ring, and writes
-// one structured log line per change naming the actor and the key.
+// caller's scope, seals and opens values with the data key ring, and records
+// every change with the audit sink, naming the actor and the key.
 package secrets
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -27,15 +27,15 @@ var (
 
 // Service reads and writes secrets on behalf of a caller.
 type Service struct {
-	st   *store.Store
-	ring *kms.Ring
-	log  *slog.Logger
-	now  func() time.Time
+	st    *store.Store
+	ring  *kms.Ring
+	audit audit.Sink
+	now   func() time.Time
 }
 
-// NewService wires the store and the key ring.
-func NewService(st *store.Store, ring *kms.Ring, log *slog.Logger) *Service {
-	return &Service{st: st, ring: ring, log: log, now: time.Now}
+// NewService wires the store, the key ring and the audit sink every write reports to.
+func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink) *Service {
+	return &Service{st: st, ring: ring, audit: sink, now: time.Now}
 }
 
 // Value is a decrypted secret: the row, the version read, and its plaintext.
@@ -147,7 +147,7 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 				if sec, err = s.st.UpdateSecretComment(ctx, key, *comment); err != nil {
 					return PutResult{}, fmt.Errorf("update comment: %w", err)
 				}
-				s.logWrite(c, "secret comment updated", key, sec.CurrentVersion)
+				s.record(ctx, c, audit.SecretCommentUpdated, key, sec.CurrentVersion)
 				return PutResult{Secret: sec, Changed: true}, nil
 			}
 			return PutResult{Secret: sec}, nil
@@ -166,9 +166,9 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 		return PutResult{}, fmt.Errorf("put secret: %w", err)
 	}
 	if created {
-		s.logWrite(c, "secret created", key, sec.CurrentVersion)
+		s.record(ctx, c, audit.SecretCreated, key, sec.CurrentVersion)
 	} else {
-		s.logWrite(c, "secret updated", key, sec.CurrentVersion)
+		s.record(ctx, c, audit.SecretUpdated, key, sec.CurrentVersion)
 	}
 	return PutResult{Secret: sec, Created: created, Changed: true}, nil
 }
@@ -189,7 +189,7 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, key string) error {
 	case err != nil:
 		return fmt.Errorf("delete secret: %w", err)
 	}
-	s.logWrite(c, "secret deleted", key, 0)
+	s.record(ctx, c, audit.SecretDeleted, key, 0)
 	return nil
 }
 
@@ -211,11 +211,9 @@ func (s *Service) Export(ctx context.Context, c auth.Caller, prefixes []string) 
 	return values, truncated, nil
 }
 
-// logWrite is the audit line for every change: who, what, which key.
-func (s *Service) logWrite(c auth.Caller, msg, key string, version int) {
-	attrs := []any{"actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(), "key", key}
-	if version > 0 {
-		attrs = append(attrs, "version", version)
-	}
-	s.log.Info(msg, attrs...)
+// record reports one change to the audit sink: who, what, which key.
+func (s *Service) record(ctx context.Context, c auth.Caller, action, key string, version int) {
+	s.audit.Record(ctx, audit.Event{
+		Action: action, Actor: c.Principal, ActorName: c.Name(), Key: key, Version: version, At: s.now(),
+	})
 }

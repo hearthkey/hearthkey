@@ -14,7 +14,7 @@ import (
 
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	h := New(config.Config{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := New(config.Config{}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return ts
@@ -98,7 +98,7 @@ func TestAPINotFoundIsJSON(t *testing.T) {
 }
 
 func TestExternalWebURLRedirects(t *testing.T) {
-	h := New(config.Config{WebURL: "http://localhost:5173"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := New(config.Config{WebURL: "http://localhost:5173"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

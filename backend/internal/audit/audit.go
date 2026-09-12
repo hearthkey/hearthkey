@@ -1,0 +1,82 @@
+// Package audit records who changed what. Every write to a secret goes
+// through a Sink; services and handlers never format the audit line
+// themselves. The one implementation in this milestone writes a structured
+// log line naming the actor and the key, never the value. An audit_events
+// table or a ClickHouse sink are later implementations of the same interface.
+package audit
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+)
+
+// Actions are stable identifiers, so a sink that stores events can be
+// queried by them after the log wording changes.
+const (
+	SecretCreated        = "secret.created"
+	SecretUpdated        = "secret.updated"
+	SecretCommentUpdated = "secret.comment_updated"
+	SecretDeleted        = "secret.deleted"
+)
+
+// Event is one recorded change. It carries names and identifiers only; a
+// secret's value never appears in an event.
+type Event struct {
+	// Action is one of the constants above.
+	Action string
+	// Actor is the principal that made the change.
+	Actor model.Principal
+	// ActorName is the actor's display name at the time, for readers of the log.
+	ActorName string
+	// Key is the secret key concerned.
+	Key string
+	// Version is the secret version written, or zero when none was.
+	Version int
+	// At is when the change happened.
+	At time.Time
+}
+
+// Sink receives events. A sink must not fail the operation it records:
+// it reports its own problems (to the log, for instance) and returns.
+type Sink interface {
+	Record(ctx context.Context, e Event)
+}
+
+// LogSink writes each event as one structured log line, message "audit".
+type LogSink struct {
+	log *slog.Logger
+}
+
+// NewLogSink returns a sink writing to log at info level.
+func NewLogSink(log *slog.Logger) *LogSink {
+	return &LogSink{log: log}
+}
+
+// Record writes the event. The line carries action, actor_type, actor_id,
+// actor and key, plus version when one was written.
+func (s *LogSink) Record(ctx context.Context, e Event) {
+	attrs := []any{
+		"action", e.Action,
+		"actor_type", e.Actor.Type,
+		"actor_id", e.Actor.ID,
+		"actor", e.ActorName,
+		"key", e.Key,
+	}
+	if e.Version > 0 {
+		attrs = append(attrs, "version", e.Version)
+	}
+	s.log.InfoContext(ctx, "audit", attrs...)
+}
+
+// Memory keeps events in order, for tests.
+type Memory struct {
+	Events []Event
+}
+
+// Record appends the event.
+func (m *Memory) Record(_ context.Context, e Event) {
+	m.Events = append(m.Events, e)
+}

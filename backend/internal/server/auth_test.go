@@ -42,7 +42,7 @@ func newDBServer(t *testing.T) *dbServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(config.Config{}, pool, ring, log)
+	h := New(config.Config{}, pool, ring, log, Options{})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t}

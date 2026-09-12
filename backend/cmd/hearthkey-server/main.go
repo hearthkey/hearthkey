@@ -71,7 +71,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(cfg, pool, ring, log),
+		Handler:           server.New(cfg, pool, ring, log, server.Options{}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
