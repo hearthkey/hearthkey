@@ -12,15 +12,22 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// requireAuth resolves the bearer token and puts the caller in the context.
-// Every failure is a 401 with the same body, so a client cannot tell an
-// unknown token from an expired one.
+// requireAuth resolves the bearer token, or failing that the session
+// cookie, and puts the caller in the context. Every failure is a 401 with the
+// same body, so a client cannot tell an unknown token from an expired one. A
+// state-changing request authenticated by the cookie must come from this
+// site; see sameSiteRequest.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)
+		viaCookie := false
+		if !ok {
+			token, ok = sessionFromCookie(r)
+			viaCookie = true
+		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="hearthkey"`)
-			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "a bearer token is required")
+			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "a bearer token or session cookie is required")
 			return
 		}
 		caller, err := s.auth.Authenticate(r.Context(), token)
@@ -33,7 +40,16 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			s.internalError(w, r, err)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(auth.WithCaller(r.Context(), caller)))
+		ctx := auth.WithCaller(r.Context(), caller)
+		if viaCookie {
+			if !sameSiteRequest(r) {
+				s.log.Warn("cross-site request rejected", "method", r.Method, "path", r.URL.Path, "origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
+				httpx.Error(w, http.StatusForbidden, "forbidden", "cross-site request rejected")
+				return
+			}
+			ctx = withCookieAuth(ctx)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -106,15 +122,31 @@ func newUserResponse(u model.User) UserResponse {
 	}
 }
 
-// SessionResponse is returned by setup and login.
+// SessionResponse is returned by setup and login. Token is absent when the
+// session was issued as a cookie instead.
 type SessionResponse struct {
-	Token     string       `json:"token"`
+	Token     string       `json:"token,omitempty"`
 	ExpiresAt httpx.Time   `json:"expiresAt"`
 	User      UserResponse `json:"user"`
 }
 
 func newSessionResponse(u model.User, sess auth.Session) SessionResponse {
 	return SessionResponse{Token: sess.Token, ExpiresAt: httpx.NewTime(sess.ExpiresAt), User: newUserResponse(u)}
+}
+
+// respondSession answers setup and login. A browser asks for the session as
+// a cookie, which keeps the token out of script reach; everything else gets
+// it in the body.
+func (s *Server) respondSession(w http.ResponseWriter, r *http.Request, status int, u model.User, sess auth.Session, cookie bool) {
+	res := newSessionResponse(u, sess)
+	if cookie {
+		setSessionCookie(w, r, sess.Token)
+		res.Token = ""
+		if !requestIsTLS(r) {
+			s.log.Warn("session cookie issued without Secure because the request came over plain HTTP; put TLS in front", "remote", r.RemoteAddr)
+		}
+	}
+	httpx.JSON(w, status, res)
 }
 
 // MeResponse is returned by GET /auth/me.
@@ -135,6 +167,8 @@ type setupRequest struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"displayName"`
+	// Cookie asks for the session as an http-only cookie instead of a token.
+	Cookie bool `json:"cookie"`
 }
 
 // setup creates the admin user. 409 once any user exists.
@@ -153,13 +187,15 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		httpx.JSON(w, http.StatusCreated, newSessionResponse(user, sess))
+		s.respondSession(w, r, http.StatusCreated, user, sess, req.Cookie)
 	}
 }
 
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// Cookie asks for the session as an http-only cookie instead of a token.
+	Cookie bool `json:"cookie"`
 }
 
 // login exchanges email and password for a session token.
@@ -180,7 +216,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		httpx.JSON(w, http.StatusOK, newSessionResponse(user, sess))
+		s.respondSession(w, r, http.StatusOK, user, sess, req.Cookie)
 	}
 }
 
@@ -190,7 +226,8 @@ type logoutRequest struct {
 }
 
 // logout revokes the calling token, or with {"everywhere": true} every
-// token of the caller's principal.
+// token of the caller's principal, and clears the session cookie when that
+// is how the caller arrived.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	var req logoutRequest
 	if r.ContentLength != 0 {
@@ -209,6 +246,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.internalError(w, r, err)
 		return
+	}
+	if authenticatedByCookie(r.Context()) {
+		clearSessionCookie(w, r)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

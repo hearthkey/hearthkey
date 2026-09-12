@@ -45,10 +45,10 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
 | `GET /status` | anyone | Version, database and UI state, `setupRequired`, active `dataKeyVersion` |
-| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session |
-| `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user` |
+| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
+| `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
-| `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}` |
+| `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
 | `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `expiresAt`, `pollInterval`. At most 100 pending at once |
@@ -74,7 +74,7 @@ The CLI logs in through the browser: it starts a login, opens `/cli-login?id=…
 
 Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
 
-Authenticated requests send `Authorization: Bearer <token>`. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email or client id within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
+Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or an `Origin` matching the request host when a browser sends no fetch metadata; anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Five failed logins for one email or client id within a minute answer 429 with `Retry-After`, and an unknown email costs the same time as a wrong password.
 
 ## Web UI
 
@@ -89,7 +89,7 @@ make ui-clean   # back to the placeholder page
 
 Without a bundled UI the server still runs and serves a placeholder page on non-API paths. `HEARTHKEY_STATIC_DIR` overrides the embedded UI with a directory on disk, which is handy when iterating on a frontend build. `GET /api/v1/status` reports the bundled UI version.
 
-When the UI runs somewhere else, set `HEARTHKEY_WEB_URL` to its origin (for development, `http://localhost:5173` with `pnpm dev` in the frontend repo, which proxies `/api` back here). Non-API requests then redirect there, status reports it as `webUrl`, and the CLI opens its browser login links there.
+When the UI runs somewhere else, set `HEARTHKEY_WEB_URL` to its origin (for development, `http://localhost:5173` with `pnpm dev` in the frontend repo, which proxies `/api` back here). Non-API requests then redirect there, status reports it as `webUrl`, and the CLI opens its browser login links there. The UI must reach the API on its own origin (the Vite dev server proxies `/api`; a separate host must do the same), because the session cookie is `SameSite=Strict` and is not sent cross-site.
 
 Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
 
