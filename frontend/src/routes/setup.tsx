@@ -17,10 +17,12 @@ import { getSession, setSession } from '@/lib/session'
 
 /** Creates the admin account on a fresh server; goes away once one exists. */
 export const Route = createFileRoute('/setup')({
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
-    const redirect = safeRedirect(search.redirect)
-    return redirect ? { redirect } : {}
-  },
+  // The key is always returned, as undefined when unsafe: a child's validated
+  // search is merged over the parent's raw one, so leaving it out would keep
+  // the unsafe value.
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect: safeRedirect(search.redirect),
+  }),
   beforeLoad: async ({ context, search }) => {
     await restoreSession()
     if (getSession()) {

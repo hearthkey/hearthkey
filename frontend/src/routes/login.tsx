@@ -16,10 +16,12 @@ import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
 
 export const Route = createFileRoute('/login')({
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
-    const redirect = safeRedirect(search.redirect)
-    return redirect ? { redirect } : {}
-  },
+  // The key is always returned, as undefined when unsafe: a child's validated
+  // search is merged over the parent's raw one, so leaving it out would keep
+  // the unsafe value.
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect: safeRedirect(search.redirect),
+  }),
   beforeLoad: async ({ context, search }) => {
     await restoreSession()
     if (getSession()) {
