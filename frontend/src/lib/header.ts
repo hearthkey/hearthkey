@@ -38,10 +38,12 @@ export function useHeaderState(): HeaderState {
 /**
  * Called by a page to own the header while it is mounted: the path shown as
  * breadcrumbs and any controls that belong beside it. Cleared on unmount.
+ * Pass a memoised `crumbs` array (or a module constant) so the store is only
+ * written when the path changes.
  */
 export function useHeader(crumbs: Crumb[], actions: ReactNode = null) {
   useEffect(() => {
     set({ crumbs, actions })
-  })
+  }, [crumbs, actions])
   useEffect(() => () => set(empty), [])
 }

@@ -1,6 +1,12 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
 import {
   Badge,
@@ -44,7 +50,7 @@ import { useHeader, type Crumb } from '@/lib/header'
 
 export const Route = createFileRoute('/secrets')({
   beforeLoad: ({ location }) => requireSession(location.href),
-  loader: ({ context }) => context.queryClient.ensureQueryData(secretsQueryOptions),
+  loader: ({ context }) => context.queryClient.ensureQueryData(secretsQueryOptions()),
   pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: SecretsPage,
@@ -53,31 +59,43 @@ export const Route = createFileRoute('/secrets')({
 type PanelState = null | { mode: 'new' } | { mode: 'edit'; key: string }
 
 function SecretsPage() {
-  const { data } = useSuspenseQuery(secretsQueryOptions)
+  // The full list came with the route; a prefix asks the server for a
+  // narrower one, so the filter reaches keys past the row cap. The previous
+  // rows stay on screen while the next answer is on its way.
+  const { data: all } = useSuspenseQuery(secretsQueryOptions())
   const [filter, setFilter] = useState('')
+  const prefix = useDeferredValue(filter.trim())
+  const filtered = useQuery({
+    ...secretsQueryOptions(prefix),
+    enabled: prefix !== '',
+    placeholderData: keepPreviousData,
+  })
+  const data = prefix === '' ? all : (filtered.data ?? all)
+  const rows = useMemo(
+    () => (prefix === '' ? data.secrets : data.secrets.filter((s) => s.key.startsWith(prefix))),
+    [data.secrets, prefix],
+  )
   const [panel, setPanel] = useState<PanelState>(null)
   const closePanel = useCallback(() => setPanel(null), [])
 
-  const rows = useMemo(() => {
-    const q = filter.trim()
-    return q ? data.secrets.filter((s) => s.key.startsWith(q)) : data.secrets
-  }, [data.secrets, filter])
-
-  const editing = panel?.mode === 'edit' ? data.secrets.find((s) => s.key === panel.key) : undefined
+  const editing = panel?.mode === 'edit' ? rows.find((s) => s.key === panel.key) : undefined
 
   // The header shows the filter as a path: each segment narrows to itself.
-  const crumbs: Crumb[] = [{ label: 'Secrets', onSelect: () => setFilter('') }]
-  const segments = filter.trim().split('/')
-  const last = segments.pop() ?? ''
-  segments.forEach((seg, i) => {
-    const prefix = segments.slice(0, i + 1).join('/') + '/'
-    crumbs.push({
-      label: <code className="font-mono text-[13px]">{seg}/</code>,
-      onSelect: () => setFilter(prefix),
+  const crumbs = useMemo(() => {
+    const crumbs: Crumb[] = [{ label: 'Secrets', onSelect: () => setFilter('') }]
+    const segments = filter.trim().split('/')
+    const last = segments.pop() ?? ''
+    segments.forEach((seg, i) => {
+      const prefix = segments.slice(0, i + 1).join('/') + '/'
+      crumbs.push({
+        label: <code className="font-mono text-[13px]">{seg}/</code>,
+        onSelect: () => setFilter(prefix),
+      })
     })
-  })
-  if (last) crumbs.push({ label: <code className="font-mono text-[13px]">{last}…</code> })
-  if (crumbs.length === 1) crumbs[0] = { label: 'Secrets' }
+    if (last) crumbs.push({ label: <code className="font-mono text-[13px]">{last}…</code> })
+    if (crumbs.length === 1) crumbs[0] = { label: 'Secrets' }
+    return crumbs
+  }, [filter])
   useHeader(crumbs)
 
   return (
@@ -103,10 +121,10 @@ function SecretsPage() {
           spellCheck={false}
           className="max-w-sm"
         />
-        <span className="text-sm text-accent">
-          {rows.length === data.secrets.length
-            ? `${data.secrets.length} ${data.secrets.length === 1 ? 'key' : 'keys'}`
-            : `${rows.length} of ${data.secrets.length} keys`}
+        <span className="text-sm text-accent" aria-busy={filtered.isFetching || undefined}>
+          {prefix === ''
+            ? `${all.truncated ? `${all.limit}+` : all.secrets.length} ${all.secrets.length === 1 && !all.truncated ? 'key' : 'keys'}`
+            : `${data.truncated ? `${data.limit}+` : rows.length} of ${all.truncated ? `${all.limit}+` : all.secrets.length} keys`}
         </span>
         <Button variant="primary" className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
@@ -126,7 +144,7 @@ function SecretsPage() {
         <TableBody>
           {rows.length === 0 ? (
             <TableEmpty colSpan={4}>
-              {data.secrets.length === 0 ? 'No secrets yet.' : 'Nothing under that prefix.'}
+              {all.secrets.length === 0 ? 'No secrets yet.' : 'Nothing under that prefix.'}
             </TableEmpty>
           ) : (
             rows.map((s) => (
@@ -141,7 +159,8 @@ function SecretsPage() {
       </Table>
       {data.truncated ? (
         <p className="text-sm text-accent">
-          Showing the first {data.limit} keys. The CLI reaches the rest with a prefix.
+          Showing the first {data.limit} keys{prefix ? ' under that prefix' : ''}. A longer prefix
+          reaches the rest.
         </p>
       ) : null}
 

@@ -12,7 +12,9 @@ import {
   type CliLogin,
 } from '@/lib/api'
 import { requireSession } from '@/lib/guard'
-import { useHeader } from '@/lib/header'
+import { useHeader, type Crumb } from '@/lib/header'
+
+const crumbs: Crumb[] = [{ label: 'Authorize a terminal' }]
 
 export const Route = createFileRoute('/cli-login')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -40,7 +42,7 @@ export const Route = createFileRoute('/cli-login')({
 type Outcome = { kind: 'delivered' } | { kind: 'undelivered'; token: string } | { kind: 'denied' }
 
 function CliLoginPage() {
-  useHeader([{ label: 'Authorize a terminal' }])
+  useHeader(crumbs)
   const { id, port } = Route.useSearch()
   const { data: request } = useSuspenseQuery(cliLoginQueryOptions(id))
   const [outcome, setOutcome] = useState<Outcome | null>(null)

@@ -126,11 +126,6 @@ export interface Me extends SessionUser {
   tokenExpiresAt: string
 }
 
-export const meQueryOptions = queryOptions({
-  queryKey: ['me'],
-  queryFn: () => api<Me>('/api/v1/auth/me'),
-})
-
 /** A browser login started by the CLI, awaiting a decision. */
 export interface CliLogin {
   id: string
@@ -225,19 +220,16 @@ export interface SecretHistory {
 /** Keys travel percent-encoded so a slash in a key is never a path separator. */
 const secretPath = (key: string) => `/api/v1/secrets/${encodeURIComponent(key)}`
 
-export const secretsQueryOptions = queryOptions({
-  queryKey: ['secrets'],
-  queryFn: () => api<SecretList>('/api/v1/secrets'),
-})
-
-/** One version's value; not kept around once the component that asked is gone. */
-export const secretValueQueryOptions = (key: string, version = 0) =>
+/**
+ * The list under a key prefix, filtered by the server so a prefix reaches
+ * keys past the row cap. Every prefix shares the `['secrets']` key root, so
+ * a mutation invalidates all of them at once.
+ */
+export const secretsQueryOptions = (prefix = '') =>
   queryOptions({
-    queryKey: ['secret-value', key, version],
-    queryFn: () => api<SecretValue>(secretPath(key) + (version > 0 ? `?version=${version}` : '')),
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
+    queryKey: ['secrets', prefix],
+    queryFn: () =>
+      api<SecretList>('/api/v1/secrets' + (prefix ? `?prefix=${encodeURIComponent(prefix)}` : '')),
   })
 
 export const secretHistoryQueryOptions = (key: string) =>
