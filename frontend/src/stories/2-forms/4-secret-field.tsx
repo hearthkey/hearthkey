@@ -5,7 +5,7 @@ import { Example, Stack } from '../gallery/helpers'
 export const story = {
   name: 'Secret field',
   description:
-    'The value of a secret, readable only while the cursor is in it. With onLoad it starts masked and fetches on first focus; without, it is a plain new value. Click into each one.',
+    'The value of a secret, readable while the cursor is in it or after Reveal until Hide. With onLoad it starts masked and fetches on first focus or reveal; without, it is a plain new value. Click into each one.',
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))

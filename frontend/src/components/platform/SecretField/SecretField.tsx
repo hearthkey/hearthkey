@@ -1,5 +1,7 @@
 import * as React from 'react'
+import { EyeIcon, EyeOffIcon } from 'lucide-react'
 import {
+  Button,
   CopyTextButton,
   Field,
   FieldDescription,
@@ -37,9 +39,9 @@ type SecretFieldProps = {
 const MASK = '••••••••'
 
 /**
- * A value that is readable only while the cursor is in it. Out of focus it
- * shows dots; the real text is in React state, never in a password input, so
- * password managers have nothing to attach to.
+ * A value that is readable while the cursor is in it, or after Reveal until
+ * Hide. Otherwise it shows dots; the real text is in React state, never in a
+ * password input, so password managers have nothing to attach to.
  */
 function SecretField({
   label,
@@ -53,21 +55,32 @@ function SecretField({
 }: SecretFieldProps) {
   const id = React.useId()
   const [focused, setFocused] = React.useState(false)
+  const [revealed, setRevealed] = React.useState(false)
   const [loaded, setLoaded] = React.useState(!onLoad)
   const ref = React.useRef<HTMLTextAreaElement>(null)
 
-  async function focus() {
-    setFocused(true)
-    if (loaded) return
+  /** Fetches the value once; false when the caller's loader failed. */
+  async function load(): Promise<boolean> {
+    if (loaded) return true
     try {
       await onLoad?.()
       setLoaded(true)
+      return true
     } catch {
-      ref.current?.blur() // the caller reports the failure through `error`
+      return false // the caller reports the failure through `error`
     }
   }
 
-  const shown = focused && loaded
+  async function focus() {
+    setFocused(true)
+    if (!(await load())) ref.current?.blur()
+  }
+
+  async function reveal() {
+    if (await load()) setRevealed(true)
+  }
+
+  const shown = loaded && (focused || revealed)
   const display = shown ? value : value === '' && loaded ? '' : MASK
 
   return (
@@ -97,9 +110,23 @@ function SecretField({
       </div>
       <FieldError>{error}</FieldError>
       <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={revealed ? () => setRevealed(false) : reveal}
+          isPending={isLoading}
+          aria-pressed={revealed}
+        >
+          {revealed ? <EyeOffIcon /> : <EyeIcon />}
+          {revealed ? 'Hide' : 'Reveal'}
+        </Button>
         {loaded && value ? <CopyTextButton value={value} /> : null}
         <FieldDescription>
-          {loaded ? 'Shown while you are editing it.' : 'Click to load and edit the current value.'}
+          {revealed
+            ? 'Shown until you hide it.'
+            : loaded
+              ? 'Shown while you are editing it.'
+              : 'Click to load and edit the current value.'}
         </FieldDescription>
       </div>
     </Field>
