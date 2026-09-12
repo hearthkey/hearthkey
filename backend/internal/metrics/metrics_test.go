@@ -1,0 +1,105 @@
+package metrics
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+)
+
+type fakeCounts struct{ identities, users, tokens int }
+
+func (f fakeCounts) CountIdentities(context.Context) (int, error) { return f.identities, nil }
+func (f fakeCounts) CountLiveTokens(context.Context, time.Time) (map[model.PrincipalType]int, error) {
+	return map[model.PrincipalType]int{model.PrincipalUser: f.users, model.PrincipalIdentity: f.tokens}, nil
+}
+
+func scrape(t *testing.T, m *Metrics) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scrape %d", rec.Code)
+	}
+	return rec.Body.String()
+}
+
+func TestRequestDurationByRouteTemplate(t *testing.T) {
+	m, err := New(nil, fakeCounts{identities: 3, users: 2, tokens: 5}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+
+	r := chi.NewRouter()
+	r.Use(m.Middleware)
+	r.Route("/api", func(api chi.Router) {
+		api.Route("/v1", func(v1 chi.Router) {
+			v1.Get("/secrets/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+			v1.Get("/identities/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+		})
+	})
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, req := range []struct{ method, path string }{
+		{"GET", "/api/v1/secrets/jellyfin/DB_PASSWORD"},
+		{"GET", "/api/v1/secrets/homeassistant/TOKEN"},
+		{"GET", "/api/v1/identities/0b3d6a56-3d5d-4a1e-9f6b-8d1c9f7b2a11"},
+		{"GET", "/assets/index-abc123.js"},
+		{"BREW", "/api/v1/secrets/x"},
+	} {
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(req.method, req.path, nil))
+	}
+
+	out := scrape(t, m)
+	for _, want := range []string{
+		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",http_route="/api/v1/secrets/*"} 2`,
+		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="404",http_route="/api/v1/identities/{id}"} 1`,
+		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200"} 1`,
+		// chi answers an unknown method itself, before a route is matched, so no route label.
+		`http_server_request_duration_seconds_count{http_request_method="_OTHER",http_response_status_code="405"} 1`,
+		`hearthkey_identities 3`,
+		`hearthkey_tokens{principal_type="identity"} 5`,
+		`hearthkey_tokens{principal_type="user"} 2`,
+		`go_goroutines `,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	// No label carries a key name, a path with one, or an id.
+	for _, leak := range []string{"DB_PASSWORD", "homeassistant", "0b3d6a56", "index-abc123", "otel_scope"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("%q leaked into the metrics", leak)
+		}
+	}
+}
+
+func TestPoolGauges(t *testing.T) {
+	pool := testdb.Open(t)
+	m, err := New(pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	if err := pool.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := scrape(t, m)
+	for _, want := range []string{`hearthkey_db_pool_connections{state="idle"}`, `hearthkey_db_pool_max_connections `, `hearthkey_db_pool_acquires_total `, `hearthkey_db_pool_acquire_wait_seconds_total `} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "hearthkey_identities") {
+		t.Error("count gauges registered without a counter")
+	}
+}

@@ -97,3 +97,24 @@ func (s *Store) GetCaller(ctx context.Context, tokenHash []byte) (model.AccessTo
 	}
 	return tok, u, i, nil
 }
+
+// CountLiveTokens returns, per principal type, how many tokens are neither
+// revoked nor expired at now. Types with no live token are present with zero.
+func (s *Store) CountLiveTokens(ctx context.Context, now time.Time) (map[model.PrincipalType]int, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT principal_type, count(*) FROM access_tokens WHERE revoked_at IS NULL AND expires_at > $1 GROUP BY principal_type", now)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	defer rows.Close()
+	counts := map[model.PrincipalType]int{model.PrincipalUser: 0, model.PrincipalIdentity: 0}
+	for rows.Next() {
+		var t model.PrincipalType
+		var n int
+		if err := rows.Scan(&t, &n); err != nil {
+			return nil, wrapErr(err)
+		}
+		counts[t] = n
+	}
+	return counts, wrapErr(rows.Err())
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/logging"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
+	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/server"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/telemetry"
@@ -83,13 +84,35 @@ func run() error {
 		log.Info("mail", "transport", "log", "hint", "set HEARTHKEY_SMTP_HOST to send mail")
 	}
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           server.New(cfg, pool, ring, log, server.Options{Mail: mailer}),
-		ReadHeaderTimeout: 10 * time.Second,
+	opts := server.Options{Mail: mailer}
+	errCh := make(chan error, 2)
+
+	// Metrics live on their own listener, so an operator can expose the API
+	// through a proxy and keep /metrics on an internal address.
+	var metricsSrv *http.Server
+	if cfg.MetricsAddr != "" {
+		m, err := metrics.New(pool, store.New(pool), log)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = m.Shutdown(context.Background()) }()
+		opts.Metrics = m
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", m.Handler())
+		metricsSrv = &http.Server{Addr: cfg.MetricsAddr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			log.Info("metrics listening", "addr", cfg.MetricsAddr)
+			if err := metricsSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				errCh <- fmt.Errorf("metrics listener: %w", err)
+			}
+		}()
 	}
 
-	errCh := make(chan error, 1)
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           server.New(cfg, pool, ring, log, opts),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	go func() {
 		log.Info("hearthkey-server listening", "addr", cfg.Addr, "version", version.Version)
 		errCh <- srv.ListenAndServe()
@@ -110,6 +133,9 @@ func run() error {
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
+	if metricsSrv != nil {
+		_ = metricsSrv.Shutdown(shutdownCtx)
+	}
 	return srv.Shutdown(shutdownCtx)
 }
 

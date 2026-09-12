@@ -19,6 +19,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
+	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
@@ -38,10 +39,14 @@ type Server struct {
 }
 
 // Options are the seams main wires from configuration. A nil field takes
-// the default: an audit sink and a mail sender that write to the log.
+// the default: an audit sink and a mail sender that write to the log, and
+// no request metrics.
 type Options struct {
 	Audit audit.Sink
 	Mail  mail.Sender
+	// Metrics, when set, times every request under its route template. The
+	// scrape endpoint is main's, on its own listener.
+	Metrics *metrics.Metrics
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -80,6 +85,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	if opts.Metrics != nil {
+		r.Use(opts.Metrics.Middleware)
+	}
 	r.Use(requestLogger(log))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))

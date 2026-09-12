@@ -1,7 +1,9 @@
 # Development dependencies only. The server itself runs on the host (make run).
 # Optional services live under profiles: `docker compose --profile mail up -d` adds
-# Mailpit (SMTP on 1025, inbox at http://localhost:8025). Later ones (OIDC, LDAP) go
-# here the same way.
+# Mailpit (SMTP on 1025, inbox at http://localhost:8025); `--profile metrics` adds
+# Prometheus (http://localhost:9090) scraping the server's HEARTHKEY_METRICS_ADDR=:9464
+# and Grafana (http://localhost:3000, no login) with the dashboard from deploy/metrics.
+# Later ones (OIDC, LDAP) go here the same way.
 name: hearthkey
 services:
   postgres:
@@ -26,6 +28,33 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [metrics]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/metrics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [metrics]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./deploy/metrics/grafana/datasource.yml:/etc/grafana/provisioning/datasources/hearthkey.yml:ro
+      - ./deploy/metrics/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/hearthkey.yml:ro
+      - ./deploy/metrics/grafana/hearthkey.json:/var/lib/grafana/dashboards/hearthkey.json:ro
+    depends_on:
+      - prometheus
 
 volumes:
   pgdata:

@@ -1,0 +1,9 @@
+# Scrapes hearthkey-server's metrics listener (HEARTHKEY_METRICS_ADDR). In the dev
+# compose the server runs on the host; on a rack, point the target at the container
+# or host that exposes the metrics address, which should never be the public one.
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: hearthkey
+    static_configs:
+      - targets: ["host.docker.internal:9464"]

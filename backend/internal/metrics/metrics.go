@@ -1,0 +1,188 @@
+// Package metrics exposes the server's metrics through the OpenTelemetry SDK
+// with a Prometheus exporter. They are served only on HEARTHKEY_METRICS_ADDR,
+// never on the API port, and no label ever carries a key name or an actor
+// id: request duration is by route template, method and status; the pool
+// gauges are connection counts; identities and tokens are totals. An OTLP
+// exporter to a collector is a configuration change on the same SDK.
+package metrics
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/attribute"
+	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
+	"go.opentelemetry.io/otel/metric"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+)
+
+// Counter is what the identity and token gauges read on every scrape; the
+// store implements it.
+type Counter interface {
+	CountIdentities(ctx context.Context) (int, error)
+	CountLiveTokens(ctx context.Context, now time.Time) (map[model.PrincipalType]int, error)
+}
+
+// Metrics owns the meter provider and the registry the handler serves.
+type Metrics struct {
+	provider *sdkmetric.MeterProvider
+	registry *prometheus.Registry
+	duration metric.Float64Histogram
+	log      *slog.Logger
+}
+
+// scrapeTimeout bounds the count queries a scrape triggers.
+const scrapeTimeout = 5 * time.Second
+
+// New builds the provider and registers every instrument. pool and counts
+// may be nil, in which case their gauges are not registered.
+func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error) {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	exporter, err := otelprom.New(otelprom.WithRegisterer(reg), otelprom.WithoutScopeInfo(), otelprom.WithoutTargetInfo())
+	if err != nil {
+		return nil, fmt.Errorf("metrics exporter: %w", err)
+	}
+	m := &Metrics{
+		provider: sdkmetric.NewMeterProvider(sdkmetric.WithReader(exporter)),
+		registry: reg,
+		log:      log,
+	}
+	meter := m.provider.Meter("hearthkey")
+
+	m.duration, err = meter.Float64Histogram("http.server.request.duration",
+		metric.WithUnit("s"),
+		metric.WithDescription("Time to serve a request, by method, route template and status."),
+		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+	if pool != nil {
+		if err := registerPool(meter, pool); err != nil {
+			return nil, fmt.Errorf("metrics: %w", err)
+		}
+	}
+	if counts != nil {
+		if err := m.registerCounts(meter, counts); err != nil {
+			return nil, fmt.Errorf("metrics: %w", err)
+		}
+	}
+	return m, nil
+}
+
+func registerPool(meter metric.Meter, pool *pgxpool.Pool) error {
+	conns, err := meter.Int64ObservableGauge("hearthkey.db.pool.connections", metric.WithDescription("Connections in the pool by state."))
+	if err != nil {
+		return err
+	}
+	maxConns, err := meter.Int64ObservableGauge("hearthkey.db.pool.max_connections", metric.WithDescription("Pool size limit."))
+	if err != nil {
+		return err
+	}
+	acquires, err := meter.Int64ObservableCounter("hearthkey.db.pool.acquires", metric.WithDescription("Connections handed out since start."))
+	if err != nil {
+		return err
+	}
+	emptyAcquires, err := meter.Int64ObservableCounter("hearthkey.db.pool.empty_acquires", metric.WithDescription("Acquires that had to wait for a connection."))
+	if err != nil {
+		return err
+	}
+	wait, err := meter.Float64ObservableCounter("hearthkey.db.pool.acquire_wait", metric.WithUnit("s"), metric.WithDescription("Total time spent waiting to acquire a connection."))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		st := pool.Stat()
+		o.ObserveInt64(conns, int64(st.IdleConns()), metric.WithAttributes(attribute.String("state", "idle")))
+		o.ObserveInt64(conns, int64(st.AcquiredConns()), metric.WithAttributes(attribute.String("state", "acquired")))
+		o.ObserveInt64(conns, int64(st.ConstructingConns()), metric.WithAttributes(attribute.String("state", "constructing")))
+		o.ObserveInt64(maxConns, int64(st.MaxConns()))
+		o.ObserveInt64(acquires, st.AcquireCount())
+		o.ObserveInt64(emptyAcquires, st.EmptyAcquireCount())
+		o.ObserveFloat64(wait, st.AcquireDuration().Seconds())
+		return nil
+	}, conns, maxConns, acquires, emptyAcquires, wait)
+	return err
+}
+
+func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
+	identities, err := meter.Int64ObservableGauge("hearthkey.identities", metric.WithDescription("Machine identities."))
+	if err != nil {
+		return err
+	}
+	tokens, err := meter.Int64ObservableGauge("hearthkey.tokens", metric.WithDescription("Live access tokens by principal type: user sessions and identity tokens."))
+	if err != nil {
+		return err
+	}
+	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
+		defer cancel()
+		n, err := counts.CountIdentities(ctx)
+		if err != nil {
+			m.log.Warn("metrics: count identities", "err", err)
+			return nil // a failed scrape of one gauge must not fail the rest
+		}
+		o.ObserveInt64(identities, int64(n))
+		live, err := counts.CountLiveTokens(ctx, time.Now())
+		if err != nil {
+			m.log.Warn("metrics: count tokens", "err", err)
+			return nil
+		}
+		for typ, n := range live {
+			o.ObserveInt64(tokens, int64(n), metric.WithAttributes(attribute.String("principal_type", string(typ))))
+		}
+		return nil
+	}, identities, tokens)
+	return err
+}
+
+// Handler serves the Prometheus text format.
+func (m *Metrics) Handler() http.Handler {
+	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{})
+}
+
+// Middleware records the duration of every request under its chi route
+// template, so a request for /api/v1/secrets/jellyfin/DB_PASSWORD is
+// counted as /api/v1/secrets/*. Requests that matched no route carry no
+// route label. The method label is bounded to the standard methods.
+func (m *Metrics) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		start := time.Now()
+		next.ServeHTTP(ww, r)
+		attrs := []attribute.KeyValue{
+			attribute.String("http.request.method", boundedMethod(r.Method)),
+			attribute.Int("http.response.status_code", ww.Status()),
+		}
+		if rctx := chi.RouteContext(r.Context()); rctx != nil {
+			if route := rctx.RoutePattern(); route != "" {
+				attrs = append(attrs, attribute.String("http.route", route))
+			}
+		}
+		m.duration.Record(r.Context(), time.Since(start).Seconds(), metric.WithAttributes(attrs...))
+	})
+}
+
+// Shutdown flushes and stops the provider.
+func (m *Metrics) Shutdown(ctx context.Context) error {
+	return m.provider.Shutdown(ctx)
+}
+
+func boundedMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	}
+	return "_OTHER"
+}

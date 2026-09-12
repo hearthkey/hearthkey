@@ -124,3 +124,10 @@ func (s *Store) DeleteIdentity(ctx context.Context, id uuid.UUID, at time.Time) 
 	}
 	return revoked.RowsAffected(), nil
 }
+
+// CountIdentities returns how many identities exist, for the metrics gauge.
+func (s *Store) CountIdentities(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM identities").Scan(&n)
+	return n, wrapErr(err)
+}

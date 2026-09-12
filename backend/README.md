@@ -17,6 +17,7 @@ internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
 internal/mail/          mail sender: SMTP when HEARTHKEY_SMTP_HOST is set, else the log
+internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
 internal/model/         domain types mirroring the schema, key and allow-pattern validation
 internal/secrets/       secrets service: scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
@@ -109,6 +110,23 @@ Nothing sends mail yet; invitations and password reset will. The transport is ch
 | `HEARTHKEY_SMTP_USERNAME`, `HEARTHKEY_SMTP_PASSWORD` | PLAIN authentication when set; `HEARTHKEY_SMTP_PASSWORD_FILE` reads the password from a Docker or systemd secret |
 
 `hearthkey-server -send-test-mail you@example.com` sends one message through the configured transport and exits, which is the way to check a relay before it matters. In development, `docker compose --profile mail up -d` starts Mailpit: SMTP on `localhost:1025` with `HEARTHKEY_SMTP_TLS=none`, inbox at <http://localhost:8025>.
+
+## Metrics
+
+Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometheus text on `/metrics` of that listener and nowhere else; the API port never exposes it, so the metrics address can stay internal while the API is public. Unset, nothing is collected. The instruments go through the OpenTelemetry SDK with its Prometheus exporter, so an OTLP exporter to a collector is a configuration change later, not a second instrumentation.
+
+| Metric | Labels | What |
+| --- | --- | --- |
+| `http_server_request_duration_seconds` (histogram) | `http_request_method`, `http_route`, `http_response_status_code` | Time to serve each request. The route is the chi template (`/api/v1/secrets/*`, `/api/v1/identities/{id}`), so no key name or id appears; requests that matched no route have no route label |
+| `hearthkey_db_pool_connections` | `state` = idle, acquired, constructing | pgx pool state; `hearthkey_db_pool_max_connections` is the limit |
+| `hearthkey_db_pool_acquires_total`, `hearthkey_db_pool_empty_acquires_total`, `hearthkey_db_pool_acquire_wait_seconds_total` | | Pool pressure |
+| `hearthkey_identities` | | Machine identities |
+| `hearthkey_tokens` | `principal_type` = user, identity | Live (unexpired, unrevoked) tokens |
+| `go_*`, `process_*` | | The standard Go and process collectors |
+
+No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
+
+For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, identity and token counts. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
 
 ## Telemetry
 
