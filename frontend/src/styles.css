@@ -1,6 +1,13 @@
 @import 'tailwindcss';
 
 /*
+ * The local lint rule names the physical utilities it refuses. It is not a
+ * source of class names, and scanning it would put the very utilities it
+ * bans back into the stylesheet.
+ */
+@source not '../eslint';
+
+/*
  * Semantic tokens. Components use these names (bg-container, text-muted,
  * border-border, bg-primary) rather than palette shades, so a component
  * written once reads correctly in both schemes and the palette can change

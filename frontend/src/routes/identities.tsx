@@ -121,11 +121,19 @@ function IdentitiesPage() {
         <SheetContent>
           <SheetHeader>
             <SheetTitle>
-              {panel?.mode === 'credentials'
-                ? panel.why === 'created'
-                  ? `${panel.creds.name} is ready`
-                  : `New secret for ${panel.creds.name}`
-                : 'New identity'}
+              {panel?.mode === 'credentials' ? (
+                panel.why === 'created' ? (
+                  <>
+                    <bdi>{panel.creds.name}</bdi> is ready
+                  </>
+                ) : (
+                  <>
+                    New secret for <bdi>{panel.creds.name}</bdi>
+                  </>
+                )
+              ) : (
+                'New identity'
+              )}
             </SheetTitle>
             {panel?.mode === 'credentials' ? (
               <SheetDescription>
@@ -213,7 +221,9 @@ function IdentityRow({
       </TableCell>
       <TableCell>
         <span className="inline-flex items-center gap-1">
-          <code className="font-mono text-[13px] text-label">{identity.clientId}</code>
+          <code dir="ltr" className="font-mono text-[13px] text-label">
+            {identity.clientId}
+          </code>
           <CopyButton value={identity.clientId} />
         </span>
       </TableCell>
@@ -245,7 +255,11 @@ function IdentityRow({
           isOpen={confirm === 'rotate'}
           onOpenChange={(o) => !o && setConfirm(null)}
           onConfirm={() => rotate.mutate()}
-          title={`Rotate the secret for ${identity.name}?`}
+          title={
+            <>
+              Rotate the secret for <bdi>{identity.name}</bdi>?
+            </>
+          }
           description="The current client secret stops working at once and a new one is shown to you once. Tokens it already holds keep working for up to an hour."
           confirmLabel="Rotate secret"
           variant="primary"
@@ -256,7 +270,11 @@ function IdentityRow({
           isOpen={confirm === 'delete'}
           onOpenChange={(o) => !o && setConfirm(null)}
           onConfirm={() => remove.mutate()}
-          title={`Delete ${identity.name}?`}
+          title={
+            <>
+              Delete <bdi>{identity.name}</bdi>?
+            </>
+          }
           description="Its tokens are revoked immediately. Anything using its credentials stops working."
           confirmLabel="Delete"
           isPending={remove.isPending}
@@ -272,7 +290,7 @@ function Patterns({ patterns }: { patterns: string[] }) {
   return (
     <span className="flex flex-wrap gap-1">
       {patterns.map((p) => (
-        <Badge key={p} variant="code">
+        <Badge key={p} variant="code" dir="ltr">
           {p}
         </Badge>
       ))}
@@ -341,6 +359,7 @@ function EditForm({
         <TextArea
           id={`patterns-${identity.id}`}
           isMono
+          dir="ltr"
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}
@@ -422,6 +441,7 @@ function CreateForm({
           <TextArea
             id="new-patterns"
             isMono
+            dir="ltr"
             placeholder={'jellyfin/*\nshared/TZ'}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -477,7 +497,10 @@ function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: ()
           <span className="text-sm font-medium">As environment variables</span>
           <CopyTextButton value={env} label="Copy all" />
         </div>
-        <pre className="rounded-md border border-border bg-container p-3 font-mono text-[13px] break-all whitespace-pre-wrap select-all">
+        <pre
+          dir="ltr"
+          className="rounded-md border border-border bg-container p-3 font-mono text-[13px] break-all whitespace-pre-wrap select-all"
+        >
           {env}
         </pre>
       </div>

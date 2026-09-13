@@ -11,6 +11,7 @@ function CopyBox({ label, value, className, ...props }: CopyBoxProps) {
       <div className="text-sm font-medium">{label}</div>
       <div className="flex items-start gap-2">
         <code
+          dir="ltr"
           onClick={(e) => {
             const range = document.createRange()
             range.selectNodeContents(e.currentTarget)

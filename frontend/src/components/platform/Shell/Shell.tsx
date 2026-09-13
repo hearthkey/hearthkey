@@ -55,7 +55,7 @@ function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () =>
       </IconButton>
       <Link
         to="/secrets"
-        className="flex items-center gap-2 pr-2 font-semibold tracking-tight"
+        className="flex items-center gap-2 pe-2 font-semibold tracking-tight"
         aria-label="Hearthkey home"
       >
         <Ember />
@@ -79,7 +79,7 @@ function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () =>
           ))}
         </BreadcrumbList>
       </Breadcrumb>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ms-auto flex items-center gap-2">
         {actions}
         <AccountMenu session={session} />
       </div>
@@ -114,8 +114,10 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
       ) : null}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-20 mt-12 flex w-56 shrink-0 flex-col border-r border-border bg-container transition-transform md:static md:mt-0 md:translate-x-0',
-          open ? 'translate-x-0' : '-translate-x-full',
+          'fixed inset-y-0 start-0 z-20 mt-12 flex w-56 shrink-0 flex-col border-e border-border bg-container transition-transform md:static md:mt-0 md:translate-x-0 md:rtl:translate-x-0',
+          // The slide is a transform, which has no logical form: the closed
+          // position is off the start edge, whichever edge that is.
+          open ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full',
         )}
       >
         <nav aria-label="Sections" className="flex-1 space-y-0.5 p-3">

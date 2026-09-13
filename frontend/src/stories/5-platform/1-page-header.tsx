@@ -20,7 +20,7 @@ export default function PageHeaderStory() {
         <div className="flex flex-wrap items-center gap-3">
           <Input isMono placeholder="Filter by prefix, e.g. jellyfin/" className="max-w-xs" />
           <span className="text-sm text-accent">2 keys</span>
-          <Button variant="primary" className="ml-auto">
+          <Button variant="primary" className="ms-auto">
             <PlusIcon />
             New secret
           </Button>

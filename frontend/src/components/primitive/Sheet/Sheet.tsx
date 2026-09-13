@@ -55,7 +55,8 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 }
 
 type SheetContentProps = Omit<SheetPrimitive.Popup.Props, 'initialFocus'> & {
-  side?: 'top' | 'right' | 'bottom' | 'left'
+  /** The edge it comes from. `start` and `end` follow the reading direction. */
+  side?: 'top' | 'end' | 'bottom' | 'start'
   /** Where focus lands on open; `'panel'` keeps it on the panel itself rather than its first field. */
   initialFocus?: SheetPrimitive.Popup.Props['initialFocus'] | 'panel'
 }
@@ -63,7 +64,7 @@ type SheetContentProps = Omit<SheetPrimitive.Popup.Props, 'initialFocus'> & {
 function SheetContent({
   className,
   children,
-  side = 'right',
+  side = 'end',
   initialFocus,
   ...props
 }: SheetContentProps) {
@@ -78,10 +79,12 @@ function SheetContent({
         initialFocus={initialFocus === 'panel' ? panelRef : initialFocus}
         className={cn(
           'fixed z-50 flex flex-col bg-popover text-foreground shadow-2xl outline-none transition-[translate,opacity] duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0',
-          side === 'right' &&
-            'inset-y-0 right-0 h-full w-full border-l border-border data-starting-style:translate-x-8 data-ending-style:translate-x-8 sm:max-w-lg',
-          side === 'left' &&
-            'inset-y-0 left-0 h-full w-full border-r border-border data-starting-style:-translate-x-8 data-ending-style:-translate-x-8 sm:max-w-lg',
+          // The enter and exit offsets are transforms, which have no logical
+          // form, so each carries its `rtl:` mirror image.
+          side === 'end' &&
+            'inset-y-0 end-0 h-full w-full border-s border-border data-starting-style:translate-x-8 data-ending-style:translate-x-8 rtl:data-starting-style:-translate-x-8 rtl:data-ending-style:-translate-x-8 sm:max-w-lg',
+          side === 'start' &&
+            'inset-y-0 start-0 h-full w-full border-e border-border data-starting-style:-translate-x-8 data-ending-style:-translate-x-8 rtl:data-starting-style:translate-x-8 rtl:data-ending-style:translate-x-8 sm:max-w-lg',
           side === 'top' &&
             'inset-x-0 top-0 h-auto border-b border-border data-starting-style:-translate-y-8 data-ending-style:-translate-y-8',
           side === 'bottom' &&
@@ -98,7 +101,7 @@ function SheetContent({
                 variant="ghost-muted"
                 size="xs"
                 aria-label="Close"
-                className="absolute top-4 right-4"
+                className="absolute top-4 end-4"
               />
             }
           >
@@ -114,7 +117,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn('flex flex-col gap-1.5 px-6 pt-5 pr-14 pb-4', className)}
+      className={cn('flex flex-col gap-1.5 px-6 pt-5 pe-14 pb-4', className)}
       {...props}
     />
   )

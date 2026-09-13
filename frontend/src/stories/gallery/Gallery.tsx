@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import type { Direction } from '@/lib/direction'
 import { Ember } from '@/components/platform'
 import { groups, storyFor, type Story } from './library'
 
@@ -10,6 +11,51 @@ const widths = {
 } as const
 
 type Width = keyof typeof widths
+
+const directions = [
+  { value: 'ltr', label: 'LTR' },
+  { value: 'rtl', label: 'RTL' },
+] as const satisfies readonly { value: Direction; label: string }[]
+
+/** Remembers one preference in the top bar. A forgotten one is fine. */
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(`hearthkey.stories.${key}`)
+  } catch {
+    return null
+  }
+}
+
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(`hearthkey.stories.${key}`, value)
+  } catch {
+    // A forgotten preference is fine.
+  }
+}
+
+/**
+ * The gallery's reading direction, remembered like the width, and the other
+ * half of the pair Base UI needs: `<DirectionProvider>` in `main.tsx` takes
+ * the value, and the document takes the `dir` attribute the CSS reads.
+ *
+ * It goes on `<html>` rather than on the preview alone because Sheet, Dialog
+ * and the menus render through a portal on `<body>`, where nothing inside the
+ * preview container would reach them.
+ */
+export function useStoriesDirection() {
+  const [direction, setDirection] = useState<Direction>(() =>
+    stored('direction') === 'rtl' ? 'rtl' : 'ltr',
+  )
+  useEffect(() => {
+    document.documentElement.dir = direction
+  }, [direction])
+  function pick(next: Direction) {
+    setDirection(next)
+    remember('direction', next)
+  }
+  return [direction, pick] as const
+}
 
 function subscribe(cb: () => void) {
   window.addEventListener('hashchange', cb)
@@ -29,19 +75,63 @@ const navItem =
   'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-[14px] text-label transition-colors outline-0 hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50'
 const navItemActive = 'bg-foreground/5 font-medium text-foreground'
 
+/** One option from a small set, for the switches in the top bar. */
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  className,
+}: {
+  label: string
+  options: readonly { value: T; label: string }[]
+  value: T
+  onChange: (value: T) => void
+  className?: string
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        'flex items-center gap-1 rounded-md border border-border p-0.5 text-xs',
+        className,
+      )}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          aria-pressed={value === o.value}
+          className={cn(
+            'rounded px-2 py-0.5 text-label outline-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
+            value === o.value && 'bg-foreground/5 font-medium text-foreground',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /**
  * The gallery: every story file, grouped, with the chosen one rendered at
- * the width picked in the top bar. Nothing here talks to the server.
+ * the width and in the reading direction picked in the top bar. Nothing here
+ * talks to the server.
  */
-export function Gallery() {
+export function Gallery({
+  direction,
+  onDirectionChange,
+}: {
+  direction: Direction
+  onDirectionChange: (direction: Direction) => void
+}) {
   const story = useCurrentStory()
   const [width, setWidth] = useState<Width>(() => {
-    try {
-      const w = localStorage.getItem('hearthkey.stories.width')
-      return w && w in widths ? (w as Width) : 'full'
-    } catch {
-      return 'full'
-    }
+    const w = stored('width')
+    return w && w in widths ? (w as Width) : 'full'
   })
 
   useEffect(() => {
@@ -50,12 +140,13 @@ export function Gallery() {
 
   function pickWidth(w: Width) {
     setWidth(w)
-    try {
-      localStorage.setItem('hearthkey.stories.width', w)
-    } catch {
-      // A forgotten preference is fine.
-    }
+    remember('width', w)
   }
+
+  const widthOptions = (Object.keys(widths) as Width[]).map((w) => ({
+    value: w,
+    label: widths[w].label,
+  }))
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-page">
@@ -65,25 +156,22 @@ export function Gallery() {
           Hearthkey
         </a>
         <span className="text-sm text-accent">stories</span>
-        <div className="ml-auto flex items-center gap-1 rounded-md border border-border p-0.5 text-xs">
-          {(Object.keys(widths) as Width[]).map((w) => (
-            <button
-              key={w}
-              type="button"
-              onClick={() => pickWidth(w)}
-              aria-pressed={width === w}
-              className={cn(
-                'rounded px-2 py-0.5 text-label outline-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50',
-                width === w && 'bg-foreground/5 font-medium text-foreground',
-              )}
-            >
-              {widths[w].label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Frame width"
+          className="ms-auto"
+          options={widthOptions}
+          value={width}
+          onChange={pickWidth}
+        />
+        <Segmented
+          label="Reading direction"
+          options={directions}
+          value={direction}
+          onChange={onDirectionChange}
+        />
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="w-56 shrink-0 overflow-y-auto border-r border-border bg-container p-3">
+        <aside className="w-56 shrink-0 overflow-y-auto border-e border-border bg-container p-3">
           <nav aria-label="Stories" className="space-y-4">
             {groups.map((g) => (
               <div key={g.id}>
@@ -109,7 +197,7 @@ export function Gallery() {
         <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           <div className="mx-auto w-full max-w-8xl px-6 py-6 lg:px-8">
             {story ? (
-              <StoryPage story={story} maxWidth={widths[width].maxWidth} />
+              <StoryPage story={story} maxWidth={widths[width].maxWidth} direction={direction} />
             ) : (
               <p className="text-accent">
                 No stories yet. Add a file under <code>src/stories/1-group/1-name.tsx</code>.
@@ -122,7 +210,15 @@ export function Gallery() {
   )
 }
 
-function StoryPage({ story, maxWidth }: { story: Story; maxWidth: string }) {
+function StoryPage({
+  story,
+  maxWidth,
+  direction,
+}: {
+  story: Story
+  maxWidth: string
+  direction: Direction
+}) {
   return (
     <article className="space-y-6">
       <header className="space-y-1">
@@ -133,17 +229,26 @@ function StoryPage({ story, maxWidth }: { story: Story; maxWidth: string }) {
         ) : null}
         <p className="font-mono text-xs text-muted">{story.path}</p>
       </header>
-      <Frame maxWidth={maxWidth}>
+      <Frame maxWidth={maxWidth} direction={direction}>
         <story.Component />
       </Frame>
     </article>
   )
 }
 
-function Frame({ maxWidth, children }: { maxWidth: string; children: ReactNode }) {
+function Frame({
+  maxWidth,
+  direction,
+  children,
+}: {
+  maxWidth: string
+  direction: Direction
+  children: ReactNode
+}) {
   return (
     <div
       data-slot="story-frame"
+      dir={direction}
       className={cn(
         'space-y-8',
         maxWidth !== 'none' && 'rounded-xl border border-dashed border-border p-4',

@@ -115,6 +115,7 @@ function SecretsPage() {
         <Input
           type="search"
           isMono
+          dir="ltr"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter by prefix, e.g. jellyfin/"
@@ -126,7 +127,7 @@ function SecretsPage() {
             ? `${all.truncated ? `${all.limit}+` : all.secrets.length} ${all.secrets.length === 1 && !all.truncated ? 'key' : 'keys'}`
             : `${data.truncated ? `${data.limit}+` : rows.length} of ${all.truncated ? `${all.limit}+` : all.secrets.length} keys`}
         </span>
-        <Button variant="primary" className="ml-auto" onClick={() => setPanel({ mode: 'new' })}>
+        <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
           New secret
         </Button>
@@ -191,7 +192,7 @@ function SecretRow({ secret, onOpen }: { secret: Secret; onOpen: () => void }) {
         <button
           type="button"
           onClick={onOpen}
-          className="text-left outline-none focus-visible:underline"
+          className="text-start outline-none focus-visible:underline"
         >
           <KeyName name={secret.key} />
         </button>
@@ -293,6 +294,7 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
             <Input
               id="key"
               isMono
+              dir="ltr"
               value={key}
               onChange={(e) => setKey(e.target.value)}
               autoFocus
@@ -322,6 +324,7 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           </FieldLabel>
           <Input
             id="comment"
+            dir="auto"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             autoComplete="off"
@@ -337,7 +340,7 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           Cancel
         </Button>
         {secret ? (
-          <Button variant="danger" className="ml-auto" onClick={() => setConfirmDelete(true)}>
+          <Button variant="danger" className="ms-auto" onClick={() => setConfirmDelete(true)}>
             Delete
           </Button>
         ) : null}
@@ -365,7 +368,11 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           isOpen={confirmDelete}
           onOpenChange={setConfirmDelete}
           onConfirm={() => remove.mutate()}
-          title={`Delete ${secret.key}?`}
+          title={
+            <>
+              Delete <bdi>{secret.key}</bdi>?
+            </>
+          }
           description="Anything reading it stops getting a value. Its history stays until the key is created again."
           confirmLabel="Delete"
           isPending={remove.isPending}
@@ -414,13 +421,17 @@ function HistoryEntry({
         <span className="font-medium tabular-nums">v{entry.version}</span>
         {current ? <Badge variant="shaded">current</Badge> : null}
         <span className="text-accent">
-          {entry.createdByName || `deleted ${entry.createdBy.type}`}
+          {entry.createdByName ? (
+            <bdi>{entry.createdByName}</bdi>
+          ) : (
+            `deleted ${entry.createdBy.type}`
+          )}
           {' · '}
           <time dateTime={entry.createdAt} title={fullTime(entry.createdAt)}>
             {timeAgo(entry.createdAt)}
           </time>
         </span>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ms-auto flex items-center gap-1">
           {value === null ? (
             <Button
               variant="ghost"
@@ -442,7 +453,10 @@ function HistoryEntry({
       </div>
       <FieldError>{reveal.isError ? describeError(reveal.error) : null}</FieldError>
       {value !== null ? (
-        <pre className="mt-2 max-h-40 overflow-auto rounded bg-foreground/5 p-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+        <pre
+          dir="auto"
+          className="mt-2 max-h-40 overflow-auto rounded bg-foreground/5 p-2 font-mono text-[13px] break-all whitespace-pre-wrap"
+        >
           {value === '' ? <span className="text-muted">(empty)</span> : value}
         </pre>
       ) : null}

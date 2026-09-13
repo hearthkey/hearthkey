@@ -65,7 +65,7 @@ function DialogContent({
                 variant="ghost-muted"
                 size="xs"
                 aria-label="Close"
-                className="absolute top-4 right-4"
+                className="absolute top-4 end-4"
               />
             }
           >
@@ -81,7 +81,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex shrink-0 flex-col gap-1.5 pr-8 text-left', className)}
+      className={cn('flex shrink-0 flex-col gap-1.5 pe-8 text-start', className)}
       {...props}
     />
   )

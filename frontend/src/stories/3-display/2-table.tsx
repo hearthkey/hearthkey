@@ -18,7 +18,7 @@ import { Example } from '../gallery/helpers'
 export const story = {
   name: 'Table',
   description:
-    'The list every page is built around. Rows with an onClick get a pointer; the action column is right-aligned and never wraps; numeric cells use tabular figures. TableEmpty is the one-row message for nothing here.',
+    'The list every page is built around. Rows with an onClick get a pointer; the action column is end-aligned and never wraps; numeric cells use tabular figures. TableEmpty is the one-row message for nothing here.',
 }
 
 const secrets = [

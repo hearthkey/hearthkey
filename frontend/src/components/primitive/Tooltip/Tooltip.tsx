@@ -52,6 +52,10 @@ function TooltipContent({
           <TooltipPrimitive.Arrow
             data-slot="tooltip-arrow"
             className={cn(
+              // Base UI reports the arrow's side physically (data-side="left"
+              // is the viewport's left in either direction), so its offsets
+              // must be physical too. The one exception to the rule.
+              // eslint-disable-next-line hearthkey/no-physical-direction
               'block h-1.5 w-3 overflow-clip data-[side=bottom]:top-[-6px] data-[side=left]:right-[-9px] data-[side=left]:rotate-90 data-[side=right]:left-[-9px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-6px] data-[side=top]:rotate-180',
               "before:absolute before:bottom-0 before:left-1/2 before:size-[calc(6px*sqrt(2))] before:rounded-[1px] before:bg-foreground before:content-[''] before:[transform:translate(-50%,50%)_rotate(45deg)]",
             )}

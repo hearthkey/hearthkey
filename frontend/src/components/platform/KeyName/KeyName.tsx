@@ -9,12 +9,16 @@ function splitKey(key: string): [string, string] {
 
 type KeyNameProps = React.ComponentProps<'span'> & { name: string }
 
-/** A secret key with its path in muted type and its last segment in full weight. */
+/**
+ * A secret key with its path in muted type and its last segment in full weight.
+ * A key is data: it reads left to right whatever the page around it does.
+ */
 function KeyName({ name, className, ...props }: KeyNameProps) {
   const [path, last] = splitKey(name)
   return (
     <span
       data-slot="key-name"
+      dir="ltr"
       className={cn('font-mono text-[14px] break-all', className)}
       {...props}
     >

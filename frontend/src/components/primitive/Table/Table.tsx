@@ -69,9 +69,9 @@ function TableHead({
       data-slot="table-head"
       data-variant={variant}
       className={cn(
-        'h-9 border-b border-border px-4 text-left align-middle text-xs font-medium tracking-wide whitespace-nowrap text-accent select-none',
+        'h-9 border-b border-border px-4 text-start align-middle text-xs font-medium tracking-wide whitespace-nowrap text-accent select-none',
         variant === 'action' && 'text-end',
-        variant === 'numeric' && 'text-right',
+        variant === 'numeric' && 'text-end',
         className,
       )}
       {...props}
@@ -93,7 +93,7 @@ function TableCell({
         'border-b border-border px-4 py-2.5 align-middle text-foreground',
         isTruncatable && 'max-w-0 truncate',
         variant === 'action' && 'text-end whitespace-nowrap',
-        variant === 'numeric' && 'text-right tabular-nums',
+        variant === 'numeric' && 'text-end tabular-nums',
         className,
       )}
       {...props}
@@ -118,7 +118,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
   return (
     <caption
       data-slot="table-caption"
-      className={cn('border-t border-border px-4 py-2 text-left text-xs text-muted', className)}
+      className={cn('border-t border-border px-4 py-2 text-start text-xs text-muted', className)}
       {...props}
     />
   )

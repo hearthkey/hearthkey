@@ -114,7 +114,7 @@ export function DevPanel() {
     'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-label hover:bg-foreground/5 hover:text-foreground [&>svg]:size-3.5'
   return (
     <>
-      <div className="fixed right-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg">
+      <div className="fixed end-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg">
         <span className="px-2 text-[11px] font-medium tracking-wide text-accent">Dev</span>
         <DevtoolsButtons
           className={pill}

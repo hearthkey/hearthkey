@@ -6,8 +6,10 @@ import type { ReactElement } from 'react'
 import { render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
+import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
 
 export interface FakeSecret {
@@ -262,7 +264,9 @@ export function renderApp(api: FakeApi, path: string) {
   const result = render(
     (
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <DirectionProvider direction={directionFor('en')}>
+          <RouterProvider router={router} />
+        </DirectionProvider>
       </QueryClientProvider>
     ) as ReactElement,
   )

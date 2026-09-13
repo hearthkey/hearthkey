@@ -20,7 +20,7 @@ function PageHeader({ title, description, className, children, ...props }: PageH
           <p className="max-w-3xl text-[15px] leading-relaxed text-accent">{description}</p>
         ) : null}
       </div>
-      {children ? <div className="ml-auto flex items-center gap-2">{children}</div> : null}
+      {children ? <div className="ms-auto flex items-center gap-2">{children}</div> : null}
     </header>
   )
 }

@@ -93,6 +93,8 @@ function SecretField({
           ref={ref}
           id={id}
           isMono
+          // Free text the user typed: the value decides its own direction.
+          dir="auto"
           value={display}
           onChange={(e) => {
             if (shown) onChange(e.target.value)
@@ -106,7 +108,7 @@ function SecretField({
           className={shown ? undefined : 'tracking-widest text-muted'}
           {...noAutofill}
         />
-        {isLoading ? <Spinner size="xs" className="absolute top-3 right-3 text-accent" /> : null}
+        {isLoading ? <Spinner size="xs" className="absolute top-3 end-3 text-accent" /> : null}
       </div>
       <FieldError>{error}</FieldError>
       <div className="flex items-center gap-2">

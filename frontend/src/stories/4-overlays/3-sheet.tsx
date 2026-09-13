@@ -19,7 +19,7 @@ import { Example, Row } from '../gallery/helpers'
 export const story = {
   name: 'Sheet',
   description:
-    'A panel from an edge, for editing beside the page. Header, body and footer stack; the body scrolls. isDismissable={false} on the root removes the close button and ignores Escape and outside clicks, for a client secret that must be acknowledged. initialFocus="panel" keeps focus off the first field.',
+    'A panel from an edge, for editing beside the page. side is start, end (the default), top or bottom: start and end follow the reading direction, so the panel is on the correct edge in both. Header, body and footer stack; the body scrolls. isDismissable={false} on the root removes the close button and ignores Escape and outside clicks, for a client secret that must be acknowledged. initialFocus="panel" keeps focus off the first field.',
 }
 
 function Credentials() {
@@ -73,12 +73,12 @@ export default function SheetStory() {
           </SheetContent>
         </Sheet>
         <Sheet>
-          <SheetTrigger render={<Button />}>From the left</SheetTrigger>
-          <SheetContent side="left">
+          <SheetTrigger render={<Button />}>From the start</SheetTrigger>
+          <SheetContent side="start">
             <SheetHeader>
-              <SheetTitle>Left</SheetTitle>
+              <SheetTitle>Start</SheetTitle>
             </SheetHeader>
-            <SheetBody className="text-sm text-accent">side="left"</SheetBody>
+            <SheetBody className="text-sm text-accent">side="start"</SheetBody>
           </SheetContent>
         </Sheet>
         <Sheet>

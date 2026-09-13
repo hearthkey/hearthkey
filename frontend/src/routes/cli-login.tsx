@@ -112,7 +112,7 @@ function CliLoginPage() {
         >
           Deny
         </Button>
-        <span className="ml-auto">
+        <span className="ms-auto">
           <Ember glow size="lg" />
         </span>
       </div>
@@ -151,6 +151,7 @@ function Undelivered({ token }: { token: string }) {
           <TextArea
             readOnly
             isMono
+            dir="ltr"
             value={token}
             rows={3}
             onFocus={(e) => e.currentTarget.select()}
