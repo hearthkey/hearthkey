@@ -27,7 +27,7 @@ func TestCLILoginRoutes(t *testing.T) {
 		t.Fatalf("get: %d %+v", res.StatusCode, info)
 	}
 	res = s.call(http.MethodGet, "/api/v1/auth/cli/not-a-uuid", admin.Token, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "login_request_not_found")
 
 	var poll CLILoginPollResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+start.ID+"/poll", "", map[string]string{"secret": start.Secret}, &poll)
@@ -35,7 +35,7 @@ func TestCLILoginRoutes(t *testing.T) {
 		t.Fatalf("poll: %d %+v", res.StatusCode, poll)
 	}
 	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+start.ID+"/poll", "", map[string]string{"secret": "nope"}, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "login_request_not_found")
 
 	var sess SessionResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+start.ID+"/approve", admin.Token, nil, &sess)
@@ -53,7 +53,7 @@ func TestCLILoginRoutes(t *testing.T) {
 		t.Fatalf("cli session: %d", res.StatusCode)
 	}
 	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+start.ID+"/poll", "", map[string]string{"secret": start.Secret}, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "login_request_not_found")
 
 	// Deny path.
 	res = s.call(http.MethodPost, "/api/v1/auth/cli", "", nil, &start)

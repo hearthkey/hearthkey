@@ -145,10 +145,10 @@ func TestCLILoginExpiry(t *testing.T) {
 	}
 
 	svc.now = func() time.Time { return base.Add(CLILoginTTL + time.Second) }
-	if _, err := svc.GetCLILogin(ctx, pending.ID); !errors.Is(err, ErrCLILoginNotFound) {
+	if _, err := svc.GetCLILogin(ctx, pending.ID); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("expired get: %v", err)
 	}
-	if _, err := svc.ApproveCLILogin(ctx, admin, pending.ID); !errors.Is(err, ErrCLILoginNotFound) {
+	if _, err := svc.ApproveCLILogin(ctx, admin, pending.ID); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("expired approve: %v", err)
 	}
 	poll, err := svc.PollCLILogin(ctx, pending.ID, pending.Secret)

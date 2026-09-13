@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -84,17 +83,16 @@ type patchIdentityRequest struct {
 func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
 	var req identityLoginRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	_, sess, err := s.auth.IdentityLogin(r.Context(), req.ClientID, req.ClientSecret)
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):
-		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Round(time.Second)/time.Second)+1))
-		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", limited.Error())
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "client id or client secret is incorrect")
+		httpx.Fail(w, http.StatusUnauthorized, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -119,7 +117,7 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
 	var req createIdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
@@ -135,7 +133,7 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
 func identityID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such identity")
+		httpx.Fail(w, http.StatusNotFound, auth.ErrIdentityNotFound)
 		return uuid.Nil, false
 	}
 	return id, true
@@ -160,11 +158,11 @@ func (s *Server) patchIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 	var req patchIdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	if req.Name == nil && req.AllowPatterns == nil {
-		httpx.BadRequest(w, errors.New("nothing to change: give name and/or allowPatterns"))
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
@@ -207,14 +205,14 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 	case err == nil:
 		return false
 	case errors.Is(err, auth.ErrIdentityNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such identity")
+		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrIdentityNameTaken):
-		httpx.Error(w, http.StatusConflict, "conflict", err.Error())
+		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrForbidden):
-		httpx.Error(w, http.StatusForbidden, "forbidden", err.Error())
+		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, model.ErrIdentityNameEmpty), errors.Is(err, model.ErrIdentityNameTooLong), errors.Is(err, model.ErrIdentityNameInvalid),
 		errors.Is(err, model.ErrPatternInvalid), errors.Is(err, model.ErrKeyEmpty), errors.Is(err, model.ErrKeyTooLong):
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		s.internalError(w, r, err)
 	}

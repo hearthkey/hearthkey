@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -37,15 +38,16 @@ const (
 
 var (
 	// ErrSetupComplete means a user already exists, so setup is closed.
-	ErrSetupComplete = errors.New("setup already completed")
+	ErrSetupComplete = apierr.New("setup_complete", "setup has already been completed")
 	// ErrInvalidCredentials covers unknown principal and wrong secret alike.
-	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrInvalidCredentials = apierr.New("invalid_credentials", "the credentials are incorrect")
 	// ErrUnauthenticated means the bearer token is missing, unknown, expired or revoked.
-	ErrUnauthenticated = errors.New("unauthenticated")
+	ErrUnauthenticated = apierr.New("unauthorized", "a bearer token or session cookie is required, or the one given is invalid, expired or revoked")
 	// ErrInvalidEmail is returned for an email that fails NormalizeEmail.
-	ErrInvalidEmail = errors.New("invalid email address")
+	ErrInvalidEmail = apierr.New("email_invalid", "invalid email address")
 	// ErrWeakPassword is returned for a password outside the length bounds.
-	ErrWeakPassword = fmt.Errorf("password must be %d to %d characters", MinPasswordLength, maxPasswordBytes)
+	ErrWeakPassword = apierr.New("password_weak", fmt.Sprintf("password must be %d to %d characters", MinPasswordLength, maxPasswordBytes)).
+			With(map[string]any{"min": MinPasswordLength, "max": maxPasswordBytes})
 )
 
 // RateLimitedError says how long the caller must wait before another attempt.

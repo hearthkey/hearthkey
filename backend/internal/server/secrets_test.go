@@ -59,11 +59,19 @@ func TestSecretsCRUD(t *testing.T) {
 	// Validation.
 	var bad httpx.ErrorResponse
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"comment": "no value"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "value_required")
 	res = s.call(http.MethodPut, "/api/v1/secrets/bad%20key", tok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_invalid")
 	res = s.call(http.MethodPut, "/api/v1/secrets/big", tok, map[string]string{"value": strings.Repeat("x", model.MaxValueSize+1)}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "value_too_large")
+	if bad.Error.Params["max"] != float64(model.MaxValueSize) {
+		t.Fatalf("value_too_large params %+v", bad.Error.Params)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/"+strings.Repeat("k", model.MaxKeyLength+1), tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_too_long")
+	if bad.Error.Params["max"] != float64(model.MaxKeyLength) {
+		t.Fatalf("key_too_long params %+v", bad.Error.Params)
+	}
 
 	// Read current and historical values.
 	var val SecretValueResponse
@@ -76,11 +84,11 @@ func TestSecretsCRUD(t *testing.T) {
 		t.Fatalf("get v1: %d %+v", res.StatusCode, val)
 	}
 	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD?version=7", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD?version=zero", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "version_invalid")
 	res = s.call(http.MethodGet, "/api/v1/secrets/nope", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// History.
 	var hist SecretVersionsResponse
@@ -89,7 +97,7 @@ func TestSecretsCRUD(t *testing.T) {
 		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
 	}
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusMethodNotAllowed, "method_not_allowed")
+	errorCode(t, res, &bad, http.StatusMethodNotAllowed, "versions_read_only")
 
 	// List with prefix.
 	res = s.call(http.MethodGet, "/api/v1/secrets?prefix=jellyfin/", tok, nil, &list)
@@ -118,11 +126,11 @@ func TestSecretsCRUD(t *testing.T) {
 		t.Fatalf("delete: %d", res.StatusCode)
 	}
 	res = s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "fresh"}, &sec)
 	if res.StatusCode != http.StatusCreated || sec.Version != 1 {
 		t.Fatalf("recreate: %d %+v", res.StatusCode, sec)
@@ -156,7 +164,7 @@ func TestSecretKeyNamedVersions(t *testing.T) {
 	// Unencoded, the same path is the history of "app", which does not exist.
 	var bad httpx.ErrorResponse
 	res = s.call(http.MethodGet, "/api/v1/secrets/app/versions", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 }
 
 func TestIdentitySecretsAccess(t *testing.T) {
@@ -188,17 +196,17 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	}
 	var bad httpx.ErrorResponse
 	res = s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN/versions", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	var exp ExportResponse
 	if res := s.call(http.MethodPost, "/api/v1/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
 		t.Fatalf("identity export: %d %+v", res.StatusCode, exp)
 	}
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	if res := s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK {
 		t.Fatalf("still there for the user: %d", res.StatusCode)
 	}

@@ -101,10 +101,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	r.Route("/api", func(api chi.Router) {
 		api.Use(middleware.AllowContentType("application/json"))
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-			httpx.Error(w, http.StatusNotFound, "not_found", "no such route")
+			httpx.Fail(w, http.StatusNotFound, errRouteNotFound)
 		})
 		api.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-			httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+			httpx.Fail(w, http.StatusMethodNotAllowed, errMethodNotAllowed)
 		})
 		api.Route("/v1", func(v1 chi.Router) {
 			v1.Get("/status", s.status)

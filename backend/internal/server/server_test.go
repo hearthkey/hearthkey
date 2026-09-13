@@ -92,7 +92,7 @@ func TestAPINotFoundIsJSON(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Error.Code != "not_found" {
+	if body.Error.Code != "route_not_found" {
 		t.Fatalf("code %q", body.Error.Code)
 	}
 }

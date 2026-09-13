@@ -1,12 +1,15 @@
 package model
 
 import (
-	"errors"
 	"strings"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
 // ErrPatternInvalid is returned for an allow pattern outside the grammar.
-var ErrPatternInvalid = errors.New("pattern may contain letters, digits, _ . - * and / as a separator")
+// The rejected pattern travels with it in params so a client can show which
+// one it was; the message itself never carries user input.
+var ErrPatternInvalid = apierr.New("pattern_invalid", "pattern may contain letters, digits, _ . - * and / as a separator")
 
 // AllowPatterns is the list of key globs an identity may read.
 //
@@ -26,7 +29,7 @@ func ValidatePattern(pattern string) error {
 	}
 	for _, segment := range strings.Split(pattern, string(KeySeparator)) {
 		if !validSegmentWith(segment, true) {
-			return ErrPatternInvalid
+			return ErrPatternInvalid.With(map[string]any{"pattern": pattern})
 		}
 	}
 	return nil

@@ -33,11 +33,14 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatalf("client id %q is not a UUID", created.ClientID)
 	}
 	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &bad)
-	errorCode(t, res, &bad, http.StatusConflict, "conflict")
+	errorCode(t, res, &bad, http.StatusConflict, "identity_name_taken")
 	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: " "}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "identity_name_empty")
 	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "x", AllowPatterns: model.AllowPatterns{"bad pattern"}}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "pattern_invalid")
+	if bad.Error.Params["pattern"] != "bad pattern" {
+		t.Fatalf("pattern_invalid params %+v", bad.Error.Params)
+	}
 
 	raw := map[string]json.RawMessage{}
 	s.call(http.MethodGet, "/api/v1/identities", tok, nil, &raw)
@@ -50,9 +53,9 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatalf("get: %d %+v", res.StatusCode, one)
 	}
 	res = s.call(http.MethodGet, "/api/v1/identities/not-a-uuid", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 	res = s.call(http.MethodGet, "/api/v1/identities/"+uuid.NewString(), tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 
 	// Login with the secret; universal-auth-shaped response.
 	var login IdentityLoginResponse
@@ -88,7 +91,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatalf("token did not see the patch: %+v", me)
 	}
 	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, map[string]any{}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
 	empty := model.AllowPatterns{}
 	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, patchIdentityRequest{AllowPatterns: &empty}, &one)
 	if res.StatusCode != http.StatusOK || len(one.AllowPatterns) != 0 {
@@ -109,9 +112,9 @@ func TestIdentitiesCRUD(t *testing.T) {
 
 	// Identities may not manage identities.
 	res = s.call(http.MethodGet, "/api/v1/identities", login.AccessToken, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodPost, "/api/v1/identities", login.AccessToken, createIdentityRequest{Name: "evil"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 
 	// Delete revokes the identity's tokens.
 	if res := s.call(http.MethodDelete, "/api/v1/identities/"+created.ID, tok, nil, nil); res.StatusCode != http.StatusNoContent {
@@ -120,7 +123,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 	res = s.call(http.MethodGet, "/api/v1/auth/me", login.AccessToken, nil, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 	res = s.call(http.MethodDelete, "/api/v1/identities/"+created.ID, tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 }
 
 // The milestone's acceptance check: an identity with jellyfin/* cannot read
@@ -166,17 +169,17 @@ func TestIdentityScopeIsEnforced(t *testing.T) {
 		t.Fatalf("get in scope: %d %+v", res.StatusCode, val)
 	}
 	res := s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, "/api/v1/secrets/homeassistant/TOKEN/versions", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// Writes: refused even inside the allowed patterns.
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", itok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	if res := s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || val.Version != 1 {
 		t.Fatalf("secret changed by identity: %+v", val)
 	}

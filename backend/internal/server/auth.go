@@ -3,9 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -27,14 +25,14 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="hearthkey"`)
-			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "a bearer token or session cookie is required")
+			httpx.Fail(w, http.StatusUnauthorized, auth.ErrUnauthenticated)
 			return
 		}
 		caller, err := s.auth.Authenticate(r.Context(), token)
 		switch {
 		case errors.Is(err, auth.ErrUnauthenticated):
 			w.Header().Set("WWW-Authenticate", `Bearer realm="hearthkey", error="invalid_token"`)
-			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "the token is invalid, expired or revoked")
+			httpx.Fail(w, http.StatusUnauthorized, err)
 			return
 		case err != nil:
 			s.internalError(w, r, err)
@@ -45,7 +43,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		if viaCookie {
 			if !sameSiteRequest(r) {
 				s.log.Warn("cross-site request rejected", "method", r.Method, "path", r.URL.Path, "origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
-				httpx.Error(w, http.StatusForbidden, "forbidden", "cross-site request rejected")
+				httpx.Fail(w, http.StatusForbidden, errCrossSiteRequest)
 				return
 			}
 			ctx = withCookieAuth(ctx)
@@ -59,7 +57,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 func requireUser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, ok := auth.CallerFrom(r.Context()); !ok || !c.IsUser() {
-			httpx.Error(w, http.StatusForbidden, "forbidden", "this action requires a user session")
+			httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -71,7 +69,7 @@ func requireUser(next http.Handler) http.Handler {
 func (s *Server) requireDatabase(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.auth == nil {
-			httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "database is not available")
+			unavailable(w, "database")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -83,7 +81,7 @@ func (s *Server) requireDatabase(next http.Handler) http.Handler {
 func (s *Server) requireKeyRing(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.secrets == nil {
-			httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "encryption keys are not available")
+			unavailable(w, "keys")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -101,7 +99,7 @@ func bearerToken(r *http.Request) (string, bool) {
 
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	httpx.Error(w, http.StatusInternalServerError, "internal_error", "internal server error")
+	httpx.Fail(w, http.StatusInternalServerError, httpx.ErrInternal)
 }
 
 // UserResponse is a user as the API returns it.
@@ -176,15 +174,15 @@ type setupRequest struct {
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	var req setupRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.DisplayName)
 	switch {
 	case errors.Is(err, auth.ErrSetupComplete):
-		httpx.Error(w, http.StatusConflict, "setup_complete", "setup has already been completed")
+		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, auth.ErrWeakPassword):
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -203,17 +201,16 @@ type loginRequest struct {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password)
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):
-		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Round(time.Second)/time.Second)+1))
-		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", limited.Error())
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "email or password is incorrect")
+		httpx.Fail(w, http.StatusUnauthorized, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -233,7 +230,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	var req logoutRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
-			httpx.BadRequest(w, err)
+			httpx.Fail(w, http.StatusBadRequest, err)
 			return
 		}
 	}
@@ -281,16 +278,16 @@ type changePasswordRequest struct {
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	var req changePasswordRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	err := s.auth.ChangePassword(r.Context(), c, req.CurrentPassword, req.NewPassword)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		httpx.Error(w, http.StatusUnauthorized, "invalid_credentials", "current password is incorrect")
+		httpx.Fail(w, http.StatusUnauthorized, errCurrentPasswordWrong)
 	case errors.Is(err, auth.ErrWeakPassword):
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:

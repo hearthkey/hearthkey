@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
@@ -18,11 +19,11 @@ import (
 
 var (
 	// ErrNotFound is returned for a key that does not exist or that the caller may not read.
-	ErrNotFound = errors.New("secret not found")
+	ErrNotFound = apierr.New("secret_not_found", "no such secret")
 	// ErrForbidden is returned when an identity attempts a write.
-	ErrForbidden = errors.New("identities may not write secrets")
+	ErrForbidden = apierr.New("identity_cannot_write", "identities may not write secrets")
 	// ErrInvalidVersion is returned for a version number below zero.
-	ErrInvalidVersion = errors.New("version must be a positive integer")
+	ErrInvalidVersion = apierr.New("version_invalid", "version must be a positive integer")
 )
 
 // Service reads and writes secrets on behalf of a caller.

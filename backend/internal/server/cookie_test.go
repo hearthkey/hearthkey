@@ -107,8 +107,8 @@ func TestCookieSession(t *testing.T) {
 			h[k] = v
 		}
 		res := s.do(http.MethodPut, "/api/v1/secrets/app/KEY", h, put, &errRes)
-		if res.StatusCode != http.StatusForbidden || errRes.Error.Code != "forbidden" {
-			t.Errorf("%s: %d %q, want 403 forbidden", name, res.StatusCode, errRes.Error.Code)
+		if res.StatusCode != http.StatusForbidden || errRes.Error.Code != "cross_site_request" {
+			t.Errorf("%s: %d %q, want 403 cross_site_request", name, res.StatusCode, errRes.Error.Code)
 		}
 	}
 	for name, extra := range map[string]map[string]string{

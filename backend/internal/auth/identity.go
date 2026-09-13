@@ -10,17 +10,18 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 var (
 	// ErrIdentityNotFound is returned for an unknown identity id.
-	ErrIdentityNotFound = errors.New("identity not found")
+	ErrIdentityNotFound = apierr.New("identity_not_found", "no such identity")
 	// ErrIdentityNameTaken is returned when another identity has the name.
-	ErrIdentityNameTaken = errors.New("an identity with that name already exists")
+	ErrIdentityNameTaken = apierr.New("identity_name_taken", "an identity with that name already exists")
 	// ErrForbidden is returned when an identity attempts to manage identities.
-	ErrForbidden = errors.New("this action requires a user session")
+	ErrForbidden = apierr.New("user_session_required", "this action requires a user session")
 )
 
 // clientSecretBytes is the entropy in a client secret.

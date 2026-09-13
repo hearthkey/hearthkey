@@ -12,6 +12,10 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
+// pendingLoginsRetryAfter is how many seconds a caller is asked to wait when
+// too many logins are already pending.
+const pendingLoginsRetryAfter = 60
+
 // CLILoginStartResponse is returned by POST /auth/cli. The CLI keeps the
 // secret; the id goes into the URL it shows the user.
 type CLILoginStartResponse struct {
@@ -56,17 +60,16 @@ func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 	var req startCLILoginRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
-			httpx.BadRequest(w, err)
+			httpx.Fail(w, http.StatusBadRequest, err)
 			return
 		}
 	}
 	start, err := s.auth.StartCLILogin(r.Context(), req.Label)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginUnavailable):
-		httpx.Error(w, http.StatusServiceUnavailable, "unavailable", "encryption keys are not available")
+		unavailable(w, "keys")
 	case errors.Is(err, auth.ErrTooManyCLILogins):
-		w.Header().Set("Retry-After", "60")
-		httpx.Error(w, http.StatusTooManyRequests, "rate_limited", "too many pending logins; try again in a minute")
+		rateLimited(w, pendingLoginsRetryAfter)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -79,13 +82,15 @@ func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getCLILogin(w http.ResponseWriter, r *http.Request) {
 	id, ok := cliLoginID(r)
 	if !ok {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 		return
 	}
 	row, err := s.auth.GetCLILogin(r.Context(), id)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request, or it has expired")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
+	case errors.Is(err, auth.ErrCLILoginExpired):
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestExpired)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -99,16 +104,18 @@ func (s *Server) getCLILogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) approveCLILogin(w http.ResponseWriter, r *http.Request) {
 	id, ok := cliLoginID(r)
 	if !ok {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	sess, err := s.auth.ApproveCLILogin(r.Context(), c, id)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request, or it has expired")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
+	case errors.Is(err, auth.ErrCLILoginExpired):
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestExpired)
 	case errors.Is(err, auth.ErrCLILoginNotPending):
-		httpx.Error(w, http.StatusConflict, "already_decided", "this login request has already been decided")
+		httpx.Fail(w, http.StatusConflict, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -119,16 +126,18 @@ func (s *Server) approveCLILogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) denyCLILogin(w http.ResponseWriter, r *http.Request) {
 	id, ok := cliLoginID(r)
 	if !ok {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	err := s.auth.DenyCLILogin(r.Context(), c, id)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request, or it has expired")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
+	case errors.Is(err, auth.ErrCLILoginExpired):
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestExpired)
 	case errors.Is(err, auth.ErrCLILoginNotPending):
-		httpx.Error(w, http.StatusConflict, "already_decided", "this login request has already been decided")
+		httpx.Fail(w, http.StatusConflict, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -139,18 +148,18 @@ func (s *Server) denyCLILogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pollCLILogin(w http.ResponseWriter, r *http.Request) {
 	id, ok := cliLoginID(r)
 	if !ok {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 		return
 	}
 	var req pollCLILoginRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	res, err := s.auth.PollCLILogin(r.Context(), id, req.Secret)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such login request")
+		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 	case err != nil:
 		s.internalError(w, r, err)
 	case res.Status == string(model.CLILoginApproved):

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -166,9 +167,12 @@ func TestSetupOnceAndStatus(t *testing.T) {
 
 	var bad httpx.ErrorResponse
 	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "nope", Password: "password1"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "email_invalid")
 	res = s.call(http.MethodPost, "/api/v1/setup", "", `{"email": "a@b", "password": `, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &bad, http.StatusBadRequest, "body_malformed")
+	if bad.Error.Message != "request body is not valid JSON" {
+		t.Fatalf("the JSON library's text leaked: %q", bad.Error.Message)
+	}
 
 	sess := s.setup()
 	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.DisplayName != "Admin" {
@@ -287,8 +291,12 @@ func TestLoginRateLimited(t *testing.T) {
 	var body httpx.ErrorResponse
 	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
-	if res.Header.Get("Retry-After") == "" {
+	retryAfter := res.Header.Get("Retry-After")
+	if retryAfter == "" {
 		t.Fatal("no Retry-After header")
+	}
+	if fmt.Sprint(body.Error.Params["retryAfter"]) != retryAfter {
+		t.Fatalf("params %+v do not match Retry-After %q", body.Error.Params, retryAfter)
 	}
 }
 
@@ -300,9 +308,9 @@ func TestChangePassword(t *testing.T) {
 
 	var body httpx.ErrorResponse
 	res := s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "nope", NewPassword: "password2"}, &body)
-	errorCode(t, res, &body, http.StatusUnauthorized, "invalid_credentials")
+	errorCode(t, res, &body, http.StatusUnauthorized, "current_password_incorrect")
 	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "short"}, &body)
-	errorCode(t, res, &body, http.StatusBadRequest, "invalid_request")
+	errorCode(t, res, &body, http.StatusBadRequest, "password_weak")
 
 	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
 	if res.StatusCode != http.StatusNoContent {
@@ -355,7 +363,7 @@ func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
 	}
 	var body httpx.ErrorResponse
 	res = s.call(http.MethodPut, "/api/v1/auth/password", tok, changePasswordRequest{CurrentPassword: "a", NewPassword: "password2"}, &body)
-	errorCode(t, res, &body, http.StatusForbidden, "forbidden")
+	errorCode(t, res, &body, http.StatusForbidden, "user_session_required")
 	if res := s.call(http.MethodPost, "/api/v1/auth/logout", tok, nil, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("identity logout: %d", res.StatusCode)
 	}

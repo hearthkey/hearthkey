@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -24,13 +25,20 @@ const (
 )
 
 var (
-	// ErrCLILoginNotFound covers a missing, expired or wrong-secret login.
+	// ErrCLILoginNotFound covers a missing or wrong-secret login. It carries
+	// no code of its own: the handler names the failure for its route.
 	ErrCLILoginNotFound = errors.New("cli login not found")
+	// ErrCLILoginExpired is a login past its expiry that the sweeper has not
+	// yet removed. Uncoded for the same reason as ErrCLILoginNotFound.
+	ErrCLILoginExpired = errors.New("cli login expired")
 	// ErrCLILoginNotPending means the login was already decided.
-	ErrCLILoginNotPending = errors.New("cli login already decided")
-	// ErrCLILoginUnavailable means the server has no data key to seal tokens with.
+	ErrCLILoginNotPending = apierr.New("already_decided", "this login request has already been decided")
+	// ErrCLILoginUnavailable means the server has no data key to seal tokens
+	// with; the handler answers with the same code as any other missing
+	// dependency.
 	ErrCLILoginUnavailable = errors.New("cli login unavailable")
-	// ErrTooManyCLILogins caps pending logins so the table cannot be flooded.
+	// ErrTooManyCLILogins caps pending logins so the table cannot be flooded;
+	// the handler answers with the shared rate-limit code.
 	ErrTooManyCLILogins = errors.New("too many pending cli logins")
 )
 
@@ -108,7 +116,7 @@ func (s *Service) GetCLILogin(ctx context.Context, id uuid.UUID) (model.CLILogin
 	case err != nil:
 		return model.CLILogin{}, fmt.Errorf("get cli login: %w", err)
 	case row.Expired(s.now()):
-		return model.CLILogin{}, ErrCLILoginNotFound
+		return model.CLILogin{}, ErrCLILoginExpired
 	}
 	return row, nil
 }

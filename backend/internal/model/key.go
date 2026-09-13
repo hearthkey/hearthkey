@@ -1,10 +1,11 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
 const (
@@ -18,15 +19,17 @@ const (
 
 var (
 	// ErrKeyEmpty is returned for an empty key.
-	ErrKeyEmpty = errors.New("key must not be empty")
+	ErrKeyEmpty = apierr.New("key_empty", "key must not be empty")
 	// ErrKeyTooLong is returned for a key over MaxKeyLength.
-	ErrKeyTooLong = fmt.Errorf("key must be at most %d characters", MaxKeyLength)
+	ErrKeyTooLong = apierr.New("key_too_long", fmt.Sprintf("key must be at most %d characters", MaxKeyLength)).
+			With(map[string]any{"max": MaxKeyLength})
 	// ErrKeyInvalid is returned for a key with characters or structure outside the grammar.
-	ErrKeyInvalid = errors.New("key may contain letters, digits, _ . - and / as a separator; each segment must start with a letter, digit or _")
+	ErrKeyInvalid = apierr.New("key_invalid", "key may contain letters, digits, _ . - and / as a separator; each segment must start with a letter, digit or _")
 	// ErrValueTooLarge is returned for a value over MaxValueSize.
-	ErrValueTooLarge = fmt.Errorf("value must be at most %d bytes", MaxValueSize)
+	ErrValueTooLarge = apierr.New("value_too_large", fmt.Sprintf("value must be at most %d bytes", MaxValueSize)).
+				With(map[string]any{"max": MaxValueSize})
 	// ErrValueNotUTF8 is returned for a value that is not valid UTF-8.
-	ErrValueNotUTF8 = errors.New("value must be valid UTF-8")
+	ErrValueNotUTF8 = apierr.New("value_not_utf8", "value must be valid UTF-8")
 )
 
 // ValidateKey checks a secret key name against

@@ -118,7 +118,7 @@ func secretKey(r *http.Request) (key string, versions bool, err error) {
 	}
 	key, err = url.PathUnescape(raw)
 	if err != nil {
-		return "", false, err
+		return "", false, errPathInvalid
 	}
 	if err := model.ValidateKey(key); err != nil {
 		return "", false, err
@@ -131,7 +131,7 @@ func secretKey(r *http.Request) (key string, versions bool, err error) {
 func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 	key, versions, err := secretKey(r)
 	if err != nil {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
@@ -142,14 +142,14 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 	version := 0
 	if q := r.URL.Query().Get("version"); q != "" {
 		if version, err = strconv.Atoi(q); err != nil || version < 1 {
-			httpx.BadRequest(w, secrets.ErrInvalidVersion)
+			httpx.Fail(w, http.StatusBadRequest, secrets.ErrInvalidVersion)
 			return
 		}
 	}
 	v, err := s.secrets.Get(r.Context(), c, key, version)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		httpx.Fail(w, http.StatusNotFound, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -161,7 +161,7 @@ func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.C
 	sec, versions, err := s.secrets.Versions(r.Context(), c, key)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		httpx.Fail(w, http.StatusNotFound, err)
 		return
 	case err != nil:
 		s.internalError(w, r, err)
@@ -177,29 +177,29 @@ func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.C
 func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 	key, versions, err := secretKey(r)
 	if err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	if versions {
-		httpx.Error(w, http.StatusMethodNotAllowed, "method_not_allowed", "versions are read-only")
+		httpx.Fail(w, http.StatusMethodNotAllowed, errVersionsReadOnly)
 		return
 	}
 	var req putSecretRequest
 	if err := httpx.Decode(r, &req); err != nil {
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	if req.Value == nil {
-		httpx.BadRequest(w, errors.New("value is required"))
+		httpx.Fail(w, http.StatusBadRequest, errValueRequired)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	res, err := s.secrets.Put(r.Context(), c, key, *req.Value, req.Comment)
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
-		httpx.Error(w, http.StatusForbidden, "forbidden", err.Error())
+		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, model.ErrValueTooLarge), errors.Is(err, model.ErrValueNotUTF8), errors.Is(err, model.ErrKeyInvalid), errors.Is(err, model.ErrKeyTooLong):
-		httpx.BadRequest(w, err)
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	case res.Created:
@@ -212,16 +212,16 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	key, versions, err := secretKey(r)
 	if err != nil || versions {
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	err = s.secrets.Delete(r.Context(), c, key)
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
-		httpx.Error(w, http.StatusForbidden, "forbidden", err.Error())
+		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, secrets.ErrNotFound):
-		httpx.Error(w, http.StatusNotFound, "not_found", "no such secret")
+		httpx.Fail(w, http.StatusNotFound, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
@@ -233,7 +233,7 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 	var req ExportRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
-			httpx.BadRequest(w, err)
+			httpx.Fail(w, http.StatusBadRequest, err)
 			return
 		}
 	}

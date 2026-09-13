@@ -10,7 +10,7 @@ Go API server for Hearthkey, a self-hosted secrets manager.
 ## Conventions
 
 - Config is env-only, prefixed `HEARTHKEY_`; add settings to `internal/config` and `.env.example` together.
-- API errors always use the `httpx.Error` envelope; API 404/405 are JSON.
+- API errors always use the `httpx.Fail` envelope; API 404/405 are JSON. Every failure is an `apierr.Error` defined once with `apierr.New` in the package that raises it (`internal/apierr` has no HTTP imports; the status stays with the handler), its message a fixed English sentence with no user data and its params the scalars a translated message needs. A new code goes in the README table too; a test compares the table with the registry.
 - New migrations: `internal/db/migrations/NNNNN_name.sql` with goose Up/Down markers. Database-backed tests in `internal/db` run only when `HEARTHKEY_TEST_DATABASE_URL` is set (`make test-db`) and reset that database's schema.
 - Domain types mirror the schema in `internal/model`; key-name, value and allow-pattern validation live there and must stay in step with the CHECK constraints in the migration.
 - `internal/crypto` must stay byte-exact with its known-answer tests; changes there and in `internal/kms` need human review.

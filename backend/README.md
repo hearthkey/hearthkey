@@ -228,7 +228,49 @@ That message means the database and the key come from different installs. No sec
 
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
 - Every request logs one line (`msg=request`) with method, path, status, size, duration, remote address and request id, plus `actor_type` and `actor_id` when the caller authenticated and `key` on secret routes, so reads are attributable as well as writes. Secret writes additionally produce an `msg=audit` line through the audit sink. No log line ever carries a secret value.
-- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. Codes in use: `invalid_request`, `unauthorized`, `invalid_credentials`, `forbidden`, `not_found`, `method_not_allowed`, `setup_complete`, `rate_limited`, `unavailable`, `internal_error`.
+- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. `code` names the exact failure and is stable forever; `message` is a fixed English sentence for developers and logs, the same on every occurrence and never carrying user data; the category is the HTTP status. An optional `params` object carries the scalars behind the sentence so a client can word it in its own language: it is absent unless the code below lists one, and keys may be added to it, so read it defensively.
+
+| Status | Code | Message | Params |
+| --- | --- | --- | --- |
+| 400 | `body_too_large` | request body exceeds the size limit | `max` |
+| 400 | `body_empty` | request body is empty |  |
+| 400 | `body_malformed` | request body is not valid JSON |  |
+| 400 | `body_not_single_object` | request body must be a single JSON object |  |
+| 400 | `path_invalid` | the path is not valid percent-encoding |  |
+| 400 | `key_empty` | key must not be empty |  |
+| 400 | `key_too_long` | key must be at most 256 characters | `max` |
+| 400 | `key_invalid` | key may contain letters, digits, _ . - and / as a separator; each segment must start with a letter, digit or _ |  |
+| 400 | `value_required` | value is required |  |
+| 400 | `value_too_large` | value must be at most 65536 bytes | `max` |
+| 400 | `value_not_utf8` | value must be valid UTF-8 |  |
+| 400 | `version_invalid` | version must be a positive integer |  |
+| 400 | `identity_name_empty` | identity name must not be empty |  |
+| 400 | `identity_name_too_long` | identity name must be at most 64 characters | `max` |
+| 400 | `identity_name_invalid` | identity name must be printable text |  |
+| 400 | `pattern_invalid` | pattern may contain letters, digits, _ . - * and / as a separator | `pattern`, the one rejected |
+| 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
+| 400 | `email_invalid` | invalid email address |  |
+| 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
+| 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
+| 401 | `invalid_credentials` | the credentials are incorrect |  |
+| 401 | `current_password_incorrect` | current password is incorrect |  |
+| 403 | `cross_site_request` | cross-site request rejected |  |
+| 403 | `user_session_required` | this action requires a user session |  |
+| 403 | `identity_cannot_write` | identities may not write secrets |  |
+| 404 | `secret_not_found` | no such secret |  |
+| 404 | `identity_not_found` | no such identity |  |
+| 404 | `login_request_not_found` | no such login request |  |
+| 404 | `login_request_expired` | the login request has expired |  |
+| 404 | `route_not_found` | no such route |  |
+| 405 | `method_not_allowed` | method not allowed |  |
+| 405 | `versions_read_only` | versions are read-only |  |
+| 409 | `identity_name_taken` | an identity with that name already exists |  |
+| 409 | `setup_complete` | setup has already been completed |  |
+| 409 | `already_decided` | this login request has already been decided |  |
+| 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
+| 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |
+| 500 | `internal_error` | internal server error |  |
+
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
 - Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.
 - Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key**; see Backup and restore. The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.
