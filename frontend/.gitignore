@@ -10,6 +10,3 @@ dist/
 .pnpm-store/
 .tanstack/
 
-# The Paraglide compiler's scratch; the committed output is src/paraglide
-project.inlang/cache/
-project.inlang/.meta.json
