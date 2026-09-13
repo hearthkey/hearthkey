@@ -2,7 +2,10 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { cn } from '@/lib/cn'
 import type { Direction } from '@/lib/direction'
 import { Ember } from '@/components/platform'
+import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
 import { groups, storyFor, type Story } from './library'
+
+const localeLabels: Record<Locale, string> = { en: 'en', 'en-XA': 'en-XA' }
 
 const widths = {
   sm: { label: 'Phone', maxWidth: '24rem' },
@@ -69,6 +72,32 @@ function useCurrentStory(): Story | undefined {
     () => '',
   )
   return storyFor(hash)
+}
+
+/**
+ * Looking at a component under the pseudolocale is how expansion and script
+ * differences get caught, so the switch sits next to the width one. Paraglide
+ * reloads the document by default; the gallery keeps its state in the hash and
+ * in localStorage, so a reload costs nothing if `reload: false` is refused.
+ */
+function LocaleSwitch() {
+  const [current, setCurrent] = useState<Locale>(() => getLocale())
+  function pick(locale: Locale) {
+    setCurrent(locale)
+    try {
+      void setLocale(locale, { reload: false })
+    } catch {
+      void setLocale(locale)
+    }
+  }
+  return (
+    <Segmented
+      label="Locale"
+      options={locales.map((l) => ({ value: l, label: localeLabels[l] }))}
+      value={current}
+      onChange={pick}
+    />
+  )
 }
 
 const navItem =
@@ -169,6 +198,7 @@ export function Gallery({
           value={direction}
           onChange={onDirectionChange}
         />
+        <LocaleSwitch />
       </header>
       <div className="flex min-h-0 flex-1">
         <aside className="w-56 shrink-0 overflow-y-auto border-e border-border bg-container p-3">

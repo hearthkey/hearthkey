@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 
 import { routeTree } from './routeTree.gen'
-import { applyDirection, directionFor } from './lib/direction'
+import { applyDirection } from './lib/direction'
+import { getLocale } from './paraglide/runtime'
 import './styles.css'
 
 const queryClient = new QueryClient({
@@ -26,12 +27,12 @@ declare module '@tanstack/react-router' {
   }
 }
 
-applyDirection('en')
+const direction = applyDirection(getLocale())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <DirectionProvider direction={directionFor('en')}>
+      <DirectionProvider direction={direction}>
         <RouterProvider router={router} />
       </DirectionProvider>
     </QueryClientProvider>

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { m } from '@/paraglide/messages'
 import { IconButton } from '../IconButton'
 
 const DismissableContext = React.createContext(true)
@@ -100,7 +101,7 @@ function SheetContent({
               <IconButton
                 variant="ghost-muted"
                 size="xs"
-                aria-label="Close"
+                aria-label={m.common_close()}
                 className="absolute top-4 end-4"
               />
             }

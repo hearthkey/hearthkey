@@ -1,6 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { overwriteGetLocale } from '@/paraglide/runtime'
+
+// The route tests query by visible English, as a person reading the page
+// would. Pinning the locale keeps them independent of the machine's languages
+// and of anything a previous test left in localStorage; a test that wants
+// another locale sets it itself and puts this one back.
+overwriteGetLocale(() => 'en')
 
 afterEach(() => cleanup())
 

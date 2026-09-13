@@ -1,6 +1,13 @@
 /** Presentation helpers shared by the tables and panels. */
+import { m } from '@/paraglide/messages'
+import { getLocale } from './i18n'
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+/**
+ * Dates take the locale the messages take, not the browser's, so a date and
+ * the sentence around it always agree. Intl caches its own formatters, so
+ * building one per call is cheap and correct after a locale change.
+ */
+const relative = () => new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' })
 
 /** "just now", "3 minutes ago", "yesterday", else a short date. */
 export function timeAgo(iso: string, now = Date.now()): string {
@@ -8,11 +15,11 @@ export function timeAgo(iso: string, now = Date.now()): string {
   if (Number.isNaN(t)) return ''
   const seconds = Math.round((t - now) / 1000)
   const abs = Math.abs(seconds)
-  if (abs < 45) return 'just now'
-  if (abs < 3600) return relative.format(Math.round(seconds / 60), 'minute')
-  if (abs < 86_400) return relative.format(Math.round(seconds / 3600), 'hour')
-  if (abs < 14 * 86_400) return relative.format(Math.round(seconds / 86_400), 'day')
-  return new Date(iso).toLocaleDateString(undefined, {
+  if (abs < 45) return m.time_just_now()
+  if (abs < 3600) return relative().format(Math.round(seconds / 60), 'minute')
+  if (abs < 86_400) return relative().format(Math.round(seconds / 3600), 'hour')
+  if (abs < 14 * 86_400) return relative().format(Math.round(seconds / 86_400), 'day')
+  return new Date(iso).toLocaleDateString(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -22,7 +29,7 @@ export function timeAgo(iso: string, now = Date.now()): string {
 /** Full timestamp for tooltips. */
 export function fullTime(iso: string): string {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(getLocale())
 }
 
 /** Splits a key into its path and its last segment: jellyfin/DB_PASSWORD → ["jellyfin/", "DB_PASSWORD"]. */

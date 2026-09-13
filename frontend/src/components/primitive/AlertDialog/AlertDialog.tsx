@@ -7,6 +7,8 @@ import {
   DIALOG_OVERLAY_CLASSNAME,
   DIALOG_POPUP_CLASSNAME,
 } from '../Dialog'
+import { Rich } from '@/lib/i18n'
+import { m } from '@/paraglide/messages'
 import { Field, FieldLabel } from '../Field'
 import { Input } from '../Input'
 
@@ -135,8 +137,10 @@ function AlertDialogConfirmationField({ className, ...props }: React.ComponentPr
       <Field>
         <FieldLabel htmlFor={id} className="font-normal text-accent">
           <span>
-            Type <span className="font-medium text-foreground">{confirmationValue}</span> to
-            confirm.
+            <Rich
+              text={m.common_type_to_confirm({ value: confirmationValue })}
+              tags={{ value: (s) => <span className="font-medium text-foreground">{s}</span> }}
+            />
           </span>
         </FieldLabel>
         <Input

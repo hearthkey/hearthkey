@@ -1,5 +1,6 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/cn'
+import { m } from '@/paraglide/messages'
 
 const spinnerVariants = cva(
   'inline-block animate-spin rounded-full border-current border-t-transparent',
@@ -23,7 +24,7 @@ function Spinner({ className, size, ...props }: SpinnerProps) {
   return (
     <span
       role="status"
-      aria-label="Loading"
+      aria-label={m.common_loading()}
       data-slot="spinner"
       className={cn(spinnerVariants({ size }), className)}
       {...props}

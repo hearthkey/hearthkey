@@ -6,6 +6,7 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { paraglideVitePlugin } from '@inlang/paraglide-js'
 
 const BACKEND = process.env.HEARTHKEY_BACKEND_URL ?? 'http://localhost:8080'
 
@@ -52,6 +53,22 @@ export default defineConfig({
       autoCodeSplitting: true,
       // Route tests sit beside the routes they cover.
       routeFileIgnorePattern: '\\.test\\.tsx?$',
+    }),
+    // Compiles messages/*.json into src/paraglide/, which is committed like
+    // routeTree.gen.ts so a build or a test never needs a generate step.
+    // outputStructure is pinned because the plugin otherwise emits
+    // locale-modules in dev and message-modules in build, which would make the
+    // committed output depend on which command ran last.
+    paraglideVitePlugin({
+      project: './project.inlang',
+      outdir: './src/paraglide',
+      outputStructure: 'message-modules',
+      emitTsDeclarations: true,
+      strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
+      localStorageKey: 'hearthkey.locale',
+      emitPrettierIgnore: false,
+      emitGitIgnore: false,
+      emitReadme: false,
     }),
     react(),
     tailwindcss(),

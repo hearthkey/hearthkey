@@ -17,6 +17,7 @@ import { cn } from '@/lib/cn'
 import { statusQueryOptions } from '@/lib/api'
 import { useHeaderState } from '@/lib/header'
 import type { Session } from '@/lib/session'
+import { m } from '@/paraglide/messages'
 import { AccountMenu } from '../AccountMenu'
 import { DevtoolsButtons, DevtoolsDrawer, StoriesLink } from '../Devtools'
 
@@ -47,7 +48,7 @@ function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () =>
       <IconButton
         variant="ghost-muted"
         size="sm"
-        aria-label="Toggle navigation"
+        aria-label={m.shell_toggle_navigation()}
         onClick={onToggleNav}
         className="md:hidden"
       >
@@ -56,7 +57,7 @@ function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () =>
       <Link
         to="/secrets"
         className="flex items-center gap-2 pe-2 font-semibold tracking-tight"
-        aria-label="Hearthkey home"
+        aria-label={m.shell_home()}
       >
         <Ember />
         <span className="hidden sm:inline">Hearthkey</span>
@@ -97,8 +98,8 @@ const navItemVariants = cva(
 )
 
 const items = [
-  { to: '/secrets', label: 'Secrets', icon: KeyRoundIcon },
-  { to: '/identities', label: 'Identities', icon: IdCardIcon },
+  { to: '/secrets', label: m.shell_nav_secrets, icon: KeyRoundIcon },
+  { to: '/identities', label: m.shell_nav_identities, icon: IdCardIcon },
 ] as const
 
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -120,7 +121,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
           open ? 'translate-x-0' : '-translate-x-full rtl:translate-x-full',
         )}
       >
-        <nav aria-label="Sections" className="flex-1 space-y-0.5 p-3">
+        <nav aria-label={m.shell_sections()} className="flex-1 space-y-0.5 p-3">
           {items.map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
@@ -130,14 +131,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
               onClick={onClose}
             >
               <Icon />
-              {label}
+              {label()}
             </Link>
           ))}
         </nav>
         {import.meta.env.DEV ? (
           <div className="border-t border-border p-3">
             <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-accent">
-              Development
+              {m.shell_development()}
             </div>
             <DevtoolsButtons
               className={navItemVariants()}
@@ -155,12 +156,12 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                   status.data.database === 'ok' ? 'bg-success' : 'bg-danger',
                 )}
               />
-              server {status.data.version}
+              {m.shell_server_version({ version: status.data.version })}
             </span>
           ) : (
             <span className="inline-flex items-center gap-2">
               <span className="inline-block size-1.5 rounded-full bg-muted" />
-              server unreachable
+              {m.shell_server_unreachable()}
             </span>
           )}
         </div>

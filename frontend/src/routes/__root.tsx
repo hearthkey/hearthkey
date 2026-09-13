@@ -10,6 +10,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { DevPanel, Ember, Shell } from '@/components/platform'
 import { restoreSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
+import { m } from '@/paraglide/messages'
 
 interface RouterContext {
   queryClient: QueryClient
@@ -22,9 +23,9 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootLayout,
   notFoundComponent: () => (
     <div className="p-8 text-accent">
-      Nothing here.{' '}
+      {m.root_not_found()}{' '}
       <Link to="/" className="text-primary underline">
-        Go to secrets
+        {m.root_not_found_link()}
       </Link>
     </div>
   ),

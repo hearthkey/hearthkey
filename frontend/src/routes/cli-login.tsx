@@ -4,17 +4,19 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { Button, CopyTextButton, FieldError, Spinner, TextArea } from '@/components/primitive'
 import { AuthPanel, Ember } from '@/components/platform'
 import {
-  ApiError,
   approveCliLogin,
   cliLoginQueryOptions,
   deliverToCli,
   denyCliLogin,
+  describeError,
   type CliLogin,
 } from '@/lib/api'
+import { timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
+import { m } from '@/paraglide/messages'
 
-const crumbs: Crumb[] = [{ label: 'Authorize a terminal' }]
+const crumbs: Crumb[] = [{ label: m.cli_login_crumb() }]
 
 export const Route = createFileRoute('/cli-login')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -26,14 +28,8 @@ export const Route = createFileRoute('/cli-login')({
   loader: ({ context, deps }) => context.queryClient.ensureQueryData(cliLoginQueryOptions(deps.id)),
   pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: ({ error }) => (
-    <AuthPanel title="This login request is no longer open">
-      <p className="text-[15px] leading-relaxed text-accent">
-        {error instanceof ApiError && error.status === 404
-          ? 'It may have expired, or already been decided. Run the login command again in your terminal to get a fresh link.'
-          : error instanceof Error
-            ? error.message
-            : String(error)}
-      </p>
+    <AuthPanel title={m.cli_login_closed_title()}>
+      <p className="text-[15px] leading-relaxed text-accent">{describeError(error)}</p>
     </AuthPanel>
   ),
   component: CliLoginPage,
@@ -63,37 +59,21 @@ function CliLoginPage() {
   })
 
   if (outcome?.kind === 'delivered') {
-    return (
-      <AuthPanel
-        title="Return to your terminal"
-        intro="The command line is signed in and has carried on."
-      />
-    )
+    return <AuthPanel title={m.cli_login_delivered_title()} intro={m.cli_login_delivered_intro()} />
   }
   if (outcome?.kind === 'undelivered') {
     return <Undelivered token={outcome.token} />
   }
   if (outcome?.kind === 'denied') {
-    return (
-      <AuthPanel title="Request denied" intro="The terminal was told no. Nothing was signed in." />
-    )
+    return <AuthPanel title={m.cli_login_denied_title()} intro={m.cli_login_denied_intro()} />
   }
 
   const busy = approve.isPending || deny.isPending
   const error = approve.error ?? deny.error
   return (
-    <AuthPanel
-      title="Authorize this terminal?"
-      intro="A command line asked to sign in as you. Approve it only if you just ran the login command yourself."
-    >
+    <AuthPanel title={m.cli_login_title()} intro={m.cli_login_intro()}>
       <RequestSummary request={request} />
-      <FieldError>
-        {error instanceof ApiError && error.code === 'already_decided'
-          ? 'This request was already decided elsewhere.'
-          : error instanceof Error
-            ? error.message
-            : null}
-      </FieldError>
+      <FieldError>{error ? describeError(error) : null}</FieldError>
       <div className="mt-6 flex items-center gap-3">
         <Button
           variant="primary"
@@ -102,7 +82,7 @@ function CliLoginPage() {
           isDisabled={busy}
           autoFocus
         >
-          Approve
+          {m.cli_login_approve()}
         </Button>
         <Button
           variant="outline"
@@ -110,7 +90,7 @@ function CliLoginPage() {
           isPending={deny.isPending}
           isDisabled={busy}
         >
-          Deny
+          {m.cli_login_deny()}
         </Button>
         <span className="ms-auto">
           <Ember glow size="lg" />
@@ -121,19 +101,13 @@ function CliLoginPage() {
 }
 
 function RequestSummary({ request }: { request: CliLogin }) {
-  const started = new Date(request.createdAt)
-  const age = Math.max(0, Math.round((Date.now() - started.getTime()) / 1000))
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
-      <dt className="text-accent">Terminal</dt>
-      <dd className="font-mono">{request.label || 'unnamed'}</dd>
-      <dt className="text-accent">Started</dt>
+      <dt className="text-accent">{m.cli_login_terminal()}</dt>
+      <dd className="font-mono">{request.label || m.cli_login_unnamed()}</dd>
+      <dt className="text-accent">{m.cli_login_started()}</dt>
       <dd>
-        {age < 5
-          ? 'just now'
-          : age < 120
-            ? `${age} seconds ago`
-            : `${Math.round(age / 60)} minutes ago`}
+        <time dateTime={request.createdAt}>{timeAgo(request.createdAt)}</time>
       </dd>
     </dl>
   )
@@ -142,10 +116,7 @@ function RequestSummary({ request }: { request: CliLogin }) {
 function Undelivered({ token }: { token: string }) {
   const [shown, setShown] = useState(false)
   return (
-    <AuthPanel
-      title="Approved, but your terminal could not be reached"
-      intro="That is expected when the command line runs on another machine. It will collect this sign-in from the server by itself within a few seconds. If it does not, paste the token below into the terminal."
-    >
+    <AuthPanel title={m.cli_login_undelivered_title()} intro={m.cli_login_undelivered_intro()}>
       {shown ? (
         <div className="space-y-3">
           <TextArea
@@ -157,11 +128,11 @@ function Undelivered({ token }: { token: string }) {
             onFocus={(e) => e.currentTarget.select()}
             className="resize-none break-all"
           />
-          <CopyTextButton value={token} label="Copy token" />
+          <CopyTextButton value={token} label={m.cli_login_copy_token()} />
         </div>
       ) : (
         <Button variant="outline" onClick={() => setShown(true)}>
-          Show the token
+          {m.cli_login_show_token()}
         </Button>
       )}
     </AuthPanel>

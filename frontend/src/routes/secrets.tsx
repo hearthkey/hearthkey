@@ -47,6 +47,8 @@ import {
 import { fullTime, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
+import { Rich } from '@/lib/i18n'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/secrets')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -82,7 +84,7 @@ function SecretsPage() {
 
   // The header shows the filter as a path: each segment narrows to itself.
   const crumbs = useMemo(() => {
-    const crumbs: Crumb[] = [{ label: 'Secrets', onSelect: () => setFilter('') }]
+    const crumbs: Crumb[] = [{ label: m.secrets_title(), onSelect: () => setFilter('') }]
     const segments = filter.trim().split('/')
     const last = segments.pop() ?? ''
     segments.forEach((seg, i) => {
@@ -93,7 +95,7 @@ function SecretsPage() {
       })
     })
     if (last) crumbs.push({ label: <code className="font-mono text-[13px]">{last}…</code> })
-    if (crumbs.length === 1) crumbs[0] = { label: 'Secrets' }
+    if (crumbs.length === 1) crumbs[0] = { label: m.secrets_title() }
     return crumbs
   }, [filter])
   useHeader(crumbs)
@@ -101,14 +103,12 @@ function SecretsPage() {
   return (
     <section className="space-y-4">
       <PageHeader
-        title="Secrets"
+        title={m.secrets_title()}
         description={
-          <>
-            Every key holds one value, a comment and the history of the values before it. Group keys
-            with slashes, as in <code className="font-mono text-[13px]">jellyfin/DB_PASSWORD</code>;
-            identities are given prefixes to read, and the CLI turns a prefix into environment
-            variables.
-          </>
+          <Rich
+            text={m.secrets_intro({ example: 'jellyfin/DB_PASSWORD' })}
+            tags={{ code: (s) => <code className="font-mono text-[13px]">{s}</code> }}
+          />
         }
       />
       <div className="flex flex-wrap items-center gap-3">
@@ -118,34 +118,39 @@ function SecretsPage() {
           dir="ltr"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter by prefix, e.g. jellyfin/"
+          placeholder={m.secrets_filter_placeholder()}
           spellCheck={false}
           className="max-w-sm"
         />
         <span className="text-sm text-accent" aria-busy={filtered.isFetching || undefined}>
           {prefix === ''
-            ? `${all.truncated ? `${all.limit}+` : all.secrets.length} ${all.secrets.length === 1 && !all.truncated ? 'key' : 'keys'}`
-            : `${data.truncated ? `${data.limit}+` : rows.length} of ${all.truncated ? `${all.limit}+` : all.secrets.length} keys`}
+            ? all.truncated
+              ? m.secrets_count_truncated({ limit: all.limit })
+              : m.secrets_count({ count: all.secrets.length })
+            : m.secrets_count_filtered({
+                shown: data.truncated ? `${data.limit}+` : rows.length,
+                total: all.truncated ? `${all.limit}+` : all.secrets.length,
+              })}
         </span>
         <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
-          New secret
+          {m.secrets_new()}
         </Button>
       </div>
 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Key</TableHead>
-            <TableHead>Comment</TableHead>
-            <TableHead variant="numeric">Version</TableHead>
-            <TableHead>Updated</TableHead>
+            <TableHead>{m.secrets_column_key()}</TableHead>
+            <TableHead>{m.secrets_column_comment()}</TableHead>
+            <TableHead variant="numeric">{m.secrets_column_version()}</TableHead>
+            <TableHead>{m.secrets_column_updated()}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? (
             <TableEmpty colSpan={4}>
-              {all.secrets.length === 0 ? 'No secrets yet.' : 'Nothing under that prefix.'}
+              {all.secrets.length === 0 ? m.secrets_empty() : m.secrets_empty_filtered()}
             </TableEmpty>
           ) : (
             rows.map((s) => (
@@ -160,8 +165,9 @@ function SecretsPage() {
       </Table>
       {data.truncated ? (
         <p className="text-sm text-accent">
-          Showing the first {data.limit} keys{prefix ? ' under that prefix' : ''}. A longer prefix
-          reaches the rest.
+          {prefix
+            ? m.secrets_showing_first_under_prefix({ limit: data.limit })
+            : m.secrets_showing_first({ limit: data.limit })}
         </p>
       ) : null}
 
@@ -169,7 +175,7 @@ function SecretsPage() {
         <SheetContent initialFocus="panel">
           <SheetHeader>
             <SheetTitle>
-              {panel?.mode === 'edit' ? <KeyName name={panel.key} /> : 'New secret'}
+              {panel?.mode === 'edit' ? <KeyName name={panel.key} /> : m.secrets_new()}
             </SheetTitle>
           </SheetHeader>
           <SheetBody>
@@ -272,9 +278,9 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
     key === ''
       ? null
       : key.length > maxKeyLength
-        ? `Keys are at most ${maxKeyLength} characters.`
+        ? m.secrets_key_too_long({ max: maxKeyLength })
         : !keyPattern.test(key)
-          ? 'Letters, digits, _ . and -, with / between segments.'
+          ? m.secrets_key_invalid()
           : null
   const canSave = secret ? true : key !== '' && !keyProblem && value !== ''
 
@@ -289,7 +295,7 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
         {secret ? null : (
           <Field>
             <FieldLabel htmlFor="key" hint="jellyfin/DB_PASSWORD">
-              Key
+              {m.secrets_field_key()}
             </FieldLabel>
             <Input
               id="key"
@@ -307,8 +313,8 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           </Field>
         )}
         <SecretField
-          label="Value"
-          hint={secret ? 'leave untouched to keep the current value' : undefined}
+          label={m.secrets_field_value()}
+          hint={secret ? m.secrets_field_value_hint() : undefined}
           value={value}
           onChange={(v) => {
             setValue(v)
@@ -319,8 +325,8 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           error={loadError ? describeError(loadError) : null}
         />
         <Field>
-          <FieldLabel htmlFor="comment" hint="optional">
-            Comment
+          <FieldLabel htmlFor="comment" hint={m.secrets_field_comment_hint()}>
+            {m.secrets_field_comment()}
           </FieldLabel>
           <Input
             id="comment"
@@ -334,14 +340,14 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
       </FieldGroup>
       <div className="flex items-center gap-2">
         <Button type="submit" variant="primary" isDisabled={!canSave} isPending={save.isPending}>
-          {secret ? 'Save' : 'Create'}
+          {secret ? m.common_save() : m.secrets_create()}
         </Button>
         <Button variant="ghost" onClick={onDone} isDisabled={save.isPending}>
-          Cancel
+          {m.common_cancel()}
         </Button>
         {secret ? (
           <Button variant="danger" className="ms-auto" onClick={() => setConfirmDelete(true)}>
-            Delete
+            {m.common_delete()}
           </Button>
         ) : null}
       </div>
@@ -350,13 +356,13 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
         <div className="border-t border-border pt-5">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">
-              History{' '}
+              {m.secrets_history_title()}{' '}
               <span className="font-normal text-accent">
-                {secret.version} {secret.version === 1 ? 'version' : 'versions'}
+                {m.secrets_version_count({ count: secret.version })}
               </span>
             </h3>
             <Button variant="ghost" size="sm" onClick={() => setShowHistory((s) => !s)}>
-              {showHistory ? 'Hide' : 'Show'}
+              {showHistory ? m.common_hide() : m.common_show()}
             </Button>
           </div>
           {showHistory ? <History secretKey={secret.key} /> : null}
@@ -369,12 +375,13 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
           onOpenChange={setConfirmDelete}
           onConfirm={() => remove.mutate()}
           title={
-            <>
-              Delete <bdi>{secret.key}</bdi>?
-            </>
+            <Rich
+              text={m.secrets_delete_confirm_title({ key: secret.key })}
+              tags={{ key: (s) => s }}
+            />
           }
-          description="Anything reading it stops getting a value. Its history stays until the key is created again."
-          confirmLabel="Delete"
+          description={m.secrets_delete_confirm_description()}
+          confirmLabel={m.common_delete()}
           isPending={remove.isPending}
           error={remove.error}
         />
@@ -418,13 +425,17 @@ function HistoryEntry({
   return (
     <li className="rounded-md border border-border px-3 py-2 text-sm">
       <div className="flex items-center gap-3">
-        <span className="font-medium tabular-nums">v{entry.version}</span>
-        {current ? <Badge variant="shaded">current</Badge> : null}
+        <span className="font-medium tabular-nums">
+          {m.secrets_version_short({ version: entry.version })}
+        </span>
+        {current ? <Badge variant="shaded">{m.secrets_version_current()}</Badge> : null}
         <span className="text-accent">
           {entry.createdByName ? (
             <bdi>{entry.createdByName}</bdi>
+          ) : entry.createdBy.type === 'user' ? (
+            m.secrets_version_deleted_user()
           ) : (
-            `deleted ${entry.createdBy.type}`
+            m.secrets_version_deleted_identity()
           )}
           {' · '}
           <time dateTime={entry.createdAt} title={fullTime(entry.createdAt)}>
@@ -439,13 +450,13 @@ function HistoryEntry({
               onClick={() => reveal.mutate()}
               isPending={reveal.isPending}
             >
-              Reveal
+              {m.common_reveal()}
             </Button>
           ) : (
             <>
               <CopyButton value={value} />
               <Button variant="ghost" size="sm" onClick={() => setValue(null)}>
-                Hide
+                {m.common_hide()}
               </Button>
             </>
           )}
@@ -457,7 +468,7 @@ function HistoryEntry({
           dir="auto"
           className="mt-2 max-h-40 overflow-auto rounded bg-foreground/5 p-2 font-mono text-[13px] break-all whitespace-pre-wrap"
         >
-          {value === '' ? <span className="text-muted">(empty)</span> : value}
+          {value === '' ? <span className="text-muted">{m.secrets_value_empty()}</span> : value}
         </pre>
       ) : null}
     </li>

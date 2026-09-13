@@ -45,6 +45,8 @@ import {
 import { fullTime, parsePatterns, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
+import { Rich } from '@/lib/i18n'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -54,7 +56,7 @@ export const Route = createFileRoute('/identities')({
   component: IdentitiesPage,
 })
 
-const crumbs: Crumb[] = [{ label: 'Identities' }]
+const crumbs: Crumb[] = [{ label: m.identities_title() }]
 
 type PanelState =
   | null
@@ -72,35 +74,34 @@ function IdentitiesPage() {
   return (
     <section className="space-y-4">
       <PageHeader
-        title="Identities"
+        title={m.identities_title()}
         description={
-          <>
-            A machine identity signs in with a client id and secret and can read the keys matching
-            its allow patterns, and nothing else. <code className="font-mono text-[13px]">*</code>{' '}
-            stands for any run of characters, including slashes.
-          </>
+          <Rich
+            text={m.identities_intro()}
+            tags={{ code: (s) => <code className="font-mono text-[13px]">{s}</code> }}
+          />
         }
       />
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
-          New identity
+          {m.identities_new()}
         </Button>
       </div>
 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Client id</TableHead>
-            <TableHead>May read</TableHead>
-            <TableHead>Last login</TableHead>
+            <TableHead>{m.identities_column_name()}</TableHead>
+            <TableHead>{m.identities_column_client_id()}</TableHead>
+            <TableHead>{m.identities_column_may_read()}</TableHead>
+            <TableHead>{m.identities_column_last_login()}</TableHead>
             <TableHead variant="action" />
           </TableRow>
         </TableHeader>
         <TableBody>
           {identities.length === 0 ? (
-            <TableEmpty colSpan={5}>No identities yet.</TableEmpty>
+            <TableEmpty colSpan={5}>{m.identities_empty()}</TableEmpty>
           ) : (
             identities.map((i) => (
               <IdentityRow
@@ -123,23 +124,22 @@ function IdentitiesPage() {
             <SheetTitle>
               {panel?.mode === 'credentials' ? (
                 panel.why === 'created' ? (
-                  <>
-                    <bdi>{panel.creds.name}</bdi> is ready
-                  </>
+                  <Rich
+                    text={m.identities_credentials_created_title({ name: panel.creds.name })}
+                    tags={{ name: (s) => s }}
+                  />
                 ) : (
-                  <>
-                    New secret for <bdi>{panel.creds.name}</bdi>
-                  </>
+                  <Rich
+                    text={m.identities_credentials_rotated_title({ name: panel.creds.name })}
+                    tags={{ name: (s) => s }}
+                  />
                 )
               ) : (
-                'New identity'
+                m.identities_new()
               )}
             </SheetTitle>
             {panel?.mode === 'credentials' ? (
-              <SheetDescription>
-                Copy the client secret now. It is shown only this once; the server keeps a hash. If
-                it is lost, rotate the identity to get a new one.
-              </SheetDescription>
+              <SheetDescription>{m.identities_credentials_description()}</SheetDescription>
             ) : null}
           </SheetHeader>
           <SheetBody>
@@ -214,7 +214,7 @@ function IdentityRow({
           {identity.name}
           {saved ? (
             <Badge variant="success" role="status">
-              Saved
+              {m.identities_saved()}
             </Badge>
           ) : null}
         </span>
@@ -236,19 +236,19 @@ function IdentityRow({
             {timeAgo(identity.lastLoginAt)}
           </time>
         ) : (
-          <span className="text-muted">never</span>
+          <span className="text-muted">{m.identities_never()}</span>
         )}
       </TableCell>
       <TableCell variant="action">
         <span className="inline-flex gap-1">
           <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            Edit
+            {m.identities_edit()}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setConfirm('rotate')}>
-            Rotate secret
+            {m.identities_rotate()}
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setConfirm('delete')}>
-            Delete
+            {m.common_delete()}
           </Button>
         </span>
         <ConfirmDialog
@@ -256,12 +256,13 @@ function IdentityRow({
           onOpenChange={(o) => !o && setConfirm(null)}
           onConfirm={() => rotate.mutate()}
           title={
-            <>
-              Rotate the secret for <bdi>{identity.name}</bdi>?
-            </>
+            <Rich
+              text={m.identities_rotate_confirm_title({ name: identity.name })}
+              tags={{ name: (s) => s }}
+            />
           }
-          description="The current client secret stops working at once and a new one is shown to you once. Tokens it already holds keep working for up to an hour."
-          confirmLabel="Rotate secret"
+          description={m.identities_rotate_confirm_description()}
+          confirmLabel={m.identities_rotate()}
           variant="primary"
           isPending={rotate.isPending}
           error={rotate.error}
@@ -271,12 +272,13 @@ function IdentityRow({
           onOpenChange={(o) => !o && setConfirm(null)}
           onConfirm={() => remove.mutate()}
           title={
-            <>
-              Delete <bdi>{identity.name}</bdi>?
-            </>
+            <Rich
+              text={m.identities_delete_confirm_title({ name: identity.name })}
+              tags={{ name: (s) => s }}
+            />
           }
-          description="Its tokens are revoked immediately. Anything using its credentials stops working."
-          confirmLabel="Delete"
+          description={m.identities_delete_confirm_description()}
+          confirmLabel={m.common_delete()}
           isPending={remove.isPending}
           error={remove.error}
         />
@@ -286,7 +288,7 @@ function IdentityRow({
 }
 
 function Patterns({ patterns }: { patterns: string[] }) {
-  if (patterns.length === 0) return <span className="text-muted">nothing</span>
+  if (patterns.length === 0) return <span className="text-muted">{m.identities_no_patterns()}</span>
   return (
     <span className="flex flex-wrap gap-1">
       {patterns.map((p) => (
@@ -300,9 +302,7 @@ function Patterns({ patterns }: { patterns: string[] }) {
 
 function patternsProblem(patterns: string[]): string | null {
   const bad = patterns.find((p) => !patternPattern.test(p))
-  return bad
-    ? `"${bad}" is not a valid pattern. Use letters, digits, _ . - and *, with / between segments.`
-    : null
+  return bad ? m.identities_pattern_invalid({ pattern: bad }) : null
 }
 
 /**
@@ -342,7 +342,7 @@ function EditForm({
   return (
     <form onSubmit={submit} className="grid max-w-2xl gap-4 py-1 sm:grid-cols-2">
       <Field>
-        <FieldLabel htmlFor={`name-${identity.id}`}>Name</FieldLabel>
+        <FieldLabel htmlFor={`name-${identity.id}`}>{m.identities_field_name()}</FieldLabel>
         <Input
           id={`name-${identity.id}`}
           value={name}
@@ -353,8 +353,8 @@ function EditForm({
         />
       </Field>
       <Field>
-        <FieldLabel htmlFor={`patterns-${identity.id}`} hint="one pattern per line">
-          May read
+        <FieldLabel htmlFor={`patterns-${identity.id}`} hint={m.identities_field_patterns_hint()}>
+          {m.identities_field_patterns()}
         </FieldLabel>
         <TextArea
           id={`patterns-${identity.id}`}
@@ -378,7 +378,7 @@ function EditForm({
           isDisabled={!!problem || !name.trim()}
           isPending={update.isPending}
         >
-          Save
+          {m.common_save()}
         </Button>
         <Button
           variant="ghost"
@@ -386,7 +386,7 @@ function EditForm({
           onClick={() => onDone(false)}
           isDisabled={update.isPending}
         >
-          Cancel
+          {m.common_cancel()}
         </Button>
       </div>
     </form>
@@ -423,7 +423,7 @@ function CreateForm({
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="new-name" hint="jellyfin">
-            Name
+            {m.identities_field_name()}
           </FieldLabel>
           <Input
             id="new-name"
@@ -435,8 +435,8 @@ function CreateForm({
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="new-patterns" hint="one pattern per line">
-            May read
+          <FieldLabel htmlFor="new-patterns" hint={m.identities_field_patterns_hint()}>
+            {m.identities_field_patterns()}
           </FieldLabel>
           <TextArea
             id="new-patterns"
@@ -450,10 +450,7 @@ function CreateForm({
             isError={!!problem}
           />
           {patterns.length === 0 ? (
-            <FieldDescription>
-              With no patterns the identity can sign in but read nothing. Patterns can be changed
-              later.
-            </FieldDescription>
+            <FieldDescription>{m.identities_patterns_none_note()}</FieldDescription>
           ) : null}
         </Field>
         <FieldError>{problem ?? (create.isError ? describeError(create.error) : null)}</FieldError>
@@ -465,10 +462,10 @@ function CreateForm({
           isDisabled={!!problem || !name.trim()}
           isPending={create.isPending}
         >
-          Create identity
+          {m.identities_create()}
         </Button>
         <Button variant="ghost" onClick={onCancel} isDisabled={create.isPending}>
-          Cancel
+          {m.common_cancel()}
         </Button>
       </div>
     </form>
@@ -490,12 +487,12 @@ function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: ()
     .join('\n')
   return (
     <div className="space-y-5">
-      <CopyBox label="Client id" value={creds.clientId} />
-      <CopyBox label="Client secret" value={creds.clientSecret} />
+      <CopyBox label={m.identities_credentials_client_id()} value={creds.clientId} />
+      <CopyBox label={m.identities_credentials_client_secret()} value={creds.clientSecret} />
       <div>
         <div className="mb-1 flex items-center justify-between">
-          <span className="text-sm font-medium">As environment variables</span>
-          <CopyTextButton value={env} label="Copy all" />
+          <span className="text-sm font-medium">{m.identities_credentials_env_title()}</span>
+          <CopyTextButton value={env} label={m.identities_credentials_copy_all()} />
         </div>
         <pre
           dir="ltr"
@@ -505,7 +502,7 @@ function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: ()
         </pre>
       </div>
       <Button variant="primary" onClick={onDone}>
-        I have saved it
+        {m.identities_credentials_done()}
       </Button>
     </div>
   )

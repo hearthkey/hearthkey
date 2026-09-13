@@ -40,7 +40,16 @@ export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
         floating ? 'fixed inset-x-0 bottom-0 z-30' : 'shrink-0',
       )}
     >
-      <Suspense fallback={<div className="p-3 text-xs text-accent">Loading devtools…</div>}>
+      <Suspense
+        fallback={
+          <div className="p-3 text-xs text-accent">
+            {
+              // eslint-disable-next-line react/jsx-no-literals -- dev-only chrome: stripped from production builds, never translated
+              'Loading devtools…'
+            }
+          </div>
+        }
+      >
         {panel === 'router' ? (
           <RouterPanel
             router={router}
@@ -99,7 +108,10 @@ export function StoriesLink({ className }: { className: string }) {
   return (
     <a href="/stories/" target="_blank" rel="noreferrer" className={className}>
       <BookOpenIcon />
-      Stories
+      {
+        // eslint-disable-next-line react/jsx-no-literals -- dev-only chrome: stripped from production builds, never translated
+        'Stories'
+      }
     </a>
   )
 }
@@ -115,7 +127,12 @@ export function DevPanel() {
   return (
     <>
       <div className="fixed end-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg">
-        <span className="px-2 text-[11px] font-medium tracking-wide text-accent">Dev</span>
+        <span className="px-2 text-[11px] font-medium tracking-wide text-accent">
+          {
+            // eslint-disable-next-line react/jsx-no-literals -- dev-only chrome: stripped from production builds, never translated
+            'Dev'
+          }
+        </span>
         <DevtoolsButtons
           className={pill}
           activeClassName={cn(pill, 'bg-foreground/5 font-medium text-foreground')}

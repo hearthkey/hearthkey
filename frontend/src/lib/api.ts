@@ -1,12 +1,19 @@
 import { queryOptions } from '@tanstack/react-query'
+import { m } from '@/paraglide/messages'
 import { clearSession, type Session, type SessionUser } from './session'
 
-/** Non-2xx response from the server, carrying its JSON error envelope when present. */
+/**
+ * Non-2xx response from the server, carrying its JSON error envelope when
+ * present. `message` is the server's English, written for developers and logs;
+ * nothing shows it to a person. `params` carries the values a translated
+ * sentence needs (a limit, a rejected pattern, a retry delay).
+ */
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly params: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -14,7 +21,7 @@ export class ApiError extends Error {
 }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string }
+  error?: { code?: string; message?: string; params?: Record<string, unknown> }
 }
 
 /**
@@ -43,6 +50,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       res.status,
       envelope.error?.code ?? 'http_error',
       envelope.error?.message ?? res.statusText,
+      envelope.error?.params ?? {},
     )
   }
   if (res.status === 204) return undefined as T
@@ -55,27 +63,74 @@ function send<T>(method: string, path: string, body?: unknown): Promise<T> {
 
 const post = <T>(path: string, body?: unknown) => send<T>('POST', path, body)
 
-/** A readable message for any failure, with the server's codes translated. */
-export function describeError(error: unknown, fallback = 'Something went wrong.'): string {
-  if (error instanceof ApiError) {
-    switch (error.code) {
-      case 'invalid_credentials':
-        return 'That email and password do not match.'
-      case 'rate_limited':
-        return 'Too many attempts. Wait a minute and try again.'
-      case 'setup_complete':
-        return 'The admin account already exists. Sign in instead.'
-      case 'unauthorized':
-        return 'Your session has ended. Sign in again.'
-      case 'conflict':
-        return error.message
-      default:
-        return error.message || fallback
-    }
-  }
-  if (error instanceof TypeError) return 'The server could not be reached.'
-  return error instanceof Error ? error.message : fallback
+type Params = Record<string, unknown>
+
+const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback)
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/**
+ * One sentence per backend error code. `errorCodes.ts` is the list copied from
+ * the backend README, and api.test.ts asserts this table covers every entry.
+ */
+const byCode: Record<string, (p: Params) => string> = {
+  body_too_large: (p) => m.error_body_too_large({ max: num(p.max, 0) }),
+  body_empty: () => m.error_body_empty(),
+  body_malformed: () => m.error_body_malformed(),
+  body_not_single_object: () => m.error_body_not_single_object(),
+  path_invalid: () => m.error_path_invalid(),
+  key_empty: () => m.error_key_empty(),
+  key_too_long: (p) => m.error_key_too_long({ max: num(p.max, maxKeyLength) }),
+  key_invalid: () => m.error_key_invalid(),
+  value_required: () => m.error_value_required(),
+  value_too_large: (p) => m.error_value_too_large({ max: num(p.max, 0) }),
+  value_not_utf8: () => m.error_value_not_utf8(),
+  version_invalid: () => m.error_version_invalid(),
+  identity_name_empty: () => m.error_identity_name_empty(),
+  identity_name_too_long: (p) => m.error_identity_name_too_long({ max: num(p.max, 0) }),
+  identity_name_invalid: () => m.error_identity_name_invalid(),
+  pattern_invalid: (p) => m.error_pattern_invalid({ pattern: str(p.pattern) }),
+  nothing_to_change: () => m.error_nothing_to_change(),
+  email_invalid: () => m.error_email_invalid(),
+  password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),
+  unauthorized: () => m.error_unauthorized(),
+  invalid_credentials: () => m.error_invalid_credentials(),
+  current_password_incorrect: () => m.error_current_password_incorrect(),
+  cross_site_request: () => m.error_cross_site_request(),
+  user_session_required: () => m.error_user_session_required(),
+  identity_cannot_write: () => m.error_identity_cannot_write(),
+  secret_not_found: () => m.error_secret_not_found(),
+  identity_not_found: () => m.error_identity_not_found(),
+  login_request_not_found: () => m.error_login_request_not_found(),
+  login_request_expired: () => m.error_login_request_expired(),
+  route_not_found: () => m.error_route_not_found(),
+  method_not_allowed: () => m.error_method_not_allowed(),
+  versions_read_only: () => m.error_versions_read_only(),
+  identity_name_taken: () => m.error_identity_name_taken(),
+  setup_complete: () => m.error_setup_complete(),
+  already_decided: () => m.error_already_decided(),
+  rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
+  unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),
+  internal_error: () => m.error_internal_error(),
 }
+
+/**
+ * The one place a failure becomes words. The server's own English never
+ * reaches the screen: an unknown code shows the generic sentence with the code
+ * in brackets, so a half-translated screen is impossible and the gap is
+ * visible to whoever reports it.
+ */
+export function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const render = byCode[error.code]
+    if (render) return render(error.params)
+    return m.error_unknown_code({ code: error.code })
+  }
+  if (error instanceof TypeError) return m.error_unreachable()
+  return m.error_generic()
+}
+
+/** For the coverage test: the codes this table words. */
+export const describedCodes = () => Object.keys(byCode)
 
 export interface ServerStatus {
   name: string

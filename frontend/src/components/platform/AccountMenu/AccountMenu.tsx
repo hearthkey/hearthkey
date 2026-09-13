@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { KeyRoundIcon, LogOutIcon, ServerIcon, ShieldOffIcon } from 'lucide-react'
+import { CheckIcon, KeyRoundIcon, LogOutIcon, ServerIcon, ShieldOffIcon } from 'lucide-react'
 import {
   Avatar,
   Button,
@@ -13,6 +13,7 @@ import {
   DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -29,7 +30,21 @@ import { ConfirmDialog } from '../ConfirmDialog'
 import { changePassword, describeError, logout, statusQueryOptions } from '@/lib/api'
 import { forgetSession } from '@/lib/guard'
 import { userLabel, type Session } from '@/lib/session'
+import { m } from '@/paraglide/messages'
+import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
 import { StatusCard } from '../StatusCard'
+
+/**
+ * Every shipped locale under its own name, so someone who reads only that
+ * language can find it. en-XA is the generated pseudolocale for layout checks
+ * and never reaches a production build's picker.
+ */
+const localeNames: Record<Locale, string> = {
+  en: 'English',
+  'en-XA': 'Pseudolocale',
+}
+
+const pickableLocales = locales.filter((l) => l !== 'en-XA' || !import.meta.env.PROD)
 
 type Open = null | 'password' | 'status' | 'everywhere'
 
@@ -55,7 +70,7 @@ export function AccountMenu({ session }: { session: Session }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={`Account: ${name}`}
+          aria-label={m.account_menu_label({ name })}
           className="rounded-full outline-0 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <Avatar name={name} />
@@ -68,20 +83,21 @@ export function AccountMenu({ session }: { session: Session }) {
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setOpen('password')}>
             <KeyRoundIcon />
-            Change password…
+            {m.account_change_password()}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setOpen('status')}>
             <ServerIcon />
-            Server status…
+            {m.account_server_status()}
           </DropdownMenuItem>
+          <LanguageMenu />
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setOpen('everywhere')}>
             <ShieldOffIcon />
-            Sign out everywhere…
+            {m.account_sign_out_everywhere()}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => void signOut(false)}>
             <LogOutIcon />
-            Sign out
+            {m.account_sign_out()}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -92,12 +108,42 @@ export function AccountMenu({ session }: { session: Session }) {
         isOpen={open === 'everywhere'}
         onOpenChange={(o) => !o && setOpen(null)}
         onConfirm={() => everywhere.mutate()}
-        title="Sign out everywhere?"
-        description={`Every browser and terminal signed in as ${name} is signed out, this one included. Machine identities are not affected.`}
-        confirmLabel="Sign out everywhere"
+        title={m.account_sign_out_everywhere_title()}
+        description={m.account_sign_out_everywhere_description({ name })}
+        confirmLabel={m.account_sign_out_everywhere_confirm()}
         isPending={everywhere.isPending}
         error={everywhere.error}
       />
+    </>
+  )
+}
+
+/**
+ * The language picker. `setLocale` saves the choice under hearthkey.locale and
+ * reloads the document, which is the right behaviour for a settings change: no
+ * component has to subscribe to the locale, and the session restores itself on
+ * load exactly as it does on any other page view.
+ */
+function LanguageMenu() {
+  const current = getLocale()
+  if (pickableLocales.length < 2) return null
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>{m.account_language()}</DropdownMenuLabel>
+      <DropdownMenuGroup>
+        {pickableLocales.map((locale) => (
+          <DropdownMenuItem
+            key={locale}
+            role="menuitemradio"
+            aria-checked={locale === current}
+            onClick={() => void setLocale(locale)}
+          >
+            {locale === current ? <CheckIcon /> : <span className="size-4" />}
+            {localeNames[locale]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
     </>
   )
 }
@@ -127,29 +173,27 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
     change.mutate({ currentPassword: current, newPassword: next })
   }
 
+  // The server tells a wrong current password apart from a wrong sign-in with
+  // its own code now, so the catalogue words it and nothing compares sentences.
   const problem = mismatch
-    ? 'The passwords do not match.'
+    ? m.account_password_mismatch()
     : change.isError
-      ? describeError(change.error) === 'That email and password do not match.'
-        ? 'The current password is incorrect.'
-        : describeError(change.error)
+      ? describeError(change.error)
       : null
 
   return (
     <Dialog open={isOpen} onOpenChange={(o) => !o && close()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Change password</DialogTitle>
-          <DialogDescription>
-            Changing it signs out your other sessions; this one stays.
-          </DialogDescription>
+          <DialogTitle>{m.account_password_title()}</DialogTitle>
+          <DialogDescription>{m.account_password_description()}</DialogDescription>
         </DialogHeader>
         {change.isSuccess ? (
           <>
-            <FieldNotice>Password changed. Your other sessions have been signed out.</FieldNotice>
+            <FieldNotice>{m.account_password_changed()}</FieldNotice>
             <DialogFooter>
               <Button variant="primary" onClick={close}>
-                Done
+                {m.account_done()}
               </Button>
             </DialogFooter>
           </>
@@ -157,7 +201,7 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
           <form onSubmit={submit} className="contents">
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="pw-current">Current password</FieldLabel>
+                <FieldLabel htmlFor="pw-current">{m.account_current_password()}</FieldLabel>
                 <Input
                   id="pw-current"
                   type="password"
@@ -169,8 +213,8 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="pw-next" hint="at least 8 characters">
-                  New password
+                <FieldLabel htmlFor="pw-next" hint={m.account_new_password_hint()}>
+                  {m.account_new_password()}
                 </FieldLabel>
                 <Input
                   id="pw-next"
@@ -183,7 +227,7 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="pw-confirm">Confirm new password</FieldLabel>
+                <FieldLabel htmlFor="pw-confirm">{m.account_confirm_password()}</FieldLabel>
                 <Input
                   id="pw-confirm"
                   type="password"
@@ -198,7 +242,7 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
             </FieldGroup>
             <DialogFooter>
               <Button variant="ghost" onClick={close} isDisabled={change.isPending}>
-                Cancel
+                {m.common_cancel()}
               </Button>
               <Button
                 type="submit"
@@ -206,7 +250,7 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
                 isPending={change.isPending}
                 isDisabled={mismatch}
               >
-                Change password
+                {m.account_password_submit()}
               </Button>
             </DialogFooter>
           </form>
@@ -222,7 +266,7 @@ function StatusDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
     <Dialog open={isOpen} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Server status</DialogTitle>
+          <DialogTitle>{m.account_status_title()}</DialogTitle>
         </DialogHeader>
         {status.data ? (
           <StatusCard status={status.data} />
@@ -233,7 +277,7 @@ function StatusDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Close
+            {m.common_close()}
           </Button>
         </DialogFooter>
       </DialogContent>

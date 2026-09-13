@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { CheckIcon, CopyIcon } from 'lucide-react'
+import { m } from '@/paraglide/messages'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
 
@@ -43,7 +44,7 @@ function CopyButton({
     <IconButton
       variant={variant}
       size={size}
-      aria-label={copied ? 'Copied' : 'Copy to clipboard'}
+      aria-label={copied ? m.common_copied() : m.common_copy_to_clipboard()}
       onClick={async (e) => {
         if (await copyText(value)) markCopied()
         onClick?.(e)
@@ -63,7 +64,7 @@ type CopyTextButtonProps = Omit<React.ComponentProps<typeof Button>, 'value' | '
 /** The same, with a word on it, for places where an icon alone is too quiet. */
 function CopyTextButton({
   value,
-  label = 'Copy',
+  label,
   onClick,
   variant = 'outline',
   size = 'sm',
@@ -82,7 +83,7 @@ function CopyTextButton({
       {...props}
     >
       {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
-      {copied ? 'Copied' : label}
+      {copied ? m.common_copied() : (label ?? m.common_copy())}
     </Button>
   )
 }

@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+/**
+ * One render of every page under the pseudolocale. Under en-XA every letter
+ * the catalogue owns is accented, so a plain English sentence still on screen
+ * is a sentence that never reached messages/en.json. This is the check that
+ * catches what the lint rule cannot see: prose that arrives through a prop
+ * (aria-label, placeholder, title), which is why the scan reads those
+ * attributes off the DOM as well as the text.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { screen } from '@testing-library/react'
+import { overwriteGetLocale } from '@/paraglide/runtime'
+import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import en from '../../messages/en.json'
+
+/** The runs of text a message owns, with its parameters and tags taken out. */
+function literals(message: unknown): string[] {
+  if (typeof message === 'string') return message.split(/\{[^}]*\}|<[^>]*>/)
+  if (Array.isArray(message)) {
+    return message.flatMap((variant: { match: Record<string, string> }) =>
+      Object.values(variant.match).flatMap(literals),
+    )
+  }
+  return []
+}
+
+/**
+ * Every English sentence long enough to be prose rather than a label or a
+ * scrap of punctuation. Short words are left out on purpose: "Edit" or "ok"
+ * would collide with test data and with the browser's own strings.
+ */
+const englishSentences = Object.entries(en)
+  .filter(([key]) => key !== '$schema')
+  .flatMap(([, message]) => literals(message))
+  .map((s) => s.trim())
+  .filter((s) => s.length >= 12 && s.includes(' ') && /^[\x20-\x7e]+$/.test(s))
+
+/** Everything a person can read on the page: its text, and its prose props. */
+function readable(): string {
+  const root = document.body
+  const attributes = [...root.querySelectorAll('[aria-label],[placeholder],[title]')].flatMap(
+    (el) => ['aria-label', 'placeholder', 'title'].map((name) => el.getAttribute(name) ?? ''),
+  )
+  return [root.textContent ?? '', ...attributes].join('\n')
+}
+
+function expectNoEnglish() {
+  const text = readable()
+  // The pseudolocale brackets every message, so a page that shows none of them
+  // rendered nothing and would pass the real check for the wrong reason.
+  expect(text).toMatch(/\[[^\]]*[À-ӿ]/)
+  const escaped = englishSentences.filter((sentence) => text.includes(sentence))
+  expect(escaped).toEqual([])
+}
+
+const signedIn = () => {
+  const api = fakeApi({ signedIn: true })
+  api.secrets.push({
+    key: 'jellyfin/DB_PASSWORD',
+    comment: 'the database password',
+    versions: ['one', 'two'],
+    updatedAt: '2026-09-12T09:00:00.000Z',
+  })
+  api.identities.push({
+    id: 'id-1',
+    name: 'jellyfin',
+    clientId: 'client-1',
+    allowPatterns: ['jellyfin/*'],
+    lastLoginAt: '2026-09-12T08:00:00.000Z',
+  })
+  api.cliLogins.push({ id: 'req-1', label: 'laptop', status: 'pending' })
+  return api
+}
+
+async function open(api: FakeApi, path: string, heading: RegExp) {
+  const app = renderApp(api, path)
+  await screen.findByRole('heading', { name: heading })
+  return app
+}
+
+// Every page title is bracketed under en-XA, which is enough to wait on
+// without naming the accented text in each case.
+const anyTitle = /^\[/
+
+describe('under the pseudolocale, no page shows an English sentence', () => {
+  beforeAll(() => overwriteGetLocale(() => 'en-XA'))
+  afterAll(() => overwriteGetLocale(() => 'en'))
+
+  it('renders /secrets from the catalogue', async () => {
+    await open(signedIn(), '/secrets', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders /identities from the catalogue', async () => {
+    await open(signedIn(), '/identities', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders /cli-login from the catalogue', async () => {
+    await open(signedIn(), '/cli-login?id=req-1&port=0', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders /login from the catalogue', async () => {
+    await open(fakeApi(), '/login', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders /setup from the catalogue', async () => {
+    await open(fakeApi({ setupRequired: true }), '/setup', anyTitle)
+    expectNoEnglish()
+  })
+})

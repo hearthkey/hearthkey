@@ -34,6 +34,12 @@ export interface Call {
   body: unknown
 }
 
+export interface FakeCliLogin {
+  id: string
+  label: string
+  status: 'pending' | 'approved' | 'denied'
+}
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
@@ -43,6 +49,7 @@ export interface FakeApi {
   setupRequired: boolean
   secrets: FakeSecret[]
   identities: FakeIdentity[]
+  cliLogins: FakeCliLogin[]
   /** Rows the list endpoint returns before it reports truncation. */
   limit: number
   /** Find the calls to one method and path. */
@@ -75,6 +82,7 @@ export function fakeApi(opts: { signedIn?: boolean; setupRequired?: boolean } = 
     setupRequired: opts.setupRequired ?? false,
     secrets: [],
     identities: [],
+    cliLogins: [],
     limit: 1000,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -106,7 +114,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     user: state.session,
   })
   const needSession = () =>
-    state.session ? null : fail(401, 'unauthorized', 'a bearer token or session cookie is required')
+    state.session
+      ? null
+      : fail(
+          401,
+          'unauthorized',
+          'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
+        )
 
   if (p === '/status') {
     return json(200, {
@@ -130,10 +144,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           name: state.session.displayName,
           tokenExpiresAt: now,
         })
-      : fail(401, 'unauthorized', 'the token is invalid, expired or revoked')
+      : fail(
+          401,
+          'unauthorized',
+          'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
+        )
   }
   if (p === '/setup' && method === 'POST') {
-    if (!state.setupRequired) return fail(409, 'setup_complete', 'setup already completed')
+    if (!state.setupRequired) return fail(409, 'setup_complete', 'setup has already been completed')
     state.setupRequired = false
     state.session = { ...user, email: body.email, displayName: body.displayName }
     state.password = body.password
@@ -141,10 +159,18 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
   if (p === '/auth/login' && method === 'POST') {
     if (body.email !== user.email || body.password !== state.password) {
-      return fail(401, 'invalid_credentials', 'invalid credentials')
+      return fail(401, 'invalid_credentials', 'the credentials are incorrect')
     }
     state.session = user
     return json(200, session())
+  }
+  if (p === '/auth/password' && method === 'PUT') {
+    if (!state.session) return fail(401, 'unauthorized', 'a session cookie is required')
+    if (body.currentPassword !== state.password) {
+      return fail(401, 'current_password_incorrect', 'current password is incorrect')
+    }
+    state.password = body.newPassword
+    return json(204)
   }
   if (p === '/auth/logout' && method === 'POST') {
     state.session = null
@@ -153,6 +179,30 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
 
   const denied = needSession()
   if (denied) return denied
+
+  const cli = /^\/auth\/cli\/([^/]+)(\/approve|\/deny)?$/.exec(p)
+  if (cli) {
+    const request = state.cliLogins.find((r) => r.id === decodeURIComponent(cli[1]))
+    if (!request) return fail(404, 'login_request_not_found', 'no such login request')
+    if (method === 'GET') {
+      return json(200, {
+        ...request,
+        createdAt: now,
+        expiresAt: '2026-09-12T10:10:00.000Z',
+      })
+    }
+    if (request.status !== 'pending') {
+      return fail(409, 'already_decided', 'this login request has already been decided')
+    }
+    if (method === 'POST' && cli[2] === '/approve') {
+      request.status = 'approved'
+      return json(200, { ...session(), token: `cli-token-${request.id}` })
+    }
+    if (method === 'POST' && cli[2] === '/deny') {
+      request.status = 'denied'
+      return json(204)
+    }
+  }
 
   if (p === '/secrets' && method === 'GET') {
     const prefix = q.get('prefix') ?? ''
@@ -168,7 +218,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const key = decodeURIComponent(secret[1])
     const existing = state.secrets.find((s) => s.key === key)
     if (method === 'GET' && secret[2]) {
-      if (!existing) return fail(404, 'not_found', 'no such secret')
+      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
       return json(200, {
         key,
         currentVersion: existing.versions.length,
@@ -183,7 +233,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       })
     }
     if (method === 'GET') {
-      if (!existing) return fail(404, 'not_found', 'no such secret')
+      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
       const version = Number(q.get('version') ?? existing.versions.length)
       return json(200, {
         ...secretRow(existing),
@@ -205,7 +255,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(201, secretRow(created))
     }
     if (method === 'DELETE') {
-      if (!existing) return fail(404, 'not_found', 'no such secret')
+      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
       state.secrets = state.secrets.filter((s) => s !== existing)
       return json(204)
     }
@@ -216,7 +266,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
   if (p === '/identities' && method === 'POST') {
     if (state.identities.some((i) => i.name === body.name)) {
-      return fail(409, 'conflict', 'an identity with that name already exists')
+      return fail(409, 'identity_name_taken', 'an identity with that name already exists')
     }
     const created: FakeIdentity = {
       id: `id-${nextId++}`,
@@ -231,7 +281,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   const identity = /^\/identities\/([^/]+)(\/rotate)?$/.exec(p)
   if (identity) {
     const existing = state.identities.find((i) => i.id === identity[1])
-    if (!existing) return fail(404, 'not_found', 'no such identity')
+    if (!existing) return fail(404, 'identity_not_found', 'no such identity')
     if (method === 'PATCH') {
       if (body.name !== undefined) existing.name = body.name
       if (body.allowPatterns !== undefined) existing.allowPatterns = body.allowPatterns
@@ -245,7 +295,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204)
     }
   }
-  return fail(404, 'not_found', 'no such route')
+  return fail(404, 'route_not_found', 'no such route')
 }
 
 /**

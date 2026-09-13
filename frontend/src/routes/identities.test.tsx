@@ -61,7 +61,7 @@ describe('identities', () => {
     await user.type(within(sheet).getByLabelText(/^Name/), 'jellyfin')
     await user.click(within(sheet).getByRole('button', { name: 'Create identity' }))
     expect(
-      await within(sheet).findByText('an identity with that name already exists'),
+      await within(sheet).findByText('An identity with that name already exists.'),
     ).toBeInTheDocument()
   })
 

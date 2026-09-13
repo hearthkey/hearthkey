@@ -10,6 +10,7 @@ import {
   Spinner,
   TextArea,
 } from '@/components/primitive'
+import { m } from '@/paraglide/messages'
 
 /** Attributes that keep password managers and browser autofill away from a field. */
 export const noAutofill = {
@@ -120,15 +121,15 @@ function SecretField({
           aria-pressed={revealed}
         >
           {revealed ? <EyeOffIcon /> : <EyeIcon />}
-          {revealed ? 'Hide' : 'Reveal'}
+          {revealed ? m.common_hide() : m.common_reveal()}
         </Button>
         {loaded && value ? <CopyTextButton value={value} /> : null}
         <FieldDescription>
           {revealed
-            ? 'Shown until you hide it.'
+            ? m.secret_field_shown_until_hidden()
             : loaded
-              ? 'Shown while you are editing it.'
-              : 'Click to load and edit the current value.'}
+              ? m.secret_field_shown_while_editing()
+              : m.secret_field_click_to_load()}
         </FieldDescription>
       </div>
     </Field>

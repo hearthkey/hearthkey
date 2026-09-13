@@ -14,6 +14,7 @@ import { AuthPanel } from '@/components/platform'
 import { describeError, login, statusQueryOptions } from '@/lib/api'
 import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/login')({
   // The key is always returned, as undefined when unsafe: a child's validated
@@ -56,11 +57,11 @@ function LoginPage() {
   }
 
   return (
-    <AuthPanel title="Sign in">
+    <AuthPanel title={m.login_title()}>
       <form onSubmit={submit}>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <FieldLabel htmlFor="email">{m.login_email()}</FieldLabel>
             <Input
               id="email"
               type="email"
@@ -74,7 +75,7 @@ function LoginPage() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
+            <FieldLabel htmlFor="password">{m.login_password()}</FieldLabel>
             <Input
               id="password"
               type="password"
@@ -94,7 +95,7 @@ function LoginPage() {
             isFullWidth
             isPending={signIn.isPending}
           >
-            Sign in
+            {m.login_submit()}
           </Button>
         </FieldGroup>
       </form>

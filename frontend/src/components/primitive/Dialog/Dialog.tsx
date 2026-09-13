@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { XIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { m } from '@/paraglide/messages'
 import { IconButton } from '../IconButton'
 
 const DIALOG_CONTENT_WIDTH_CLASSNAME = 'w-[calc(100%-2rem)] max-w-md'
@@ -64,7 +65,7 @@ function DialogContent({
               <IconButton
                 variant="ghost-muted"
                 size="xs"
-                aria-label="Close"
+                aria-label={m.common_close()}
                 className="absolute top-4 end-4"
               />
             }

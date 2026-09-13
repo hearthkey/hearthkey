@@ -1,0 +1,57 @@
+/**
+ * Every error code the backend can return, copied from its README code table.
+ * `describeError` in api.ts must have a message for each one, which api.test.ts
+ * asserts: adding a code to the backend fails the frontend's tests until its
+ * sentence exists, which is the right amount of friction.
+ */
+export const errorCodes = [
+  // 400
+  'body_too_large',
+  'body_empty',
+  'body_malformed',
+  'body_not_single_object',
+  'path_invalid',
+  'key_empty',
+  'key_too_long',
+  'key_invalid',
+  'value_required',
+  'value_too_large',
+  'value_not_utf8',
+  'version_invalid',
+  'identity_name_empty',
+  'identity_name_too_long',
+  'identity_name_invalid',
+  'pattern_invalid',
+  'nothing_to_change',
+  'email_invalid',
+  'password_weak',
+  // 401
+  'unauthorized',
+  'invalid_credentials',
+  'current_password_incorrect',
+  // 403
+  'cross_site_request',
+  'user_session_required',
+  'identity_cannot_write',
+  // 404
+  'secret_not_found',
+  'identity_not_found',
+  'login_request_not_found',
+  'login_request_expired',
+  'route_not_found',
+  // 405
+  'method_not_allowed',
+  'versions_read_only',
+  // 409
+  'identity_name_taken',
+  'setup_complete',
+  'already_decided',
+  // 429
+  'rate_limited',
+  // 503
+  'unavailable',
+  // 500
+  'internal_error',
+] as const
+
+export type ErrorCode = (typeof errorCodes)[number]

@@ -12,6 +12,7 @@ import {
 } from '@/components/primitive'
 import { FieldError } from '@/components/primitive'
 import { describeError } from '@/lib/api'
+import { m } from '@/paraglide/messages'
 
 type ConfirmDialogProps = {
   isOpen: boolean
@@ -60,7 +61,7 @@ function ConfirmDialog({
         <AlertDialogConfirmationField />
         <FieldError>{error ? describeError(error) : null}</FieldError>
         <AlertDialogFooter>
-          <AlertDialogCancel isDisabled={isPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel isDisabled={isPending}>{m.common_cancel()}</AlertDialogCancel>
           <AlertDialogAction
             variant={variant}
             isPending={isPending}

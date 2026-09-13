@@ -14,6 +14,7 @@ import { AuthPanel } from '@/components/platform'
 import { describeError, setup, statusQueryOptions } from '@/lib/api'
 import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
+import { m } from '@/paraglide/messages'
 
 /** Creates the admin account on a fresh server; goes away once one exists. */
 export const Route = createFileRoute('/setup')({
@@ -64,14 +65,11 @@ function SetupPage() {
   }
 
   return (
-    <AuthPanel
-      title="Create the admin account"
-      intro="This server has no users yet. The first account is the administrator; there is no second role in this release."
-    >
+    <AuthPanel title={m.setup_title()} intro={m.setup_intro()}>
       <form onSubmit={submit}>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <FieldLabel htmlFor="email">{m.setup_email()}</FieldLabel>
             <Input
               id="email"
               type="email"
@@ -85,8 +83,8 @@ function SetupPage() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="name" hint="optional">
-              Name
+            <FieldLabel htmlFor="name" hint={m.setup_name_hint()}>
+              {m.setup_name()}
             </FieldLabel>
             <Input
               id="name"
@@ -99,8 +97,8 @@ function SetupPage() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="password" hint="at least 8 characters">
-              Password
+            <FieldLabel htmlFor="password" hint={m.setup_password_hint()}>
+              {m.setup_password()}
             </FieldLabel>
             <Input
               id="password"
@@ -115,7 +113,7 @@ function SetupPage() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="confirm">Confirm password</FieldLabel>
+            <FieldLabel htmlFor="confirm">{m.setup_confirm()}</FieldLabel>
             <Input
               id="confirm"
               type="password"
@@ -130,7 +128,7 @@ function SetupPage() {
           </Field>
           <FieldError>
             {mismatch
-              ? 'The passwords do not match.'
+              ? m.setup_password_mismatch()
               : create.isError
                 ? describeError(create.error)
                 : null}
@@ -143,7 +141,7 @@ function SetupPage() {
             isPending={create.isPending}
             isDisabled={mismatch}
           >
-            Create account and sign in
+            {m.setup_submit()}
           </Button>
         </FieldGroup>
       </form>

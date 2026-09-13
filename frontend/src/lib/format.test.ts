@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { parsePatterns, splitKey, timeAgo } from './format'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { overwriteGetLocale, type Locale } from '@/paraglide/runtime'
+import { fullTime, parsePatterns, splitKey, timeAgo } from './format'
 
 describe('timeAgo', () => {
   const now = Date.parse('2026-09-10T12:00:00Z')
@@ -12,6 +13,33 @@ describe('timeAgo', () => {
   it('falls back to a date for older times and blank for garbage', () => {
     expect(timeAgo('2026-01-15T12:00:00Z', now)).toMatch(/2026/)
     expect(timeAgo('nope', now)).toBe('')
+  })
+})
+
+describe('the chosen locale, not the runner default', () => {
+  // The cases above read the locale src/test/setup.ts pins to English. These
+  // move it to prove the formatters follow getLocale() rather than whatever
+  // the machine running the suite happens to prefer. German is not a shipped
+  // locale, hence the cast; Intl takes any well-formed tag.
+  beforeAll(() => overwriteGetLocale(() => 'de' as Locale))
+  afterAll(() => overwriteGetLocale(() => 'en'))
+
+  const now = Date.parse('2026-09-10T12:00:00Z')
+
+  it('formats relative times in it', () => {
+    expect(timeAgo('2026-09-10T11:30:00Z', now)).toBe('vor 30 Minuten')
+    expect(timeAgo('2026-09-09T12:00:00Z', now)).toBe('gestern')
+  })
+
+  // The day can land either side of midnight depending on the runner's zone,
+  // so these pin the shape German gives them, not the digits.
+  it('formats dates and timestamps in it', () => {
+    expect(timeAgo('2026-01-15T12:00:00Z', now)).toMatch(/^\d{1,2}\. Jan\. 2026$/)
+    expect(fullTime('2026-01-15T12:00:00Z')).toMatch(/^\d{1,2}\.\d{1,2}\.2026, /)
+  })
+
+  it('still says "just now" from the catalogue', () => {
+    expect(timeAgo('2026-09-10T11:59:50Z', now)).toBe('just now')
   })
 })
 
