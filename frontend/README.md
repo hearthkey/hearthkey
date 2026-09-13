@@ -72,6 +72,32 @@ The session is an http-only, `SameSite=Strict` cookie the server sets when sign-
 
 `/cli-login?id=…&port=…` is where `hk login` sends people. After approval the page issues the CLI its own session and posts it to `http://127.0.0.1:<port>/callback` (browsers allow that from any origin; the CLI answers the CORS preflight). If the CLI cannot be reached, it collects the session from the server by polling, and the page offers the token to paste as a last resort.
 
+## Text and locales
+
+Every word a person reads comes from `messages/en.json`. [Paraglide](https://paraglidejs.com/) compiles that file into one typed function per message under `src/paraglide/`, which is committed like the route tree; `pnpm dev` and `pnpm build` recompile it whenever a message changes, so there is no separate generate step. `project.inlang/settings.json` names the locales.
+
+Day to day:
+
+1. Add the message to `messages/en.json`, flat and key-sorted. Name the key by where the text appears (`secrets_filter_placeholder`, `identities_delete_confirm_title`); shared words are `common_*`. Parameters are named, `"Showing the first {limit} keys"`, and a parameter never carries a clause: two sentences are two messages chosen in code. A count uses a variant so the plural rules come from `Intl.PluralRules`:
+
+   ```json
+   "secrets_count": [{
+     "declarations": ["input count", "local n = count: plural"],
+     "selectors": ["n"],
+     "match": { "n=one": "{count} key", "n=other": "{count} keys" }
+   }]
+   ```
+
+2. Call it: `import { m } from '@/paraglide/messages'` then `m.secrets_count({ count })`. The dev server picks the new function up on save. A sentence that wraps an element or a piece of data uses a tag in the message, `"Delete <key>{key}</key>?"`, and renders through `Rich` from `src/lib/i18n.tsx`, which hands each tagged span to a renderer and bidi-isolates it. Dates and times go through `src/lib/format.ts`, which reads the locale from the runtime.
+
+3. Run `pnpm i18n:pseudo` and commit `messages/en-XA.json` with the change. That file is the pseudolocale: every letter accented, about 40 percent longer, wrapped in brackets. CI regenerates it and fails if it is stale. `src/routes/pseudolocale.test.tsx` renders every page under it and fails on any plain English sentence still on screen, which is what catches a string that arrived through `aria-label`, `placeholder` or `title`; `react/jsx-no-literals` catches the rest at lint time.
+
+API errors are never shown from the server's message. `describeError` in `src/lib/api.ts` maps the error code to a message, with the envelope's `params` passed through; `src/lib/errorCodes.ts` mirrors the code table in the backend README and `src/lib/api.test.ts` fails when a code has no entry. Adding a backend code is therefore a change in both repositories.
+
+The locale is resolved by `src/paraglide/runtime`: a choice saved under `hearthkey.locale` in `localStorage`, then the browser's languages, then English. The Language item in the account menu saves a choice and reloads. Tests pin the locale to English in `src/test/setup.ts`, so route tests keep asserting on visible English.
+
+To ship a language: add `messages/<tag>.json`, add the tag to `locales` in `project.inlang/settings.json`, and give it a name in `localeNames` in `AccountMenu.tsx` and `localeLabels` in `src/stories/gallery/Gallery.tsx`. A message missing from the new file falls back to English. Direction follows the tag: `src/lib/direction.ts` sets `dir` and `lang` on `<html>` at boot and feeds Base UI's `DirectionProvider`, so a right-to-left language needs nothing beyond the file. Layout is written in logical utilities only (`ms-`, `pe-`, `start-`, `text-start`, `border-e`), enforced by the local `hearthkey/no-physical-direction` rule; the gallery at `/stories/` has direction and locale switches in its top bar for looking at a component both ways.
+
 ## Adding a route
 
 Create `src/routes/<name>.tsx` exporting `Route = createFileRoute('/<name>')({...})`. The plugin regenerates the route tree on save. Load data in `loader` with `context.queryClient.ensureQueryData(...)` and read it in the component with `useSuspenseQuery`.
