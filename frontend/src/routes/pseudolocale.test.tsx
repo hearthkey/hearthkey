@@ -68,7 +68,13 @@ const signedIn = () => {
     allowPatterns: ['jellyfin/*'],
     lastLoginAt: '2026-09-12T08:00:00.000Z',
   })
-  api.cliLogins.push({ id: 'req-1', label: 'laptop', status: 'pending' })
+  api.cliLogins.push({
+    id: 'req-1',
+    label: 'laptop',
+    userCode: 'BCDF-GHJK',
+    startedFrom: '192.0.2.10',
+    status: 'pending',
+  })
   return api
 }
 
@@ -97,7 +103,7 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
   })
 
   it('renders /cli-login from the catalogue', async () => {
-    await open(signedIn(), '/cli-login?id=req-1&port=0', anyTitle)
+    await open(signedIn(), '/cli-login?id=req-1', anyTitle)
     expectNoEnglish()
   })
 

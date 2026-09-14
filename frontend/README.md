@@ -16,7 +16,7 @@ src/routes/setup.tsx      create the admin account on a fresh server; redirects 
 src/routes/login.tsx      sign in; redirects to /setup while the server has no users
 src/routes/secrets.tsx    the home page: keys table with prefix filter, side panel to add/edit, history, delete
 src/routes/identities.tsx machine identities: create with the one-time secret step, inline edit, rotate, delete
-src/routes/cli-login.tsx  approve a terminal that ran "hk login"; hands the session to its local port
+src/routes/cli-login.tsx  approve a terminal that ran "hk login" by typing the code it printed
 src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
 src/test/                 the fake API and render harness those tests share, and the jsdom setup
 src/lib/api.ts            fetch wrapper, error type, query options, typed calls for every route
@@ -75,7 +75,7 @@ The secrets table is the home page. Rows open a side panel where the value is lo
 
 The session is an http-only, `SameSite=Strict` cookie the server sets when sign-in and setup are called with `cookie: true`; script never sees the token. On each page load the root route asks `/api/v1/auth/me` who the cookie belongs to (`restoreSession`) and keeps only the user and expiry in memory. A 401 with code `unauthorized` on any request clears that, and the root layout sends the person to sign in. Because the cookie is first-party, the UI must be served from the API's origin or proxy `/api` to it, as the dev server does; nothing else is needed in development, and the cookie is stored for `localhost` regardless of port. Protected routes call `requireSession` in `beforeLoad`, which sends visitors to `/login?redirect=…` and back.
 
-`/cli-login?id=…&port=…` is where `hk login` sends people. After approval the page issues the CLI its own session and posts it to `http://127.0.0.1:<port>/callback` (browsers allow that from any origin; the CLI answers the CORS preflight). If the CLI cannot be reached, it collects the session from the server by polling, and the page offers the token to paste as a last resort.
+`/cli-login?id=…` is where `hk login` sends people. The page shows what the server knows about the request (when it started, the address it came from, whether that is the address the viewer is on) and the terminal's self-reported name, and asks for the eight-letter code the CLI printed; the code is never in the link, so a link someone else sends approves nothing. On approval the server issues the CLI its session and the CLI collects it by polling; the browser never holds the token.
 
 ## Text and locales
 

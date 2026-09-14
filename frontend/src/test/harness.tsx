@@ -37,6 +37,9 @@ export interface Call {
 export interface FakeCliLogin {
   id: string
   label: string
+  /** The code the CLI printed; approving needs it. */
+  userCode: string
+  startedFrom: string
   status: 'pending' | 'approved' | 'denied'
 }
 
@@ -186,7 +189,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (!request) return fail(404, 'login_request_not_found', 'no such login request')
     if (method === 'GET') {
       return json(200, {
-        ...request,
+        id: request.id,
+        label: request.label,
+        status: request.status,
+        startedFrom: request.startedFrom,
+        viewedFrom: '192.0.2.20',
         createdAt: now,
         expiresAt: '2026-09-12T10:10:00.000Z',
       })
@@ -195,8 +202,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return fail(409, 'already_decided', 'this login request has already been decided')
     }
     if (method === 'POST' && cli[2] === '/approve') {
+      const typed = String(body?.userCode ?? '')
+        .toUpperCase()
+        .replace(/[\s-]/g, '')
+      if (typed !== request.userCode.replace('-', '')) {
+        return fail(400, 'user_code_mismatch', 'the code does not match this login request')
+      }
       request.status = 'approved'
-      return json(200, { ...session(), token: `cli-token-${request.id}` })
+      return json(204)
     }
     if (method === 'POST' && cli[2] === '/deny') {
       request.status = 'denied'

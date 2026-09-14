@@ -25,6 +25,7 @@ export const errorCodes = [
   'nothing_to_change',
   'email_invalid',
   'password_weak',
+  'user_code_mismatch',
   // 401
   'unauthorized',
   'invalid_credentials',

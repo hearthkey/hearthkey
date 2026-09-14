@@ -93,6 +93,7 @@ const byCode: Record<string, (p: Params) => string> = {
   nothing_to_change: () => m.error_nothing_to_change(),
   email_invalid: () => m.error_email_invalid(),
   password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),
+  user_code_mismatch: () => m.error_user_code_mismatch(),
   unauthorized: () => m.error_unauthorized(),
   invalid_credentials: () => m.error_invalid_credentials(),
   current_password_incorrect: () => m.error_current_password_incorrect(),
@@ -182,10 +183,16 @@ export interface Me extends SessionUser {
   tokenExpiresAt: string
 }
 
-/** A browser login started by the CLI, awaiting a decision. */
+/**
+ * A browser login started by the CLI, awaiting a decision. `label` is what
+ * the terminal said about itself; `startedFrom` and `viewedFrom` are the
+ * addresses the server saw the request and this page load come from.
+ */
 export interface CliLogin {
   id: string
   label: string
+  startedFrom: string
+  viewedFrom: string
   status: 'pending' | 'approved' | 'denied'
   createdAt: string
   expiresAt: string
@@ -198,37 +205,16 @@ export const cliLoginQueryOptions = (id: string) =>
     retry: false,
   })
 
-/** The CLI's own session: this one is handed over as a token on purpose. */
-export interface CliSession extends Session {
-  token: string
-}
-
-export function approveCliLogin(id: string) {
-  return post<CliSession>(`/api/v1/auth/cli/${encodeURIComponent(id)}/approve`)
+/**
+ * Approves with the code the CLI printed. The server issues the CLI its
+ * session and keeps it for the CLI to poll; nothing comes back here.
+ */
+export function approveCliLogin(id: string, userCode: string) {
+  return post<void>(`/api/v1/auth/cli/${encodeURIComponent(id)}/approve`, { userCode })
 }
 
 export function denyCliLogin(id: string) {
   return post<void>(`/api/v1/auth/cli/${encodeURIComponent(id)}/deny`)
-}
-
-/**
- * Hands an approved session to the CLI waiting on its local port. Resolves
- * true when the CLI accepted it; false when it could not be reached, in which
- * case the CLI will collect the session from the server on its own.
- */
-export async function deliverToCli(port: number, id: string, token: string): Promise<boolean> {
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/callback`, {
-      method: 'POST',
-      mode: 'cors',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, token }),
-      signal: AbortSignal.timeout(4_000),
-    })
-    return res.ok
-  } catch {
-    return false
-  }
 }
 
 // Secrets. Values are only ever fetched one at a time, on request; the list
