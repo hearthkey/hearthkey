@@ -1,13 +1,20 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
+
+// MaxExportPrefixes bounds the prefix list of one export. Each prefix is one
+// LIKE predicate in the query, so the list is kept small; the CLI sends one
+// per --prefix flag.
+const MaxExportPrefixes = 32
 
 // The failures the HTTP layer names itself, because no domain package knows
 // about them or because the same code answers for more than one of them.
@@ -24,6 +31,8 @@ var (
 	errRouteNotFound        = apierr.New("route_not_found", "no such route")
 	errMethodNotAllowed     = apierr.New("method_not_allowed", "method not allowed")
 	errVersionsReadOnly     = apierr.New("versions_read_only", "versions are read-only")
+	errTooManyPrefixes      = apierr.New("too_many_prefixes", fmt.Sprintf("at most %d prefixes per export", MaxExportPrefixes)).With(map[string]any{"max": MaxExportPrefixes})
+	errPrefixTooLong        = apierr.New("prefix_too_long", fmt.Sprintf("a prefix must be at most %d characters", model.MaxKeyLength)).With(map[string]any{"max": model.MaxKeyLength})
 	errRateLimited          = apierr.New("rate_limited", "too many attempts; retry later")
 	errUnavailable          = apierr.New("unavailable", "the server is temporarily unavailable")
 )

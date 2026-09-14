@@ -69,7 +69,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
 | `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op |
 | `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
-| `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable) → current values in one round trip |
+| `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable; at most 32, each at most 256 characters) → current values in one round trip |
 | `GET /identities` | user | Every identity with its client id, allow patterns and last login |
 | `POST /identities` | user | `name`, `allowPatterns` → the identity plus `clientSecret`, the only time it is returned |
 | `GET /identities/{id}` | user | One identity |
@@ -262,6 +262,8 @@ That message means the database and the key come from different installs. No sec
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
+| 400 | `too_many_prefixes` | at most 32 prefixes per export | `max` |
+| 400 | `prefix_too_long` | a prefix must be at most 256 characters | `max` |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |

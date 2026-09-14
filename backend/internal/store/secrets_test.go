@@ -185,6 +185,11 @@ func TestListAndExportSecretsHonourScopeAndPrefix(t *testing.T) {
 	if err != nil || len(exp) != 0 {
 		t.Fatalf("export none: %+v %v", exp, err)
 	}
+	// An empty prefix matches everything, however many others sit beside it.
+	exp, _, err = st.ExportSecrets(ctx, UserScope, []string{"nothing/", "", "jellyfin/"})
+	if err != nil || len(exp) != 5 {
+		t.Fatalf("export empty prefix: %d %v", len(exp), err)
+	}
 }
 
 func TestListSecretsTruncates(t *testing.T) {

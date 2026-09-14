@@ -237,6 +237,16 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if len(req.Prefixes) > MaxExportPrefixes {
+		httpx.Fail(w, http.StatusBadRequest, errTooManyPrefixes)
+		return
+	}
+	for _, p := range req.Prefixes {
+		if len(p) > model.MaxKeyLength {
+			httpx.Fail(w, http.StatusBadRequest, errPrefixTooLong)
+			return
+		}
+	}
 	c, _ := auth.CallerFrom(r.Context())
 	values, truncated, err := s.secrets.Export(r.Context(), c, req.Prefixes)
 	if err != nil {

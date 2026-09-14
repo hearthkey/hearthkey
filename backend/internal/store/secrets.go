@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -130,12 +131,12 @@ func (s *Store) GetSecretValue(ctx context.Context, scope Scope, key string, ver
 }
 
 // ExportSecrets returns the current value of every live secret in scope whose
-// key starts with any of prefixes (all keys when prefixes is empty), in key
-// order, capped at MaxListRows.
+// key starts with any of prefixes (all keys when prefixes is empty or holds an
+// empty string), in key order, capped at MaxListRows.
 func (s *Store) ExportSecrets(ctx context.Context, scope Scope, prefixes []string) (values []SecretValue, truncated bool, err error) {
 	var args []any
 	prefixPred := "TRUE"
-	if len(prefixes) > 0 {
+	if len(prefixes) > 0 && !slices.Contains(prefixes, "") {
 		parts := make([]string, 0, len(prefixes))
 		for _, p := range prefixes {
 			parts = append(parts, keyHasPrefix("s.key", p, &args))

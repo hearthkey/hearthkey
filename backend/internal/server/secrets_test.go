@@ -120,6 +120,16 @@ func TestSecretsCRUD(t *testing.T) {
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
 		t.Fatalf("export all: %d %+v", res.StatusCode, exp)
 	}
+	// The prefix list is bounded in count and length before it reaches the database.
+	var body httpx.ErrorResponse
+	res = s.call(http.MethodPost, "/api/v1/secrets:export", tok, ExportRequest{Prefixes: make([]string, MaxExportPrefixes+1)}, &body)
+	errorCode(t, res, &body, http.StatusBadRequest, "too_many_prefixes")
+	res = s.call(http.MethodPost, "/api/v1/secrets:export", tok, ExportRequest{Prefixes: []string{strings.Repeat("a", model.MaxKeyLength+1)}}, &body)
+	errorCode(t, res, &body, http.StatusBadRequest, "prefix_too_long")
+	res = s.call(http.MethodPost, "/api/v1/secrets:export", tok, ExportRequest{Prefixes: make([]string, MaxExportPrefixes)}, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
+		t.Fatalf("export with empty prefixes: %d %+v", res.StatusCode, exp)
+	}
 
 	// Delete, then the key is gone and its history with it.
 	if res := s.call(http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, nil); res.StatusCode != http.StatusNoContent {
