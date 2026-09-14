@@ -3,9 +3,11 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,10 +18,34 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
+// testAddr is the client address tests log in from unless they say otherwise.
+const testAddr = "203.0.113.1"
+
+// newTestService builds a service over a fresh database whose credential
+// backoff records its delays instead of sleeping; see delays.
 func newTestService(t *testing.T) (*Service, *store.Store) {
 	t.Helper()
 	st := store.New(testdb.Open(t))
-	return newService(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params), st
+	svc := newService(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params)
+	svc.credLimiter.sleep = func(_ context.Context, d time.Duration) error {
+		recordedDelays.Lock()
+		defer recordedDelays.Unlock()
+		recordedDelays.m[svc] = append(recordedDelays.m[svc], d)
+		return nil
+	}
+	return svc, st
+}
+
+var recordedDelays = struct {
+	sync.Mutex
+	m map[*Service][]time.Duration
+}{m: map[*Service][]time.Duration{}}
+
+// delays returns the backoff delays svc has recorded so far, oldest first.
+func delays(svc *Service) []time.Duration {
+	recordedDelays.Lock()
+	defer recordedDelays.Unlock()
+	return slices.Clone(recordedDelays.m[svc])
 }
 
 func TestSetupOnce(t *testing.T) {
@@ -75,7 +101,7 @@ func TestLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	user, sess, err := svc.Login(ctx, "ADMIN@example.com", "password1")
+	user, sess, err := svc.Login(ctx, "ADMIN@example.com", "password1", testAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +118,7 @@ func TestLogin(t *testing.T) {
 		{"nobody@example.com", "password1"},
 		{"not-an-email", "password1"},
 	} {
-		if _, _, err := svc.Login(ctx, tc.email, tc.password); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.Login(ctx, tc.email, tc.password, testAddr); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("login %q/%q: %v", tc.email, tc.password, err)
 		}
 	}
@@ -106,14 +132,14 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
-	// Bypass the rate limit: this test is about the hashing cost.
-	svc.limiter = newFailureLimiter(1000, time.Minute)
+	// Stay under the free failures: this test is about the hashing cost.
+	svc.credLimiter.free = 1000
 
 	timeLogin := func(email string) time.Duration {
 		samples := make([]time.Duration, 9)
 		for i := range samples {
 			start := time.Now()
-			_, _, _ = svc.Login(ctx, email, "wrong-password")
+			_, _, _ = svc.Login(ctx, email, "wrong-password", testAddr)
 			samples[i] = time.Since(start)
 		}
 		slices.Sort(samples)
@@ -126,7 +152,9 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 	}
 }
 
-func TestLoginRateLimit(t *testing.T) {
+// Past five failures a credential is slowed down, never locked: the wrong
+// password answers 429 with the next delay, the right one gets in.
+func TestLoginBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
@@ -136,32 +164,71 @@ func TestLoginRateLimit(t *testing.T) {
 	svc.now = func() time.Time { return now }
 
 	for range loginFailureLimit {
-		if _, _, err := svc.Login(ctx, "admin@example.com", "wrong"); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatal(err)
 		}
 	}
-	var limited *RateLimitedError
-	_, _, err := svc.Login(ctx, "admin@example.com", "password1")
-	if !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > loginFailureWindow {
-		t.Fatalf("sixth attempt: %v", err)
+	if d := delays(svc); len(d) != 0 {
+		t.Fatalf("free failures were delayed: %v", d)
 	}
-	// Other emails are unaffected; the block lifts after the window.
-	if _, _, err := svc.Login(ctx, "other@example.com", "x"); !errors.Is(err, ErrInvalidCredentials) {
+	var limited *RateLimitedError
+	_, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr)
+	if !errors.As(err, &limited) || limited.RetryAfter != 2*backoffBase {
+		t.Fatalf("sixth wrong attempt: %v", err)
+	}
+	if d := delays(svc); len(d) != 1 || d[0] != backoffBase {
+		t.Fatalf("sixth attempt delays %v, want [%s]", d, backoffBase)
+	}
+	// Other emails and addresses are unaffected.
+	if _, _, err := svc.Login(ctx, "other@example.com", "x", "198.51.100.9"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("other email: %v", err)
 	}
-	now = now.Add(loginFailureWindow + time.Second)
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1"); err != nil {
-		t.Fatalf("after window: %v", err)
+	// The right password is delayed once and then succeeds, and the counter clears.
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); err != nil {
+		t.Fatalf("correct password under backoff: %v", err)
 	}
-	// A success clears the counter.
-	if blocked, _ := svc.limiter.blocked("admin@example.com", now); blocked {
-		t.Fatal("still counted after success")
+	if d := delays(svc); len(d) != 2 || d[1] != 2*backoffBase {
+		t.Fatalf("delays %v, want a %s wait before the success", d, 2*backoffBase)
+	}
+	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("after success: %v", err)
+	}
+	if d := delays(svc); len(d) != 2 {
+		t.Fatalf("still delayed after success: %v", d)
 	}
 }
 
-// A wrong current password counts against the same limit as a failed login,
-// so a stolen session gets five guesses a minute, not unlimited ones.
-func TestChangePasswordRateLimit(t *testing.T) {
+// The delay keeps doubling to the cap while failures stay in the window,
+// and unknown emails count exactly like real ones.
+func TestLoginBackoffSchedule(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	for range loginFailureLimit + 8 {
+		_, _, _ = svc.Login(ctx, "nobody@example.com", "wrong", testAddr)
+	}
+	want := []time.Duration{1, 2, 4, 8, 16, 30, 30, 30}
+	for i := range want {
+		want[i] *= time.Second
+	}
+	if got := delays(svc); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("delays %v, want %v", got, want)
+	}
+	// Failures age out of the window and the delay drops with them.
+	now = now.Add(loginFailureWindow + time.Second)
+	if _, _, err := svc.Login(ctx, "nobody@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("after window: %v", err)
+	}
+	if got := delays(svc); len(got) != len(want) {
+		t.Fatalf("delayed after the window: %v", got)
+	}
+}
+
+// An address that keeps failing, on any credential, is refused before the
+// password is looked at; other addresses and the credentials it tried are
+// unaffected.
+func TestLoginAddressBudget(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
@@ -169,7 +236,61 @@ func TestChangePasswordRateLimit(t *testing.T) {
 	}
 	now := time.Now()
 	svc.now = func() time.Time { return now }
-	_, sess, err := svc.Login(ctx, "admin@example.com", "password1")
+	for i := range addressFailureLimit {
+		if _, _, err := svc.Login(ctx, fmt.Sprintf("user%d@example.com", i), "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatal(err)
+		}
+	}
+	var limited *RateLimitedError
+	_, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
+	if !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > addressFailureWindow {
+		t.Fatalf("blocked address: %v", err)
+	}
+	if _, ok := svc.credLimiter.keys["admin@example.com"]; ok {
+		t.Fatal("a refused attempt reached the credential limiter")
+	}
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", "198.51.100.9"); err != nil {
+		t.Fatalf("other address: %v", err)
+	}
+	now = now.Add(addressFailureWindow + time.Second)
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); err != nil {
+		t.Fatalf("after window: %v", err)
+	}
+}
+
+// Argon2 work is bounded process-wide; a request that cannot get a slot in
+// time is told to retry rather than queued indefinitely.
+func TestHashSlotsBounded(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+		t.Fatal(err)
+	}
+	svc.hashSlots = make(chan struct{}, 1)
+	svc.hashSlots <- struct{}{} // every slot busy
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("with every slot busy: %v", err)
+	}
+	<-svc.hashSlots
+	if _, _, err := svc.Login(context.Background(), "admin@example.com", "password1", testAddr); err != nil {
+		t.Fatalf("with a slot free: %v", err)
+	}
+}
+
+// A wrong current password counts against the same limits as a failed
+// login, so a stolen session guesses no faster than an anonymous one, and
+// the right current password always goes through.
+func TestChangePasswordBackoff(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	_, sess, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,28 +300,29 @@ func TestChangePasswordRateLimit(t *testing.T) {
 	}
 
 	for range loginFailureLimit {
-		if err := svc.ChangePassword(ctx, c, "wrong", "password2"); !errors.Is(err, ErrInvalidCredentials) {
+		if err := svc.ChangePassword(ctx, c, "wrong", "password2", testAddr); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatal(err)
 		}
 	}
 	var limited *RateLimitedError
-	err = svc.ChangePassword(ctx, c, "password1", "password2")
-	if !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > loginFailureWindow {
-		t.Fatalf("sixth attempt: %v", err)
+	if err := svc.ChangePassword(ctx, c, "wrong", "password2", testAddr); !errors.As(err, &limited) {
+		t.Fatalf("sixth wrong attempt: %v", err)
 	}
-	// The budget is shared with login, in both directions.
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1"); !errors.As(err, &limited) {
+	// The budget is the login budget.
+	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.As(err, &limited) {
 		t.Fatalf("login after password-change failures: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, sess.Token); err != nil {
-		t.Fatalf("session revoked by a blocked attempt: %v", err)
+		t.Fatalf("session revoked by a failed attempt: %v", err)
 	}
-	now = now.Add(loginFailureWindow + time.Second)
-	if err := svc.ChangePassword(ctx, c, "password1", "password2"); err != nil {
-		t.Fatalf("after window: %v", err)
+	if err := svc.ChangePassword(ctx, c, "password1", "password2", testAddr); err != nil {
+		t.Fatalf("right current password under backoff: %v", err)
 	}
-	if blocked, _ := svc.limiter.blocked("admin@example.com", now); blocked {
-		t.Fatal("still counted after success")
+	if d := delays(svc); len(d) != 3 || d[2] != 4*backoffBase {
+		t.Fatalf("delays %v", d)
+	}
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", testAddr); err != nil {
+		t.Fatalf("new password: %v", err)
 	}
 }
 
@@ -308,11 +430,11 @@ func TestChangePassword(t *testing.T) {
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
-	_, keep, err := svc.Login(ctx, "admin@example.com", "password1")
+	_, keep, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, other, err := svc.Login(ctx, "admin@example.com", "password1")
+	_, other, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,13 +443,13 @@ func TestChangePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := svc.ChangePassword(ctx, c, "wrong", "password2"); !errors.Is(err, ErrInvalidCredentials) {
+	if err := svc.ChangePassword(ctx, c, "wrong", "password2", testAddr); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("wrong current: %v", err)
 	}
-	if err := svc.ChangePassword(ctx, c, "password1", "short"); !errors.Is(err, ErrWeakPassword) {
+	if err := svc.ChangePassword(ctx, c, "password1", "short", testAddr); !errors.Is(err, ErrWeakPassword) {
 		t.Errorf("weak new: %v", err)
 	}
-	if err := svc.ChangePassword(ctx, c, "password1", "password2"); err != nil {
+	if err := svc.ChangePassword(ctx, c, "password1", "password2", testAddr); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, keep.Token); err != nil {
@@ -336,10 +458,10 @@ func TestChangePassword(t *testing.T) {
 	if _, err := svc.Authenticate(ctx, other.Token); !errors.Is(err, ErrUnauthenticated) {
 		t.Errorf("other session survived: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1"); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("old password still works: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password2"); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", testAddr); err != nil {
 		t.Errorf("new password: %v", err)
 	}
 }

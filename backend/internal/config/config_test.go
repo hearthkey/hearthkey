@@ -65,6 +65,33 @@ func TestParseWebURL(t *testing.T) {
 	}
 }
 
+func TestLoadTrustedProxies(t *testing.T) {
+	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
+	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))
+	t.Setenv("HEARTHKEY_TRUSTED_PROXIES", "private")
+	cfg, err := Load()
+	if err != nil || len(cfg.TrustedProxies) == 0 {
+		t.Fatalf("private: %v %v", cfg.TrustedProxies, err)
+	}
+	t.Setenv("HEARTHKEY_TRUSTED_PROXIES", "")
+	if cfg, err := Load(); err != nil || cfg.TrustedProxies != nil {
+		t.Fatalf("unset: %v %v", cfg.TrustedProxies, err)
+	}
+	t.Setenv("HEARTHKEY_TRUSTED_PROXIES", "caddy")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXIES") {
+		t.Fatalf("hostname accepted: %v", err)
+	}
+}
+
+func mustKey(t *testing.T) string {
+	t.Helper()
+	key, err := crypto.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key.String()
+}
+
 func TestLoadSMTP(t *testing.T) {
 	unsetAll := func() {
 		for _, k := range []string{"HOST", "PORT", "USERNAME", "PASSWORD", "PASSWORD_FILE", "FROM", "TLS"} {

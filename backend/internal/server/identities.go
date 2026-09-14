@@ -86,7 +86,7 @@ func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	_, sess, err := s.auth.IdentityLogin(r.Context(), req.ClientID, req.ClientSecret)
+	_, sess, err := s.auth.IdentityLogin(r.Context(), req.ClientID, req.ClientSecret, s.clientAddr(r))
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):

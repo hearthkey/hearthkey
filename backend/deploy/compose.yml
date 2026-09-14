@@ -33,6 +33,8 @@ services:
       HEARTHKEY_DATABASE_URL: postgres://hearthkey:${DB_PASSWORD}@postgres:5432/hearthkey?sslmode=disable
       HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE: /run/secrets/root_key
       HEARTHKEY_LOG_FORMAT: json
+      # Only Caddy reaches this container, so its X-Forwarded-For names the client.
+      HEARTHKEY_TRUSTED_PROXIES: private
     secrets:
       - root_key
     depends_on:

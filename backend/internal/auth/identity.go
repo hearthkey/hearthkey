@@ -71,7 +71,7 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, pat
 	if err := patterns.Validate(); err != nil {
 		return model.Identity{}, "", err
 	}
-	secret, hash, err := s.newSecretAndHash()
+	secret, hash, err := s.newSecretAndHash(ctx)
 	if err != nil {
 		return model.Identity{}, "", err
 	}
@@ -124,7 +124,7 @@ func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UU
 	if !c.IsUser() {
 		return model.Identity{}, "", ErrForbidden
 	}
-	secret, hash, err := s.newSecretAndHash()
+	secret, hash, err := s.newSecretAndHash(ctx)
 	if err != nil {
 		return model.Identity{}, "", err
 	}
@@ -157,39 +157,42 @@ func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID) er
 
 // IdentityLogin exchanges a client id and secret for a fixed-life token.
 // Unknown client ids and wrong secrets are indistinguishable in error and in
-// time, and the per-credential failure limit applies as for users.
-func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret string) (model.Identity, Session, error) {
+// time, and the failure limits apply as for users, under the client id and
+// the client address addr.
+func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret, addr string) (model.Identity, Session, error) {
 	clientID = strings.ToLower(strings.TrimSpace(clientID))
-	now := s.now()
-	limitKey := "identity:" + clientID
-	if blocked, wait := s.limiter.blocked(limitKey, now); blocked {
-		s.log.Warn("identity login rate limited", "client_id", clientID)
-		return model.Identity{}, Session{}, &RateLimitedError{RetryAfter: wait}
-	}
-
 	var identity model.Identity
-	known := false
-	storedHash := s.dummyHash
-	if id, err := uuid.Parse(clientID); err == nil {
-		identity, err = s.st.GetIdentityByClientID(ctx, id)
-		switch {
-		case err == nil:
-			known, storedHash = true, identity.ClientSecretHash
-		case errors.Is(err, store.ErrNotFound):
-		default:
-			return model.Identity{}, Session{}, fmt.Errorf("look up identity: %w", err)
+	err := s.checkCredential(ctx, "identity:"+clientID, addr, func(ctx context.Context) (bool, error) {
+		known := false
+		storedHash := s.dummyHash
+		var found model.Identity
+		if id, err := uuid.Parse(clientID); err == nil {
+			var err error
+			found, err = s.st.GetIdentityByClientID(ctx, id)
+			switch {
+			case err == nil:
+				known, storedHash = true, found.ClientSecretHash
+			case errors.Is(err, store.ErrNotFound):
+			default:
+				return false, fmt.Errorf("look up identity: %w", err)
+			}
 		}
-	}
-	ok, err := VerifyPassword(storedHash, clientSecret)
+		ok, err := s.verifyPassword(ctx, storedHash, clientSecret)
+		if err != nil {
+			return false, fmt.Errorf("verify client secret for %s: %w", clientID, err)
+		}
+		if !ok || !known {
+			s.log.Warn("identity login failed", "client_id", clientID, "addr", addr)
+			return false, nil
+		}
+		identity = found
+		return true, nil
+	})
 	if err != nil {
-		return model.Identity{}, Session{}, fmt.Errorf("verify client secret for %s: %w", clientID, err)
-	}
-	if !ok || !known {
-		s.limiter.fail(limitKey, now)
-		s.log.Warn("identity login failed", "client_id", clientID)
-		return model.Identity{}, Session{}, ErrInvalidCredentials
+		return model.Identity{}, Session{}, err
 	}
 
+	now := s.now()
 	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, IdentityTokenTTL)
 	if err != nil {
 		return model.Identity{}, Session{}, err
@@ -198,17 +201,16 @@ func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret stri
 		return model.Identity{}, Session{}, fmt.Errorf("record identity login: %w", err)
 	}
 	identity.LastLoginAt = &now
-	s.limiter.reset(limitKey)
-	s.log.Info("identity login", "identity_id", identity.ID, "identity", identity.Name)
+	s.log.Info("identity login", "identity_id", identity.ID, "identity", identity.Name, "addr", addr)
 	return identity, sess, nil
 }
 
 // newSecretAndHash generates a client secret and its Argon2id hash.
-func (s *Service) newSecretAndHash() (secret, hash string, err error) {
+func (s *Service) newSecretAndHash(ctx context.Context) (secret, hash string, err error) {
 	if secret, err = newClientSecret(); err != nil {
 		return "", "", err
 	}
-	if hash, err = HashPassword(secret, s.params); err != nil {
+	if hash, err = s.hashPassword(ctx, secret); err != nil {
 		return "", "", fmt.Errorf("hash client secret: %w", err)
 	}
 	return secret, hash, nil

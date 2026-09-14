@@ -1,10 +1,10 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -82,25 +82,35 @@ func TestCLILoginRoutes(t *testing.T) {
 	}
 }
 
-// Behind a proxy the address a login started from is the one the proxy
-// appended, not the proxy itself.
+// Behind a trusted proxy the address a login started from is the one the
+// proxy appended, not the proxy itself; an untrusted peer's header is ignored.
 func TestCLILoginStartedFromProxy(t *testing.T) {
-	s := newDBServer(t)
-	admin := s.setup()
-	req, _ := http.NewRequest(http.MethodPost, s.URL+"/api/v1/auth/cli", nil)
-	req.Header.Set("X-Forwarded-For", "10.0.0.9, 192.0.2.10")
-	res, err := http.DefaultClient.Do(req)
+	trusted, err := httpx.ParseTrustedProxies("private")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var start CLILoginStartResponse
-	if err := json.NewDecoder(res.Body).Decode(&start); err != nil || res.StatusCode != http.StatusCreated {
-		t.Fatalf("start: %d %v", res.StatusCode, err)
-	}
-	_ = res.Body.Close()
-	var info CLILoginResponse
-	s.call(http.MethodGet, "/api/v1/auth/cli/"+start.ID, admin.Token, nil, &info)
-	if info.StartedFrom != "192.0.2.10" || info.ViewedFrom != "127.0.0.1" {
-		t.Fatalf("addresses %+v", info)
+	for _, tc := range []struct {
+		name string
+		cfg  config.Config
+		want string
+	}{
+		{"trusted", config.Config{TrustedProxies: trusted}, "192.0.2.10"},
+		{"untrusted", config.Config{}, "127.0.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newDBServerWith(t, tc.cfg)
+			admin := s.setup()
+			s.forwardedFor = "10.0.0.9, 192.0.2.10"
+			var start CLILoginStartResponse
+			if res := s.call(http.MethodPost, "/api/v1/auth/cli", "", nil, &start); res.StatusCode != http.StatusCreated {
+				t.Fatalf("start: %d", res.StatusCode)
+			}
+			s.forwardedFor = ""
+			var info CLILoginResponse
+			s.call(http.MethodGet, "/api/v1/auth/cli/"+start.ID, admin.Token, nil, &info)
+			if info.StartedFrom != tc.want || info.ViewedFrom != "127.0.0.1" {
+				t.Fatalf("addresses %+v, want started from %s", info, tc.want)
+			}
+		})
 	}
 }

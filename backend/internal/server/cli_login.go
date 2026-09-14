@@ -2,9 +2,7 @@ package server
 
 import (
 	"errors"
-	"net"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -70,23 +68,11 @@ func cliLoginID(r *http.Request) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-// clientAddr is where a request came from as far as the server can tell:
-// the last address a proxy appended to X-Forwarded-For, else the peer of the
-// connection. It is shown to the person approving a CLI login as provenance
-// and decides nothing, which is why trusting the header the way the cookie
-// check trusts X-Forwarded-Host is acceptable.
-func clientAddr(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
-			return last
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+// clientAddr is the address a request came from, resolved through the
+// trusted proxies from configuration. It keys the login failure limits and
+// is shown to the person approving a CLI login as provenance.
+func (s *Server) clientAddr(r *http.Request) string {
+	return httpx.ClientAddr(r, s.cfg.TrustedProxies)
 }
 
 func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +83,7 @@ func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	start, err := s.auth.StartCLILogin(r.Context(), req.Label, clientAddr(r))
+	start, err := s.auth.StartCLILogin(r.Context(), req.Label, s.clientAddr(r))
 	switch {
 	case errors.Is(err, auth.ErrCLILoginUnavailable):
 		unavailable(w, "keys")
@@ -129,7 +115,7 @@ func (s *Server) getCLILogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 	default:
 		httpx.JSON(w, http.StatusOK, CLILoginResponse{
-			ID: row.ID.String(), Label: row.Label, StartedFrom: row.StartedFrom, ViewedFrom: clientAddr(r), Status: row.Status,
+			ID: row.ID.String(), Label: row.Label, StartedFrom: row.StartedFrom, ViewedFrom: s.clientAddr(r), Status: row.Status,
 			CreatedAt: httpx.NewTime(row.CreatedAt), ExpiresAt: httpx.NewTime(row.ExpiresAt),
 		})
 	}

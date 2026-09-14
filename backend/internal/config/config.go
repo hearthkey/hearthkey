@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 )
 
@@ -45,6 +46,11 @@ type Config struct {
 	// Telemetry is off (the default) or log: the reporter that receives the
 	// start-up version ping.
 	Telemetry string
+	// TrustedProxies are the peers whose X-Forwarded-For is believed, from
+	// HEARTHKEY_TRUSTED_PROXIES: CIDR ranges, addresses, or "private". The
+	// client address feeds the login failure limits, so it is only taken
+	// from the header when a proxy the operator named put it there.
+	TrustedProxies httpx.TrustedProxies
 	// MetricsAddr, when set, serves Prometheus metrics on its own listener.
 	// Empty disables metrics; they are never served on the API port.
 	MetricsAddr string
@@ -96,6 +102,10 @@ func Load() (Config, error) {
 
 	if cfg.WebURL, err = parseWebURL(getenv("WEB_URL", "")); err != nil {
 		errs = append(errs, err)
+	}
+
+	if cfg.TrustedProxies, err = httpx.ParseTrustedProxies(getenv("TRUSTED_PROXIES", "")); err != nil {
+		errs = append(errs, fmt.Errorf("%sTRUSTED_PROXIES: %w", envPrefix, err))
 	}
 
 	if cfg.SMTP, err = loadSMTP(); err != nil {

@@ -221,7 +221,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password)
+	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password, s.clientAddr(r))
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):
@@ -299,7 +299,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	err := s.auth.ChangePassword(r.Context(), c, req.CurrentPassword, req.NewPassword)
+	err := s.auth.ChangePassword(r.Context(), c, req.CurrentPassword, req.NewPassword, s.clientAddr(r))
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,9 +32,6 @@ const (
 	MinPasswordLength = 8
 	maxPasswordBytes  = 1024
 	maxEmailLength    = 254
-
-	loginFailureLimit  = 5
-	loginFailureWindow = time.Minute
 )
 
 var (
@@ -68,14 +66,24 @@ type Service struct {
 	st  *store.Store
 	log *slog.Logger
 	// ring seals CLI login sessions; nil disables browser logins.
-	ring    *kms.Ring
-	params  Argon2Params
-	limiter *failureLimiter
+	ring   *kms.Ring
+	params Argon2Params
+	// addrLimiter blocks an address that keeps failing, on any credential;
+	// credLimiter serialises and slows attempts on one credential. See limiter.go.
+	addrLimiter *failureLimiter
+	credLimiter *backoffLimiter
+	// hashSlots bounds concurrent Argon2 work across the process, so no
+	// spread of addresses and credentials can exhaust CPU and memory.
+	hashSlots chan struct{}
 	// dummyHash is verified against when the email is unknown so that a
 	// probe for valid emails costs the same as a wrong password.
 	dummyHash string
 	now       func() time.Time
 }
+
+// hashWait is how long a request waits for a hash slot before it is told to
+// retry; it is a queue for bursts, not a place to sit through an attack.
+const hashWait = 5 * time.Second
 
 // NewService builds a service with the production hash parameters. ring may
 // be nil, which disables browser logins from the CLI.
@@ -89,14 +97,83 @@ func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2
 		panic(err) // crypto/rand failing at start-up is not recoverable
 	}
 	return &Service{
-		st:        st,
-		log:       log,
-		ring:      ring,
-		params:    params,
-		limiter:   newFailureLimiter(loginFailureLimit, loginFailureWindow),
-		dummyHash: dummy,
-		now:       time.Now,
+		st:          st,
+		log:         log,
+		ring:        ring,
+		params:      params,
+		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
+		credLimiter: newBackoffLimiter(loginFailureLimit, loginFailureWindow, backoffMax, backoffMaxWaiters),
+		hashSlots:   make(chan struct{}, runtime.GOMAXPROCS(0)),
+		dummyHash:   dummy,
+		now:         time.Now,
 	}
+}
+
+// hashSlot takes one of the process-wide Argon2 slots, waiting at most
+// hashWait for one to free up.
+func (s *Service) hashSlot(ctx context.Context) (release func(), err error) {
+	timer := time.NewTimer(hashWait)
+	defer timer.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		return func() { <-s.hashSlots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, &RateLimitedError{RetryAfter: time.Second}
+	}
+}
+
+// hashPassword is HashPassword under a hash slot.
+func (s *Service) hashPassword(ctx context.Context, password string) (string, error) {
+	release, err := s.hashSlot(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return HashPassword(password, s.params)
+}
+
+// verifyPassword is VerifyPassword under a hash slot.
+func (s *Service) verifyPassword(ctx context.Context, hash, password string) (bool, error) {
+	release, err := s.hashSlot(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return VerifyPassword(hash, password)
+}
+
+// checkCredential runs the address and credential limits around verify,
+// which checks one credential and reports whether it matched. key is the
+// credential's limiter key and addr the client address. A blocked address
+// is refused before verify runs. A wrong credential past its free failures
+// answers with a RateLimitedError naming the delay the next attempt pays,
+// so that clients back off; a right one always succeeds.
+func (s *Service) checkCredential(ctx context.Context, key, addr string, verify func(ctx context.Context) (bool, error)) error {
+	if blocked, wait := s.addrLimiter.blocked(addr, s.now()); blocked {
+		s.log.Warn("address over failure budget", "addr", addr)
+		return &RateLimitedError{RetryAfter: wait}
+	}
+	release, err := s.credLimiter.acquire(ctx, key, s.now)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ok, err := verify(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		now := s.now()
+		s.addrLimiter.fail(addr, now)
+		if over, next := s.credLimiter.fail(key, now); over {
+			return &RateLimitedError{RetryAfter: next}
+		}
+		return ErrInvalidCredentials
+	}
+	s.credLimiter.reset(key)
+	return nil
 }
 
 // NormalizeEmail lowercases and trims an address and checks its shape. The
@@ -148,7 +225,7 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
-	hash, err := HashPassword(password, s.params)
+	hash, err := s.hashPassword(ctx, password)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
@@ -169,45 +246,48 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 
 // Login verifies an email and password and issues a session. Unknown emails
 // and wrong passwords are indistinguishable to the caller, in both the error
-// and the time taken. After five failures for one email within a minute it
-// returns a RateLimitedError without checking the password.
-func (s *Service) Login(ctx context.Context, email, password string) (model.User, Session, error) {
+// and the time taken. addr is the client address, for the failure limits:
+// an address over its budget is refused, and a credential past its free
+// failures is slowed down, but a correct password is never refused.
+func (s *Service) Login(ctx context.Context, email, password, addr string) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
+		s.addrLimiter.fail(addr, s.now())
 		return model.User{}, Session{}, ErrInvalidCredentials
-	}
-	now := s.now()
-	if blocked, wait := s.limiter.blocked(email, now); blocked {
-		s.log.Warn("login rate limited", "email", email)
-		return model.User{}, Session{}, &RateLimitedError{RetryAfter: wait}
 	}
 
-	user, err := s.st.GetUserByEmail(ctx, email)
-	storedHash := user.PasswordHash
-	known := true
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		known = false
-		storedHash = s.dummyHash
-	case err != nil:
-		return model.User{}, Session{}, fmt.Errorf("look up user: %w", err)
-	}
-	ok, err := VerifyPassword(storedHash, password)
+	var user model.User
+	err = s.checkCredential(ctx, email, addr, func(ctx context.Context) (bool, error) {
+		u, err := s.st.GetUserByEmail(ctx, email)
+		storedHash := u.PasswordHash
+		known := true
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			known = false
+			storedHash = s.dummyHash
+		case err != nil:
+			return false, fmt.Errorf("look up user: %w", err)
+		}
+		ok, err := s.verifyPassword(ctx, storedHash, password)
+		if err != nil {
+			return false, fmt.Errorf("verify password for %s: %w", email, err)
+		}
+		if !ok || !known {
+			s.log.Warn("login failed", "email", email, "addr", addr)
+			return false, nil
+		}
+		user = u
+		return true, nil
+	})
 	if err != nil {
-		return model.User{}, Session{}, fmt.Errorf("verify password for %s: %w", email, err)
-	}
-	if !ok || !known {
-		s.limiter.fail(email, now)
-		s.log.Warn("login failed", "email", email)
-		return model.User{}, Session{}, ErrInvalidCredentials
+		return model.User{}, Session{}, err
 	}
 
 	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, SessionTTL)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
-	s.limiter.reset(email)
-	s.log.Info("login", "user", user.ID, "email", user.Email)
+	s.log.Info("login", "user", user.ID, "email", user.Email, "addr", addr)
 	return user, sess, nil
 }
 
@@ -288,34 +368,30 @@ func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error)
 }
 
 // ChangePassword verifies the current password, stores the new one and
-// revokes every other session of the user, keeping the calling one. Wrong
-// current passwords share the login failure limit for the user's email.
-func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next string) error {
+// revokes every other session of the user, keeping the calling one. A wrong
+// current password counts against the same limits as a failed login, under
+// the user's email and the client address addr.
+func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next, addr string) error {
 	if c.User == nil {
 		return ErrUnauthenticated
 	}
 	if err := ValidatePassword(next); err != nil {
 		return err
 	}
-	// The current password is a credential check like Login, so a wrong guess
-	// counts against the same per-email budget: a hijacked session cannot
-	// brute-force its way to a password change.
-	now := s.now()
-	if blocked, wait := s.limiter.blocked(c.User.Email, now); blocked {
-		s.log.Warn("password change rate limited", "user", c.User.ID)
-		return &RateLimitedError{RetryAfter: wait}
-	}
-	ok, err := VerifyPassword(c.User.PasswordHash, current)
+	err := s.checkCredential(ctx, c.User.Email, addr, func(ctx context.Context) (bool, error) {
+		ok, err := s.verifyPassword(ctx, c.User.PasswordHash, current)
+		if err != nil {
+			return false, fmt.Errorf("verify password: %w", err)
+		}
+		if !ok {
+			s.log.Warn("password change failed", "user", c.User.ID, "addr", addr)
+		}
+		return ok, nil
+	})
 	if err != nil {
-		return fmt.Errorf("verify password: %w", err)
+		return err
 	}
-	if !ok {
-		s.limiter.fail(c.User.Email, now)
-		s.log.Warn("password change failed", "user", c.User.ID)
-		return ErrInvalidCredentials
-	}
-	s.limiter.reset(c.User.Email)
-	hash, err := HashPassword(next, s.params)
+	hash, err := s.hashPassword(ctx, next)
 	if err != nil {
 		return err
 	}

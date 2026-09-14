@@ -32,6 +32,8 @@ type dbServer struct {
 	t    *testing.T
 	// logs collects the server's log lines; handlers write from other goroutines.
 	logs *syncBuffer
+	// forwardedFor, when set, is sent as X-Forwarded-For on every call.
+	forwardedFor string
 }
 
 // syncBuffer is a bytes.Buffer safe for the server goroutines and the test.
@@ -60,6 +62,12 @@ func (b *syncBuffer) Reset() {
 
 func newDBServer(t *testing.T) *dbServer {
 	t.Helper()
+	return newDBServerWith(t, config.Config{})
+}
+
+// newDBServerWith is newDBServer under a specific configuration.
+func newDBServerWith(t *testing.T, cfg config.Config) *dbServer {
+	t.Helper()
 	pool := testdb.Open(t)
 	logs := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
@@ -71,7 +79,7 @@ func newDBServer(t *testing.T) *dbServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(config.Config{}, pool, ring, log, Options{})
+	h := New(cfg, pool, ring, log, Options{})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t, logs: logs}
@@ -97,6 +105,9 @@ func (s *dbServer) call(method, path, token string, body any, out any) *http.Res
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if s.forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", s.forwardedFor)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -286,7 +297,10 @@ func TestExpiredTokenIsRejected(t *testing.T) {
 	}
 }
 
-func TestLoginRateLimited(t *testing.T) {
+// Past five failures a wrong password answers 429 with Retry-After, and the
+// right password still gets in: the limit slows guessing, it never locks
+// the account.
+func TestLoginBackoff(t *testing.T) {
 	s := newDBServer(t)
 	s.setup()
 	for range 5 {
@@ -295,7 +309,7 @@ func TestLoginRateLimited(t *testing.T) {
 		}
 	}
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &body)
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "wrong"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
 	retryAfter := res.Header.Get("Retry-After")
 	if retryAfter == "" {
@@ -303,6 +317,53 @@ func TestLoginRateLimited(t *testing.T) {
 	}
 	if fmt.Sprint(body.Error.Params["retryAfter"]) != retryAfter {
 		t.Fatalf("params %+v do not match Retry-After %q", body.Error.Params, retryAfter)
+	}
+	if _, res := s.login("password1"); res.StatusCode != http.StatusOK {
+		t.Fatalf("right password under backoff: %d", res.StatusCode)
+	}
+}
+
+// An address that keeps failing on any credential is refused before the
+// password is checked, and only that address. X-Forwarded-For names the
+// address only when the peer is a trusted proxy.
+func TestLoginAddressBudget(t *testing.T) {
+	trusted, err := httpx.ParseTrustedProxies("private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newDBServerWith(t, config.Config{TrustedProxies: trusted})
+	s.setup()
+	s.forwardedFor = "198.51.100.7"
+	// Malformed emails fail without a hash and count against the address.
+	for range 50 {
+		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	}
+	var body httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &body)
+	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
+	if res.Header.Get("Retry-After") == "" {
+		t.Fatal("no Retry-After header")
+	}
+	s.forwardedFor = "198.51.100.8"
+	if _, res := s.login("password1"); res.StatusCode != http.StatusOK {
+		t.Fatalf("other address: %d", res.StatusCode)
+	}
+
+	// With no trusted proxies the header is ignored and the peer is the
+	// address, so spoofing it neither evades the budget nor frames anyone.
+	s = newDBServer(t)
+	s.setup()
+	for i := range 50 {
+		s.forwardedFor = fmt.Sprintf("203.0.113.%d", i+1)
+		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	}
+	s.forwardedFor = "203.0.113.99"
+	if _, res := s.login("password1"); res.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("untrusted header changed the address: %d", res.StatusCode)
 	}
 }
 
@@ -336,7 +397,7 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
-func TestChangePasswordRateLimited(t *testing.T) {
+func TestChangePasswordBackoff(t *testing.T) {
 	s := newDBServer(t)
 	s.setup()
 	sess, _ := s.login("password1")
@@ -347,17 +408,21 @@ func TestChangePasswordRateLimited(t *testing.T) {
 		}
 	}
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, &body)
+	res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
 	if res.Header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After header")
 	}
-	// The budget is the login budget, and a blocked attempt changes nothing.
-	if _, res := s.login("password1"); res.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("login after password-change failures: %d", res.StatusCode)
-	}
+	// The budget is the login budget, and a failed attempt changes nothing.
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("calling session: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("right current password under backoff: %d", res.StatusCode)
+	}
+	if _, res := s.login("password2"); res.StatusCode != http.StatusOK {
+		t.Fatalf("new password: %d", res.StatusCode)
 	}
 }
 

@@ -52,7 +52,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 
 	// Login with the secret, then with wrong and unknown credentials.
-	ident, sess, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret)
+	ident, sess, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret, testAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestIdentityLifecycle(t *testing.T) {
 		{uuid.NewString(), secret},
 		{"not-a-uuid", secret},
 	} {
-		if _, _, err := svc.IdentityLogin(ctx, tc.id, tc.secret); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.IdentityLogin(ctx, tc.id, tc.secret, testAddr); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("login %q: %v", tc.id, err)
 		}
 	}
@@ -106,10 +106,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	if err != nil || secret2 == "" || secret2 == secret || rot.ClientID != jf.ClientID {
 		t.Fatalf("rotate: %+v %q %v", rot, secret2, err)
 	}
-	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret, testAddr); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("old secret still works: %v", err)
 	}
-	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret2); err != nil {
+	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret2, testAddr); err != nil {
 		t.Fatalf("new secret: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, sess.Token); err != nil {
@@ -131,7 +131,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 }
 
-func TestIdentityLoginRateLimit(t *testing.T) {
+func TestIdentityLoginBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
@@ -143,21 +143,24 @@ func TestIdentityLoginRateLimit(t *testing.T) {
 	svc.now = func() time.Time { return now }
 
 	for range loginFailureLimit {
-		if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), "wrong"); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatal(err)
 		}
 	}
 	var limited *RateLimitedError
-	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret); !errors.As(err, &limited) {
-		t.Fatalf("not limited: %v", err)
+	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), "wrong", testAddr); !errors.As(err, &limited) {
+		t.Fatalf("sixth wrong attempt: %v", err)
 	}
 	// The user login limiter is a separate key space.
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1"); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); err != nil {
 		t.Fatalf("user login affected: %v", err)
 	}
-	now = now.Add(loginFailureWindow + time.Second)
-	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret); err != nil {
-		t.Fatalf("after window: %v", err)
+	// The right secret is delayed, not refused.
+	if _, _, err := svc.IdentityLogin(ctx, jf.ClientID.String(), secret, testAddr); err != nil {
+		t.Fatalf("right secret under backoff: %v", err)
+	}
+	if d := delays(svc); len(d) != 2 || d[1] != 2*backoffBase {
+		t.Fatalf("delays %v", d)
 	}
 }
 
@@ -173,13 +176,13 @@ func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bypass the rate limit: this test is about the hashing cost.
-	svc.limiter = newFailureLimiter(1000, time.Minute)
+	svc.credLimiter.free = 1000
 
 	timeLogin := func(clientID string) time.Duration {
 		samples := make([]time.Duration, 9)
 		for i := range samples {
 			start := time.Now()
-			_, _, _ = svc.IdentityLogin(ctx, clientID, "wrong-secret")
+			_, _, _ = svc.IdentityLogin(ctx, clientID, "wrong-secret", testAddr)
 			samples[i] = time.Since(start)
 		}
 		slices.Sort(samples)
