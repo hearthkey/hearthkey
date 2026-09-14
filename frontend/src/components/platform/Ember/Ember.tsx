@@ -5,8 +5,8 @@ import { markAspect, markGradient, markPath, markViewBox } from './mark'
 const heights = { sm: 16, lg: 28 } as const
 
 /**
- * The hearth mark: the Hearthkey key, drawn inline from the generated brand
- * path (`pnpm brand`). Solid brand orange by default, `variant="gradient"` for
+ * The hearth mark: the Hearthkey key, drawn inline from the brand path in
+ * `mark.ts`. Solid brand orange by default, `variant="gradient"` for
  * the ember gradient. `glow` makes it breathe slowly, used only while waiting
  * on a person's decision.
  */
