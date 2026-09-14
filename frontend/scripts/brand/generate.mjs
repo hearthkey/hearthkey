@@ -9,6 +9,7 @@
 //   public/brand/hearthkey-wordmark-light.svg   key + wordmark for light backgrounds
 //   public/brand/hearthkey-wordmark-dark.svg    key + wordmark for dark backgrounds
 //   public/brand/hearthkey-wordmark-*-gradient.svg
+//   public/brand/hearthkey-banner.svg           gradient wordmark, light text, dark rounded rectangle
 //   src/components/platform/Ember/mark.ts       path and gradient for the Ember component
 import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -52,8 +53,10 @@ function placedMark(x, y, height, fill) {
   return { el, width: (b.x2 - b.x1) * s }
 }
 
-function wordmark(ground, gradient) {
-  const pad = 8
+// `banner` draws the wordmark on a dark rounded rectangle, for READMEs and
+// other places that cannot style an image's background themselves.
+function wordmark(ground, gradient, banner = false) {
+  const pad = banner ? 40 : 8
   const markHeight = 56
   const gap = 18
   const tb = text.bbox
@@ -80,9 +83,13 @@ function wordmark(ground, gradient) {
     `    <path fill="${INK[ground]}" d="${text.hearth.d}"/>\n` +
     `    <path fill="${gradient ? 'url(#hk-ember-text)' : EMBER}" d="${text.key.d}"/>\n` +
     '  </g>\n'
+  const back = banner
+    ? `  <rect width="${fmt(width)}" height="${fmt(height)}" rx="${fmt(pad / 2)}" fill="${INK.light}"/>\n`
+    : ''
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Hearthkey">\n` +
     defs +
+    back +
     mark.el +
     runs +
     '</svg>\n'
@@ -105,6 +112,7 @@ for (const ground of ['light', 'dark']) {
   out(`public/brand/hearthkey-wordmark-${ground}.svg`, wordmark(ground, false))
   out(`public/brand/hearthkey-wordmark-${ground}-gradient.svg`, wordmark(ground, true))
 }
+out('public/brand/hearthkey-banner.svg', wordmark('dark', true, true))
 
 const b = key.bbox
 const g = K.gradientFor(b, params.gradAngle)

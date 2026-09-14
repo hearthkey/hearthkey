@@ -1,10 +1,7 @@
 # Hearthkey web
 
 <p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/brand/hearthkey-wordmark-dark.svg">
-    <img alt="Hearthkey" src="public/brand/hearthkey-wordmark-light.svg" height="56">
-  </picture>
+  <img alt="Hearthkey" src="public/brand/hearthkey-banner.svg" height="112">
 </p>
 
 The Hearthkey web UI. React 19 + Vite 8, [TanStack Router](https://tanstack.com/router) (file-based routes), [TanStack Query](https://tanstack.com/query), Tailwind CSS v4.
