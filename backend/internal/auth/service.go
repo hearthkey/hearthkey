@@ -131,8 +131,9 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 }
 
 // Setup creates the admin user and logs them in. It returns ErrSetupComplete
-// once any user exists.
-func (s *Service) Setup(ctx context.Context, email, password, displayName string) (model.User, Session, error) {
+// once any user exists. Both names are required; the display name is
+// derived from them.
+func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return model.User{}, Session{}, err
@@ -140,11 +141,19 @@ func (s *Service) Setup(ctx context.Context, email, password, displayName string
 	if err := ValidatePassword(password); err != nil {
 		return model.User{}, Session{}, err
 	}
+	firstName, err = model.NormalizeFirstName(firstName)
+	if err != nil {
+		return model.User{}, Session{}, err
+	}
+	lastName, err = model.NormalizeLastName(lastName)
+	if err != nil {
+		return model.User{}, Session{}, err
+	}
 	hash, err := HashPassword(password, s.params)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
-	user, err := s.st.CreateFirstUser(ctx, email, hash, strings.TrimSpace(displayName))
+	user, err := s.st.CreateFirstUser(ctx, email, hash, firstName, lastName, model.DisplayName(firstName, lastName))
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return model.User{}, Session{}, ErrSetupComplete

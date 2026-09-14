@@ -41,7 +41,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Admin")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "Ada Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	if len(f.audit.Events) != 1 {
 		t.Fatalf("audit events: %+v", f.audit.Events)
 	}
-	if e := f.audit.Events[0]; e.Action != audit.SecretCreated || e.Actor != f.admin.Principal || e.ActorName != "Admin" || e.Key != "jellyfin/DB_PASSWORD" || e.Version != 1 || e.At.IsZero() {
+	if e := f.audit.Events[0]; e.Action != audit.SecretCreated || e.Actor != f.admin.Principal || e.ActorName != "Ada Lovelace" || e.Key != "jellyfin/DB_PASSWORD" || e.Version != 1 || e.At.IsZero() {
 		t.Fatalf("audit event: %+v", e)
 	}
 
@@ -111,7 +111,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 
 	sec, versions, err := f.svc.Versions(ctx, f.admin, "jellyfin/DB_PASSWORD")
-	if err != nil || sec.CurrentVersion != 2 || len(versions) != 2 || versions[0].Version != 2 || versions[0].CreatedByName != "Admin" {
+	if err != nil || sec.CurrentVersion != 2 || len(versions) != 2 || versions[0].Version != 2 || versions[0].CreatedByName != "Ada Lovelace" {
 		t.Fatalf("versions: %+v %+v %v", sec, versions, err)
 	}
 }

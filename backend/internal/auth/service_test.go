@@ -30,11 +30,11 @@ func TestSetupOnce(t *testing.T) {
 	if err != nil || !required {
 		t.Fatalf("SetupRequired = %v, %v", required, err)
 	}
-	user, sess, err := svc.Setup(ctx, " Admin@Example.com ", "password1", " Admin ")
+	user, sess, err := svc.Setup(ctx, " Admin@Example.com ", "password1", " Ada ", " Lovelace ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user.Email != "admin@example.com" || user.DisplayName != "Admin" {
+	if user.Email != "admin@example.com" || user.FirstName != "Ada" || user.LastName != "Lovelace" || user.DisplayName != "Ada Lovelace" {
 		t.Fatalf("user %+v", user)
 	}
 	if sess.Token == "" || sess.Principal != (model.Principal{Type: model.PrincipalUser, ID: user.ID}) {
@@ -43,7 +43,7 @@ func TestSetupOnce(t *testing.T) {
 	if ttl := time.Until(sess.ExpiresAt); ttl < SessionTTL-time.Minute || ttl > SessionTTL {
 		t.Fatalf("session ttl %s", ttl)
 	}
-	if _, _, err := svc.Setup(ctx, "second@example.com", "password1", ""); !errors.Is(err, ErrSetupComplete) {
+	if _, _, err := svc.Setup(ctx, "second@example.com", "password1", "Ada", "Lovelace"); !errors.Is(err, ErrSetupComplete) {
 		t.Fatalf("second setup: %v", err)
 	}
 	if required, _ := svc.SetupRequired(ctx); required {
@@ -57,10 +57,10 @@ func TestSetupOnce(t *testing.T) {
 func TestSetupValidates(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "bad", "password1", ""); !errors.Is(err, ErrInvalidEmail) {
+	if _, _, err := svc.Setup(ctx, "bad", "password1", "Ada", "Lovelace"); !errors.Is(err, ErrInvalidEmail) {
 		t.Errorf("email: %v", err)
 	}
-	if _, _, err := svc.Setup(ctx, "a@b", "short", ""); !errors.Is(err, ErrWeakPassword) {
+	if _, _, err := svc.Setup(ctx, "a@b", "short", "Ada", "Lovelace"); !errors.Is(err, ErrWeakPassword) {
 		t.Errorf("password: %v", err)
 	}
 	if required, _ := svc.SetupRequired(ctx); !required {
@@ -71,7 +71,7 @@ func TestSetupValidates(t *testing.T) {
 func TestLogin(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", ""); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -83,7 +83,7 @@ func TestLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.User == nil || c.User.ID != user.ID || !c.IsUser() || c.Name() != "admin@example.com" {
+	if c.User == nil || c.User.ID != user.ID || !c.IsUser() || c.Name() != "Ada Lovelace" {
 		t.Fatalf("caller %+v", c)
 	}
 
@@ -103,7 +103,7 @@ func TestLogin(t *testing.T) {
 func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", ""); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
 	// Bypass the rate limit: this test is about the hashing cost.
@@ -129,7 +129,7 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", ""); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -162,7 +162,7 @@ func TestLoginRateLimit(t *testing.T) {
 func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "")
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 func TestAuthenticateExtendsSessions(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()
-	user, _, err := svc.Setup(ctx, "admin@example.com", "password1", "")
+	user, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestAuthenticateExtendsSessions(t *testing.T) {
 func TestChangePassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", ""); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
 		t.Fatal(err)
 	}
 	_, keep, err := svc.Login(ctx, "admin@example.com", "password1")

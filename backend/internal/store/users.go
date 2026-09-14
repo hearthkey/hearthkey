@@ -11,7 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const userColumns = "id, email, password_hash, display_name, created_at, updated_at"
+const userColumns = "id, email, password_hash, first_name, last_name, display_name, created_at, updated_at"
 
 // CountUsers returns how many user rows exist. Setup is allowed only at zero.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -23,7 +23,7 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 // CreateFirstUser inserts the admin user if and only if the table is empty.
 // It returns ErrConflict when a user already exists. A transaction-scoped
 // advisory lock serialises concurrent setup calls so exactly one wins.
-func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, displayName string) (model.User, error) {
+func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstName, lastName, displayName string) (model.User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.User{}, wrapErr(err)
@@ -41,8 +41,8 @@ func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, displa
 		return model.User{}, ErrConflict
 	}
 	rows, err := tx.Query(ctx,
-		"INSERT INTO users (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING "+userColumns,
-		email, passwordHash, displayName)
+		"INSERT INTO users (email, password_hash, first_name, last_name, display_name) VALUES ($1, $2, $3, $4, $5) RETURNING "+userColumns,
+		email, passwordHash, firstName, lastName, displayName)
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}

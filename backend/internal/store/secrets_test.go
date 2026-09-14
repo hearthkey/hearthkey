@@ -20,7 +20,7 @@ func secretsFixture(t *testing.T) (*Store, model.Principal) {
 	if _, err := st.InsertKMSKey(ctx, 1, []byte("wrapped"), true); err != nil {
 		t.Fatal(err)
 	}
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Admin")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "Ada Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 || history[0].CreatedByName != "Admin" || history[0].Ciphertext != nil {
+	if len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 || history[0].CreatedByName != "Ada Lovelace" || history[0].Ciphertext != nil {
 		t.Fatalf("history %+v", history)
 	}
 

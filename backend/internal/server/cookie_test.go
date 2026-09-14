@@ -59,7 +59,7 @@ func TestCookieSession(t *testing.T) {
 
 	// Setup as a browser: the session arrives as a cookie, not in the body.
 	var sess SessionResponse
-	res := s.do(http.MethodPost, "/api/v1/setup", nil, map[string]any{"email": "admin@example.com", "password": "password1", "displayName": "Admin", "cookie": true}, &sess)
+	res := s.do(http.MethodPost, "/api/v1/setup", nil, map[string]any{"email": "admin@example.com", "password": "password1", "firstName": "Ada", "lastName": "Lovelace", "cookie": true}, &sess)
 	if res.StatusCode != http.StatusCreated || sess.Token != "" || sess.User.Email != "admin@example.com" {
 		t.Fatalf("setup: %d %+v", res.StatusCode, sess)
 	}

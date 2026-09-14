@@ -106,6 +106,8 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error
 type UserResponse struct {
 	ID          string     `json:"id"`
 	Email       string     `json:"email"`
+	FirstName   string     `json:"firstName"`
+	LastName    string     `json:"lastName"`
 	DisplayName string     `json:"displayName"`
 	CreatedAt   httpx.Time `json:"createdAt"`
 	UpdatedAt   httpx.Time `json:"updatedAt"`
@@ -115,6 +117,8 @@ func newUserResponse(u model.User) UserResponse {
 	return UserResponse{
 		ID:          u.ID.String(),
 		Email:       u.Email,
+		FirstName:   u.FirstName,
+		LastName:    u.LastName,
 		DisplayName: u.DisplayName,
 		CreatedAt:   httpx.NewTime(u.CreatedAt),
 		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
@@ -153,8 +157,10 @@ type MeResponse struct {
 	Type model.PrincipalType `json:"type"`
 	ID   string              `json:"id"`
 	Name string              `json:"name"`
-	// Email and DisplayName are set for users.
+	// Email and the names are set for users.
 	Email       string `json:"email,omitempty"`
+	FirstName   string `json:"firstName,omitempty"`
+	LastName    string `json:"lastName,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 	// ClientID and AllowPatterns are set for identities.
 	ClientID       string              `json:"clientId,omitempty"`
@@ -163,11 +169,22 @@ type MeResponse struct {
 }
 
 type setupRequest struct {
-	Email       string `json:"email"`
-	Password    string `json:"password"`
-	DisplayName string `json:"displayName"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	FirstName string `json:"firstName"`
+	LastName  string `json:"lastName"`
 	// Cookie asks for the session as an http-only cookie instead of a token.
 	Cookie bool `json:"cookie"`
+}
+
+// isNameError reports whether err is one of the first/last name checks.
+func isNameError(err error) bool {
+	for _, e := range model.NameErrors {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // setup creates the admin user. 409 once any user exists.
@@ -177,11 +194,11 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.DisplayName)
+	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.FirstName, req.LastName)
 	switch {
 	case errors.Is(err, auth.ErrSetupComplete):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, auth.ErrWeakPassword):
+	case errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, auth.ErrWeakPassword), isNameError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
@@ -262,7 +279,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case c.User != nil:
-		res.Email, res.DisplayName = c.User.Email, c.User.DisplayName
+		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
 	case c.Identity != nil:
 		res.ClientID, res.AllowPatterns = c.Identity.ClientID.String(), c.Identity.AllowPatterns
 	}

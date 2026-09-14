@@ -115,7 +115,7 @@ func (s *dbServer) call(method, path, token string, body any, out any) *http.Res
 func (s *dbServer) setup() SessionResponse {
 	s.t.Helper()
 	var sess SessionResponse
-	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "admin@example.com", Password: "password1", DisplayName: "Admin"}, &sess)
+	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}, &sess)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("setup: status %d", res.StatusCode)
 	}
@@ -175,7 +175,7 @@ func TestSetupOnceAndStatus(t *testing.T) {
 	}
 
 	sess := s.setup()
-	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.DisplayName != "Admin" {
+	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.FirstName != "Ada" || sess.User.LastName != "Lovelace" || sess.User.DisplayName != "Ada Lovelace" {
 		t.Fatalf("session %+v", sess)
 	}
 	if ttl := time.Until(sess.ExpiresAt.Time()); ttl < auth.SessionTTL-time.Minute || ttl > auth.SessionTTL {
@@ -183,8 +183,14 @@ func TestSetupOnceAndStatus(t *testing.T) {
 	}
 
 	var conflict httpx.ErrorResponse
-	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "b@example.com", Password: "password1"}, &conflict)
+	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "b@example.com", Password: "password1", FirstName: "B", LastName: "C"}, &conflict)
 	errorCode(t, res, &conflict, http.StatusConflict, "setup_complete")
+	// Both names are required and checked before anything else is touched.
+	var missing httpx.ErrorResponse
+	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "c@example.com", Password: "password1", LastName: "C"}, &missing)
+	errorCode(t, res, &missing, http.StatusBadRequest, "first_name_empty")
+	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "c@example.com", Password: "password1", FirstName: "B", LastName: " "}, &missing)
+	errorCode(t, res, &missing, http.StatusBadRequest, "last_name_empty")
 
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
 	if st.SetupRequired {
@@ -216,7 +222,7 @@ func TestLoginLogoutMe(t *testing.T) {
 
 	var me MeResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &me)
-	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Admin" || me.Email != "admin@example.com" || me.AllowPatterns != nil {
+	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Ada Lovelace" || me.Email != "admin@example.com" || me.AllowPatterns != nil {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)
 	}
 

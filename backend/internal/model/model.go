@@ -41,10 +41,14 @@ type Principal struct {
 	ID   uuid.UUID     `json:"id"`
 }
 
-// User is a human account. Only one exists in milestone 1.
+// User is a human account. Only one exists in milestone 1. FirstName and
+// LastName are required; DisplayName is derived from them at creation and
+// kept as its own column so a directory can set it separately later.
 type User struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
+	FirstName   string    `json:"firstName"`
+	LastName    string    `json:"lastName"`
 	DisplayName string    `json:"displayName"`
 	// PasswordHash is an Argon2id encoded string with its parameters inline.
 	PasswordHash string    `json:"-"`

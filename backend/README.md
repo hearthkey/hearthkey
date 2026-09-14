@@ -53,7 +53,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
 | `GET /status` | anyone | Version, database and UI state, `mail` transport, `setupRequired`, active `dataKeyVersion` |
-| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `displayName`); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
+| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `firstName`, `lastName`, all required; `displayName` is derived as "First Last"); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
@@ -251,6 +251,12 @@ That message means the database and the key come from different installs. No sec
 | 400 | `identity_name_empty` | identity name must not be empty |  |
 | 400 | `identity_name_too_long` | identity name must be at most 64 characters | `max` |
 | 400 | `identity_name_invalid` | identity name must be printable text |  |
+| 400 | `first_name_empty` | first name must not be empty |  |
+| 400 | `first_name_too_long` | first name must be at most 64 characters | `max` |
+| 400 | `first_name_invalid` | first name must be printable text |  |
+| 400 | `last_name_empty` | last name must not be empty |  |
+| 400 | `last_name_too_long` | last name must be at most 64 characters | `max` |
+| 400 | `last_name_invalid` | last name must be printable text |  |
 | 400 | `pattern_invalid` | pattern may contain letters, digits, _ . - * and / as a separator | `pattern`, the one rejected |
 | 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
 | 400 | `email_invalid` | invalid email address |  |

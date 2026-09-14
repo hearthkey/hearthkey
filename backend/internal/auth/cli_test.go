@@ -32,7 +32,7 @@ func newCLITestService(t *testing.T) (*Service, *store.Store, Caller) {
 		t.Fatal(err)
 	}
 	svc := newService(st, ring, log, testArgon2Params)
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Admin")
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}

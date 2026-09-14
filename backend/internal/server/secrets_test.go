@@ -93,7 +93,7 @@ func TestSecretsCRUD(t *testing.T) {
 	// History.
 	var hist SecretVersionsResponse
 	res = s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &hist)
-	if res.StatusCode != http.StatusOK || hist.Key != "jellyfin/DB_PASSWORD" || hist.CurrentVersion != 2 || len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Admin" {
+	if res.StatusCode != http.StatusOK || hist.Key != "jellyfin/DB_PASSWORD" || hist.CurrentVersion != 2 || len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Ada Lovelace" {
 		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
 	}
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions", tok, map[string]string{"value": "x"}, &bad)

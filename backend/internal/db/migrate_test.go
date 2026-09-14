@@ -130,9 +130,9 @@ func TestSchemaConstraints(t *testing.T) {
 	})
 
 	t.Run("users", func(t *testing.T) {
-		mustExec(t, "INSERT INTO users (email, password_hash) VALUES ('admin@example.com', 'h')")
-		wantViolation(t, "users_email_unique", "INSERT INTO users (email, password_hash) VALUES ('admin@example.com', 'h')")
-		wantViolation(t, "users_email_lowercase", "INSERT INTO users (email, password_hash) VALUES ('Admin@example.com', 'h')")
+		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('admin@example.com', 'h', 'Ada', 'Lovelace')")
+		wantViolation(t, "users_email_unique", "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('admin@example.com', 'h', 'Ada', 'Lovelace')")
+		wantViolation(t, "users_email_lowercase", "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('Admin@example.com', 'h', 'Ada', 'Lovelace')")
 
 		var before, after string
 		mustQuery(t, sqlDB, "SELECT updated_at::text FROM users", &before)
