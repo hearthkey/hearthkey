@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { m } from '@/paraglide/messages'
 import { clearSession, type Session, type SessionUser } from './session'
+import type { ErrorCode } from './errorCodes'
 
 /**
  * Non-2xx response from the server, carrying its JSON error envelope when
@@ -111,7 +112,7 @@ const byCode: Record<string, (p: Params) => string> = {
   rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
   unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),
   internal_error: () => m.error_internal_error(),
-}
+} satisfies Record<ErrorCode, (p: Params) => string>
 
 /**
  * The one place a failure becomes words. The server's own English never
