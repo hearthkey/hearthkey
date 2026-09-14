@@ -24,10 +24,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
-      # The pseudolocale is committed; regenerating it here fails the build if
-      # a message was added to en.json without running pnpm i18n:pseudo.
-      - run: pnpm i18n:pseudo
-      - run: git diff --exit-code messages/en-XA.json
       - run: pnpm test
       - id: vars
         run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"

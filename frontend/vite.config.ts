@@ -54,22 +54,10 @@ export default defineConfig({
       // Route tests sit beside the routes they cover.
       routeFileIgnorePattern: '\\.test\\.tsx?$',
     }),
-    // Compiles messages/*.json into src/paraglide/, which is committed like
-    // routeTree.gen.ts so a build or a test never needs a generate step.
-    // outputStructure is pinned because the plugin otherwise emits
-    // locale-modules in dev and message-modules in build, which would make the
-    // committed output depend on which command ran last.
-    paraglideVitePlugin({
-      project: './project.inlang',
-      outdir: './src/paraglide',
-      outputStructure: 'message-modules',
-      emitTsDeclarations: true,
-      strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
-      localStorageKey: 'hearthkey.locale',
-      emitPrettierIgnore: false,
-      emitGitIgnore: false,
-      emitReadme: false,
-    }),
+    // Compiles messages/*.json into src/paraglide/ with the options in
+    // project.inlang/paraglide.config.js, shared with the `paraglide-js compile`
+    // CLI that `pnpm i18n` runs before a typecheck. The output is ignored.
+    paraglideVitePlugin({ project: './project.inlang' }),
     react(),
     tailwindcss(),
     versionFile(),

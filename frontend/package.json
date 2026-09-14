@@ -9,14 +9,15 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "pnpm i18n && tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b",
+    "typecheck": "pnpm i18n && tsc -b",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "i18n:pseudo": "node scripts/pseudolocale.mjs",
+    "i18n": "node scripts/pseudolocale.mjs && paraglide-js compile --output-structure locale-modules --silent",
+    "prepare": "pnpm i18n",
     "test:watch": "vitest",
     "package": "bash scripts/package.sh"
   },

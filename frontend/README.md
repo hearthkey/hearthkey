@@ -79,7 +79,7 @@ The session is an http-only, `SameSite=Strict` cookie the server sets when sign-
 
 ## Text and locales
 
-Every word a person reads comes from `messages/en.json`. [Paraglide](https://paraglidejs.com/) compiles that file into one typed function per message under `src/paraglide/`, which is committed like the route tree; `pnpm dev` and `pnpm build` recompile it whenever a message changes, so there is no separate generate step. `project.inlang/settings.json` names the locales.
+Every word a person reads comes from `messages/en.json`. [Paraglide](https://paraglidejs.com/) compiles that file into one typed function per message under `src/paraglide/`, a generated directory that is not committed: `pnpm i18n` writes it on install and before every typecheck and build, and `pnpm dev` recompiles it whenever a message changes. `project.inlang/settings.json` names the locales.
 
 Day to day:
 
@@ -95,7 +95,7 @@ Day to day:
 
 2. Call it: `import { m } from '@/paraglide/messages'` then `m.secrets_count({ count })`. The dev server picks the new function up on save. A sentence that wraps an element or a piece of data uses a tag in the message, `"Delete <key>{key}</key>?"`, and renders through `Rich` from `src/lib/i18n.tsx`, which hands each tagged span to a renderer and bidi-isolates it. Dates and times go through `src/lib/format.ts`, which reads the locale from the runtime.
 
-3. Run `pnpm i18n:pseudo` and commit `messages/en-XA.json` with the change. That file is the pseudolocale: every letter accented, about 40 percent longer, wrapped in brackets. CI regenerates it and fails if it is stale. `src/routes/pseudolocale.test.tsx` renders every page under it and fails on any plain English sentence still on screen, which is what catches a string that arrived through `aria-label`, `placeholder` or `title`; `react/jsx-no-literals` catches the rest at lint time.
+3. Nothing else is committed. `pnpm i18n` (run on install, and by `pnpm build` and `pnpm typecheck`; the dev server does the same on save) writes `messages/en-XA.json` and compiles both catalogues into `src/paraglide`, with the options in `project.inlang/paraglide.config.js`. `en-XA` is the pseudolocale: every letter accented, about 40 percent longer, wrapped in brackets. `src/routes/pseudolocale.test.tsx` renders every page under it and fails on any plain English sentence still on screen, which is what catches a string that arrived through `aria-label`, `placeholder` or `title`; `react/jsx-no-literals` catches the rest at lint time.
 
 API errors are never shown from the server's message. `describeError` in `src/lib/api.ts` maps the error code to a message, with the envelope's `params` passed through; `src/lib/errorCodes.ts` mirrors the code table in the backend README and `src/lib/api.test.ts` fails when a code has no entry. Adding a backend code is therefore a change in both repositories.
 

@@ -13,9 +13,8 @@
  * both are left exactly as they are. Variant messages are transformed pattern
  * by pattern, and their match keys are structure, not text, so they are kept.
  *
- * Run with `pnpm i18n:pseudo`. The output is committed, so the gallery and the
- * tests work without a generate step; CI runs it before the tests to prove it
- * is up to date.
+ * Runs as the first half of `pnpm i18n`, before Paraglide compiles the
+ * catalogues, so it is never stale and is not committed.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
