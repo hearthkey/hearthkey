@@ -53,11 +53,11 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
 | `GET /status` | anyone | Version, database and UI state, `mail` transport, `setupRequired`, active `dataKeyVersion` |
-| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `firstName`, `lastName`, all required; `displayName` is derived as "First Last"); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
+| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `firstName`, `lastName`, all required); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
-| `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
+| `GET /auth/me` | any token | Principal type, id, name; email and names for users, client id and allow patterns for identities. A user's `name` is their `displayName` when one is set (nothing sets one yet; a directory will), else `firstName` and `lastName` joined, and every client shows a person by that rule |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
 | `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `userCode`, `expiresAt`, `pollInterval`. At most 100 pending at once |
 | `GET /auth/cli/{id}` | user | Describe a pending login for the approval page: the self-reported `label`, when it started, the address it `startedFrom` and the address this request was `viewedFrom` |

@@ -175,7 +175,7 @@ func TestSetupOnceAndStatus(t *testing.T) {
 	}
 
 	sess := s.setup()
-	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.FirstName != "Ada" || sess.User.LastName != "Lovelace" || sess.User.DisplayName != "Ada Lovelace" {
+	if sess.Token == "" || sess.User.Email != "admin@example.com" || sess.User.FirstName != "Ada" || sess.User.LastName != "Lovelace" || sess.User.DisplayName != "" {
 		t.Fatalf("session %+v", sess)
 	}
 	if ttl := time.Until(sess.ExpiresAt.Time()); ttl < auth.SessionTTL-time.Minute || ttl > auth.SessionTTL {

@@ -131,8 +131,7 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 }
 
 // Setup creates the admin user and logs them in. It returns ErrSetupComplete
-// once any user exists. Both names are required; the display name is
-// derived from them.
+// once any user exists. Both names are required; no display name is set.
 func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
@@ -153,7 +152,7 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
-	user, err := s.st.CreateFirstUser(ctx, email, hash, firstName, lastName, model.DisplayName(firstName, lastName))
+	user, err := s.st.CreateFirstUser(ctx, email, hash, firstName, lastName)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return model.User{}, Session{}, ErrSetupComplete

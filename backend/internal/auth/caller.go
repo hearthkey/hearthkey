@@ -20,14 +20,12 @@ type Caller struct {
 // IsUser reports whether the caller is a human account.
 func (c Caller) IsUser() bool { return c.Principal.Type == model.PrincipalUser }
 
-// Name is the display name for logs and the me endpoint: the user's display
-// name (or email when blank), or the identity's name.
+// Name is the name for logs and the me endpoint: the user's name by the rule
+// in model.User.Name, or the identity's name.
 func (c Caller) Name() string {
 	switch {
-	case c.User != nil && c.User.DisplayName != "":
-		return c.User.DisplayName
 	case c.User != nil:
-		return c.User.Email
+		return c.User.Name()
 	case c.Identity != nil:
 		return c.Identity.Name
 	}

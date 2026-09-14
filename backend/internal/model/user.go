@@ -63,8 +63,17 @@ func normalizeName(name string, empty, tooLong, invalid error) (string, error) {
 	return name, nil
 }
 
-// DisplayName is the name shown for a person when nothing else set one:
-// first and last name with a space between.
-func DisplayName(firstName, lastName string) string {
+// FullName is first and last name with a space between.
+func FullName(firstName, lastName string) string {
 	return strings.TrimSpace(firstName + " " + lastName)
+}
+
+// Name is what to show for the user: the display name when one was set (by
+// a directory, later), else the full name. This is the one rule for naming
+// a person; the SQL in the store that names actors follows it too.
+func (u User) Name() string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return FullName(u.FirstName, u.LastName)
 }

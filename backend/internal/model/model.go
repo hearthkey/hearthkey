@@ -42,8 +42,8 @@ type Principal struct {
 }
 
 // User is a human account. Only one exists in milestone 1. FirstName and
-// LastName are required; DisplayName is derived from them at creation and
-// kept as its own column so a directory can set it separately later.
+// LastName are required; DisplayName is empty unless something (a directory,
+// later) set one, and Name is what to show.
 type User struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`

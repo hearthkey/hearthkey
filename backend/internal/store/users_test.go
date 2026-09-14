@@ -20,14 +20,14 @@ func TestUsers(t *testing.T) {
 	if err != nil || n != 0 {
 		t.Fatalf("count %d %v", n, err)
 	}
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$hash", "Ada", "Lovelace", "Ada Lovelace")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$hash", "Ada", "Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.ID == uuid.Nil || u.Email != "admin@example.com" || u.PasswordHash != "$hash" || u.FirstName != "Ada" || u.LastName != "Lovelace" || u.DisplayName != "Ada Lovelace" || u.CreatedAt.IsZero() {
+	if u.ID == uuid.Nil || u.Email != "admin@example.com" || u.PasswordHash != "$hash" || u.FirstName != "Ada" || u.LastName != "Lovelace" || u.DisplayName != "" || u.CreatedAt.IsZero() {
 		t.Fatalf("user %+v", u)
 	}
-	if _, err := st.CreateFirstUser(ctx, "second@example.com", "$hash", "B", "C", "B C"); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateFirstUser(ctx, "second@example.com", "$hash", "B", "C"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second: %v", err)
 	}
 	if n, _ := st.CountUsers(ctx); n != 1 {
@@ -68,7 +68,7 @@ func TestCreateFirstUserRace(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := st.CreateFirstUser(ctx, fmt.Sprintf("user%d@example.com", i), "$h", "Ada", "Lovelace", "Ada Lovelace")
+			_, err := st.CreateFirstUser(ctx, fmt.Sprintf("user%d@example.com", i), "$h", "Ada", "Lovelace")
 			if err == nil {
 				mu.Lock()
 				created++

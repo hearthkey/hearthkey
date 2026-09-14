@@ -34,7 +34,7 @@ func TestSetupOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user.Email != "admin@example.com" || user.FirstName != "Ada" || user.LastName != "Lovelace" || user.DisplayName != "Ada Lovelace" {
+	if user.Email != "admin@example.com" || user.FirstName != "Ada" || user.LastName != "Lovelace" || user.DisplayName != "" || user.Name() != "Ada Lovelace" {
 		t.Fatalf("user %+v", user)
 	}
 	if sess.Token == "" || sess.Principal != (model.Principal{Type: model.PrincipalUser, ID: user.ID}) {

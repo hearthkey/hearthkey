@@ -20,7 +20,7 @@ func secretsFixture(t *testing.T) (*Store, model.Principal) {
 	if _, err := st.InsertKMSKey(ctx, 1, []byte("wrapped"), true); err != nil {
 		t.Fatal(err)
 	}
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "Ada Lovelace")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +80,16 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 || history[0].CreatedByName != "Ada Lovelace" || history[0].Ciphertext != nil {
 		t.Fatalf("history %+v", history)
 	}
-	// A blank display name stays blank: the email never stands in for it.
-	if _, err := st.pool.Exec(ctx, "UPDATE users SET display_name = '' WHERE id = $1", by.ID); err != nil {
+	// A display name, once set, wins over the full name; the email never
+	// stands in for either.
+	if _, err := st.pool.Exec(ctx, "UPDATE users SET display_name = 'Countess' WHERE id = $1", by.ID); err != nil {
+		t.Fatal(err)
+	}
+	history, err = st.ListSecretVersions(ctx, sec.ID)
+	if err != nil || history[0].CreatedByName != "Countess" {
+		t.Fatalf("history %+v", history)
+	}
+	if _, err := st.pool.Exec(ctx, "UPDATE users SET display_name = '', first_name = '', last_name = '' WHERE id = $1", by.ID); err != nil {
 		t.Fatal(err)
 	}
 	history, err = st.ListSecretVersions(ctx, sec.ID)

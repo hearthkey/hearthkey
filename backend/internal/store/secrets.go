@@ -270,13 +270,13 @@ type secretHistoryRow struct {
 
 // ListSecretVersions returns every version of a secret, newest first, with
 // the actor's current name where the actor still exists. Ciphertext is left
-// out; history is who and when, never values. A user with no display name
-// is shown as blank, never as their email: identities can read this and the
-// email is the login identifier.
+// out; history is who and when, never values. A user is named by the rule in
+// model.User.Name: display name when set, else first and last name; never
+// the email, which identities can read here and is the login identifier.
 func (s *Store) ListSecretVersions(ctx context.Context, secretID uuid.UUID) ([]SecretVersionInfo, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT v.id, v.secret_id, v.version, ''::bytea AS ciphertext, v.kms_key_version, v.created_by_type, v.created_by_id, v.created_at,
-		       COALESCE(u.display_name, i.name, '') AS created_by_name
+		       COALESCE(NULLIF(u.display_name, ''), NULLIF(btrim(u.first_name || ' ' || u.last_name), ''), i.name, '') AS created_by_name
 		FROM secret_versions v
 		LEFT JOIN users u ON v.created_by_type = 'user' AND u.id = v.created_by_id
 		LEFT JOIN identities i ON v.created_by_type = 'identity' AND i.id = v.created_by_id

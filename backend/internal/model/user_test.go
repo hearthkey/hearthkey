@@ -32,7 +32,15 @@ func TestNormalizeNames(t *testing.T) {
 	if _, err := NormalizeLastName("x\x01"); !errors.Is(err, ErrLastNameInvalid) {
 		t.Errorf("last name invalid: %v", err)
 	}
-	if got := DisplayName("Ada", "Lovelace"); got != "Ada Lovelace" {
-		t.Errorf("DisplayName = %q", got)
+	if got := FullName("Ada", "Lovelace"); got != "Ada Lovelace" {
+		t.Errorf("FullName = %q", got)
+	}
+	u := User{FirstName: "Ada", LastName: "Lovelace"}
+	if u.Name() != "Ada Lovelace" {
+		t.Errorf("Name without display name = %q", u.Name())
+	}
+	u.DisplayName = "Countess"
+	if u.Name() != "Countess" {
+		t.Errorf("Name with display name = %q", u.Name())
 	}
 }
