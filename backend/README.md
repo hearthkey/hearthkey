@@ -1,10 +1,7 @@
 # Hearthkey server
 
 <p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/hearthkey-wordmark-dark.svg">
-    <img alt="Hearthkey" src="assets/brand/hearthkey-wordmark-light.svg" height="56">
-  </picture>
+  <img alt="Hearthkey" src="assets/brand/hearthkey-banner.svg" height="112">
 </p>
 
 The Hearthkey API server. Go, [chi](https://github.com/go-chi/chi) for routing, [pgx](https://github.com/jackc/pgx) for PostgreSQL, [goose](https://github.com/pressly/goose) for embedded SQL migrations, `log/slog` for logging.
