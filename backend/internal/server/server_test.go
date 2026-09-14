@@ -63,6 +63,30 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// Every API response, including errors, refuses caching; the UI keeps its
+// own cache policy.
+func TestAPIResponsesAreNotCached(t *testing.T) {
+	ts := newTestServer(t)
+	for _, path := range []string{"/api/v1/status", "/api/v1/nope", "/api/v1/secrets/app/KEY"} {
+		res, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if cc, pr := res.Header.Get("Cache-Control"), res.Header.Get("Pragma"); cc != "no-store" || pr != "no-cache" {
+			t.Errorf("%s: Cache-Control %q Pragma %q", path, cc, pr)
+		}
+	}
+	res, err := http.Get(ts.URL + "/projects/abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if cc := res.Header.Get("Cache-Control"); cc != "no-cache" || res.Header.Get("Pragma") != "" {
+		t.Fatalf("ui Cache-Control %q Pragma %q", cc, res.Header.Get("Pragma"))
+	}
+}
+
 func TestNonAPIPathServesHTML(t *testing.T) {
 	ts := newTestServer(t)
 	res, err := http.Get(ts.URL + "/projects/abc")

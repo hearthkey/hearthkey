@@ -48,7 +48,7 @@ make run      # migrates, then listens on :8080
 
 ## API
 
-Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as RFC 3339 in UTC with millisecond precision. `GET /healthz` (liveness) and `GET /readyz` (database reachable) sit outside the prefix. Every other path serves the web UI.
+Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as RFC 3339 in UTC with millisecond precision. Every API response carries `Cache-Control: no-store`, so values and tokens never sit in a browser or proxy cache. `GET /healthz` (liveness) and `GET /readyz` (database reachable) sit outside the prefix. Every other path serves the web UI.
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |

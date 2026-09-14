@@ -99,6 +99,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	r.Get("/readyz", s.readyz)
 
 	r.Route("/api", func(api chi.Router) {
+		api.Use(noStore)
 		api.Use(middleware.AllowContentType("application/json"))
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			httpx.Fail(w, http.StatusNotFound, errRouteNotFound)
@@ -158,6 +159,18 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		r.NotFound(web.Handler(ui).ServeHTTP)
 	}
 	return r
+}
+
+// noStore keeps API responses out of every cache. Secret values ride on
+// cookie-authenticated GETs and tokens on POST bodies, and neither may land
+// in a browser's disk cache or a shared proxy. Pragma is for HTTP/1.0
+// intermediaries that predate Cache-Control.
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // redirectToWeb points non-API requests at the external web UI.
