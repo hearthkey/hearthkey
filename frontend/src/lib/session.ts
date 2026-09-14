@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
-/** The signed-in user as the server describes them. `displayName` is derived
- * from the two names by the server. */
+/** The signed-in user as the server describes them. `displayName` is empty
+ * unless something set one; `userLabel` is the rule for what to show. */
 export interface SessionUser {
   id: string
   email: string
@@ -44,7 +44,11 @@ export function useSession(): Session | null {
   return useSyncExternalStore(subscribe, getSession, getSession)
 }
 
-/** The display name, falling back to the email. */
+/**
+ * What to call the user, the same rule the server applies: the display name
+ * when one is set, else first and last name, and the email only if a legacy
+ * row has neither.
+ */
 export function userLabel(user: SessionUser): string {
-  return user.displayName || user.email
+  return user.displayName || `${user.firstName} ${user.lastName}`.trim() || user.email
 }

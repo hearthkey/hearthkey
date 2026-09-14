@@ -156,7 +156,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       ? json(200, {
           type: 'user',
           ...state.session,
-          name: state.session.displayName,
+          name: state.session.displayName || `${state.session.firstName} ${state.session.lastName}`,
           tokenExpiresAt: now,
         })
       : fail(
@@ -179,7 +179,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       email: body.email,
       firstName: body.firstName,
       lastName: body.lastName,
-      displayName: `${body.firstName} ${body.lastName}`,
+      displayName: '',
     }
     state.password = body.password
     return json(201, session())

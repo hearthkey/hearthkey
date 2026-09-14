@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, login } from './api'
-import { clearSession, getSession, setSession } from './session'
+import { clearSession, getSession, setSession, userLabel } from './session'
 
 const session = {
   expiresAt: '2026-09-10T00:00:00.000Z',
@@ -17,6 +17,15 @@ describe('session', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     clearSession()
+  })
+
+  it('labels a user by display name, else full name, else email', () => {
+    expect(userLabel(session.user)).toBe('Ada Lovelace')
+    expect(userLabel({ ...session.user, displayName: '' })).toBe('Ada Lovelace')
+    expect(userLabel({ ...session.user, displayName: 'Countess' })).toBe('Countess')
+    expect(userLabel({ ...session.user, displayName: '', firstName: '', lastName: '' })).toBe(
+      'admin@example.com',
+    )
   })
 
   it('lives in memory only', () => {
