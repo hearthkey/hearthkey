@@ -18,7 +18,8 @@
     "test": "vitest run",
     "i18n:pseudo": "node scripts/pseudolocale.mjs",
     "test:watch": "vitest",
-    "package": "bash scripts/package.sh"
+    "package": "bash scripts/package.sh",
+    "brand": "node scripts/brand/generate.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
