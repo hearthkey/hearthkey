@@ -80,6 +80,14 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if len(history) != 2 || history[0].Version != 2 || history[1].Version != 1 || history[0].CreatedByName != "Ada Lovelace" || history[0].Ciphertext != nil {
 		t.Fatalf("history %+v", history)
 	}
+	// A blank display name stays blank: the email never stands in for it.
+	if _, err := st.pool.Exec(ctx, "UPDATE users SET display_name = '' WHERE id = $1", by.ID); err != nil {
+		t.Fatal(err)
+	}
+	history, err = st.ListSecretVersions(ctx, sec.ID)
+	if err != nil || history[0].CreatedByName != "" {
+		t.Fatalf("history %+v", history)
+	}
 
 	if err := st.DeleteSecret(ctx, "jellyfin/DB_PASSWORD", time.Now()); err != nil {
 		t.Fatal(err)
