@@ -131,12 +131,18 @@ const (
 )
 
 // CLILogin is a pending browser login started by the CLI. The CLI holds the
-// secret; only its SHA-256 is stored. Once approved, SealedToken holds the
-// CLI's session token under the data key until the CLI claims it.
+// secret; only its SHA-256 is stored. UserCode is what the CLI prints and the
+// approver types, the proof that the person approving can see the terminal
+// that asked; it is not a secret from whoever started the request, so it is
+// stored as is. StartedFrom is the address the start request came from, for
+// the approval page to show. Once approved, SealedToken holds the CLI's
+// session token under the data key until the CLI claims it.
 type CLILogin struct {
 	ID            uuid.UUID      `json:"id"`
 	SecretHash    []byte         `json:"-"`
+	UserCode      string         `json:"-"`
 	Label         string         `json:"label"`
+	StartedFrom   string         `json:"startedFrom"`
 	Status        CLILoginStatus `json:"status"`
 	SealedToken   []byte         `json:"-"`
 	KMSKeyVersion *int           `json:"-"`

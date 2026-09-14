@@ -59,9 +59,9 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
 | `GET /auth/me` | any token | Principal type, id, name; email for users, client id and allow patterns for identities |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions |
-| `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `expiresAt`, `pollInterval`. At most 100 pending at once |
-| `GET /auth/cli/{id}` | user | Describe a pending login for the approval page |
-| `POST /auth/cli/{id}/approve` | user | Issue a fresh session for the CLI; returns it to the browser and stores it sealed for polling |
+| `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `userCode`, `expiresAt`, `pollInterval`. At most 100 pending at once |
+| `GET /auth/cli/{id}` | user | Describe a pending login for the approval page: the self-reported `label`, when it started, the address it `startedFrom` and the address this request was `viewedFrom` |
+| `POST /auth/cli/{id}/approve` | user | `{userCode}`, the code the CLI printed → 204. Issues a session for the CLI, stored sealed for polling and never returned to the browser; its 30-day cap is counted from the approver's own login |
 | `POST /auth/cli/{id}/deny` | user | Refuse the request |
 | `POST /auth/cli/{id}/poll` | anyone | `{secret}` → `status` (pending, approved, denied, expired); an approved login hands over its token once and is deleted |
 | `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
@@ -78,7 +78,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `DELETE /identities/{id}` | user | Delete the identity and revoke its tokens |
 
 Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
-The CLI logs in through the browser: it starts a login, opens `/cli-login?id=…&port=…` in the web UI, and the page hands the approved session to the CLI on its local port, or the CLI polls for it, or the user pastes it. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
+The CLI logs in through the browser the way a device flow does: it starts a login, prints an eight-letter user code, opens `/cli-login?id=…` in the web UI, and polls. The page shows what the server knows about the request (when it started, the address it came from, the address the approver is on) and the terminal's self-reported name, and asks for the code; only a matching code approves, so a link alone, sent by someone else, cannot be. The session is issued for the CLI, sealed on the server for its poll, and never returned to the browser; its 30-day cap is counted from the approver's login, so approving cannot renew a session past that. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
 
 Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
 
@@ -255,6 +255,7 @@ That message means the database and the key come from different installs. No sec
 | 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
+| 400 | `user_code_mismatch` | the code does not match this login request |  |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |

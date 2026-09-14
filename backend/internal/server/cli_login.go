@@ -2,7 +2,9 @@ package server
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -17,21 +19,29 @@ import (
 const pendingLoginsRetryAfter = 60
 
 // CLILoginStartResponse is returned by POST /auth/cli. The CLI keeps the
-// secret; the id goes into the URL it shows the user.
+// secret, puts the id in the link it shows and prints the user code beside
+// it for the person to type into the approval page.
 type CLILoginStartResponse struct {
 	ID           string     `json:"id"`
 	Secret       string     `json:"secret"`
+	UserCode     string     `json:"userCode"`
 	ExpiresAt    httpx.Time `json:"expiresAt"`
 	PollInterval int        `json:"pollInterval"`
 }
 
-// CLILoginResponse describes a pending login to the web UI.
+// CLILoginResponse describes a pending login to the web UI. Label is what
+// the starter said about itself; StartedFrom and ViewedFrom are the
+// addresses the server saw the start and this request come from, so the
+// page can show where the request came from and whether that is where the
+// approver is.
 type CLILoginResponse struct {
-	ID        string               `json:"id"`
-	Label     string               `json:"label"`
-	Status    model.CLILoginStatus `json:"status"`
-	CreatedAt httpx.Time           `json:"createdAt"`
-	ExpiresAt httpx.Time           `json:"expiresAt"`
+	ID          string               `json:"id"`
+	Label       string               `json:"label"`
+	StartedFrom string               `json:"startedFrom"`
+	ViewedFrom  string               `json:"viewedFrom"`
+	Status      model.CLILoginStatus `json:"status"`
+	CreatedAt   httpx.Time           `json:"createdAt"`
+	ExpiresAt   httpx.Time           `json:"expiresAt"`
 }
 
 // CLILoginPollResponse is returned by POST /auth/cli/{id}/poll. Token,
@@ -47,6 +57,10 @@ type startCLILoginRequest struct {
 	Label string `json:"label"`
 }
 
+type approveCLILoginRequest struct {
+	UserCode string `json:"userCode"`
+}
+
 type pollCLILoginRequest struct {
 	Secret string `json:"secret"`
 }
@@ -54,6 +68,25 @@ type pollCLILoginRequest struct {
 func cliLoginID(r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	return id, err == nil
+}
+
+// clientAddr is where a request came from as far as the server can tell:
+// the last address a proxy appended to X-Forwarded-For, else the peer of the
+// connection. It is shown to the person approving a CLI login as provenance
+// and decides nothing, which is why trusting the header the way the cookie
+// check trusts X-Forwarded-Host is acceptable.
+func clientAddr(r *http.Request) string {
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		parts := strings.Split(fwd, ",")
+		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+			return last
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +97,7 @@ func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	start, err := s.auth.StartCLILogin(r.Context(), req.Label)
+	start, err := s.auth.StartCLILogin(r.Context(), req.Label, clientAddr(r))
 	switch {
 	case errors.Is(err, auth.ErrCLILoginUnavailable):
 		unavailable(w, "keys")
@@ -74,7 +107,8 @@ func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 	default:
 		httpx.JSON(w, http.StatusCreated, CLILoginStartResponse{
-			ID: start.ID.String(), Secret: start.Secret, ExpiresAt: httpx.NewTime(start.ExpiresAt), PollInterval: start.PollInterval,
+			ID: start.ID.String(), Secret: start.Secret, UserCode: start.UserCode,
+			ExpiresAt: httpx.NewTime(start.ExpiresAt), PollInterval: start.PollInterval,
 		})
 	}
 }
@@ -95,7 +129,7 @@ func (s *Server) getCLILogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 	default:
 		httpx.JSON(w, http.StatusOK, CLILoginResponse{
-			ID: row.ID.String(), Label: row.Label, Status: row.Status,
+			ID: row.ID.String(), Label: row.Label, StartedFrom: row.StartedFrom, ViewedFrom: clientAddr(r), Status: row.Status,
 			CreatedAt: httpx.NewTime(row.CreatedAt), ExpiresAt: httpx.NewTime(row.ExpiresAt),
 		})
 	}
@@ -107,8 +141,13 @@ func (s *Server) approveCLILogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
 		return
 	}
+	var req approveCLILoginRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
 	c, _ := auth.CallerFrom(r.Context())
-	sess, err := s.auth.ApproveCLILogin(r.Context(), c, id)
+	err := s.auth.ApproveCLILogin(r.Context(), c, id, req.UserCode)
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
 		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)
@@ -116,10 +155,13 @@ func (s *Server) approveCLILogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusNotFound, errLoginRequestExpired)
 	case errors.Is(err, auth.ErrCLILoginNotPending):
 		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, auth.ErrCLILoginCodeMismatch):
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		httpx.JSON(w, http.StatusOK, newSessionResponse(*c.User, sess))
+		// The CLI collects its session by polling; the browser never sees it.
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

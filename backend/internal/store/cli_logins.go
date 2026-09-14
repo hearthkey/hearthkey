@@ -10,13 +10,13 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const cliLoginColumns = "id, secret_hash, label, status, sealed_token, kms_key_version, access_token_id, approved_by, created_at, expires_at" //nolint:gosec // column list, not a credential
+const cliLoginColumns = "id, secret_hash, user_code, label, started_from, status, sealed_token, kms_key_version, access_token_id, approved_by, created_at, expires_at" //nolint:gosec // column list, not a credential
 
 // CreateCLILogin inserts a pending browser login.
-func (s *Store) CreateCLILogin(ctx context.Context, secretHash []byte, label string, expiresAt time.Time) (model.CLILogin, error) {
+func (s *Store) CreateCLILogin(ctx context.Context, secretHash []byte, userCode, label, startedFrom string, expiresAt time.Time) (model.CLILogin, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO cli_logins (secret_hash, label, expires_at) VALUES ($1, $2, $3) RETURNING "+cliLoginColumns,
-		secretHash, label, expiresAt)
+		"INSERT INTO cli_logins (secret_hash, user_code, label, started_from, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING "+cliLoginColumns,
+		secretHash, userCode, label, startedFrom, expiresAt)
 	if err != nil {
 		return model.CLILogin{}, wrapErr(err)
 	}

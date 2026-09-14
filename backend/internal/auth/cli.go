@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +24,13 @@ const (
 	// maxPendingCLILogins bounds what an unauthenticated caller can create.
 	maxPendingCLILogins = 100
 	maxCLILoginLabel    = 128
+	maxCLILoginAddr     = 64
+	// userCodeAlphabet is the consonants a user code is drawn from: no vowels,
+	// so it never spells a word, and no digits or lookalike pairs, so it reads
+	// the same in every font. userCodeLength letters are shown as two groups
+	// of four, XXXX-XXXX.
+	userCodeAlphabet = "BCDFGHJKLMNPQRSTVWXZ"
+	userCodeLength   = 8
 )
 
 var (
@@ -33,6 +42,10 @@ var (
 	ErrCLILoginExpired = errors.New("cli login expired")
 	// ErrCLILoginNotPending means the login was already decided.
 	ErrCLILoginNotPending = apierr.New("already_decided", "this login request has already been decided")
+	// ErrCLILoginCodeMismatch means the approver typed a code that is not the
+	// one the CLI printed for this request, so nothing binds them to the
+	// terminal that asked.
+	ErrCLILoginCodeMismatch = apierr.New("user_code_mismatch", "the code does not match this login request")
 	// ErrCLILoginUnavailable means the server has no data key to seal tokens
 	// with; the handler answers with the same code as any other missing
 	// dependency.
@@ -42,10 +55,14 @@ var (
 	ErrTooManyCLILogins = errors.New("too many pending cli logins")
 )
 
-// CLILoginStart is what the CLI receives when it opens a browser login.
+// CLILoginStart is what the CLI receives when it opens a browser login. The
+// secret is its proof of ownership when it polls; the user code is what it
+// prints for the person to type into the approval page, and is never part of
+// the link, so a link on its own approves nothing.
 type CLILoginStart struct {
 	ID           uuid.UUID
 	Secret       string
+	UserCode     string
 	ExpiresAt    time.Time
 	PollInterval int
 }
@@ -59,14 +76,19 @@ type CLILoginPoll struct {
 }
 
 // StartCLILogin creates a pending login the CLI can point a browser at. The
-// secret is the CLI's proof of ownership when it polls; the id alone is
-// enough for the web UI to show and approve the request.
-func (s *Service) StartCLILogin(ctx context.Context, label string) (CLILoginStart, error) {
+// id is enough for the web UI to show the request; approving it takes the
+// user code as well. label is whatever the caller says about itself and
+// startedFrom is the address the server saw the request come from; both are
+// shown to the approver, only the second is server-observed.
+func (s *Service) StartCLILogin(ctx context.Context, label, startedFrom string) (CLILoginStart, error) {
 	if s.ring == nil {
 		return CLILoginStart{}, ErrCLILoginUnavailable
 	}
 	if len(label) > maxCLILoginLabel {
 		label = label[:maxCLILoginLabel]
+	}
+	if len(startedFrom) > maxCLILoginAddr {
+		startedFrom = startedFrom[:maxCLILoginAddr]
 	}
 	now := s.now()
 	if err := s.sweepCLILogins(ctx, now); err != nil {
@@ -83,12 +105,64 @@ func (s *Service) StartCLILogin(ctx context.Context, label string) (CLILoginStar
 	if err != nil {
 		return CLILoginStart{}, fmt.Errorf("generate secret: %w", err)
 	}
-	row, err := s.st.CreateCLILogin(ctx, hash, label, now.Add(CLILoginTTL))
+	code, err := newUserCode()
+	if err != nil {
+		return CLILoginStart{}, fmt.Errorf("generate user code: %w", err)
+	}
+	row, err := s.st.CreateCLILogin(ctx, hash, code, label, startedFrom, now.Add(CLILoginTTL))
 	if err != nil {
 		return CLILoginStart{}, fmt.Errorf("create cli login: %w", err)
 	}
-	s.log.Info("cli login started", "id", row.ID, "label", label)
-	return CLILoginStart{ID: row.ID, Secret: secret, ExpiresAt: row.ExpiresAt, PollInterval: CLILoginPollInterval}, nil
+	s.log.Info("cli login started", "id", row.ID, "from", startedFrom)
+	return CLILoginStart{ID: row.ID, Secret: secret, UserCode: row.UserCode, ExpiresAt: row.ExpiresAt, PollInterval: CLILoginPollInterval}, nil
+}
+
+// newUserCode draws userCodeLength letters from userCodeAlphabet without
+// modulo bias and groups them for reading.
+func newUserCode() (string, error) {
+	const limit = 256 - 256%len(userCodeAlphabet)
+	out := make([]byte, 0, userCodeLength+1)
+	buf := make([]byte, userCodeLength*2)
+	for len(out) < userCodeLength+1 {
+		if _, err := rand.Read(buf); err != nil {
+			return "", err
+		}
+		for _, b := range buf {
+			if int(b) >= limit {
+				continue
+			}
+			if len(out) == userCodeLength/2 {
+				out = append(out, '-')
+			}
+			out = append(out, userCodeAlphabet[int(b)%len(userCodeAlphabet)])
+			if len(out) == userCodeLength+1 {
+				break
+			}
+		}
+	}
+	return string(out), nil
+}
+
+// normalizeUserCode reduces what a person typed to the letters of a code:
+// case, spaces and hyphens are forgiven, anything else is kept so that it
+// fails to match.
+func normalizeUserCode(typed string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == ' ' || r == '-':
+			return -1
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		}
+		return r
+	}, typed)
+}
+
+// userCodeMatches compares a typed code with the one on the row.
+func userCodeMatches(row model.CLILogin, typed string) bool {
+	want := []byte(normalizeUserCode(row.UserCode))
+	got := []byte(normalizeUserCode(typed))
+	return len(want) == userCodeLength && subtle.ConstantTimeCompare(want, got) == 1
 }
 
 // sweepCLILogins deletes expired rows and revokes any session that was
@@ -121,38 +195,55 @@ func (s *Service) GetCLILogin(ctx context.Context, id uuid.UUID) (model.CLILogin
 	return row, nil
 }
 
-// ApproveCLILogin issues a session for the approving user, seals its token
-// for the CLI to poll, and returns it so the browser can also hand it to the
-// CLI directly. Only a user may approve, and only once.
-func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID) (Session, error) {
+// ApproveCLILogin issues a session for the approving user and seals its
+// token for the CLI to poll; the token never goes back to the browser. The
+// typed user code must be the one the CLI printed, which is what ties the
+// approval to the terminal that asked rather than to a link. The session's
+// absolute lifetime is counted from the approver's own login, so approving
+// cannot mint a session that outlives it. Only a user may approve, and only
+// once.
+func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, userCode string) error {
 	if c.User == nil {
-		return Session{}, ErrUnauthenticated
+		return ErrUnauthenticated
 	}
 	row, err := s.GetCLILogin(ctx, id)
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	if row.Status != model.CLILoginPending {
-		return Session{}, ErrCLILoginNotPending
+		return ErrCLILoginNotPending
 	}
-	sess, err := s.issue(ctx, c.Principal, SessionTTL)
+	if !userCodeMatches(row, userCode) {
+		s.log.Info("cli login code mismatch", "id", id, "user", c.User.ID)
+		return ErrCLILoginCodeMismatch
+	}
+	now := s.now()
+	createdAt := c.Token.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	expires := now.Add(SessionTTL)
+	if latest := createdAt.Add(SessionMaxTTL); expires.After(latest) {
+		expires = latest
+	}
+	sess, err := s.issueFrom(ctx, c.Principal, createdAt, expires)
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	sealed, keyVersion, err := s.ring.SealSecret(cliLoginAD(id), []byte(sess.Token))
 	if err != nil {
-		return Session{}, fmt.Errorf("seal cli session: %w", err)
+		return fmt.Errorf("seal cli session: %w", err)
 	}
 	if _, err := s.st.ApproveCLILogin(ctx, id, sealed, keyVersion, sess.ID, c.User.ID); err != nil {
 		// Someone else decided first; the session we made must not linger.
-		_ = s.st.RevokeAccessToken(ctx, sess.ID, s.now())
+		_ = s.st.RevokeAccessToken(ctx, sess.ID, now)
 		if errors.Is(err, store.ErrConflict) {
-			return Session{}, ErrCLILoginNotPending
+			return ErrCLILoginNotPending
 		}
-		return Session{}, fmt.Errorf("approve cli login: %w", err)
+		return fmt.Errorf("approve cli login: %w", err)
 	}
-	s.log.Info("cli login approved", "id", id, "user", c.User.ID, "label", row.Label)
-	return sess, nil
+	s.log.Info("cli login approved", "id", id, "user", c.User.ID, "from", row.StartedFrom)
+	return nil
 }
 
 // DenyCLILogin refuses a pending login.
