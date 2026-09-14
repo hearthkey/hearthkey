@@ -4,7 +4,13 @@ import { clearSession, getSession, setSession } from './session'
 
 const session = {
   expiresAt: '2026-09-10T00:00:00.000Z',
-  user: { id: 'u1', email: 'admin@example.com', displayName: 'Admin' },
+  user: {
+    id: 'u1',
+    email: 'admin@example.com',
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    displayName: 'Ada Lovelace',
+  },
 }
 
 describe('session', () => {

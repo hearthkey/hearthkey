@@ -47,7 +47,13 @@ export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
   /** The signed-in user, or null. */
-  session: { id: string; email: string; displayName: string } | null
+  session: {
+    id: string
+    email: string
+    firstName: string
+    lastName: string
+    displayName: string
+  } | null
   password: string
   setupRequired: boolean
   secrets: FakeSecret[]
@@ -59,7 +65,13 @@ export interface FakeApi {
   find(method: string, path: string): Call[]
 }
 
-const user = { id: 'u1', email: 'admin@example.com', displayName: 'Admin' }
+const user = {
+  id: 'u1',
+  email: 'admin@example.com',
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  displayName: 'Ada Lovelace',
+}
 const now = '2026-09-12T10:00:00.000Z'
 
 function json(status: number, body?: unknown) {
@@ -155,8 +167,20 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
   if (p === '/setup' && method === 'POST') {
     if (!state.setupRequired) return fail(409, 'setup_complete', 'setup has already been completed')
+    if (!String(body.firstName ?? '').trim()) {
+      return fail(400, 'first_name_empty', 'first name must not be empty')
+    }
+    if (!String(body.lastName ?? '').trim()) {
+      return fail(400, 'last_name_empty', 'last name must not be empty')
+    }
     state.setupRequired = false
-    state.session = { ...user, email: body.email, displayName: body.displayName }
+    state.session = {
+      ...user,
+      email: body.email,
+      firstName: body.firstName,
+      lastName: body.lastName,
+      displayName: `${body.firstName} ${body.lastName}`,
+    }
     state.password = body.password
     return json(201, session())
   }

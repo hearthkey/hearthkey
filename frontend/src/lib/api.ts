@@ -89,6 +89,12 @@ const byCode: Record<string, (p: Params) => string> = {
   identity_name_empty: () => m.error_identity_name_empty(),
   identity_name_too_long: (p) => m.error_identity_name_too_long({ max: num(p.max, 0) }),
   identity_name_invalid: () => m.error_identity_name_invalid(),
+  first_name_empty: () => m.error_first_name_empty(),
+  first_name_too_long: (p) => m.error_first_name_too_long({ max: num(p.max, 0) }),
+  first_name_invalid: () => m.error_first_name_invalid(),
+  last_name_empty: () => m.error_last_name_empty(),
+  last_name_too_long: (p) => m.error_last_name_too_long({ max: num(p.max, 0) }),
+  last_name_invalid: () => m.error_last_name_invalid(),
   pattern_invalid: (p) => m.error_pattern_invalid({ pattern: str(p.pattern) }),
   nothing_to_change: () => m.error_nothing_to_change(),
   email_invalid: () => m.error_email_invalid(),
@@ -160,7 +166,12 @@ export const statusQueryOptions = queryOptions({
  * Setup and login both answer with a session. `cookie: true` asks the server
  * to set it as an http-only cookie rather than return the token.
  */
-export function setup(input: { email: string; password: string; displayName: string }) {
+export function setup(input: {
+  email: string
+  password: string
+  firstName: string
+  lastName: string
+}) {
   return post<Session>('/api/v1/setup', { ...input, cookie: true })
 }
 

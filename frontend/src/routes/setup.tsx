@@ -43,7 +43,8 @@ function SetupPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
-  const [displayName, setDisplayName] = useState('')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const create = useMutation({
@@ -61,7 +62,7 @@ function SetupPage() {
   function submit(e: FormEvent) {
     e.preventDefault()
     if (mismatch) return
-    create.mutate({ email, password, displayName })
+    create.mutate({ email, password, firstName, lastName })
   }
 
   return (
@@ -82,20 +83,34 @@ function SetupPage() {
               onChange={(e) => setEmail(e.target.value)}
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor="name" hint={m.setup_name_hint()}>
-              {m.setup_name()}
-            </FieldLabel>
-            <Input
-              id="name"
-              type="text"
-              name="name"
-              size="lg"
-              autoComplete="name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field>
+              <FieldLabel htmlFor="first-name">{m.setup_first_name()}</FieldLabel>
+              <Input
+                id="first-name"
+                type="text"
+                name="firstName"
+                size="lg"
+                autoComplete="given-name"
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="last-name">{m.setup_last_name()}</FieldLabel>
+              <Input
+                id="last-name"
+                type="text"
+                name="lastName"
+                size="lg"
+                autoComplete="family-name"
+                required
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+              />
+            </Field>
+          </div>
           <Field>
             <FieldLabel htmlFor="password" hint={m.setup_password_hint()}>
               {m.setup_password()}

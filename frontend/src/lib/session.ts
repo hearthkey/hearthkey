@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from 'react'
 
-/** The signed-in user as the server describes them. */
+/** The signed-in user as the server describes them. `displayName` is derived
+ * from the two names by the server. */
 export interface SessionUser {
   id: string
   email: string
+  firstName: string
+  lastName: string
   displayName: string
 }
 

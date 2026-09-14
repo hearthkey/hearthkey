@@ -16,7 +16,13 @@ export function restoreSession(): Promise<void> {
         const me = await api<Me>('/api/v1/auth/me')
         setSession({
           expiresAt: me.tokenExpiresAt,
-          user: { id: me.id, email: me.email, displayName: me.displayName },
+          user: {
+            id: me.id,
+            email: me.email,
+            firstName: me.firstName,
+            lastName: me.lastName,
+            displayName: me.displayName,
+          },
         })
       } catch {
         // 401: no session. A network error also leaves the visitor signed
