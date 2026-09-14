@@ -90,8 +90,8 @@ func TestIdentityCRUD(t *testing.T) {
 
 	// Delete revokes the identity's live tokens and leaves other principals alone.
 	p := model.Principal{Type: model.PrincipalIdentity, ID: jf.ID}
-	live, _ := st.InsertAccessToken(ctx, []byte("11111111111111111111111111111111"), p, time.Now().Add(time.Hour))
-	_, _ = st.InsertAccessToken(ctx, []byte("22222222222222222222222222222222"), model.Principal{Type: model.PrincipalIdentity, ID: ha.ID}, time.Now().Add(time.Hour))
+	live, _ := st.InsertAccessToken(ctx, []byte("11111111111111111111111111111111"), p, time.Now(), time.Now().Add(time.Hour))
+	_, _ = st.InsertAccessToken(ctx, []byte("22222222222222222222222222222222"), model.Principal{Type: model.PrincipalIdentity, ID: ha.ID}, time.Now(), time.Now().Add(time.Hour))
 	revoked, err := st.DeleteIdentity(ctx, jf.ID, time.Now())
 	if err != nil || revoked != 1 {
 		t.Fatalf("delete: revoked %d, %v", revoked, err)

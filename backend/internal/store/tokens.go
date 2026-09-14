@@ -36,11 +36,13 @@ func (r accessTokenRow) model() model.AccessToken {
 	}
 }
 
-// InsertAccessToken stores the hash of a freshly issued token.
-func (s *Store) InsertAccessToken(ctx context.Context, tokenHash []byte, p model.Principal, expiresAt time.Time) (model.AccessToken, error) {
+// InsertAccessToken stores the hash of a freshly issued token. createdAt is
+// when the token's absolute lifetime starts counting: now for a login, the
+// approver's own login time for a session issued on their behalf.
+func (s *Store) InsertAccessToken(ctx context.Context, tokenHash []byte, p model.Principal, createdAt, expiresAt time.Time) (model.AccessToken, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, expires_at) VALUES ($1, $2, $3, $4) RETURNING "+accessTokenColumns,
-		tokenHash, p.Type, p.ID, expiresAt)
+		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, created_at, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING "+accessTokenColumns,
+		tokenHash, p.Type, p.ID, createdAt, expiresAt)
 	if err != nil {
 		return model.AccessToken{}, wrapErr(err)
 	}

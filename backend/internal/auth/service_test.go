@@ -176,7 +176,7 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	}
 
 	expiredTok, expiredHash, _ := NewToken()
-	if _, err := st.InsertAccessToken(ctx, expiredHash, principal, time.Now().Add(-time.Second)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, expiredHash, principal, time.Now(), time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, expiredTok); !errors.Is(err, ErrUnauthenticated) {
@@ -184,7 +184,7 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	}
 
 	orphanTok, orphanHash, _ := NewToken()
-	if _, err := st.InsertAccessToken(ctx, orphanHash, model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, time.Now().Add(time.Hour)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, orphanHash, model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, time.Now(), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, orphanTok); !errors.Is(err, ErrUnauthenticated) {
@@ -215,7 +215,7 @@ func TestAuthenticateExtendsSessions(t *testing.T) {
 	svc.now = func() time.Time { return base }
 
 	tok, hash, _ := NewToken()
-	row, err := st.InsertAccessToken(ctx, hash, principal, base.Add(time.Minute))
+	row, err := st.InsertAccessToken(ctx, hash, principal, base, base.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

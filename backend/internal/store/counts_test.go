@@ -45,7 +45,7 @@ func TestCounts(t *testing.T) {
 		{user, now.Add(time.Hour), true},     // revoked
 		{ident, now.Add(time.Hour), false},
 	} {
-		tok, err := st.InsertAccessToken(ctx, hashOf(string(rune('a'+i))), tc.p, tc.expires)
+		tok, err := st.InsertAccessToken(ctx, hashOf(string(rune('a'+i))), tc.p, time.Now(), tc.expires)
 		if err != nil {
 			t.Fatal(err)
 		}

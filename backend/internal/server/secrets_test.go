@@ -181,7 +181,7 @@ func TestIdentitySecretsAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	itok, hash, _ := auth.NewToken()
-	if _, err := store.New(s.pool).InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalIdentity, ID: identityID.ID}, time.Now().Add(time.Hour)); err != nil {
+	if _, err := store.New(s.pool).InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalIdentity, ID: identityID.ID}, time.Now(), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 

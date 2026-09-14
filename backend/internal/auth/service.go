@@ -203,13 +203,21 @@ func (s *Service) Login(ctx context.Context, email, password string) (model.User
 	return user, sess, nil
 }
 
-// issue creates a token row for p.
+// issue creates a token row for p that lives ttl from now.
 func (s *Service) issue(ctx context.Context, p model.Principal, ttl time.Duration) (Session, error) {
+	now := s.now()
+	return s.issueFrom(ctx, p, now, now.Add(ttl))
+}
+
+// issueFrom creates a token row for p whose absolute lifetime is counted from
+// createdAt rather than from now, so a session issued on behalf of an
+// existing one cannot outlive it.
+func (s *Service) issueFrom(ctx context.Context, p model.Principal, createdAt, expiresAt time.Time) (Session, error) {
 	token, hash, err := NewToken()
 	if err != nil {
 		return Session{}, fmt.Errorf("generate token: %w", err)
 	}
-	row, err := s.st.InsertAccessToken(ctx, hash, p, s.now().Add(ttl))
+	row, err := s.st.InsertAccessToken(ctx, hash, p, createdAt, expiresAt)
 	if err != nil {
 		return Session{}, fmt.Errorf("store token: %w", err)
 	}

@@ -28,17 +28,17 @@ func TestAccessTokens(t *testing.T) {
 	p := model.Principal{Type: model.PrincipalUser, ID: u.ID}
 	expires := time.Now().Add(time.Hour).Truncate(time.Microsecond)
 
-	tok, err := st.InsertAccessToken(ctx, hashOf("t1"), p, expires)
+	tok, err := st.InsertAccessToken(ctx, hashOf("t1"), p, time.Now(), expires)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tok.Principal != p || !tok.ExpiresAt.Equal(expires) || tok.LastUsedAt != nil || tok.RevokedAt != nil {
 		t.Fatalf("token %+v", tok)
 	}
-	if _, err := st.InsertAccessToken(ctx, hashOf("t1"), p, expires); !errors.Is(err, ErrConflict) {
+	if _, err := st.InsertAccessToken(ctx, hashOf("t1"), p, time.Now(), expires); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate hash: %v", err)
 	}
-	if _, err := st.InsertAccessToken(ctx, []byte("short"), p, expires); err == nil {
+	if _, err := st.InsertAccessToken(ctx, []byte("short"), p, time.Now(), expires); err == nil {
 		t.Fatal("31-byte hash accepted")
 	}
 
@@ -54,7 +54,7 @@ func TestAccessTokens(t *testing.T) {
 	if err != nil || gotTok.ID != tok.ID || gotUser == nil || gotUser.ID != u.ID || gotIdentity != nil {
 		t.Fatalf("caller: %+v %+v %+v %v", gotTok, gotUser, gotIdentity, err)
 	}
-	orphan, _ := st.InsertAccessToken(ctx, hashOf("orphan"), model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, expires)
+	orphan, _ := st.InsertAccessToken(ctx, hashOf("orphan"), model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, time.Now(), expires)
 	if _, _, _, err := st.GetCaller(ctx, orphan.TokenHash); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("orphan caller: %v", err)
 	}
@@ -68,8 +68,8 @@ func TestAccessTokens(t *testing.T) {
 		t.Fatalf("after touch: %+v", got)
 	}
 
-	t2, _ := st.InsertAccessToken(ctx, hashOf("t2"), p, expires)
-	t3, _ := st.InsertAccessToken(ctx, hashOf("t3"), p, expires)
+	t2, _ := st.InsertAccessToken(ctx, hashOf("t2"), p, time.Now(), expires)
+	t3, _ := st.InsertAccessToken(ctx, hashOf("t3"), p, time.Now(), expires)
 	n, err := st.RevokePrincipalTokens(ctx, p, tok.ID, time.Now())
 	if err != nil || n != 2 {
 		t.Fatalf("revoked %d %v", n, err)
