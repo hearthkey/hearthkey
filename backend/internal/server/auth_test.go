@@ -336,6 +336,31 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
+func TestChangePasswordRateLimited(t *testing.T) {
+	s := newDBServer(t)
+	s.setup()
+	sess, _ := s.login("password1")
+	for range 5 {
+		res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, nil)
+		if res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	}
+	var body httpx.ErrorResponse
+	res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, &body)
+	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
+	if res.Header.Get("Retry-After") == "" {
+		t.Fatal("no Retry-After header")
+	}
+	// The budget is the login budget, and a blocked attempt changes nothing.
+	if _, res := s.login("password1"); res.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("login after password-change failures: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("calling session: %d", res.StatusCode)
+	}
+}
+
 // Identity tokens authenticate but may not use user-only routes. Identity
 // login itself arrives with the identities step; here the row and token are
 // inserted directly.

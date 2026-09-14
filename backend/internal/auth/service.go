@@ -288,7 +288,8 @@ func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error)
 }
 
 // ChangePassword verifies the current password, stores the new one and
-// revokes every other session of the user, keeping the calling one.
+// revokes every other session of the user, keeping the calling one. Wrong
+// current passwords share the login failure limit for the user's email.
 func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next string) error {
 	if c.User == nil {
 		return ErrUnauthenticated
@@ -296,13 +297,24 @@ func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next st
 	if err := ValidatePassword(next); err != nil {
 		return err
 	}
+	// The current password is a credential check like Login, so a wrong guess
+	// counts against the same per-email budget: a hijacked session cannot
+	// brute-force its way to a password change.
+	now := s.now()
+	if blocked, wait := s.limiter.blocked(c.User.Email, now); blocked {
+		s.log.Warn("password change rate limited", "user", c.User.ID)
+		return &RateLimitedError{RetryAfter: wait}
+	}
 	ok, err := VerifyPassword(c.User.PasswordHash, current)
 	if err != nil {
 		return fmt.Errorf("verify password: %w", err)
 	}
 	if !ok {
+		s.limiter.fail(c.User.Email, now)
+		s.log.Warn("password change failed", "user", c.User.ID)
 		return ErrInvalidCredentials
 	}
+	s.limiter.reset(c.User.Email)
 	hash, err := HashPassword(next, s.params)
 	if err != nil {
 		return err

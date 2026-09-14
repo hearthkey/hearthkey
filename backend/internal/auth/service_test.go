@@ -159,6 +159,51 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+// A wrong current password counts against the same limit as a failed login,
+// so a stolen session gets five guesses a minute, not unlimited ones.
+func TestChangePasswordRateLimit(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := context.Background()
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	svc.now = func() time.Time { return now }
+	_, sess, err := svc.Login(ctx, "admin@example.com", "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := svc.Authenticate(ctx, sess.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range loginFailureLimit {
+		if err := svc.ChangePassword(ctx, c, "wrong", "password2"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatal(err)
+		}
+	}
+	var limited *RateLimitedError
+	err = svc.ChangePassword(ctx, c, "password1", "password2")
+	if !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > loginFailureWindow {
+		t.Fatalf("sixth attempt: %v", err)
+	}
+	// The budget is shared with login, in both directions.
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1"); !errors.As(err, &limited) {
+		t.Fatalf("login after password-change failures: %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, sess.Token); err != nil {
+		t.Fatalf("session revoked by a blocked attempt: %v", err)
+	}
+	now = now.Add(loginFailureWindow + time.Second)
+	if err := svc.ChangePassword(ctx, c, "password1", "password2"); err != nil {
+		t.Fatalf("after window: %v", err)
+	}
+	if blocked, _ := svc.limiter.blocked("admin@example.com", now); blocked {
+		t.Fatal("still counted after success")
+	}
+}
+
 func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()

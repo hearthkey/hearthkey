@@ -300,7 +300,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	err := s.auth.ChangePassword(r.Context(), c, req.CurrentPassword, req.NewPassword)
+	var limited *auth.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		httpx.Fail(w, http.StatusUnauthorized, errCurrentPasswordWrong)
 	case errors.Is(err, auth.ErrWeakPassword):
