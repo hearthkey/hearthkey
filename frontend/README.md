@@ -79,7 +79,7 @@ The session is an http-only, `SameSite=Strict` cookie the server sets when sign-
 
 ## Text and locales
 
-Every word a person reads comes from `messages/en.json`. [Paraglide](https://paraglidejs.com/) compiles that file into one typed function per message under `src/paraglide/`, a generated directory that is not committed: `pnpm i18n` writes it on install and before every typecheck and build, and `pnpm dev` recompiles it whenever a message changes. `project.inlang/settings.json` names the locales.
+Every word a person reads comes from `messages/en.json`. [Paraglide](https://paraglidejs.com/) compiles that file into one typed function per message under `src/paraglide/`, a generated directory that is not committed: `pnpm i18n` writes it on install and before every typecheck and build, and `pnpm dev` recompiles it whenever a message changes. `project.inlang/settings.json` names the locales and the two inlang plugins, which are copied from their npm tarballs into `vendor/inlang/` (integrity hashes and the update steps in its README) so that no install, test or build fetches and runs code from a CDN.
 
 Day to day:
 

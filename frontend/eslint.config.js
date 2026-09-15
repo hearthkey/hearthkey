@@ -8,7 +8,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 import noPhysicalDirection from './eslint/no-physical-direction.js'
 
 export default defineConfig([
-  globalIgnores(['dist', '.pnpm-store', 'src/routeTree.gen.ts', 'src/paraglide']),
+  globalIgnores(['dist', '.pnpm-store', 'src/routeTree.gen.ts', 'src/paraglide', 'vendor']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

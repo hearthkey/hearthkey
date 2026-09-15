@@ -9,3 +9,5 @@ messages/en-XA.json
 # inlang's own scratch beside the one file we keep
 project.inlang/*
 !project.inlang/settings.json
+# inlang plugins copied from their npm tarballs, see vendor/inlang/README.md
+vendor
