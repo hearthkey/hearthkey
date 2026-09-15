@@ -61,7 +61,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	comment := "db"
 
-	res, err := f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", &comment)
+	res, err := f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", &comment, false)
 	if err != nil || !res.Created || !res.Changed || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("create: %+v %v", res, err)
 	}
@@ -79,7 +79,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 
 	// Same value again: no new version.
 	f.audit.Events = nil
-	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", nil)
+	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", nil, false)
 	if err != nil || res.Created || res.Changed || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("idempotent put: %+v %v", res, err)
 	}
@@ -88,7 +88,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 	// Same value, new comment: comment changes, still no version.
 	other := "database password"
-	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", &other)
+	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter2", &other, false)
 	if err != nil || res.Changed != true || res.Secret.CurrentVersion != 1 || res.Secret.Comment != other {
 		t.Fatalf("comment-only put: %+v %v", res, err)
 	}
@@ -96,7 +96,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 		t.Fatalf("comment-only audit: %+v", f.audit.Events)
 	}
 
-	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter3", nil)
+	res, err = f.svc.Put(ctx, f.admin, "jellyfin/DB_PASSWORD", "hunter3", nil, false)
 	if err != nil || res.Created || !res.Changed || res.Secret.CurrentVersion != 2 || res.Secret.Comment != other {
 		t.Fatalf("update: %+v %v", res, err)
 	}
@@ -119,16 +119,16 @@ func TestPutGetRoundTrip(t *testing.T) {
 func TestPutValidates(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, "bad key", "v", nil); !errors.Is(err, model.ErrKeyWhitespace) {
+	if _, err := f.svc.Put(ctx, f.admin, "bad key", "v", nil, false); !errors.Is(err, model.ErrKeyWhitespace) {
 		t.Errorf("key: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, "k", strings.Repeat("x", model.MaxValueSize+1), nil); !errors.Is(err, model.ErrValueTooLarge) {
+	if _, err := f.svc.Put(ctx, f.admin, "k", strings.Repeat("x", model.MaxValueSize+1), nil, false); !errors.Is(err, model.ErrValueTooLarge) {
 		t.Errorf("size: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, "k", "", nil); err != nil {
+	if _, err := f.svc.Put(ctx, f.admin, "k", "", nil, false); err != nil {
 		t.Errorf("empty value should be allowed: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.jellyfin, "jellyfin/X", "v", nil); !errors.Is(err, ErrForbidden) {
+	if _, err := f.svc.Put(ctx, f.jellyfin, "jellyfin/X", "v", nil, false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity write: %v", err)
 	}
 	if err := f.svc.Delete(ctx, f.jellyfin, "k"); !errors.Is(err, ErrForbidden) {
@@ -140,7 +140,7 @@ func TestIdentityScope(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, k := range []string{"jellyfin/DB_PASSWORD", "jellyfin/API_KEY", "homeassistant/TOKEN", "shared/TZ", "shared/OTHER"} {
-		if _, err := f.svc.Put(ctx, f.admin, k, "v:"+k, nil); err != nil {
+		if _, err := f.svc.Put(ctx, f.admin, k, "v:"+k, nil, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -173,7 +173,7 @@ func TestIdentityScope(t *testing.T) {
 func TestDeleteAndRecreate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, "k", "one", nil); err != nil {
+	if _, err := f.svc.Put(ctx, f.admin, "k", "one", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.svc.Delete(ctx, f.admin, "k"); err != nil {
@@ -188,7 +188,7 @@ func TestDeleteAndRecreate(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.admin, "k", 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted readable: %v", err)
 	}
-	res, err := f.svc.Put(ctx, f.admin, "k", "two", nil)
+	res, err := f.svc.Put(ctx, f.admin, "k", "two", nil, false)
 	if err != nil || !res.Created || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("recreate: %+v %v", res, err)
 	}
@@ -202,10 +202,10 @@ func TestDeleteAndRecreate(t *testing.T) {
 func TestValueBoundToKey(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, "a", "secret-a", nil); err != nil {
+	if _, err := f.svc.Put(ctx, f.admin, "a", "secret-a", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, "b", "secret-b", nil); err != nil {
+	if _, err := f.svc.Put(ctx, f.admin, "b", "secret-b", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := f.st.GetSecretValue(ctx, store.UserScope, "a", 0)
@@ -214,5 +214,33 @@ func TestValueBoundToKey(t *testing.T) {
 	}
 	if _, err := f.svc.Get(ctx, f.admin, "b", 0); err == nil {
 		t.Fatal("moved ciphertext opened under another key")
+	}
+}
+
+// A warned key is written only when acknowledged; the refusal carries the
+// warnings and records nothing.
+func TestPutAcknowledgesWarnings(t *testing.T) {
+	f := newFixture(t)
+	f.svc.policy[model.CheckColon] = model.LevelWarn
+	ctx := context.Background()
+
+	res, err := f.svc.Put(ctx, f.admin, "db:HOST", "h", nil, false)
+	if !errors.Is(err, ErrAcknowledgementRequired) || len(res.Warnings) != 1 || !errors.Is(res.Warnings[0], model.ErrKeyColon) {
+		t.Fatalf("unacknowledged: %+v %v", res, err)
+	}
+	if _, err := f.svc.Get(ctx, f.admin, "db:HOST", 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refused write stored something: %v", err)
+	}
+	if len(f.audit.Events) != 0 {
+		t.Fatalf("refused write was audited: %+v", f.audit.Events)
+	}
+	res, err = f.svc.Put(ctx, f.admin, "db:HOST", "h", nil, true)
+	if err != nil || !res.Created || len(res.Warnings) != 1 {
+		t.Fatalf("acknowledged: %+v %v", res, err)
+	}
+	// A clean key needs no acknowledgement and reports none.
+	res, err = f.svc.Put(ctx, f.admin, "DB_HOST", "h", nil, false)
+	if err != nil || len(res.Warnings) != 0 {
+		t.Fatalf("clean key: %+v %v", res, err)
 	}
 }

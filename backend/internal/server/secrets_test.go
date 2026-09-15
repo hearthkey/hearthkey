@@ -233,8 +233,26 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	s := newDBServerWith(t, config.Config{KeyPolicy: policy})
 	tok := s.setup().Token
 
+	// The first attempt is refused with the warnings and writes nothing.
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPut, "/api/v1/secrets/db:h%C3%B6st", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_acknowledgement_required")
+	flagged, _ := bad.Error.Params["warnings"].([]any)
+	if len(flagged) != 2 {
+		t.Fatalf("warnings in params: %+v", bad.Error.Params)
+	}
+	first, _ := flagged[0].(map[string]any)
+	if first["code"] != "key_colon" || first["params"].(map[string]any)["found"] != ":" || flagged[1].(map[string]any)["code"] != "key_not_uppercase" {
+		t.Fatalf("warnings %+v", flagged)
+	}
+	res = s.call(http.MethodGet, "/api/v1/secrets/db:h%C3%B6st", tok, nil, nil)
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("refused write still created the secret: %d", res.StatusCode)
+	}
+
+	// Acknowledged, it is written and the warnings come back with it.
 	var put PutSecretResponse
-	res := s.call(http.MethodPut, "/api/v1/secrets/db:h%C3%B6st", tok, map[string]string{"value": "x"}, &put)
+	res = s.call(http.MethodPut, "/api/v1/secrets/db:h%C3%B6st", tok, map[string]any{"value": "x", "acknowledgeWarnings": true}, &put)
 	if res.StatusCode != http.StatusCreated || put.Key != "db:höst" {
 		t.Fatalf("relaxed create: %d %+v", res.StatusCode, put)
 	}
@@ -250,8 +268,9 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	if _, present := raw["warnings"]; res.StatusCode != http.StatusCreated || present {
 		t.Fatalf("clean key: %d %v", res.StatusCode, raw)
 	}
-	// Error-level checks still refuse, naming the check.
-	var bad httpx.ErrorResponse
+	// Error-level checks still refuse, naming the check, acknowledged or not.
+	res = s.call(http.MethodPut, "/api/v1/secrets/X%3D1", tok, map[string]any{"value": "x", "acknowledgeWarnings": true}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_shell_chars")
 	res = s.call(http.MethodPut, "/api/v1/secrets/X%3D1", tok, map[string]string{"value": "x"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "key_shell_chars")
 	if bad.Error.Params["found"] != "=" {

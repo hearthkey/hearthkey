@@ -67,7 +67,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
 | `GET /secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
 | `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
-| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op. Carries `warnings`, a list of error bodies, when a key check at warn level fired (see Key policy) |
+| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op. A key that fires a check at warn level (see Key policy) is refused with `key_acknowledgement_required` and the `warnings` in its params until the write is repeated with `acknowledgeWarnings: true`; the response then carries the same `warnings` |
 | `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
 | `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable; at most 32, each at most 256 characters) → current values in one round trip |
 | `GET /identities` | user | Every identity with its client id, allow patterns and last login |
@@ -81,7 +81,7 @@ Keys appear in paths with their slashes unescaped. Lists and exports return at m
 
 ### Key policy
 
-A key is at most 256 characters of UTF-8 without NUL, and never contains `*`, which is the allow-pattern wildcard; those rules are in the database constraint and nothing turns them off. Everything else about a key's shape is a set of checks, each looking for one kind of trouble a key can cause once it becomes an environment variable name, a line in a dotenv file or a column on a terminal. Each check has a level: `error` refuses the write with the code in the table below, `warn` accepts it and reports the check in the response's `warnings` list and in the server log (`msg="secret key check"`), and `off` ignores it. Set `HEARTHKEY_KEY_CHECK_<CHECK>` to change one; everything but `uppercase` defaults to `error`, so out of the box a key is letters, digits, `_`, `.`, `-` and `/` between segments, exactly the grammar an environment variable and a shell are happy with. Allow patterns follow the same policy with `*` allowed, and a pattern refused by a check answers `pattern_invalid` with the check's code as `reason`. Reads and deletes apply only the fixed rules, so a key written under a looser policy stays reachable after the policy is tightened.
+A key is at most 256 characters of UTF-8 without NUL, and never contains `*`, which is the allow-pattern wildcard; those rules are in the database constraint and nothing turns them off. Everything else about a key's shape is a set of checks, each looking for one kind of trouble a key can cause once it becomes an environment variable name, a line in a dotenv file or a column on a terminal. Each check has a level: `error` refuses the write with the code in the table below; `warn` refuses it once, answering `key_acknowledgement_required` with the findings as `warnings` in its params, and accepts it when the client repeats the write with `acknowledgeWarnings: true`, reporting the same `warnings` in the response and in the server log (`msg="secret key check"`); and `off` ignores it. The web UI shows the findings in the sheet and turns Save into Save anyway; the CLI needs `--acknowledge-warnings`. Set `HEARTHKEY_KEY_CHECK_<CHECK>` to change one; everything but `uppercase` defaults to `error`, so out of the box a key is letters, digits, `_`, `.`, `-` and `/` between segments, exactly the grammar an environment variable and a shell are happy with. Allow patterns follow the same policy with `*` allowed, and a pattern refused by a check answers `pattern_invalid` with the check's code as `reason`. Reads and deletes apply only the fixed rules, so a key written under a looser policy stays reachable after the policy is tightened.
 
 | Check | Refuses | Why |
 | --- | --- | --- |
@@ -253,7 +253,7 @@ That message means the database and the key come from different installs. No sec
 
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
 - Every request logs one line (`msg=request`) with method, path, status, size, duration, remote address and request id, plus `actor_type` and `actor_id` when the caller authenticated and `key` on secret routes, so reads are attributable as well as writes. Secret writes additionally produce an `msg=audit` line through the audit sink. No log line ever carries a secret value.
-- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. `code` names the exact failure and is stable forever; `message` is a fixed English sentence for developers and logs, the same on every occurrence and never carrying user data; the category is the HTTP status. An optional `params` object carries the scalars behind the sentence so a client can word it in its own language: it is absent unless the code below lists one, and keys may be added to it, so read it defensively.
+- Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. `code` names the exact failure and is stable forever; `message` is a fixed English sentence for developers and logs, the same on every occurrence and never carrying user data; the category is the HTTP status. An optional `params` object carries the scalars behind the sentence so a client can word it in its own language: it is absent unless the code below lists one, and keys may be added to it, so read it defensively. One code, `key_acknowledgement_required`, carries a list instead: the findings the caller is asked to acknowledge, each shaped like an error body.
 
 | Status | Code | Message | Params |
 | --- | --- | --- | --- |
@@ -275,6 +275,7 @@ That message means the database and the key come from different installs. No sec
 | 400 | `key_non_ascii` | key must contain only ASCII characters | `found` |
 | 400 | `key_structure` | key segments must not be empty or start with . or - |  |
 | 400 | `key_not_uppercase` | the last segment of the key must be uppercase | `found`, the lowercase letters |
+| 400 | `key_acknowledgement_required` | the key was flagged by checks set to warn; repeat the write with acknowledgeWarnings true to save it anyway | `warnings`, the only list-valued param: the findings, each `{code, message, params}` like an error body |
 | 400 | `value_required` | value is required |  |
 | 400 | `value_too_large` | value must be at most 65536 bytes | `max` |
 | 400 | `value_not_utf8` | value must be valid UTF-8 |  |

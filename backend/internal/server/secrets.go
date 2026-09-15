@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -39,9 +40,15 @@ type PutSecretResponse struct {
 }
 
 func newPutSecretResponse(res secrets.PutResult) PutSecretResponse {
-	out := PutSecretResponse{SecretResponse: newSecretResponse(res.Secret)}
-	for _, w := range res.Warnings {
-		out.Warnings = append(out.Warnings, httpx.ErrorBody{Code: w.Code, Message: w.Error(), Params: w.Params})
+	return PutSecretResponse{SecretResponse: newSecretResponse(res.Secret), Warnings: warningBodies(res.Warnings)}
+}
+
+// warningBodies renders warn-level findings the way an error body is
+// rendered, so a client words them from the same code table.
+func warningBodies(warnings []*apierr.Error) []httpx.ErrorBody {
+	var out []httpx.ErrorBody
+	for _, w := range warnings {
+		out = append(out, httpx.ErrorBody{Code: w.Code, Message: w.Error(), Params: w.Params})
 	}
 	return out
 }
@@ -106,6 +113,9 @@ type ExportResponse struct {
 type putSecretRequest struct {
 	Value   *string `json:"value"`
 	Comment *string `json:"comment"`
+	// AcknowledgeWarnings accepts the warn-level key checks a previous
+	// attempt answered with key_acknowledgement_required.
+	AcknowledgeWarnings bool `json:"acknowledgeWarnings"`
 }
 
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
@@ -210,10 +220,14 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	res, err := s.secrets.Put(r.Context(), c, key, *req.Value, req.Comment)
+	res, err := s.secrets.Put(r.Context(), c, key, *req.Value, req.Comment, req.AcknowledgeWarnings)
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.Is(err, secrets.ErrAcknowledgementRequired):
+		// The one params entry that is a list: the warnings the caller has
+		// to acknowledge, each shaped like an error body.
+		httpx.Fail(w, http.StatusBadRequest, secrets.ErrAcknowledgementRequired.With(map[string]any{"warnings": warningBodies(res.Warnings)}))
 	case errors.Is(err, model.ErrValueTooLarge), errors.Is(err, model.ErrValueNotUTF8), model.IsKeyError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:

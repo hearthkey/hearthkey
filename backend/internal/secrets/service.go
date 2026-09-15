@@ -24,6 +24,9 @@ var (
 	ErrForbidden = apierr.New("identity_cannot_write", "identities may not write secrets")
 	// ErrInvalidVersion is returned for a version number below zero.
 	ErrInvalidVersion = apierr.New("version_invalid", "version must be a positive integer")
+	// ErrAcknowledgementRequired is returned for a write whose key fired
+	// checks set to warn, until the caller repeats it acknowledging them.
+	ErrAcknowledgementRequired = apierr.New("key_acknowledgement_required", "the key was flagged by checks set to warn; repeat the write with acknowledgeWarnings true to save it anyway")
 )
 
 // Service reads and writes secrets on behalf of a caller.
@@ -125,21 +128,28 @@ type PutResult struct {
 	// Changed is false when the value (and comment, if given) already matched
 	// and no version was written.
 	Changed bool
-	// Warnings are the key checks that fired at warn level: the write went
-	// through, and the caller should say so.
+	// Warnings are the key checks that fired at warn level. With
+	// ErrAcknowledgementRequired they are the reason nothing was written;
+	// on success they were acknowledged and the caller should still show them.
 	Warnings []*apierr.Error
 }
 
 // Put creates or updates a secret. Writing the current value again is a
 // no-op that returns the existing version, so retries and config-management
-// loops do not grow the history. A nil comment leaves the comment alone.
-func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, comment *string) (PutResult, error) {
+// loops do not grow the history. A nil comment leaves the comment alone. A
+// key that fires warn-level checks is written only when acknowledge is set;
+// otherwise nothing is written and the result carries the warnings with
+// ErrAcknowledgementRequired, for the caller to show and ask again.
+func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, comment *string, acknowledge bool) (PutResult, error) {
 	if !c.IsUser() {
 		return PutResult{}, ErrForbidden
 	}
 	warnings, err := s.policy.Validate(key)
 	if err != nil {
 		return PutResult{}, err
+	}
+	if len(warnings) > 0 && !acknowledge {
+		return PutResult{Warnings: warnings}, ErrAcknowledgementRequired
 	}
 	if err := model.ValidateValue([]byte(value)); err != nil {
 		return PutResult{}, err
