@@ -64,9 +64,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
 	if pool != nil {
 		st := store.New(pool)
-		s.auth = auth.NewService(st, ring, log)
+		s.auth = auth.NewService(st, ring, log, cfg.KeyPolicy)
 		if ring != nil {
-			s.secrets = secrets.NewService(st, ring, opts.Audit)
+			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)
 		}
 	}
 

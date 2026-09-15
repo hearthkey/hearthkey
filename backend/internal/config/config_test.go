@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 func TestLoadRootKey(t *testing.T) {
@@ -143,5 +144,37 @@ func TestLoadSMTP(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q missing from %v", want, err)
 		}
+	}
+}
+
+func TestLoadKeyPolicy(t *testing.T) {
+	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
+	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range model.Checks {
+		want := model.LevelError
+		if check == model.CheckUppercase {
+			want = model.LevelOff
+		}
+		if cfg.KeyPolicy[check] != want {
+			t.Errorf("default %s = %q, want %q", check, cfg.KeyPolicy[check], want)
+		}
+	}
+	t.Setenv("HEARTHKEY_KEY_CHECK_COLON", "warn")
+	t.Setenv("HEARTHKEY_KEY_CHECK_NON_ASCII", "OFF")
+	t.Setenv("HEARTHKEY_KEY_CHECK_UPPERCASE", "error")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.KeyPolicy[model.CheckColon] != model.LevelWarn || cfg.KeyPolicy[model.CheckNonASCII] != model.LevelOff || cfg.KeyPolicy[model.CheckUppercase] != model.LevelError || cfg.KeyPolicy[model.CheckShell] != model.LevelError {
+		t.Fatalf("policy %v", cfg.KeyPolicy)
+	}
+	t.Setenv("HEARTHKEY_KEY_CHECK_SHELL", "loud")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HEARTHKEY_KEY_CHECK_SHELL") {
+		t.Fatalf("bad level accepted: %v", err)
 	}
 }

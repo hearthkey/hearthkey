@@ -28,15 +28,21 @@ var (
 
 // Service reads and writes secrets on behalf of a caller.
 type Service struct {
-	st    *store.Store
-	ring  *kms.Ring
-	audit audit.Sink
-	now   func() time.Time
+	st     *store.Store
+	ring   *kms.Ring
+	audit  audit.Sink
+	policy model.KeyPolicy
+	now    func() time.Time
 }
 
-// NewService wires the store, the key ring and the audit sink every write reports to.
-func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink) *Service {
-	return &Service{st: st, ring: ring, audit: sink, now: time.Now}
+// NewService wires the store, the key ring, the audit sink every write
+// reports to, and the key policy writes are checked against (nil means the
+// default policy).
+func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, policy model.KeyPolicy) *Service {
+	if policy == nil {
+		policy = model.DefaultKeyPolicy()
+	}
+	return &Service{st: st, ring: ring, audit: sink, policy: policy, now: time.Now}
 }
 
 // Value is a decrypted secret: the row, the version read, and its plaintext.
@@ -68,7 +74,7 @@ func (s *Service) List(ctx context.Context, c auth.Caller, prefix string) ([]mod
 
 // Get returns one version of a secret with its value; version 0 is the current one.
 func (s *Service) Get(ctx context.Context, c auth.Caller, key string, version int) (Value, error) {
-	if err := model.ValidateKey(key); err != nil {
+	if err := model.CheckKey(key); err != nil {
 		return Value{}, ErrNotFound
 	}
 	if version < 0 {
@@ -94,7 +100,7 @@ func (s *Service) open(sv store.SecretValue) (Value, error) {
 
 // Versions lists the history of a secret, newest first, without values.
 func (s *Service) Versions(ctx context.Context, c auth.Caller, key string) (model.Secret, []store.SecretVersionInfo, error) {
-	if err := model.ValidateKey(key); err != nil {
+	if err := model.CheckKey(key); err != nil {
 		return model.Secret{}, nil, ErrNotFound
 	}
 	sec, err := s.st.GetSecret(ctx, scope(c), key)
@@ -119,6 +125,9 @@ type PutResult struct {
 	// Changed is false when the value (and comment, if given) already matched
 	// and no version was written.
 	Changed bool
+	// Warnings are the key checks that fired at warn level: the write went
+	// through, and the caller should say so.
+	Warnings []*apierr.Error
 }
 
 // Put creates or updates a secret. Writing the current value again is a
@@ -128,7 +137,8 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 	if !c.IsUser() {
 		return PutResult{}, ErrForbidden
 	}
-	if err := model.ValidateKey(key); err != nil {
+	warnings, err := s.policy.Validate(key)
+	if err != nil {
 		return PutResult{}, err
 	}
 	if err := model.ValidateValue([]byte(value)); err != nil {
@@ -149,9 +159,9 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 					return PutResult{}, fmt.Errorf("update comment: %w", err)
 				}
 				s.record(ctx, c, audit.SecretCommentUpdated, key, sec.CurrentVersion)
-				return PutResult{Secret: sec, Changed: true}, nil
+				return PutResult{Secret: sec, Changed: true, Warnings: warnings}, nil
 			}
-			return PutResult{Secret: sec}, nil
+			return PutResult{Secret: sec, Warnings: warnings}, nil
 		}
 	case errors.Is(err, store.ErrNotFound):
 	default:
@@ -171,7 +181,7 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 	} else {
 		s.record(ctx, c, audit.SecretUpdated, key, sec.CurrentVersion)
 	}
-	return PutResult{Secret: sec, Created: created, Changed: true}, nil
+	return PutResult{Secret: sec, Created: created, Changed: true, Warnings: warnings}, nil
 }
 
 // Delete soft-deletes a secret; its history stays readable through Versions
@@ -180,7 +190,7 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, key string) error {
 	if !c.IsUser() {
 		return ErrForbidden
 	}
-	if err := model.ValidateKey(key); err != nil {
+	if err := model.CheckKey(key); err != nil {
 		return ErrNotFound
 	}
 	err := s.st.DeleteSecret(ctx, key, s.now())

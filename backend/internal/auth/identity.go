@@ -68,7 +68,7 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, pat
 	if err != nil {
 		return model.Identity{}, "", err
 	}
-	if err := patterns.Validate(); err != nil {
+	if err := patterns.Validate(s.keyPolicy); err != nil {
 		return model.Identity{}, "", err
 	}
 	secret, hash, err := s.newSecretAndHash(ctx)
@@ -101,7 +101,7 @@ func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, na
 		name = &n
 	}
 	if patterns != nil {
-		if err := patterns.Validate(); err != nil {
+		if err := patterns.Validate(s.keyPolicy); err != nil {
 			return model.Identity{}, err
 		}
 	}

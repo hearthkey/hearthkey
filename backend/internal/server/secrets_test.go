@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -61,7 +62,7 @@ func TestSecretsCRUD(t *testing.T) {
 	res = s.call(http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"comment": "no value"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "value_required")
 	res = s.call(http.MethodPut, "/api/v1/secrets/bad%20key", tok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "key_invalid")
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_whitespace")
 	res = s.call(http.MethodPut, "/api/v1/secrets/big", tok, map[string]string{"value": strings.Repeat("x", model.MaxValueSize+1)}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "value_too_large")
 	if bad.Error.Params["max"] != float64(model.MaxValueSize) {
@@ -219,5 +220,67 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	if res := s.call(http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK {
 		t.Fatalf("still there for the user: %d", res.StatusCode)
+	}
+}
+
+// A relaxed key policy accepts what the default refuses, reports the
+// warn-level checks in the response and the log, and leaves reads alone.
+func TestSecretsKeyPolicy(t *testing.T) {
+	policy := model.DefaultKeyPolicy()
+	policy[model.CheckColon] = model.LevelWarn
+	policy[model.CheckNonASCII] = model.LevelOff
+	policy[model.CheckUppercase] = model.LevelWarn
+	s := newDBServerWith(t, config.Config{KeyPolicy: policy})
+	tok := s.setup().Token
+
+	var put PutSecretResponse
+	res := s.call(http.MethodPut, "/api/v1/secrets/db:h%C3%B6st", tok, map[string]string{"value": "x"}, &put)
+	if res.StatusCode != http.StatusCreated || put.Key != "db:höst" {
+		t.Fatalf("relaxed create: %d %+v", res.StatusCode, put)
+	}
+	if len(put.Warnings) != 2 || put.Warnings[0].Code != "key_colon" || put.Warnings[0].Params["found"] != ":" || put.Warnings[1].Code != "key_not_uppercase" {
+		t.Fatalf("warnings %+v", put.Warnings)
+	}
+	if logs := s.logs.String(); !strings.Contains(logs, "secret key check") || !strings.Contains(logs, "code=key_colon") {
+		t.Fatalf("warning not logged:\n%s", logs)
+	}
+	// A clean key carries no warnings field at all.
+	var raw map[string]json.RawMessage
+	res = s.call(http.MethodPut, "/api/v1/secrets/CLEAN", tok, map[string]string{"value": "x"}, &raw)
+	if _, present := raw["warnings"]; res.StatusCode != http.StatusCreated || present {
+		t.Fatalf("clean key: %d %v", res.StatusCode, raw)
+	}
+	// Error-level checks still refuse, naming the check.
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodPut, "/api/v1/secrets/X%3D1", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_shell_chars")
+	if bad.Error.Params["found"] != "=" {
+		t.Fatalf("key_shell_chars params %+v", bad.Error.Params)
+	}
+	res = s.call(http.MethodPut, "/api/v1/secrets/a%2F*", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_wildcard")
+
+	// Reads and deletes apply only the rules no policy can turn off, so the
+	// relaxed key stays reachable.
+	var val SecretValueResponse
+	res = s.call(http.MethodGet, "/api/v1/secrets/db:h%C3%B6st", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "x" {
+		t.Fatalf("read relaxed key: %d %+v", res.StatusCode, val)
+	}
+	res = s.call(http.MethodDelete, "/api/v1/secrets/db:h%C3%B6st", tok, nil, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete relaxed key: %d", res.StatusCode)
+	}
+
+	// Identity patterns follow the same policy.
+	var ident IdentityCreatedResponse
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, map[string]any{"name": "db", "allowPatterns": []string{"db:*"}}, &ident)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("relaxed pattern: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, map[string]any{"name": "shell", "allowPatterns": []string{"x=*"}}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "pattern_invalid")
+	if bad.Error.Params["reason"] != "key_shell_chars" || bad.Error.Params["pattern"] != "x=*" {
+		t.Fatalf("pattern_invalid params %+v", bad.Error.Params)
 	}
 }

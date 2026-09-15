@@ -13,6 +13,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 const envPrefix = "HEARTHKEY_"
@@ -54,6 +55,10 @@ type Config struct {
 	// MetricsAddr, when set, serves Prometheus metrics on its own listener.
 	// Empty disables metrics; they are never served on the API port.
 	MetricsAddr string
+	// KeyPolicy is the level of each secret-key check, from
+	// HEARTHKEY_KEY_CHECK_<CHECK>: error (refuse the write), warn (accept it
+	// and report), or off. Every check but uppercase defaults to error.
+	KeyPolicy model.KeyPolicy
 	// ShutdownTimeout bounds graceful shutdown.
 	ShutdownTimeout time.Duration
 }
@@ -118,6 +123,10 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("%sTELEMETRY must be off or log", envPrefix))
 	}
 
+	if cfg.KeyPolicy, err = loadKeyPolicy(); err != nil {
+		errs = append(errs, err)
+	}
+
 	if d := getenv("SHUTDOWN_TIMEOUT", ""); d != "" {
 		if cfg.ShutdownTimeout, err = time.ParseDuration(d); err != nil {
 			errs = append(errs, fmt.Errorf("%sSHUTDOWN_TIMEOUT: %w", envPrefix, err))
@@ -160,6 +169,28 @@ func loadRootKey(inline, file string) (*crypto.Key, error) {
 		}
 		return key, nil
 	}
+}
+
+// loadKeyPolicy reads HEARTHKEY_KEY_CHECK_<CHECK> for every key check, with
+// the check name upper-cased: HEARTHKEY_KEY_CHECK_SHELL, ..._NON_ASCII,
+// ..._UPPERCASE. Unset keeps the default level.
+func loadKeyPolicy() (model.KeyPolicy, error) {
+	policy := model.DefaultKeyPolicy()
+	var errs []error
+	for _, check := range model.Checks {
+		name := "KEY_CHECK_" + strings.ToUpper(string(check))
+		v := getenv(name, "")
+		if v == "" {
+			continue
+		}
+		level, err := model.ParseLevel(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s%s: %w", envPrefix, name, err))
+			continue
+		}
+		policy[check] = level
+	}
+	return policy, errors.Join(errs...)
 }
 
 // loadSMTP reads HEARTHKEY_SMTP_*. Everything but the host is optional

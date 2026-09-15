@@ -176,8 +176,13 @@ func TestSchemaConstraints(t *testing.T) {
 	t.Run("secrets", func(t *testing.T) {
 		mustExec(t, "INSERT INTO secrets (key) VALUES ('jellyfin/DB_PASSWORD')")
 		wantViolation(t, "secrets_key_live_idx", "INSERT INTO secrets (key) VALUES ('jellyfin/DB_PASSWORD')")
-		for _, bad := range []string{"", "/x", "x/", "a//b", ".x", "has space", "a/*", strings.Repeat("k", 257)} {
+		// Only the rules no policy can turn off are in the constraint; the
+		// rest is HEARTHKEY_KEY_CHECK_* and lives in model.KeyPolicy.
+		for _, bad := range []string{"", "a/*", strings.Repeat("k", 257)} {
 			wantViolation(t, "secrets_key_format", "INSERT INTO secrets (key) VALUES ($1)", bad)
+		}
+		for _, loose := range []string{"has space", "a//b", "db:host", "ünicode", strings.Repeat("ü", 256)} {
+			mustExec(t, "INSERT INTO secrets (key) VALUES ($1)", loose)
 		}
 		wantViolation(t, "secrets_current_version_nonnegative", "INSERT INTO secrets (key, current_version) VALUES ('neg', -1)")
 

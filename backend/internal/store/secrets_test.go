@@ -46,7 +46,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if created || sec2.ID != sec.ID || sec2.CurrentVersion != 2 || sec2.Comment != comment || ver2.Version != 2 {
 		t.Fatalf("second put: %+v %+v created=%v", sec2, ver2, created)
 	}
-	if _, _, _, err := st.PutSecret(ctx, "bad key!", nil, []byte("x"), 1, by); err == nil {
+	if _, _, _, err := st.PutSecret(ctx, "bad*key", nil, []byte("x"), 1, by); err == nil {
 		t.Fatal("invalid key accepted by the database")
 	}
 	if _, _, _, err := st.PutSecret(ctx, "k", nil, []byte("x"), 99, by); err == nil {

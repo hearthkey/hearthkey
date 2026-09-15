@@ -67,7 +67,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
 | `GET /secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
 | `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
-| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op |
+| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op. Carries `warnings`, a list of error bodies, when a key check at warn level fired (see Key policy) |
 | `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
 | `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable; at most 32, each at most 256 characters) → current values in one round trip |
 | `GET /identities` | user | Every identity with its client id, allow patterns and last login |
@@ -78,6 +78,24 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `DELETE /identities/{id}` | user | Delete the identity and revoke its tokens |
 
 Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
+
+### Key policy
+
+A key is at most 256 characters of UTF-8 without NUL, and never contains `*`, which is the allow-pattern wildcard; those rules are in the database constraint and nothing turns them off. Everything else about a key's shape is a set of checks, each looking for one kind of trouble a key can cause once it becomes an environment variable name, a line in a dotenv file or a column on a terminal. Each check has a level: `error` refuses the write with the code in the table below, `warn` accepts it and reports the check in the response's `warnings` list and in the server log (`msg="secret key check"`), and `off` ignores it. Set `HEARTHKEY_KEY_CHECK_<CHECK>` to change one; everything but `uppercase` defaults to `error`, so out of the box a key is letters, digits, `_`, `.`, `-` and `/` between segments, exactly the grammar an environment variable and a shell are happy with. Allow patterns follow the same policy with `*` allowed, and a pattern refused by a check answers `pattern_invalid` with the check's code as `reason`. Reads and deletes apply only the fixed rules, so a key written under a looser policy stays reachable after the policy is tightened.
+
+| Check | Refuses | Why |
+| --- | --- | --- |
+| `HEARTHKEY_KEY_CHECK_CONTROL` | control characters (below 0x20 except tab, 0x7f, U+0080 to U+009F) | terminal escape sequences and broken log lines |
+| `HEARTHKEY_KEY_CHECK_SHELL` | `= ; & \| < > ( ) { } [ ] $ \` \ ! # ~ ? ^` | shell and dotenv syntax; `X=1; curl … #` as a key is a command once the export is eval'd |
+| `HEARTHKEY_KEY_CHECK_QUOTES` | `'` and `"` | quoting in every file format |
+| `HEARTHKEY_KEY_CHECK_WHITESPACE` | space and tab | word splitting |
+| `HEARTHKEY_KEY_CHECK_PUNCTUATION` | `@ + , %` | not valid in a variable name, but harmless in a file |
+| `HEARTHKEY_KEY_CHECK_COLON` | `:` | yaml `key: value` lines; Infisical secret names refuse it too |
+| `HEARTHKEY_KEY_CHECK_NON_ASCII` | anything outside ASCII | variable names, homoglyphs, bidi controls |
+| `HEARTHKEY_KEY_CHECK_STRUCTURE` | an empty segment (leading, trailing or doubled `/`), or a segment starting with `.` or `-` | prefix matching and, for a leading `-`, a key that looks like a flag |
+| `HEARTHKEY_KEY_CHECK_UPPERCASE` | a lowercase letter in the last segment (default `off`) | the convention Infisical's uppercase project setting enforces; prefixes such as `jellyfin/` may stay lowercase |
+
+The CLI adds its own two lists when it turns keys into variables: names that change how a program loads code (`PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHONPATH`, `NODE_OPTIONS` and the like) are an error, and names that belong to the session (`HOME`, `USER`, `TERM`, `SHELL`, `XDG_*`, `LC_*`) are dropped with a warning. Those are about the process being started, not the key, so they live there.
 The CLI logs in through the browser the way a device flow does: it starts a login, prints a link to `/cli-login?id=…` in the web UI and an eight-letter user code, and polls. The page shows what the server knows about the request (when it started, the address it came from, the address the approver is on) and the terminal's self-reported name, and asks for the code; only a matching code approves, so a link alone, sent by someone else, cannot be. The session is issued for the CLI, sealed on the server for its poll, and never returned to the browser; its 30-day cap is counted from the approver's login, so approving cannot renew a session past that. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
 
 Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
@@ -246,7 +264,17 @@ That message means the database and the key come from different installs. No sec
 | 400 | `path_invalid` | the path is not valid percent-encoding |  |
 | 400 | `key_empty` | key must not be empty |  |
 | 400 | `key_too_long` | key must be at most 256 characters | `max` |
-| 400 | `key_invalid` | key may contain letters, digits, _ . - and / as a separator; each segment must start with a letter, digit or _ |  |
+| 400 | `key_not_text` | key must be valid UTF-8 without NUL |  |
+| 400 | `key_wildcard` | key must not contain *, the allow-pattern wildcard |  |
+| 400 | `key_control_chars` | key must not contain control characters | `found`, the offending characters |
+| 400 | `key_shell_chars` | key must not contain shell metacharacters (= ; & \| < > ( ) { } [ ] $ ` \ ! # ~ ? ^) | `found` |
+| 400 | `key_quotes` | key must not contain quotes | `found` |
+| 400 | `key_whitespace` | key must not contain spaces or tabs | `found` |
+| 400 | `key_punctuation` | key must not contain @ + , or % | `found` |
+| 400 | `key_colon` | key must not contain a colon | `found` |
+| 400 | `key_non_ascii` | key must contain only ASCII characters | `found` |
+| 400 | `key_structure` | key segments must not be empty or start with . or - |  |
+| 400 | `key_not_uppercase` | the last segment of the key must be uppercase | `found`, the lowercase letters |
 | 400 | `value_required` | value is required |  |
 | 400 | `value_too_large` | value must be at most 65536 bytes | `max` |
 | 400 | `value_not_utf8` | value must be valid UTF-8 |  |
@@ -260,7 +288,7 @@ That message means the database and the key come from different installs. No sec
 | 400 | `last_name_empty` | last name must not be empty |  |
 | 400 | `last_name_too_long` | last name must be at most 64 characters | `max` |
 | 400 | `last_name_invalid` | last name must be printable text |  |
-| 400 | `pattern_invalid` | pattern may contain letters, digits, _ . - * and / as a separator | `pattern`, the one rejected |
+| 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
 | 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |

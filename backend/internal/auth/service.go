@@ -68,6 +68,8 @@ type Service struct {
 	// ring seals CLI login sessions; nil disables browser logins.
 	ring   *kms.Ring
 	params Argon2Params
+	// keyPolicy checks allow patterns the way secret writes are checked.
+	keyPolicy model.KeyPolicy
 	// addrLimiter blocks an address that keeps failing, on any credential;
 	// credLimiter serialises and slows attempts on one credential. See limiter.go.
 	addrLimiter *failureLimiter
@@ -87,11 +89,14 @@ const hashWait = 5 * time.Second
 
 // NewService builds a service with the production hash parameters. ring may
 // be nil, which disables browser logins from the CLI.
-func NewService(st *store.Store, ring *kms.Ring, log *slog.Logger) *Service {
-	return newService(st, ring, log, DefaultArgon2Params)
+func NewService(st *store.Store, ring *kms.Ring, log *slog.Logger, policy model.KeyPolicy) *Service {
+	return newService(st, ring, log, DefaultArgon2Params, policy)
 }
 
-func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2Params) *Service {
+func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2Params, policy model.KeyPolicy) *Service {
+	if policy == nil {
+		policy = model.DefaultKeyPolicy()
+	}
 	dummy, err := HashPassword(uuid.NewString(), params)
 	if err != nil {
 		panic(err) // crypto/rand failing at start-up is not recoverable
@@ -101,6 +106,7 @@ func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2
 		log:         log,
 		ring:        ring,
 		params:      params,
+		keyPolicy:   policy,
 		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
 		credLimiter: newBackoffLimiter(loginFailureLimit, loginFailureWindow, backoffMax, backoffMaxWaiters),
 		hashSlots:   make(chan struct{}, runtime.GOMAXPROCS(0)),

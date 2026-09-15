@@ -3,6 +3,8 @@ package model
 import (
 	"errors"
 	"testing"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
 func TestValidatePattern(t *testing.T) {
@@ -25,12 +27,26 @@ func TestValidatePattern(t *testing.T) {
 		{"?", ErrPatternInvalid},
 	}
 	for _, tc := range tests {
-		if got := ValidatePattern(tc.pattern); !errors.Is(got, tc.want) {
+		if got := ValidatePattern(DefaultKeyPolicy(), tc.pattern); !errors.Is(got, tc.want) {
 			t.Errorf("ValidatePattern(%q) = %v, want %v", tc.pattern, got, tc.want)
 		}
 	}
-	if err := (AllowPatterns{"jellyfin/*", "bad//one"}).Validate(); !errors.Is(err, ErrPatternInvalid) {
+	if err := (AllowPatterns{"jellyfin/*", "bad//one"}).Validate(DefaultKeyPolicy()); !errors.Is(err, ErrPatternInvalid) {
 		t.Errorf("AllowPatterns.Validate: %v", err)
+	}
+	// The reason names the key check that refused it.
+	var coded *apierr.Error
+	if err := ValidatePattern(DefaultKeyPolicy(), "has space/*"); !errors.As(err, &coded) || coded.Params["reason"] != "key_whitespace" || coded.Params["pattern"] != "has space/*" {
+		t.Errorf("pattern params: %v", err)
+	}
+	// A relaxed policy relaxes patterns the same way.
+	relaxed := DefaultKeyPolicy()
+	relaxed[CheckColon] = LevelWarn
+	if err := ValidatePattern(relaxed, "db:*"); err != nil {
+		t.Errorf("colon at warn level: %v", err)
+	}
+	if err := ValidatePattern(relaxed, "*"); err != nil {
+		t.Errorf("bare star: %v", err)
 	}
 }
 

@@ -48,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 	identity := model.Identity{ID: uuid.New(), Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*", "shared/TZ"}}
 	sink := &audit.Memory{}
 	return &fixture{
-		svc:      NewService(st, ring, sink),
+		svc:      NewService(st, ring, sink, nil),
 		st:       st,
 		audit:    sink,
 		admin:    auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: u.ID}, User: &u},
@@ -119,7 +119,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 func TestPutValidates(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, "bad key", "v", nil); !errors.Is(err, model.ErrKeyInvalid) {
+	if _, err := f.svc.Put(ctx, f.admin, "bad key", "v", nil); !errors.Is(err, model.ErrKeyWhitespace) {
 		t.Errorf("key: %v", err)
 	}
 	if _, err := f.svc.Put(ctx, f.admin, "k", strings.Repeat("x", model.MaxValueSize+1), nil); !errors.Is(err, model.ErrValueTooLarge) {

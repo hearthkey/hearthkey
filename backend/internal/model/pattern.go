@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
@@ -8,8 +9,9 @@ import (
 
 // ErrPatternInvalid is returned for an allow pattern outside the grammar.
 // The rejected pattern travels with it in params so a client can show which
-// one it was; the message itself never carries user input.
-var ErrPatternInvalid = apierr.New("pattern_invalid", "pattern may contain letters, digits, _ . - * and / as a separator")
+// one it was, and "reason" names the key check that refused it; the message
+// itself never carries user input.
+var ErrPatternInvalid = apierr.New("pattern_invalid", "pattern may contain what a key may contain, plus * as the wildcard")
 
 // AllowPatterns is the list of key globs an identity may read.
 //
@@ -18,27 +20,28 @@ var ErrPatternInvalid = apierr.New("pattern_invalid", "pattern may contain lette
 // happens in Go rather than SQL so the semantics live in one function.
 type AllowPatterns []string
 
-// ValidatePattern checks one allow pattern. It accepts everything ValidateKey
-// accepts plus * anywhere within a segment, including as a whole segment.
-func ValidatePattern(pattern string) error {
-	if pattern == "" {
-		return ErrKeyEmpty
+// ValidatePattern checks one allow pattern under the policy: everything the
+// policy accepts in a key, plus * anywhere within a segment, including as a
+// whole segment.
+func ValidatePattern(policy KeyPolicy, pattern string) error {
+	err := policy.ValidatePattern(pattern)
+	var coded *apierr.Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrKeyEmpty), errors.Is(err, ErrKeyTooLong):
+		return err
+	case errors.As(err, &coded):
+		return ErrPatternInvalid.With(map[string]any{"pattern": pattern, "reason": coded.Code})
+	default:
+		return err
 	}
-	if len(pattern) > MaxKeyLength {
-		return ErrKeyTooLong
-	}
-	for _, segment := range strings.Split(pattern, string(KeySeparator)) {
-		if !validSegmentWith(segment, true) {
-			return ErrPatternInvalid.With(map[string]any{"pattern": pattern})
-		}
-	}
-	return nil
 }
 
-// Validate checks every pattern in the list.
-func (p AllowPatterns) Validate() error {
+// Validate checks every pattern in the list under the policy.
+func (p AllowPatterns) Validate(policy KeyPolicy) error {
 	for _, pattern := range p {
-		if err := ValidatePattern(pattern); err != nil {
+		if err := ValidatePattern(policy, pattern); err != nil {
 			return err
 		}
 	}

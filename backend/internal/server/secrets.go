@@ -30,6 +30,22 @@ func newSecretResponse(s model.Secret) SecretResponse {
 		CreatedAt: httpx.NewTime(s.CreatedAt), UpdatedAt: httpx.NewTime(s.UpdatedAt)}
 }
 
+// PutSecretResponse is returned by PUT /secrets/{key}: the secret, plus the
+// key checks that fired at warn level under the server's policy, in the
+// same shape as an error body.
+type PutSecretResponse struct {
+	SecretResponse
+	Warnings []httpx.ErrorBody `json:"warnings,omitempty"`
+}
+
+func newPutSecretResponse(res secrets.PutResult) PutSecretResponse {
+	out := PutSecretResponse{SecretResponse: newSecretResponse(res.Secret)}
+	for _, w := range res.Warnings {
+		out.Warnings = append(out.Warnings, httpx.ErrorBody{Code: w.Code, Message: w.Error(), Params: w.Params})
+	}
+	return out
+}
+
 // SecretListResponse is returned by GET /secrets.
 type SecretListResponse struct {
 	Secrets []SecretResponse `json:"secrets"`
@@ -120,7 +136,7 @@ func secretKey(r *http.Request) (key string, versions bool, err error) {
 	if err != nil {
 		return "", false, errPathInvalid
 	}
-	if err := model.ValidateKey(key); err != nil {
+	if err := model.CheckKey(key); err != nil {
 		return "", false, err
 	}
 	noteKey(r.Context(), key)
@@ -198,14 +214,19 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
-	case errors.Is(err, model.ErrValueTooLarge), errors.Is(err, model.ErrValueNotUTF8), errors.Is(err, model.ErrKeyInvalid), errors.Is(err, model.ErrKeyTooLong):
+	case errors.Is(err, model.ErrValueTooLarge), errors.Is(err, model.ErrValueNotUTF8), model.IsKeyError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	case err != nil:
 		s.internalError(w, r, err)
-	case res.Created:
-		httpx.JSON(w, http.StatusCreated, newSecretResponse(res.Secret))
 	default:
-		httpx.JSON(w, http.StatusOK, newSecretResponse(res.Secret))
+		for _, warning := range res.Warnings {
+			s.log.Warn("secret key check", "code", warning.Code, "key", key)
+		}
+		status := http.StatusOK
+		if res.Created {
+			status = http.StatusCreated
+		}
+		httpx.JSON(w, status, newPutSecretResponse(res))
 	}
 }
 

@@ -26,7 +26,7 @@ const testAddr = "203.0.113.1"
 func newTestService(t *testing.T) (*Service, *store.Store) {
 	t.Helper()
 	st := store.New(testdb.Open(t))
-	svc := newService(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params)
+	svc := newService(st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params, nil)
 	svc.credLimiter.sleep = func(_ context.Context, d time.Duration) error {
 		recordedDelays.Lock()
 		defer recordedDelays.Unlock()
