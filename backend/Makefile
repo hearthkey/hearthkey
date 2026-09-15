@@ -22,9 +22,11 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: env
-env: ## Create .env from .env.example with a freshly generated root key
+env: ## Create .env (mode 0600) from .env.example with a fresh root key and database password
 	@if [ -f .env ]; then echo ".env already exists; not overwriting"; exit 1; fi
-	@key=$$(openssl rand -base64 32); sed "s|^HEARTHKEY_ROOT_ENCRYPTION_KEY=.*|HEARTHKEY_ROOT_ENCRYPTION_KEY=$$key|" .env.example > .env
+	@umask 077 && key=$$(openssl rand -base64 32) && pw=$$(openssl rand -hex 16) && \
+		sed -e "s|^HEARTHKEY_ROOT_ENCRYPTION_KEY=.*|HEARTHKEY_ROOT_ENCRYPTION_KEY=$$key|" \
+		    -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$$pw|" .env.example > .env
 	@echo "wrote .env"
 
 .PHONY: db
@@ -91,7 +93,7 @@ test: ## Run tests (database-backed tests skip unless HEARTHKEY_TEST_DATABASE_UR
 test-db: ## Run all tests including the database-backed ones against hearthkey_test in Docker
 	@docker compose exec -T postgres psql -U hearthkey -d hearthkey -tc "SELECT 1 FROM pg_database WHERE datname = 'hearthkey_test'" | grep -q 1 || \
 		docker compose exec -T postgres psql -U hearthkey -d hearthkey -c "CREATE DATABASE hearthkey_test"
-	HEARTHKEY_TEST_DATABASE_URL=postgres://hearthkey:hearthkey@localhost:5432/hearthkey_test?sslmode=disable go test ./...
+	@set -a && . ./.env && set +a && HEARTHKEY_TEST_DATABASE_URL="postgres://hearthkey:$$DB_PASSWORD@localhost:5432/hearthkey_test?sslmode=disable" go test ./...
 
 .PHONY: lint
 lint: ## go vet, plus golangci-lint if installed

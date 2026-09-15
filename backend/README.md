@@ -37,8 +37,8 @@ internal/web/           serves the embedded web UI (dist/) or a placeholder page
 Requires Go 1.26+ and Docker.
 
 ```sh
-make env      # .env with a freshly generated root encryption key
-make db       # PostgreSQL 18 in Docker
+make env      # .env, mode 0600, with a fresh root encryption key and database password
+make db       # PostgreSQL 18 in Docker, on 127.0.0.1:5432 only
 make run      # migrates, then listens on :8080
 ```
 
