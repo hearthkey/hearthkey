@@ -27,7 +27,7 @@ import {
   Spinner,
 } from '@/components/primitive'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { changePassword, describeError, logout, statusQueryOptions } from '@/lib/api'
+import { ApiError, changePassword, describeError, logout, statusQueryOptions } from '@/lib/api'
 import { forgetSession } from '@/lib/guard'
 import { userLabel, type Session } from '@/lib/session'
 import { m } from '@/paraglide/messages'
@@ -46,24 +46,31 @@ const localeNames: Record<Locale, string> = {
 
 const pickableLocales = locales.filter((l) => l !== 'en-XA' || !import.meta.env.PROD)
 
-type Open = null | 'password' | 'status' | 'everywhere'
+type Open = null | 'password' | 'status' | 'everywhere' | 'retry'
 
 /** The account menu: password, server status and the two ways out. */
 export function AccountMenu({ session }: { session: Session }) {
   const [open, setOpen] = useState<Open>(null)
   const navigate = useNavigate()
 
+  /**
+   * The server clears the cookie only when it has revoked the session, so a
+   * failed request leaves this device signed in and the caller says so; the
+   * signed-out screen would otherwise promise something that did not happen.
+   * A 401 means the session is already gone and only the memory of it remains.
+   */
   async function signOut(everywhere: boolean) {
     try {
       await logout(everywhere)
-    } catch {
-      // The token may already be gone; forgetting it locally is what matters.
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 401)) throw e
     }
     forgetSession()
-    void navigate({ to: '/login', search: {} })
+    await navigate({ to: '/login', search: {} })
   }
 
   const everywhere = useMutation({ mutationFn: () => signOut(true) })
+  const here = useMutation({ mutationFn: () => signOut(false), onError: () => setOpen('retry') })
   const name = userLabel(session.user)
 
   return (
@@ -95,7 +102,7 @@ export function AccountMenu({ session }: { session: Session }) {
             <ShieldOffIcon />
             {m.account_sign_out_everywhere()}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void signOut(false)}>
+          <DropdownMenuItem onClick={() => here.mutate()}>
             <LogOutIcon />
             {m.account_sign_out()}
           </DropdownMenuItem>
@@ -113,6 +120,21 @@ export function AccountMenu({ session }: { session: Session }) {
         confirmLabel={m.account_sign_out_everywhere_confirm()}
         isPending={everywhere.isPending}
         error={everywhere.error}
+      />
+      <ConfirmDialog
+        isOpen={open === 'retry'}
+        onOpenChange={(o) => {
+          if (o) return
+          here.reset()
+          setOpen(null)
+        }}
+        onConfirm={() => here.mutate()}
+        title={m.account_sign_out_failed_title()}
+        description={m.account_sign_out_failed_description()}
+        confirmLabel={m.account_sign_out_retry()}
+        variant="primary"
+        isPending={here.isPending}
+        error={here.error}
       />
     </>
   )
@@ -162,7 +184,12 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
   })
   const mismatch = confirm !== '' && confirm !== next
 
+  // The dialog outlives a close, so the typed passwords are dropped here
+  // rather than left in the fields for whoever opens it next.
   function close() {
+    setCurrent('')
+    setNext('')
+    setConfirm('')
     change.reset()
     onClose()
   }

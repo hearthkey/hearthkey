@@ -61,6 +61,8 @@ export interface FakeApi {
   cliLogins: FakeCliLogin[]
   /** Rows the list endpoint returns before it reports truncation. */
   limit: number
+  /** When true every request fails as the browser reports an unreachable server. */
+  outage: boolean
   /** Find the calls to one method and path. */
   find(method: string, path: string): Call[]
 }
@@ -105,12 +107,14 @@ export function fakeApi(opts: { signedIn?: boolean; setupRequired?: boolean } = 
     identities: [],
     cliLogins: [],
     limit: 1000,
+    outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui')
       const method = init?.method ?? 'GET'
       const body = init?.body ? JSON.parse(init.body as string) : undefined
       state.calls.push({ method, path: url.pathname, query: url.searchParams, body })
+      if (state.outage) throw new TypeError('Failed to fetch')
       return handle(state, method, url.pathname, url.searchParams, body)
     },
   }
@@ -205,13 +209,15 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     state.password = body.newPassword
     return json(204)
   }
+
+  const denied = needSession()
+  if (denied) return denied
+
+  // Behind the session check, as on the server: a logout with no session is a 401.
   if (p === '/auth/logout' && method === 'POST') {
     state.session = null
     return json(204)
   }
-
-  const denied = needSession()
-  if (denied) return denied
 
   const cli = /^\/auth\/cli\/([^/]+)(\/approve|\/deny)?$/.exec(p)
   if (cli) {
