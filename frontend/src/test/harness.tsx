@@ -83,8 +83,14 @@ function json(status: number, body?: unknown) {
       })
 }
 
-const fail = (status: number, code: string, message: string) =>
-  json(status, { error: { code, message } })
+const fail = (status: number, code: string, message: string, params?: Record<string, unknown>) =>
+  json(status, { error: params ? { code, message, params } : { code, message } })
+
+/** The fake server's key policy: a colon is set to warn, so it must be acknowledged. */
+const keyWarnings = (key: string) =>
+  key.includes(':')
+    ? [{ code: 'key_colon', message: 'key must not contain a colon', params: { found: ':' } }]
+    : []
 
 let nextId = 1
 
@@ -282,14 +288,20 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       })
     }
     if (method === 'PUT') {
+      const warnings = keyWarnings(key)
+      if (warnings.length && !body.acknowledgeWarnings) {
+        return fail(400, 'key_acknowledgement_required', 'flagged', { warnings })
+      }
+      const withWarnings = (row: ReturnType<typeof secretRow>) =>
+        warnings.length ? { ...row, warnings } : row
       if (existing) {
         if (existing.versions.at(-1) !== body.value) existing.versions.push(body.value)
         if (body.comment !== undefined) existing.comment = body.comment
-        return json(200, secretRow(existing))
+        return json(200, withWarnings(secretRow(existing)))
       }
       const created = { key, comment: body.comment ?? '', versions: [body.value], updatedAt: now }
       state.secrets.push(created)
-      return json(201, secretRow(created))
+      return json(201, withWarnings(secretRow(created)))
     }
     if (method === 'DELETE') {
       if (!existing) return fail(404, 'secret_not_found', 'no such secret')

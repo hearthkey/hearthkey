@@ -82,6 +82,51 @@ describe('secrets', () => {
     expect(screen.getByText('4 keys')).toBeInTheDocument()
   })
 
+  it('shows what the server flagged and saves on the second try', async () => {
+    const api = seeded()
+    await openPage(api)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'New secret' }))
+    const sheet = await screen.findByRole('dialog')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'db:HOST')
+    await user.click(within(sheet).getByLabelText(/^Value/))
+    await user.keyboard('h')
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }))
+
+    // Refused once: the findings are listed, nothing was written, and the
+    // button now says what the next click does.
+    expect(await within(sheet).findByText('A key cannot contain a colon.')).toBeInTheDocument()
+    expect(within(sheet).getByText(/flagged this key/)).toBeInTheDocument()
+    expect(api.secrets.some((s) => s.key === 'db:HOST')).toBe(false)
+    expect(api.find('PUT', '/api/v1/secrets/db%3AHOST')[0].body).toEqual({
+      value: 'h',
+      comment: '',
+    })
+
+    await user.click(within(sheet).getByRole('button', { name: 'Save anyway' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const puts = api.find('PUT', '/api/v1/secrets/db%3AHOST')
+    expect(puts).toHaveLength(2)
+    expect(puts[1].body).toEqual({ value: 'h', comment: '', acknowledgeWarnings: true })
+    await screen.findByText('db:HOST')
+  })
+
+  it('forgets the acknowledgement when the key changes', async () => {
+    const api = seeded()
+    await openPage(api)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'New secret' }))
+    const sheet = await screen.findByRole('dialog')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'db:HOST')
+    await user.click(within(sheet).getByLabelText(/^Value/))
+    await user.keyboard('h')
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }))
+    await within(sheet).findByRole('button', { name: 'Save anyway' })
+    await user.type(within(sheet).getByLabelText(/^Key/), '2')
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toBeInTheDocument()
+    expect(within(sheet).queryByText(/flagged this key/)).not.toBeInTheDocument()
+  })
+
   it('rejects a malformed key before sending it', async () => {
     const api = seeded()
     await openPage(api)

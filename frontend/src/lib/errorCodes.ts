@@ -24,6 +24,7 @@ export const errorCodes = [
   'key_non_ascii',
   'key_structure',
   'key_not_uppercase',
+  'key_acknowledgement_required',
   'value_required',
   'value_too_large',
   'value_not_utf8',

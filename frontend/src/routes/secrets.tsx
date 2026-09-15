@@ -34,13 +34,16 @@ import {
 import { ConfirmDialog, KeyName, PageHeader, SecretField } from '@/components/platform'
 import {
   deleteSecret,
+  describeCode,
   describeError,
+  flaggedWarnings,
   getSecretValue,
   keyWildcard,
   maxKeyLength,
   putSecret,
   secretHistoryQueryOptions,
   secretsQueryOptions,
+  type ErrorBody,
   type Secret,
   type SecretVersion,
 } from '@/lib/api'
@@ -233,6 +236,9 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
   const [loadError, setLoadError] = useState<unknown>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
+  // The findings the server wants acknowledged before it writes this key;
+  // the next save carries the acknowledgement. Editing the key starts over.
+  const [flagged, setFlagged] = useState<ErrorBody[] | null>(null)
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['secrets'] })
 
@@ -244,11 +250,15 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
         v = (await getSecretValue(secret.key)).value
       }
       const input = secret && comment === secret.comment ? { value: v } : { value: v, comment }
-      return putSecret(k, input)
+      return putSecret(k, flagged ? { ...input, acknowledgeWarnings: true } : input)
     },
     onSuccess: async () => {
       await invalidate()
       onDone()
+    },
+    onError: (e) => {
+      const warnings = flaggedWarnings(e)
+      if (warnings) setFlagged(warnings)
     },
   })
   const remove = useMutation({
@@ -302,7 +312,10 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
               isMono
               dir="ltr"
               value={key}
-              onChange={(e) => setKey(e.target.value)}
+              onChange={(e) => {
+                setKey(e.target.value)
+                setFlagged(null)
+              }}
               autoFocus
               required
               spellCheck={false}
@@ -336,11 +349,26 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
             autoComplete="off"
           />
         </Field>
-        <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
+        {flagged ? (
+          <div
+            role="alert"
+            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm leading-snug"
+          >
+            <p className="font-medium text-warning">{m.secrets_key_flagged()}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {flagged.map((w) => (
+                <li key={w.code}>{describeCode(w.code, w.params)}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <FieldError>
+          {save.isError && !flaggedWarnings(save.error) ? describeError(save.error) : null}
+        </FieldError>
       </FieldGroup>
       <div className="flex items-center gap-2">
         <Button type="submit" variant="primary" isDisabled={!canSave} isPending={save.isPending}>
-          {secret ? m.common_save() : m.secrets_create()}
+          {flagged ? m.secrets_save_anyway() : secret ? m.common_save() : m.secrets_create()}
         </Button>
         <Button variant="ghost" onClick={onDone} isDisabled={save.isPending}>
           {m.common_cancel()}

@@ -99,6 +99,7 @@ const byCode: Record<string, (p: Params) => string> = {
   key_non_ascii: (p) => m.error_key_non_ascii({ found: str(p.found) }),
   key_structure: () => m.error_key_structure(),
   key_not_uppercase: (p) => m.error_key_not_uppercase({ found: str(p.found) }),
+  key_acknowledgement_required: () => m.error_key_acknowledgement_required(),
   value_required: () => m.error_value_required(),
   value_too_large: (p) => m.error_value_too_large({ max: num(p.max, 0) }),
   value_not_utf8: () => m.error_value_not_utf8(),
@@ -145,13 +146,28 @@ const byCode: Record<string, (p: Params) => string> = {
  * visible to whoever reports it.
  */
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    const render = byCode[error.code]
-    if (render) return render(error.params)
-    return m.error_unknown_code({ code: error.code })
-  }
+  if (error instanceof ApiError) return describeCode(error.code, error.params)
   if (error instanceof TypeError) return m.error_unreachable()
   return m.error_generic()
+}
+
+/** The sentence for one code and its params: an error, or a warning the server reported. */
+export function describeCode(code: string, params: Params = {}): string {
+  const render = byCode[code]
+  return render ? render(params) : m.error_unknown_code({ code })
+}
+
+/**
+ * The findings a `key_acknowledgement_required` answer asks the user to
+ * acknowledge, or null for any other error. The server writes nothing until
+ * the request is repeated with `acknowledgeWarnings: true`.
+ */
+export function flaggedWarnings(error: unknown): ErrorBody[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'key_acknowledgement_required') return null
+  const raw = error.params.warnings
+  return Array.isArray(raw)
+    ? raw.filter((w): w is ErrorBody => typeof w === 'object' && w !== null && 'code' in w)
+    : []
 }
 
 /** For the coverage test: the codes this table words. */
@@ -314,8 +330,15 @@ export function getSecretValue(key: string, version = 0) {
   return api<SecretValue>(secretPath(key) + (version > 0 ? `?version=${version}` : ''))
 }
 
-/** Create or update. A missing comment keeps the existing one. */
-export function putSecret(key: string, input: { value: string; comment?: string }) {
+/**
+ * Create or update. A missing comment keeps the existing one. A key the
+ * server's policy flags is refused with `key_acknowledgement_required` until
+ * the write is repeated with `acknowledgeWarnings`.
+ */
+export function putSecret(
+  key: string,
+  input: { value: string; comment?: string; acknowledgeWarnings?: boolean },
+) {
   return send<Secret>('PUT', secretPath(key), input)
 }
 
