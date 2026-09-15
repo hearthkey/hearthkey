@@ -48,7 +48,7 @@ To make `hk login` and `hk init` open this dev server rather than the backend's 
 
 ## Releasing
 
-The UI ships as a tarball that [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) embeds into its binary. Push a tag like `v0.1.0` and the release workflow builds, packages `dist/` as `hearthkey-frontend-0.1.0.tar.gz` (with a `VERSION` file inside), and attaches it to a Gitea release through `scripts/release.sh`, which uses the job token. The backend pins the version it bundles in its `FRONTEND_VERSION` file.
+The UI ships as a tarball that [hearthkey/hearthkey-backend](https://src.rnda.dev/hearthkey/hearthkey-backend) embeds into its binary. Push a tag like `v0.1.0` and the release workflow builds, packages `dist/` as `hearthkey-frontend-0.1.0.tar.gz` (with a `VERSION` file inside), and attaches it to a Gitea release through `scripts/release.sh`, which uses the job token. The workflows pin their actions by commit and check out without persisting credentials, so the token exists only in the release step's environment. The backend pins the version it bundles in its `FRONTEND_VERSION` file.
 
 ```sh
 pnpm package 0.1.0   # same thing locally, for inspection

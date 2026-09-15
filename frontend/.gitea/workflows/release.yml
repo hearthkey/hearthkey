@@ -1,5 +1,9 @@
 # Tag a release with `git tag v0.1.0 && git push --tags`.
 # Attaches hearthkey-frontend-<version>.tar.gz to a Gitea release for the backend to embed.
+#
+# Actions are pinned by commit, and the checkout keeps no credentials: the job
+# token reaches only the release step, through its environment, so nothing that
+# runs under install, test or build can read it from .git/config.
 name: Release
 on:
   push:
@@ -11,20 +15,24 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint && pnpm test
-      - run: pnpm package "${{ gitea.ref_name }}"
+      - env:
+          TAG: ${{ gitea.ref_name }}
+        run: pnpm package "$TAG"
       - name: Gitea release
         env:
+          TAG: ${{ gitea.ref_name }}
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_SERVER_URL: ${{ gitea.server_url }}
           GITEA_REPOSITORY: ${{ gitea.repository }}
-        run: scripts/release.sh "${{ gitea.ref_name }}" hearthkey-frontend-*.tar.gz
+        run: scripts/release.sh "$TAG" hearthkey-frontend-*.tar.gz
