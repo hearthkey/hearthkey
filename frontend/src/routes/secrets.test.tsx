@@ -88,8 +88,8 @@ describe('secrets', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'New secret' }))
     const sheet = await screen.findByRole('dialog')
-    await user.type(within(sheet).getByLabelText(/^Key/), 'bad key')
-    expect(await within(sheet).findByText(/Letters, digits/)).toBeInTheDocument()
+    await user.type(within(sheet).getByLabelText(/^Key/), 'jellyfin/*')
+    expect(await within(sheet).findByText(/cannot contain \*/)).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Create' })).toBeDisabled()
   })
 

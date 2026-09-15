@@ -36,7 +36,7 @@ import {
   deleteSecret,
   describeError,
   getSecretValue,
-  keyPattern,
+  keyWildcard,
   maxKeyLength,
   putSecret,
   secretHistoryQueryOptions,
@@ -279,8 +279,8 @@ function SecretForm({ secret, onDone }: { secret?: Secret; onDone: () => void })
       ? null
       : key.length > maxKeyLength
         ? m.secrets_key_too_long({ max: maxKeyLength })
-        : !keyPattern.test(key)
-          ? m.secrets_key_invalid()
+        : key.includes(keyWildcard)
+          ? m.secrets_key_wildcard()
           : null
   const canSave = secret ? true : key !== '' && !keyProblem && value !== ''
 

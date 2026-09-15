@@ -21,8 +21,15 @@ export class ApiError extends Error {
   }
 }
 
+/** One coded failure, as the server words it: the body of an error envelope, or a warning on a write. */
+export interface ErrorBody {
+  code: string
+  message: string
+  params?: Record<string, unknown>
+}
+
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; params?: Record<string, unknown> }
+  error?: Partial<ErrorBody>
 }
 
 /**
@@ -81,7 +88,17 @@ const byCode: Record<string, (p: Params) => string> = {
   path_invalid: () => m.error_path_invalid(),
   key_empty: () => m.error_key_empty(),
   key_too_long: (p) => m.error_key_too_long({ max: num(p.max, maxKeyLength) }),
-  key_invalid: () => m.error_key_invalid(),
+  key_not_text: () => m.error_key_not_text(),
+  key_wildcard: () => m.error_key_wildcard(),
+  key_control_chars: () => m.error_key_control_chars(),
+  key_shell_chars: (p) => m.error_key_shell_chars({ found: str(p.found) }),
+  key_quotes: (p) => m.error_key_quotes({ found: str(p.found) }),
+  key_whitespace: () => m.error_key_whitespace(),
+  key_punctuation: (p) => m.error_key_punctuation({ found: str(p.found) }),
+  key_colon: () => m.error_key_colon(),
+  key_non_ascii: (p) => m.error_key_non_ascii({ found: str(p.found) }),
+  key_structure: () => m.error_key_structure(),
+  key_not_uppercase: (p) => m.error_key_not_uppercase({ found: str(p.found) }),
   value_required: () => m.error_value_required(),
   value_too_large: (p) => m.error_value_too_large({ max: num(p.max, 0) }),
   value_not_utf8: () => m.error_value_not_utf8(),
@@ -237,6 +254,8 @@ export interface Secret {
   version: number
   createdAt: string
   updatedAt: string
+  /** Key checks the server applied at warn level when it accepted a write; only a PUT returns them. */
+  warnings?: ErrorBody[]
 }
 
 export interface SecretList {
@@ -304,9 +323,15 @@ export function deleteSecret(key: string) {
   return send<void>('DELETE', secretPath(key))
 }
 
-/** The key grammar the server enforces, for feedback before a request. */
-export const keyPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]*(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/
+/**
+ * The key rules no server configuration turns off, for feedback before a
+ * request: the length, and `*`, which is the allow-pattern wildcard. The rest
+ * of a key's shape is the server's key policy (`HEARTHKEY_KEY_CHECK_*`), so it
+ * is the server's answer, worded by `describeError`, that says what else is
+ * refused.
+ */
 export const maxKeyLength = 256
+export const keyWildcard = '*'
 
 // Machine identities.
 
