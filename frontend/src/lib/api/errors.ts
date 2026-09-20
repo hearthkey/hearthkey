@@ -52,6 +52,7 @@ const byCode: Record<string, (p: Params) => string> = {
   email_invalid: () => m.error_email_invalid(),
   password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),
   user_code_mismatch: () => m.error_user_code_mismatch(),
+  action_token_invalid: () => m.error_action_token_invalid(),
   unauthorized: () => m.error_unauthorized(),
   invalid_credentials: () => m.error_invalid_credentials(),
   current_password_incorrect: () => m.error_current_password_incorrect(),

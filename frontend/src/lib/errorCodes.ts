@@ -43,6 +43,7 @@ export const errorCodes = [
   'email_invalid',
   'password_weak',
   'user_code_mismatch',
+  'action_token_invalid',
   // 401
   'unauthorized',
   'invalid_credentials',
