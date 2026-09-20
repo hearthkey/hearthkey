@@ -12,7 +12,9 @@ function AuthPanel({ title, intro, className, children, ...props }: AuthPanelPro
       {...props}
     >
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      {intro ? <p className="mt-2 text-[15px] leading-relaxed text-accent">{intro}</p> : null}
+      {intro ? (
+        <div className="mt-2 space-y-2 text-[15px] leading-relaxed text-accent">{intro}</div>
+      ) : null}
       {children ? <div className="mt-8">{children}</div> : null}
     </section>
   )
