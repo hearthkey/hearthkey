@@ -213,6 +213,38 @@ function RuleCard({
   )
 }
 
+/**
+ * A whole document, read-only: the list a built-in role expands into, and
+ * what an editor shows to someone who may look but not change.
+ */
+function RoleCards({
+  permissions,
+  environments,
+  folderPaths = null,
+}: {
+  permissions: Rule[]
+  environments: string[]
+  folderPaths?: string[] | null
+}) {
+  if (permissions.length === 0) {
+    return <p className="text-sm text-accent">{m.roles_no_rules()}</p>
+  }
+  return (
+    <ul aria-label={m.roles_tab_rules()} className="flex flex-col gap-3">
+      {permissions.map((rule, index) => (
+        <RuleCard
+          key={index}
+          rule={rule}
+          index={index}
+          environments={environments}
+          folderPaths={folderPaths}
+          isReadOnly
+        />
+      ))}
+    </ul>
+  )
+}
+
 function Shell({
   index,
   isForbid,
@@ -360,4 +392,4 @@ function Unsupported({ label }: { label: string }) {
   )
 }
 
-export { RuleCard }
+export { RoleCards, RuleCard }

@@ -1,19 +1,19 @@
-import { useMemo } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { ComingSoon } from '@/components/platform'
-import { useHeader, type Crumb } from '@/lib/header'
+import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { FieldError, Spinner } from '@/components/primitive'
+import { describeError, rolesQueryOptions } from '@/lib/api'
 import { requireProjectAccess } from '@/lib/project'
-import { m } from '@/paraglide/messages'
 
-// Built by TF-06; the navigation reaches it already.
+/**
+ * The project's roles: the list and the editor under it. The role list is
+ * loaded once here, because both pages show it and a save from the editor
+ * invalidates the same key.
+ */
 export const Route = createFileRoute('/projects/$project/roles')({
   beforeLoad: ({ context, params }) =>
     requireProjectAccess(context.queryClient, params.project, 'role', 'read'),
-  component: RolesPage,
+  loader: ({ context, params }) =>
+    context.queryClient.ensureQueryData(rolesQueryOptions(params.project)),
+  pendingComponent: () => <Spinner className="text-accent" />,
+  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
+  component: () => <Outlet />,
 })
-
-function RolesPage() {
-  const crumbs: Crumb[] = useMemo(() => [{ label: m.shell_nav_roles() }], [])
-  useHeader(crumbs)
-  return <ComingSoon title={m.shell_nav_roles()} />
-}
