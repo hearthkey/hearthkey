@@ -6,12 +6,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/db"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
@@ -35,6 +40,7 @@ func run() error {
 	migrateOnly := flag.Bool("migrate", false, "apply pending migrations and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	testMail := flag.String("send-test-mail", "", "send a test message to this `address` through the configured mail transport and exit")
+	resetLink := flag.String("reset-link", "", "print a password reset link for this `address`, revoke its sessions, and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -70,6 +76,10 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+
+	if *resetLink != "" {
+		return printResetLink(ctx, pool, cfg, mailer, log, *resetLink)
+	}
 
 	// Refuse to start if the root key cannot open the stored data key; better a
 	// clear message now than a decryption failure on the first read.
@@ -142,6 +152,29 @@ func run() error {
 	// so an in-flight message is not dropped mid-shutdown.
 	mailer.Shutdown(shutdownCtx)
 	return err
+}
+
+// printResetLink is the recovery path for an operator who can reach the
+// database but cannot sign in: it prints a one-hour link, revokes that
+// user's sessions, records who it was for, and exits without listening. It
+// belongs to the server rather than to hk because it needs the database, and
+// it never mails anything: whoever runs it is reading the answer.
+func printResetLink(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, mailer *mail.Mailer, log *slog.Logger, email string) error {
+	st := store.New(pool)
+	sink := audit.NewLogSink(log)
+	users := auth.NewUsers(st, auth.NewService(st, nil, log, cfg.KeyPolicy), sink, mailer, mail.NewLinks(cfg.PublicURL), log)
+	user, link, err := users.ResetLinkFor(ctx, email)
+	if err != nil {
+		return fmt.Errorf("%s: %w", email, err)
+	}
+	fmt.Printf("Password reset link for %s, valid for 1 hour, usable once:\n\n%s\n\n", user.Email, link.URL)
+	if cfg.PublicURL == "" {
+		fmt.Println("That is a path, not an address: open it on whatever host you reach Hearthkey at,")
+		fmt.Println("or set HEARTHKEY_PUBLIC_URL so links come out absolute.")
+		fmt.Println()
+	}
+	fmt.Println("All of this user's sessions have been revoked. Two-step verification, if set up, still applies.")
+	return nil
 }
 
 // sendTestMail is the operator's check of HEARTHKEY_SMTP_*: one message
