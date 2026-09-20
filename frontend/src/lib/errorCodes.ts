@@ -64,6 +64,7 @@ export const errorCodes = [
   'cursor_invalid',
   'confirmation_mismatch',
   'folder_too_deep',
+  'setting_invalid',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -88,6 +89,7 @@ export const errorCodes = [
   'session_not_found',
   'photo_not_found',
   'route_not_found',
+  'instance_privilege_not_found',
   // 405
   'method_not_allowed',
   'versions_read_only',
