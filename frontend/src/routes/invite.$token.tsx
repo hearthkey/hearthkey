@@ -1,0 +1,183 @@
+import { useState, type FormEvent } from 'react'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  Button,
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Spinner,
+} from '@/components/primitive'
+import { AuthPanel, DeadLinkPanel, PasswordStrengthMeter } from '@/components/platform'
+import { ApiError, describeError } from '@/lib/api'
+import { acceptInvitation, invitationQueryOptions, isSession } from '@/lib/api/invitations'
+import { forgetLinkToken } from '@/lib/guard'
+import { Rich } from '@/lib/i18n'
+import { setSession } from '@/lib/session'
+import { m } from '@/paraglide/messages'
+
+export const Route = createFileRoute('/invite/$token')({
+  beforeLoad: () => {
+    forgetLinkToken('/invite')
+  },
+  loader: ({ context, params }) =>
+    context.queryClient.ensureQueryData(invitationQueryOptions(params.token)),
+  pendingComponent: () => <Spinner className="text-accent" />,
+  errorComponent: () => <SignInLink />,
+  component: InvitePage,
+})
+
+/** The dead-link panel with its one way out: back to the ordinary sign-in
+ * page, since a link that no longer works is not one to retry. */
+function SignInLink() {
+  return (
+    <DeadLinkPanel>
+      <Button render={<Link to="/login" />} variant="outline" size="lg" isFullWidth>
+        {m.dead_link_button()}
+      </Button>
+    </DeadLinkPanel>
+  )
+}
+
+const strong = (s: string) => <span className="font-medium text-foreground">{s}</span>
+
+function InvitePage() {
+  const { token } = Route.useParams()
+  const { data: invitation } = useSuspenseQuery(invitationQueryOptions(token))
+  const navigate = useNavigate()
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [createdWithoutSession, setCreatedWithoutSession] = useState(false)
+
+  const accept = useMutation({
+    mutationFn: () => acceptInvitation(token, { firstName, lastName, password }),
+    onSuccess: (result) => {
+      if (isSession(result)) {
+        setSession(result)
+        void navigate({ to: '/secrets', replace: true })
+      } else {
+        // A brand-new account with a policy still to satisfy: TF-13 gives
+        // /login the steps for this once it shares handling with this page.
+        setCreatedWithoutSession(true)
+      }
+    },
+  })
+  const tokenDead = accept.error instanceof ApiError && accept.error.code === 'action_token_invalid'
+  const mismatch = confirm !== '' && confirm !== password
+
+  if (tokenDead) return <SignInLink />
+
+  if (createdWithoutSession) {
+    return (
+      <AuthPanel title={m.invite_created_title()} intro={m.invite_created_intro()}>
+        <Button render={<Link to="/login" />} variant="primary" size="lg" isFullWidth>
+          {m.invite_created_button()}
+        </Button>
+      </AuthPanel>
+    )
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    if (mismatch) return
+    accept.mutate()
+  }
+
+  return (
+    <AuthPanel
+      title={m.invite_title()}
+      intro={
+        <p>
+          <Rich
+            text={m.invite_intro({ inviter: invitation.invitedByName, email: invitation.email })}
+            tags={{ name: strong, email: strong }}
+          />
+        </p>
+      }
+    >
+      <form onSubmit={submit}>
+        <FieldGroup>
+          <div className="grid grid-cols-2 gap-4">
+            <Field>
+              <FieldLabel htmlFor="first-name">{m.invite_first_name()}</FieldLabel>
+              <Input
+                id="first-name"
+                type="text"
+                name="firstName"
+                size="lg"
+                autoComplete="given-name"
+                autoFocus
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="last-name">{m.invite_last_name()}</FieldLabel>
+              <Input
+                id="last-name"
+                type="text"
+                name="lastName"
+                size="lg"
+                autoComplete="family-name"
+                required
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field>
+            <FieldLabel htmlFor="password">{m.invite_password()}</FieldLabel>
+            <Input
+              id="password"
+              type="password"
+              name="password"
+              size="lg"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <PasswordStrengthMeter password={password} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="confirm">{m.invite_confirm()}</FieldLabel>
+            <Input
+              id="confirm"
+              type="password"
+              name="confirm"
+              size="lg"
+              autoComplete="new-password"
+              required
+              isError={mismatch}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </Field>
+          <FieldError>
+            {mismatch
+              ? m.invite_password_mismatch()
+              : accept.isError
+                ? describeError(accept.error)
+                : null}
+          </FieldError>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            isFullWidth
+            isPending={accept.isPending}
+            isDisabled={mismatch}
+          >
+            {m.invite_submit()}
+          </Button>
+        </FieldGroup>
+      </form>
+    </AuthPanel>
+  )
+}

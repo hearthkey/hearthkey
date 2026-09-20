@@ -140,4 +140,16 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     await open(fakeApi({ setupRequired: true }), '/setup', anyTitle)
     expectNoEnglish()
   })
+
+  it('renders /invite/$token from the catalogue', async () => {
+    const api = fakeApi()
+    api.invitations.push({
+      token: 'hki_1',
+      email: 'dana@example.com',
+      invitedByName: 'Erik Steinke',
+      status: 'pending',
+    })
+    await open(api, '/invite/hki_1', anyTitle)
+    expectNoEnglish()
+  })
 })

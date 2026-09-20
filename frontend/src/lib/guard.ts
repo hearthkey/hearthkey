@@ -71,3 +71,15 @@ export function forgetSession() {
   restored = null
   clearSession()
 }
+
+/**
+ * A single-use link (an invitation, a password reset) carries its token in
+ * the path. Once a route has read it, this drops it from the address bar and
+ * from the browser's history in one step: `replaceState`, never `pushState`,
+ * so Back does not return to a URL that still has it. This bypasses the
+ * router's own history on purpose, so it neither re-matches the route nor
+ * refetches; the router keeps whatever it already loaded under the real path.
+ */
+export function forgetLinkToken(basePath: string) {
+  window.history.replaceState(window.history.state, '', basePath)
+}

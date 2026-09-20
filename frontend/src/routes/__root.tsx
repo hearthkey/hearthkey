@@ -31,13 +31,25 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   ),
 })
 
-const publicPaths = ['/login', '/setup']
+const publicPaths = ['/login', '/setup', '/forgot-password']
+const publicPathPrefixes = ['/invite/', '/reset-password/']
+
+/**
+ * Signed-out routes: no Shell, and a lost session never sends the visitor
+ * away from one. A link in an email opens these regardless of who, if
+ * anyone, is signed in on this browser, which is why `/invite/$token` and
+ * `/reset-password/$token` match by prefix rather than sitting in the plain
+ * list above.
+ */
+function isPublicPath(pathname: string): boolean {
+  return publicPaths.includes(pathname) || publicPathPrefixes.some((p) => pathname.startsWith(p))
+}
 
 function RootLayout() {
   const session = useSession()
   const navigate = useNavigate()
   const location = useLocation()
-  const isPublic = publicPaths.includes(location.pathname)
+  const isPublic = isPublicPath(location.pathname)
 
   // A session dropped mid-page (revoked, expired) sends the person to sign in
   // and brings them back here afterwards.

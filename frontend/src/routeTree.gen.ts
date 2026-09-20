@@ -19,6 +19,7 @@ import { Route as AdminGroupsRouteImport } from './routes/admin.groups'
 import { Route as AdminProjectsRouteImport } from './routes/admin.projects'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
+import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectRouteImport } from './routes/projects.$project'
 import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$project.access'
@@ -77,6 +78,11 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   path: '/admin/users',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/projects/',
   path: '/projects/',
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/projects/': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
@@ -144,6 +151,7 @@ export interface FileRoutesByTo {
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/projects': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
@@ -164,6 +172,7 @@ export interface FileRoutesById {
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/projects/': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
+    | '/invite/$token'
     | '/projects/$project'
     | '/projects/'
     | '/projects/$project/access'
@@ -204,6 +214,7 @@ export interface FileRouteTypes {
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
+    | '/invite/$token'
     | '/projects/$project'
     | '/projects'
     | '/projects/$project/access'
@@ -223,6 +234,7 @@ export interface FileRouteTypes {
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
+    | '/invite/$token'
     | '/projects/$project'
     | '/projects/'
     | '/projects/$project/access'
@@ -243,6 +255,7 @@ export interface RootRouteChildren {
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminUsersRoute: typeof AdminUsersRoute
+  InviteTokenRoute: typeof InviteTokenRoute
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
   ProjectsIndexRoute: typeof ProjectsIndexRoute
 }
@@ -317,6 +330,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/users'
       fullPath: '/admin/users'
       preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/projects/': {
@@ -402,6 +422,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminProjectsRoute: AdminProjectsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminUsersRoute: AdminUsersRoute,
+  InviteTokenRoute: InviteTokenRoute,
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
   ProjectsIndexRoute: ProjectsIndexRoute,
 }

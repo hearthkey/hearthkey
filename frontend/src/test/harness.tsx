@@ -78,6 +78,20 @@ export interface FakeSession {
   canCreateProjects: boolean
 }
 
+export interface FakeInvitation {
+  token: string
+  email: string
+  invitedByName: string
+  status: 'pending' | 'used' | 'expired'
+  /** Answer the accept call with a step still to take, instead of a session. */
+  mfaEnrollmentRequired?: boolean
+}
+
+export interface FakePasswordReset {
+  token: string
+  status: 'pending' | 'used' | 'expired'
+}
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
@@ -91,6 +105,8 @@ export interface FakeApi {
   secrets: FakeSecret[]
   identities: FakeIdentity[]
   cliLogins: FakeCliLogin[]
+  invitations: FakeInvitation[]
+  passwordResets: FakePasswordReset[]
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -174,6 +190,8 @@ export interface FakeApiOptions {
   secrets?: FakeSecret[]
   identities?: FakeIdentity[]
   cliLogins?: FakeCliLogin[]
+  invitations?: FakeInvitation[]
+  passwordResets?: FakePasswordReset[]
 }
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
@@ -188,6 +206,8 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     secrets: opts.secrets ?? [],
     identities: opts.identities ?? [],
     cliLogins: opts.cliLogins ?? [],
+    invitations: opts.invitations ?? [],
+    passwordResets: opts.passwordResets ?? [],
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -321,6 +341,63 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (body.currentPassword !== state.password) {
       return fail(401, 'current_password_incorrect', 'current password is incorrect')
     }
+    state.password = body.newPassword
+    return json(204)
+  }
+
+  // Signed-out links: reachable with no session, and never distinguish why a
+  // token fails (D04, M7.2), so every reason answers the same code.
+  const invitation = /^\/invitations\/([^/]+?)(:accept)?$/.exec(p)
+  if (invitation) {
+    const token = decodeURIComponent(invitation[1])
+    const invite = state.invitations.find((i) => i.token === token)
+    if (method === 'GET' && !invitation[2]) {
+      if (!invite || invite.status !== 'pending') {
+        return fail(400, 'action_token_invalid', 'this link no longer works')
+      }
+      return json(200, {
+        email: invite.email,
+        invitedByName: invite.invitedByName,
+        expiresAt: '2026-09-15T10:00:00.000Z',
+      })
+    }
+    if (method === 'POST' && invitation[2] === ':accept') {
+      if (!invite || invite.status !== 'pending') {
+        return fail(400, 'action_token_invalid', 'this link no longer works')
+      }
+      if (!String(body.firstName ?? '').trim()) {
+        return fail(400, 'first_name_empty', 'first name must not be empty')
+      }
+      if (!String(body.lastName ?? '').trim()) {
+        return fail(400, 'last_name_empty', 'last name must not be empty')
+      }
+      invite.status = 'used'
+      if (invite.mfaEnrollmentRequired) {
+        return json(200, { mfaEnrollmentRequired: true, mfaToken: 'hkm_x', methods: ['totp'] })
+      }
+      state.session = {
+        ...user,
+        id: `u-${nextId++}`,
+        email: invite.email,
+        firstName: body.firstName,
+        lastName: body.lastName,
+        displayName: '',
+        instanceRole: 'member',
+        canCreateProjects: false,
+      }
+      state.password = body.password
+      return json(200, session())
+    }
+  }
+  if (p === '/auth/password/forgot' && method === 'POST') {
+    return json(202, {})
+  }
+  if (p === '/auth/password/reset' && method === 'POST') {
+    const reset = state.passwordResets.find((r) => r.token === body.token)
+    if (!reset || reset.status !== 'pending') {
+      return fail(400, 'action_token_invalid', 'this link no longer works')
+    }
+    reset.status = 'used'
     state.password = body.newPassword
     return json(204)
   }
