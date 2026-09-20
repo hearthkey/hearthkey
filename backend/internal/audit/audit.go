@@ -32,6 +32,12 @@ const (
 	EnvironmentCreated = "environment.created"
 	EnvironmentUpdated = "environment.updated"
 	EnvironmentDeleted = "environment.deleted"
+
+	// MailSent and MailFailed are recorded by mail.Mailer on every send
+	// attempt that reaches the SMTP transport; the log transport (no SMTP
+	// host configured) records neither. See internal/mail.
+	MailSent   = "mail.sent"
+	MailFailed = "mail.failed"
 )
 
 // Event is one recorded change. It carries names and identifiers only; a
@@ -55,6 +61,13 @@ type Event struct {
 	Version int
 	// At is when the change happened.
 	At time.Time
+	// Template is the mail template name; set only on MailSent and
+	// MailFailed.
+	Template string
+	// Target is who the action concerns, when that differs from Actor:
+	// the recipient of a mailed message, for instance. Nil when there is
+	// none. Never carries an email address.
+	Target *model.Principal
 }
 
 // Sink receives events. A sink must not fail the operation it records:
@@ -91,6 +104,12 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	attrs = append(attrs, "key", e.Key)
 	if e.Version > 0 {
 		attrs = append(attrs, "version", e.Version)
+	}
+	if e.Template != "" {
+		attrs = append(attrs, "template", e.Template)
+	}
+	if e.Target != nil {
+		attrs = append(attrs, "target_type", e.Target.Type, "target_id", e.Target.ID)
 	}
 	s.log.InfoContext(ctx, "audit", attrs...)
 }

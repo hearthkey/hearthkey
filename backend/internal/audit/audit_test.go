@@ -47,3 +47,29 @@ func TestLogSink(t *testing.T) {
 		}
 	}
 }
+
+func TestLogSinkMail(t *testing.T) {
+	var buf bytes.Buffer
+	sink := NewLogSink(slog.New(slog.NewTextHandler(&buf, nil)))
+	target := uuid.New()
+	sink.Record(context.Background(), Event{
+		Action: MailSent, Template: "invitation",
+		Target: &model.Principal{Type: model.PrincipalUser, ID: target}, At: time.Now(),
+	})
+	line := buf.String()
+	for _, want := range []string{"msg=audit", "action=mail.sent", "template=invitation", "target_type=user", "target_id=" + target.String()} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %q", want, line)
+		}
+	}
+
+	buf.Reset()
+	sink.Record(context.Background(), Event{Action: MailFailed, Template: "password_reset"})
+	line = buf.String()
+	if !strings.Contains(line, "action=mail.failed") || !strings.Contains(line, "template=password_reset") {
+		t.Errorf("missing action/template in %q", line)
+	}
+	if strings.Contains(line, "target_type=") {
+		t.Errorf("a target was logged with none set: %q", line)
+	}
+}
