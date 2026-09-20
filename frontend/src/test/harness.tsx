@@ -11,7 +11,7 @@ import { vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
-import { can, type Rule } from '@/lib/can'
+import { can, matchGlob, type Rule } from '@/lib/can'
 import type { AccountSession } from '@/lib/api'
 
 export interface FakeSecret {
@@ -174,6 +174,73 @@ export interface FakeAccountOptions {
   sessions?: FakeAccountSession[]
 }
 
+// Access: who reaches a project, and as what. One option, `access`, holds the
+// directory, the instance groups, the project's roles and its memberships,
+// because the access page reads all four together.
+
+/** A person as the directory and a member row know one. */
+export interface FakePerson {
+  id: string
+  name: string
+  email: string
+  status?: 'invited' | 'active' | 'disabled'
+}
+
+export interface FakeGroup {
+  id: string
+  slug: string
+  name: string
+  memberCount: number
+}
+
+/** A role assignable in the project. Built-ins carry their documents too. */
+export interface FakeProjectRole {
+  slug: string
+  name: string
+  description?: string
+  builtIn?: boolean
+  permissions: Rule[]
+  hidden?: boolean
+  hiddenBy?: 'instance' | 'project' | null
+}
+
+/** One role held by a membership. `endsAt` makes it temporary. */
+export interface FakeRoleAssignment {
+  /** A built-in slug, or a custom role's slug. */
+  role: string
+  temporaryRange?: string
+  /** When the window closes; already past means expired. */
+  endsAt?: string
+}
+
+export interface FakePrivilege {
+  slug: string
+  permissions: Rule[]
+  temporaryRange?: string
+  endsAt?: string
+}
+
+export interface FakeMembership {
+  id: string
+  type: 'user' | 'identity' | 'group'
+  /** The id of the person, identity or group it belongs to. */
+  subjectId: string
+  roles: FakeRoleAssignment[]
+  /** What the principal also holds through groups, as the server resolves it. */
+  viaGroups?: { slug: string; roles: string[] }[]
+  privileges?: FakePrivilege[]
+}
+
+export interface FakeAccess {
+  people: FakePerson[]
+  groups: FakeGroup[]
+  roles: FakeProjectRole[]
+  memberships: FakeMembership[]
+}
+
+/** An ISO time a number of minutes from now, for a temporary grant's window. */
+export const fromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
@@ -191,6 +258,7 @@ export interface FakeApi {
   invitations: FakeInvitation[]
   passwordResets: FakePasswordReset[]
   account: FakeAccountState
+  access: FakeAccess
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -221,6 +289,59 @@ export const adminPermissions: Rule[] = [
   { subject: 'project', action: ['edit', 'delete'] },
   { subject: 'audit-logs', action: ['read'] },
 ]
+
+/**
+ * The four roles the server ships, with the documents D09 gives them. A test
+ * that needs a custom role adds it to this list.
+ */
+export const defaultProjectRoles = (): FakeProjectRole[] => [
+  {
+    slug: 'admin',
+    name: 'Admin',
+    builtIn: true,
+    description: 'Every action on every subject.',
+    permissions: adminPermissions,
+  },
+  {
+    slug: 'member',
+    name: 'Developer',
+    builtIn: true,
+    description: 'Everything on secrets and folders; read on the rest.',
+    permissions: [
+      { subject: 'secrets', action: ['describeSecret', 'readValue', 'create', 'edit', 'delete'] },
+      { subject: 'secret-folders', action: ['read', 'create', 'edit', 'delete'] },
+      { subject: 'environments', action: ['read'] },
+      { subject: 'member', action: ['read'] },
+      { subject: 'identity', action: ['read'] },
+      { subject: 'groups', action: ['read'] },
+      { subject: 'role', action: ['read'] },
+    ],
+  },
+  {
+    slug: 'viewer',
+    name: 'Viewer',
+    builtIn: true,
+    description: 'Describe and read secrets; read on everything else.',
+    permissions: [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      { subject: 'secret-folders', action: ['read'] },
+      { subject: 'environments', action: ['read'] },
+      { subject: 'member', action: ['read'] },
+      { subject: 'identity', action: ['read'] },
+      { subject: 'groups', action: ['read'] },
+      { subject: 'role', action: ['read'] },
+    ],
+  },
+  { slug: 'no-access', name: 'No access', builtIn: true, description: 'Nothing.', permissions: [] },
+]
+
+/** A project nobody has joined yet: the four built-in roles and no members. */
+export const defaultAccess = (): FakeAccess => ({
+  people: [],
+  groups: [],
+  roles: defaultProjectRoles(),
+  memberships: [],
+})
 
 /** One project with the three environments a new one is created with. */
 export const defaultProjects = (): FakeProject[] => [
@@ -296,6 +417,8 @@ export interface FakeApiOptions {
   invitations?: FakeInvitation[]
   passwordResets?: FakePasswordReset[]
   account?: FakeAccountOptions
+  /** The directory, the groups, the project's roles and its memberships. */
+  access?: Partial<FakeAccess>
 }
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
@@ -324,6 +447,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       projects: opts.account?.projects ?? [],
       sessions: opts.account?.sessions ?? defaultAccountSessions(),
     },
+    access: { ...defaultAccess(), ...opts.access },
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -513,6 +637,251 @@ function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
   })
 
   return { path: rawPath, environments, folders, keys }
+}
+
+const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now()
+
+const roleAssignmentRow = (a: FakeRoleAssignment, membershipId: string, index: number) => {
+  const builtIn = ['admin', 'member', 'viewer', 'no-access'].includes(a.role)
+  return {
+    id: `ra-${membershipId}-${index}`,
+    role: builtIn ? a.role : 'custom',
+    customRoleId: builtIn ? null : `cr-${a.role}`,
+    customRoleSlug: builtIn ? null : a.role,
+    isTemporary: a.endsAt !== undefined,
+    temporaryMode: a.endsAt === undefined ? null : 'relative',
+    temporaryRange: a.temporaryRange ?? null,
+    temporaryAccessStartTime: a.endsAt === undefined ? null : now,
+    temporaryAccessEndTime: a.endsAt ?? null,
+    expired: isExpired(a.endsAt),
+  }
+}
+
+const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
+  id: `pv-${membershipId}-${p.slug}`,
+  slug: p.slug,
+  permissions: p.permissions,
+  isTemporary: p.endsAt !== undefined,
+  temporaryMode: p.endsAt === undefined ? null : 'relative',
+  temporaryRange: p.temporaryRange ?? null,
+  temporaryAccessStartTime: p.endsAt === undefined ? null : now,
+  temporaryAccessEndTime: p.endsAt ?? null,
+  expired: isExpired(p.endsAt),
+})
+
+/** A person as anyone but an instance admin sees them: never an email. */
+const personRefRow = (p: FakePerson) => ({
+  id: p.id,
+  name: p.name,
+  photoUrl: null,
+  status: p.status ?? 'active',
+})
+
+const projectRoleRow = (r: FakeProjectRole) => ({
+  id: r.builtIn ? null : `cr-${r.slug}`,
+  slug: r.slug,
+  name: r.name,
+  description: r.description ?? '',
+  builtIn: r.builtIn ?? false,
+  permissions: r.permissions,
+  assignedCount: 0,
+  hidden: r.hidden ?? false,
+  hiddenBy: r.hiddenBy ?? null,
+  createdAt: now,
+  updatedAt: now,
+})
+
+function membershipRow(state: FakeApi, m: FakeMembership) {
+  const person = state.access.people.find((p) => p.id === m.subjectId)
+  const identity = state.identities.find((i) => i.id === m.subjectId)
+  const group = state.access.groups.find((g) => g.id === m.subjectId)
+  return {
+    id: m.id,
+    subject: { type: m.type, id: m.subjectId },
+    user: m.type === 'user' && person ? personRefRow(person) : null,
+    identity: m.type === 'identity' && identity ? { id: identity.id, name: identity.name } : null,
+    group: m.type === 'group' && group ? group : null,
+    roles: m.roles.map((a, i) => roleAssignmentRow(a, m.id, i)),
+    privilegeCount: (m.privileges ?? []).length,
+    viaGroups: m.viaGroups ?? [],
+    createdAt: now,
+  }
+}
+
+/** Every rule this membership carries, with where it comes from. */
+function resolvedRules(state: FakeApi, m: FakeMembership) {
+  const out: {
+    source: 'role' | 'privilege'
+    slug: string
+    via: string
+    ruleIndex: number
+    rule: Rule
+  }[] = []
+  const fromRole = (slug: string, via: string) => {
+    const role = state.access.roles.find((r) => r.slug === slug)
+    for (const [ruleIndex, rule] of (role?.permissions ?? []).entries()) {
+      out.push({ source: 'role', slug, via, ruleIndex, rule })
+    }
+  }
+  for (const a of m.roles) if (!isExpired(a.endsAt)) fromRole(a.role, 'direct')
+  for (const g of m.viaGroups ?? []) for (const slug of g.roles) fromRole(slug, `group:${g.slug}`)
+  for (const p of m.privileges ?? []) {
+    if (isExpired(p.endsAt)) continue
+    for (const [ruleIndex, rule] of p.permissions.entries()) {
+      out.push({ source: 'privilege', slug: p.slug, via: 'direct', ruleIndex, rule })
+    }
+  }
+  return out
+}
+
+/** The same test the server makes: all conditions of a rule must hold. */
+function ruleApplies(rule: Rule, on: string, action: string, where: Record<string, string>) {
+  if (rule.subject !== on) return false
+  const actions = Array.isArray(rule.action) ? rule.action : [rule.action]
+  if (!actions.includes(action)) return false
+  for (const [field, condition] of Object.entries(rule.conditions ?? {})) {
+    const value = where[field]
+    if (value === undefined) return false
+    if (typeof condition === 'string') {
+      if (condition !== value) return false
+      continue
+    }
+    if (condition.$eq !== undefined && condition.$eq !== value) return false
+    if (condition.$neq !== undefined && condition.$neq === value) return false
+    if (condition.$in !== undefined && !condition.$in.includes(value)) return false
+    if (condition.$glob !== undefined && !matchGlob(condition.$glob, value)) return false
+  }
+  return true
+}
+
+/** Memberships, privileges, roles and permissions:check, under one project. */
+function handleAccess(
+  state: FakeApi,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  body: any,
+): Response | null {
+  if (rest === '/roles' && method === 'GET') {
+    return json(200, { roles: state.access.roles.map(projectRoleRow) })
+  }
+
+  if (rest === '/permissions:check' && method === 'POST') {
+    const member = state.access.memberships.find(
+      (m) => m.type === body.subject?.type && m.subjectId === body.subject?.id,
+    )
+    if (!member) return fail(404, 'membership_not_found', 'no such membership')
+    const where: Record<string, string> = {}
+    for (const field of ['environment', 'secretPath', 'secretName'] as const) {
+      if (typeof body[field] === 'string' && body[field] !== '') where[field] = body[field]
+    }
+    const matched = resolvedRules(state, member)
+      .filter((r) => ruleApplies(r.rule, body.on, body.action, where))
+      .map((r) => ({ ...r, effect: r.rule.inverted ? 'forbid' : 'allow' }))
+    const forbidden = matched.some((r) => r.effect === 'forbid')
+    const allowed = !forbidden && matched.some((r) => r.effect === 'allow')
+    return json(200, {
+      allowed,
+      reason: forbidden ? 'forbidden' : allowed ? 'allowed' : 'no_rule',
+      matched,
+    })
+  }
+
+  if (rest === '/memberships' && method === 'GET') {
+    const type = q.get('type') ?? 'user'
+    return json(200, {
+      memberships: state.access.memberships
+        .filter((m) => m.type === type)
+        .map((m) => membershipRow(state, m)),
+      nextCursor: null,
+    })
+  }
+  if (rest === '/memberships' && method === 'POST') {
+    const subject = body.subject ?? {}
+    if (state.access.memberships.some((m) => m.type === subject.type && m.subjectId === subject.id))
+      return fail(409, 'membership_exists', 'that principal is already a member')
+    const hidden = (body.roles ?? []).find((r: { role: string }) =>
+      state.access.roles.some((x) => x.slug === r.role && x.hidden),
+    )
+    if (hidden) return fail(409, 'role_hidden', 'that role is hidden', { role: hidden.role })
+    const created: FakeMembership = {
+      id: `mb-${nextId++}`,
+      type: subject.type,
+      subjectId: subject.id,
+      roles: (body.roles ?? []).map((r: { role: string; temporaryRange?: string }) => ({
+        role: r.role,
+        temporaryRange: r.temporaryRange,
+        endsAt: r.temporaryRange ? fromNow(60) : undefined,
+      })),
+    }
+    state.access.memberships.push(created)
+    return json(201, membershipRow(state, created))
+  }
+
+  const membership = /^\/memberships\/([^/]+)(\/privileges(?:\/([^/]+))?)?$/.exec(rest)
+  if (membership) {
+    const found = state.access.memberships.find((m) => m.id === decodeURIComponent(membership[1]))
+    if (!found) return fail(404, 'membership_not_found', 'no such membership')
+
+    if (!membership[2]) {
+      if (method === 'PATCH') {
+        const wanted: { role: string; temporaryRange?: string }[] = body.roles ?? []
+        // A hidden role the membership already holds may stay; it may not be added.
+        const added = wanted.find(
+          (r) =>
+            state.access.roles.some((x) => x.slug === r.role && x.hidden) &&
+            !found.roles.some((a) => a.role === r.role),
+        )
+        if (added) return fail(409, 'role_hidden', 'that role is hidden', { role: added.role })
+        found.roles = wanted.map((r) => {
+          const held = found.roles.find((a) => a.role === r.role)
+          return r.temporaryRange
+            ? {
+                role: r.role,
+                temporaryRange: r.temporaryRange,
+                endsAt: held?.endsAt ?? fromNow(60),
+              }
+            : { role: r.role }
+        })
+        return json(200, membershipRow(state, found))
+      }
+      if (method === 'DELETE') {
+        const admins = state.access.memberships.filter(
+          (m) =>
+            m.type !== 'identity' &&
+            m.roles.some((a) => a.role === 'admin' && a.endsAt === undefined),
+        )
+        if (admins.length === 1 && admins[0] === found)
+          return fail(409, 'last_admin', 'a project must keep an administrator')
+        state.access.memberships = state.access.memberships.filter((m) => m !== found)
+        return json(204)
+      }
+    }
+
+    const privileges = (found.privileges ??= [])
+    if (membership[2] && !membership[3]) {
+      if (method === 'GET') {
+        return json(200, { privileges: privileges.map((p) => privilegeRow(p, found.id)) })
+      }
+      if (method === 'POST') {
+        const created: FakePrivilege = {
+          slug: body.slug,
+          permissions: body.permissions ?? [],
+          temporaryRange: body.temporaryRange,
+          endsAt: body.temporaryRange ? fromNow(60) : undefined,
+        }
+        privileges.push(created)
+        return json(201, privilegeRow(created, found.id))
+      }
+    }
+    if (membership[3] && method === 'DELETE') {
+      const slug = decodeURIComponent(membership[3])
+      found.privileges = privileges.filter((p) => p.slug !== slug)
+      return json(204)
+    }
+  }
+  return null
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1082,6 +1451,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (rest === '/secrets:overview' && method === 'GET') {
       return json(200, overviewRow(state, found, q.get('path') ?? '/'))
     }
+    const access = handleAccess(state, method, rest, q, body)
+    if (access) return access
 
     // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
     const inEnv = /^\/environments\/([^/]+)\/secrets(:move)?(?:\/(.+?))?(\/versions)?$/.exec(rest)
@@ -1193,6 +1564,34 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         return json(204)
       }
     }
+  }
+
+  // The directory is a search, never a listing, and is the one route that
+  // answers with an email address.
+  if (p === '/directory/users' && method === 'GET') {
+    const query = (q.get('query') ?? '').toLowerCase()
+    const hits = state.access.people.filter(
+      (person) =>
+        query !== '' &&
+        (person.name.toLowerCase().includes(query) || person.email.toLowerCase().includes(query)),
+    )
+    return json(200, {
+      users: hits.slice(0, 10).map((x) => ({ ...personRefRow(x), email: x.email })),
+    })
+  }
+  if (p === '/groups' && method === 'GET') {
+    return json(200, {
+      groups: state.access.groups.map((g) => ({
+        ...g,
+        description: '',
+        instanceRole: null,
+        canCreateProjects: false,
+        source: 'local',
+        createdAt: now,
+        updatedAt: now,
+      })),
+      nextCursor: null,
+    })
   }
 
   if (p === '/identities' && method === 'GET') {
