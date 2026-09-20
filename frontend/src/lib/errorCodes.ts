@@ -45,6 +45,10 @@ export const errorCodes = [
   'user_code_mismatch',
   'invitation_invalid',
   'reset_token_invalid',
+  'email_change_invalid',
+  'photo_type_unsupported',
+  'photo_dimensions_too_large',
+  'photo_unreadable',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -62,6 +66,7 @@ export const errorCodes = [
   'folder_not_found',
   'login_request_not_found',
   'login_request_expired',
+  'session_not_found',
   'route_not_found',
   // 405
   'method_not_allowed',
@@ -70,6 +75,10 @@ export const errorCodes = [
   'identity_name_taken',
   'setup_complete',
   'already_decided',
+  'email_taken',
+  'mail_not_configured',
+  // 413
+  'photo_too_large',
   // 429
   'rate_limited',
   // 503
