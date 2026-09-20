@@ -344,8 +344,21 @@
   "error_project_slug_taken": "A project with that slug already exists.",
   "error_rate_limited": "Too many attempts. Try again in {seconds} seconds.",
   "error_reset_token_invalid": "That link no longer works.",
+  "error_role_cannot_be_hidden": "The Admin role cannot be hidden.",
   "error_role_hidden": "{role} is no longer offered in this project, so it cannot be newly assigned.",
+  "error_role_in_use": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "This role cannot be deleted while {count} membership holds it.",
+        "n=other": "This role cannot be deleted while {count} memberships hold it."
+      }
+    }
+  ],
   "error_role_not_found": "That role no longer exists.",
+  "error_role_slug_reserved": "That slug belongs to a built-in role. Choose another.",
+  "error_role_slug_taken": "A role with that slug already exists in this project.",
   "error_route_not_found": "The server does not know that address.",
   "error_secret_not_found": "That secret no longer exists.",
   "error_session_not_found": "That session no longer exists.",
