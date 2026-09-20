@@ -98,6 +98,25 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
   })
 
+  it('renders a folder, its row menu and its dialogs from the catalogue', async () => {
+    const api = signedIn()
+    api.folders.push({ path: '/jellyfin' }, { path: '/jellyfin/db' })
+    api.secrets.push({
+      key: 'DB_ROOT_PASSWORD',
+      comment: '',
+      versions: ['one'],
+      updatedAt: '2026-09-12T09:00:00.000Z',
+      hidden: true,
+      path: '/jellyfin',
+    })
+    await open(api, secretsPath('homelab', 'dev', 'jellyfin'), anyTitle)
+    expectNoEnglish()
+    const user = userEvent.setup()
+    await user.click(screen.getAllByRole('button', { name: /db/ })[0])
+    await screen.findByRole('menu')
+    expectNoEnglish()
+  })
+
   it('renders the project list from the catalogue', async () => {
     await open(signedIn(), '/projects', anyTitle)
     expectNoEnglish()
