@@ -118,6 +118,26 @@ Machine identities log in with a client id (a UUID) and a client secret, shown o
 
 Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or, when a browser sends no fetch metadata, an `Origin` matching the origin the browser used (`X-Forwarded-Host` and `X-Forwarded-Proto` from a proxy, else the request's own host and scheme); anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Failed logins are limited on two axes, and neither can lock the real operator out. Per client address, 50 failures on any credentials within 15 minutes answer 429 with `Retry-After` before the password is looked at; only that address is affected. Per email or client id, five failures within 15 minutes are free, and after that every attempt on that credential waits, one second doubling per failure up to 30 seconds, one attempt at a time, before the password is checked: a wrong password then answers 429 naming the next wait, and a right one gets in after the wait. Argon2 work is bounded process-wide as well, so a flood spread over many addresses and credentials queues briefly and then answers 429 rather than exhausting the server. An unknown email costs the same time as a wrong password, and a wrong current password on a password change counts like a failed login, so a hijacked session guesses no faster than an anonymous one. The address comes from `X-Forwarded-For` only when the connection peer is in `HEARTHKEY_TRUSTED_PROXIES` (see Reverse proxies); otherwise it is the peer itself.
 
+### Permissions
+
+A role is a named list of rules, and a rule says that on one *subject* these *actions* are allowed — or forbidden, when the rule is `inverted` — optionally only where its *conditions* hold. This is Infisical's permission document, which in turn is the rule format of the CASL library; the same JSON is stored and served:
+
+```jsonc
+[ { "subject": "secrets",
+    "action": ["describeSecret", "readValue"],
+    "conditions": { "environment": {"$in": ["dev", "staging"]},
+                    "secretPath": {"$glob": "/jellyfin/**"} } },
+  { "subject": "secrets", "inverted": true,
+    "action": ["readValue"],
+    "conditions": { "secretName": {"$glob": "*_ROOT_*"} } } ]
+```
+
+The subjects are `secrets` (`describeSecret`, `readValue`, `create`, `edit`, `delete`, narrowed by `environment`, `secretPath` and `secretName`), `secret-folders` (`read`, `create`, `edit`, `delete`, narrowed by `environment` and `secretPath`) and, with no conditions, `environments`, `member`, `identity` and `groups` (the four plus `grant-privileges` on those three membership subjects), `role`, `project` (`edit`, `delete`) and `audit-logs` (`read`, reserved until a stored audit log exists). The operators are `$eq`, which is also what a bare string means, `$neq`, `$in` and `$glob`, and every condition in a rule must hold. In a glob, `*` matches any run of characters within one `/`-separated segment and `**` as a whole segment matches any number of segments, including none, so `/jellyfin/**` matches `/jellyfin` and everything below it.
+
+**An action is allowed when at least one allow rule matches it and no forbid rule does**, so the order of the rules never changes a verdict, within a role or across the roles and privileges one caller holds. That is stricter than CASL's last-match-wins and differs from it only where an allow follows a matching forbid. A document may name subjects and actions this server does not have: they are kept on write and ignored on evaluation, so a role imported from Infisical round-trips and starts meaning more as features arrive. An unknown condition key or operator is refused instead, with `permissions_invalid` naming the rule's `index` and a `reason`, because ignoring one would silently widen the rule it was written to narrow.
+
+The built-in roles are Go values rather than rows, so they gain the right actions when a new subject ships and cannot be edited into something surprising: `admin` (Admin) is every action on every subject, including granting; `member` (Developer) is everything on secrets and folders and reading the rest; `viewer` (Viewer) reads; `no-access` (No access) grants nothing and is the base for a membership that only carries extra privileges. Those four slugs are reserved, and every one but `admin` can be hidden from the pickers without changing what it means. All of this is `internal/authz`, which has no HTTP, database or store in it and is the only place a rule is read; no route serves it yet.
+
 ## Web UI
 
 The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
@@ -317,6 +337,7 @@ That message means the database and the key come from different installs. No sec
 | 400 | `name_invalid` | name must be printable text |  |
 | 400 | `description_too_long` | description must be at most 256 characters | `max` |
 | 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
+| 400 | `permissions_invalid` | the permissions document is not valid | `index`, the rule at fault, absent when the document itself is not a list of rules; `reason`, what is wrong with it |
 | 400 | `nothing_to_change` | the request names no field to change |  |
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |

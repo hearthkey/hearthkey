@@ -6,6 +6,11 @@ import (
 	"testing"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+
+	// The permission engine registers its codes like any other package, and
+	// the table must name them; it is linked here until a route asks it
+	// something.
+	_ "github.com/hearthkey/hearthkey-backend/internal/authz"
 )
 
 // The README's code table is the contract clients copy, so it must name
