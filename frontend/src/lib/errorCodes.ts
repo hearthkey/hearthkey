@@ -61,6 +61,7 @@ export const errorCodes = [
   'limit_invalid',
   'cursor_invalid',
   'confirmation_mismatch',
+  'folder_too_deep',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -94,6 +95,8 @@ export const errorCodes = [
   'environment_slug_taken',
   'environment_slug_in_use',
   'last_admin',
+  'folder_exists',
+  'folder_not_empty',
   // 413
   'photo_too_large',
   // 429

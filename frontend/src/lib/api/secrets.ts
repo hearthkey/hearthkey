@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api, send, type ErrorBody, type Principal } from './client'
 import { maxKeyLength } from './errors'
+import { listQuery, rootPath } from './folders'
 import { environmentPath, projectKey } from './projects'
 
 // Secrets. A secret lives in one environment of one project, in a folder;
@@ -60,8 +61,6 @@ export interface SecretHistory {
   versions: SecretVersion[]
 }
 
-const rootPath = '/'
-
 /** A folder path as a run of URL segments: each name is encoded, the slashes are not. */
 const folderSegments = (path: string) =>
   path === rootPath ? '' : path.split('/').map(encodeURIComponent).join('/')
@@ -72,16 +71,18 @@ const secretPath = (where: SecretsIn, key: string) =>
   `${secretsPath(where)}${folderSegments(where.path ?? rootPath)}/${encodeURIComponent(key)}`
 
 /**
- * What one folder holds, the environment's root by default. Keyed under the
- * project, so switching project never shows another project's rows and one
- * project's writes invalidate only its own.
+ * The keys one folder holds, the environment's root by default. Keyed under
+ * the project, so switching project never shows another project's rows and one
+ * project's writes invalidate only its own, and under the filter, which the
+ * server applies: a folder may hold more keys than one page carries, so a
+ * filter that only looked at what arrived would lie.
  */
-export const secretsQueryOptions = (where: SecretsIn) => {
+export const secretsQueryOptions = (where: SecretsIn, options: { search?: string } = {}) => {
   const path = where.path ?? rootPath
+  const search = options.search ?? ''
   return queryOptions({
-    queryKey: projectKey(where.project, 'secrets', where.env, path),
-    queryFn: () =>
-      api<SecretList>(`${secretsPath(where)}?path=${encodeURIComponent(path)}&recursive=false`),
+    queryKey: projectKey(where.project, 'secrets', where.env, path, search),
+    queryFn: () => api<SecretList>(`${secretsPath(where)}?${listQuery(path, search)}`),
   })
 }
 
@@ -120,6 +121,16 @@ export function putSecret(
 
 export function deleteSecret(where: SecretsIn, key: string) {
   return send<void>('DELETE', secretPath(where, key))
+}
+
+/**
+ * Moves keys from one folder of this environment to another. It never creates
+ * a folder: a destination that does not exist is `folder_not_found`. The
+ * server checks it as what it is, `delete` at the source and `create` at the
+ * destination, since a move changes which rules cover the key.
+ */
+export function moveSecrets(where: SecretsIn, input: { from: string; to: string; keys: string[] }) {
+  return send<{ moved: number }>('POST', `${secretsPath(where)}:move`, input)
 }
 
 /**
