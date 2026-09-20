@@ -347,11 +347,12 @@ func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password
 	if err := ValidatePassword(password); err != nil {
 		return model.User{}, Session{}, err
 	}
-	if purpose, ok := ActionTokenPurpose(token); !ok || purpose != model.PurposeInvite {
-		return model.User{}, Session{}, ErrInvitationInvalid
+	// A link that will not resolve is refused before any hashing, so guessing
+	// tokens cannot spend the server's Argon2 budget; the link is spent after
+	// it, so a request that fails on the way leaves the invitation usable.
+	if _, err := u.liveToken(ctx, token, model.PurposeInvite, ErrInvitationInvalid); err != nil {
+		return model.User{}, Session{}, err
 	}
-	// Hash before the link is spent, so a request that fails here leaves the
-	// invitation usable.
 	hash, err := u.auth.hashPassword(ctx, password)
 	if err != nil {
 		return model.User{}, Session{}, err
@@ -510,8 +511,9 @@ func (u *Users) ResetPassword(ctx context.Context, token, password string) error
 	if err := ValidatePassword(password); err != nil {
 		return err
 	}
-	if purpose, ok := ActionTokenPurpose(token); !ok || purpose != model.PurposePasswordReset {
-		return ErrResetTokenInvalid
+	// As in Accept: resolve the link before hashing, spend it after.
+	if _, err := u.liveToken(ctx, token, model.PurposePasswordReset, ErrResetTokenInvalid); err != nil {
+		return err
 	}
 	hash, err := u.auth.hashPassword(ctx, password)
 	if err != nil {
