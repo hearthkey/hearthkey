@@ -10,6 +10,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 )
 
 func newTestServer(t *testing.T) *httptest.Server {
@@ -59,6 +60,33 @@ func TestStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	if body.Name != "hearthkey" || body.Database != "unavailable" {
+		t.Fatalf("unexpected body %+v", body)
+	}
+	if body.Mail != "log" || body.MailConfigured || body.PublicURL != "" {
+		t.Fatalf("mail defaults %+v", body)
+	}
+}
+
+// TestStatusReportsMailConfigured covers the fields TB-00 adds: an
+// SMTP-backed Mailer and a configured public URL are both reflected.
+func TestStatusReportsMailConfigured(t *testing.T) {
+	cfg := config.Config{PublicURL: "https://hearthkey.example"}
+	sender := mail.NewSMTPSender(mail.SMTPConfig{Host: "127.0.0.1", Port: 1, From: "a@example.com", TLS: mail.TLSNone})
+	opts := Options{Mail: mail.NewMailer(sender, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))}
+	h := New(cfg, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), opts)
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+
+	res, err := http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var body StatusResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Mail != "smtp" || !body.MailConfigured || body.PublicURL != "https://hearthkey.example" {
 		t.Fatalf("unexpected body %+v", body)
 	}
 }

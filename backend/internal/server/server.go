@@ -36,18 +36,20 @@ type Server struct {
 	auth      *auth.Service
 	projects  *projects.Service
 	secrets   *secrets.Service
-	mail      mail.Sender
+	mail      *mail.Mailer
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
 }
 
 // Options are the seams main wires from configuration. A nil field takes
-// the default: an audit sink and a mail sender that write to the log, and
-// no request metrics.
+// the default: an audit sink and a mailer that write to the log, and no
+// request metrics.
 type Options struct {
 	Audit audit.Sink
-	Mail  mail.Sender
+	// Mail is the only type a handler or service may call to send mail;
+	// nothing under internal/server calls a Sender directly.
+	Mail *mail.Mailer
 	// Metrics, when set, times every request under its route template. The
 	// scrape endpoint is main's, on its own listener.
 	Metrics *metrics.Metrics
@@ -61,7 +63,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		opts.Audit = audit.NewLogSink(log)
 	}
 	if opts.Mail == nil {
-		opts.Mail = mail.NewLogSender(log)
+		opts.Mail = mail.NewMailer(mail.NewLogSender(log), opts.Audit, log)
 	}
 	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
 	if pool != nil {

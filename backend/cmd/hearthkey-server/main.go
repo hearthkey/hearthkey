@@ -51,7 +51,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	mailer := mail.NewSender(cfg.SMTP, log)
+	mailer := mail.NewMailer(mail.NewSender(cfg.SMTP, log), nil, log)
 	if *testMail != "" {
 		return sendTestMail(ctx, mailer, cfg, *testMail)
 	}
@@ -96,6 +96,7 @@ func run() error {
 			return err
 		}
 		defer func() { _ = m.Shutdown(context.Background()) }()
+		mailer.SetMetrics(m)
 		opts.Metrics = m
 		mux := http.NewServeMux()
 		mux.Handle("GET /metrics", m.Handler())
@@ -136,24 +137,23 @@ func run() error {
 	if metricsSrv != nil {
 		_ = metricsSrv.Shutdown(shutdownCtx)
 	}
-	return srv.Shutdown(shutdownCtx)
+	err = srv.Shutdown(shutdownCtx)
+	// Wait for any /auth/password/forgot that kicked off a detached send,
+	// so an in-flight message is not dropped mid-shutdown.
+	mailer.Shutdown(shutdownCtx)
+	return err
 }
 
 // sendTestMail is the operator's check of HEARTHKEY_SMTP_*: one message
-// through whichever transport the configuration selects.
-func sendTestMail(ctx context.Context, mailer mail.Sender, cfg config.Config, to string) error {
-	msg := mail.Message{
-		To:      []string{to},
-		Subject: "Hearthkey test message",
-		Text: fmt.Sprintf("This message was sent by hearthkey-server %s with -send-test-mail.\n\nIf you are reading it, outbound mail is configured correctly.\n",
-			version.Version),
-	}
-	if err := mailer.Send(ctx, msg); err != nil {
-		return err
-	}
-	if cfg.SMTP.Host == "" {
-		fmt.Println("no SMTP host configured; the message was written to the log")
-		return nil
+// through mail.Mailer, the same path every other caller's mail takes.
+func sendTestMail(ctx context.Context, mailer *mail.Mailer, cfg config.Config, to string) error {
+	sent := mailer.Send(ctx, mail.Recipient{Address: to}, mail.TestParams{Version: version.Version})
+	if !sent {
+		if cfg.SMTP.Host == "" {
+			fmt.Println("no SMTP host configured; the message was written to the log")
+			return nil
+		}
+		return errors.New("sending failed; see the server log for details")
 	}
 	fmt.Printf("sent to %s via %s:%d\n", to, cfg.SMTP.Host, cfg.SMTP.Port)
 	return nil

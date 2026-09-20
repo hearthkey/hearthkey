@@ -21,6 +21,11 @@ type StatusResponse struct {
 	// Mail is how outbound mail leaves: "smtp", or "log" when no relay is
 	// configured and messages only reach the server log.
 	Mail string `json:"mail"`
+	// MailConfigured is true only for the SMTP transport.
+	MailConfigured bool `json:"mailConfigured"`
+	// PublicURL is HEARTHKEY_PUBLIC_URL, or "" when unset: where a mailed
+	// or displayed link points.
+	PublicURL string `json:"publicUrl"`
 	// WebURL is where the web UI is served when it is not this process;
 	// empty means the same origin as the API. Clients build browser links from it.
 	WebURL string `json:"webUrl,omitempty"`
@@ -42,6 +47,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Database:       s.databaseState(r.Context()),
 		UI:             s.uiVersion,
 		Mail:           s.mail.Transport(),
+		MailConfigured: s.mail.Configured(),
+		PublicURL:      s.cfg.PublicURL,
 		WebURL:         s.cfg.WebURL,
 		SetupRequired:  s.setupRequired(r),
 		DataKeyVersion: s.dataKeyVersion(),
