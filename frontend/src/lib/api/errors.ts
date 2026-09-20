@@ -50,7 +50,6 @@ const byCode: Record<string, (p: Params) => string> = {
   display_name_too_long: (p) => m.error_display_name_too_long({ max: num(p.max, 0) }),
   display_name_invalid: () => m.error_display_name_invalid(),
   locale_invalid: () => m.error_locale_invalid(),
-  pattern_invalid: (p) => m.error_pattern_invalid({ pattern: str(p.pattern) }),
   nothing_to_change: () => m.error_nothing_to_change(),
   email_invalid: () => m.error_email_invalid(),
   password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),

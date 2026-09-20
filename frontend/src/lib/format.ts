@@ -57,12 +57,39 @@ export function splitKey(key: string): [string, string] {
   return i < 0 ? ['', key] : [key.slice(0, i + 1), key.slice(i + 1)]
 }
 
-/** One pattern per line or comma, trimmed, blanks dropped, duplicates removed. */
-export function parsePatterns(text: string): string[] {
-  const seen = new Set<string>()
-  for (const raw of text.split(/[\n,]/)) {
-    const p = raw.trim()
-    if (p) seen.add(p)
+/** A day, without the time: "14 Sep". */
+export function shortDate(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })
+}
+
+const unitAmount = (value: number, unit: 'day' | 'hour' | 'minute') =>
+  new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'short' }).format(value)
+
+/**
+ * How long is left, as one or two units: "3 hr 12 min", "6 days". Used by the
+ * badge on a temporary grant, so it says a length of time rather than a date.
+ * Anything already past is zero minutes, never a negative number.
+ */
+export function durationLeft(iso: string, now = Date.now()): string {
+  const end = new Date(iso).getTime()
+  if (Number.isNaN(end)) return ''
+  const minutes = Math.max(0, Math.round((end - now) / 60_000))
+  const days = Math.floor(minutes / 1440)
+  if (days >= 1) {
+    const hours = Math.floor((minutes - days * 1440) / 60)
+    return hours
+      ? `${unitAmount(days, 'day')} ${unitAmount(hours, 'hour')}`
+      : unitAmount(days, 'day')
   }
-  return [...seen]
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 1) {
+    const rest = minutes - hours * 60
+    return rest
+      ? `${unitAmount(hours, 'hour')} ${unitAmount(rest, 'minute')}`
+      : unitAmount(hours, 'hour')
+  }
+  return unitAmount(minutes, 'minute')
 }

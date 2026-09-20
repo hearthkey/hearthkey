@@ -27,7 +27,6 @@ describe('login', () => {
       id: 'id-1',
       name: 'jellyfin',
       clientId: 'client-1',
-      allowPatterns: ['jellyfin/*'],
       lastLoginAt: null,
     })
     const app = renderApp(api, '/login?redirect=/identities')

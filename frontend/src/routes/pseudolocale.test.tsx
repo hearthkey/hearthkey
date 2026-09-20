@@ -66,7 +66,6 @@ const signedIn = () => {
     id: 'id-1',
     name: 'jellyfin',
     clientId: 'client-1',
-    allowPatterns: ['jellyfin/*'],
     lastLoginAt: '2026-09-12T08:00:00.000Z',
   })
   api.cliLogins.push({

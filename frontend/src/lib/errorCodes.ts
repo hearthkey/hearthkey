@@ -41,7 +41,6 @@ export const errorCodes = [
   'display_name_too_long',
   'display_name_invalid',
   'locale_invalid',
-  'pattern_invalid',
   'nothing_to_change',
   'email_invalid',
   'password_weak',

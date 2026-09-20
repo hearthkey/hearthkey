@@ -10,7 +10,6 @@ function seeded() {
     id: 'id-1',
     name: 'jellyfin',
     clientId: 'client-1',
-    allowPatterns: ['jellyfin/*', 'shared/TZ'],
     lastLoginAt: null,
   })
   return api
@@ -23,11 +22,13 @@ async function openPage(api: FakeApi) {
 }
 
 describe('identities', () => {
-  it('lists identities with their patterns', async () => {
+  it('lists identities with their client id, and nothing about access', async () => {
     await openPage(seeded())
     expect(screen.getByText('client-1')).toBeInTheDocument()
-    expect(screen.getByText('jellyfin/*')).toBeInTheDocument()
     expect(screen.getByText('never')).toBeInTheDocument()
+    // An identity's access is its project memberships, shown on a project's
+    // access page; this page has no column for it.
+    expect(screen.queryByText('May read')).not.toBeInTheDocument()
   })
 
   it('creates an identity and shows its secret once', async () => {
@@ -37,15 +38,11 @@ describe('identities', () => {
     await user.click(screen.getByRole('button', { name: 'New identity' }))
     const sheet = await screen.findByRole('dialog')
     await user.type(within(sheet).getByLabelText(/^Name/), 'homeassistant')
-    await user.type(within(sheet).getByLabelText(/May read/), 'homeassistant/*\nshared/TZ')
     await user.click(within(sheet).getByRole('button', { name: 'Create identity' }))
 
     await screen.findByRole('heading', { name: 'homeassistant is ready' })
     const [post] = api.find('POST', '/api/v1/identities')
-    expect(post.body).toEqual({
-      name: 'homeassistant',
-      allowPatterns: ['homeassistant/*', 'shared/TZ'],
-    })
+    expect(post.body).toEqual({ name: 'homeassistant' })
     expect(screen.getByText('secret-id-1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'I have saved it' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -65,20 +62,20 @@ describe('identities', () => {
     ).toBeInTheDocument()
   })
 
-  it('edits patterns inline and confirms the save', async () => {
+  it('renames inline and confirms the save', async () => {
     const api = seeded()
     await openPage(api)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Edit' }))
-    const patterns = screen.getByLabelText(/May read/)
-    await user.clear(patterns)
-    await user.type(patterns, 'jellyfin/*')
+    const name = screen.getByLabelText(/^Name/)
+    await user.clear(name)
+    await user.type(name, 'jellyfin-media')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('Saved')
     const [patch] = api.find('PATCH', '/api/v1/identities/id-1')
-    expect(patch.body).toEqual({ allowPatterns: ['jellyfin/*'] })
-    expect(screen.queryByText('shared/TZ')).not.toBeInTheDocument()
+    expect(patch.body).toEqual({ name: 'jellyfin-media' })
+    expect(screen.getByText('jellyfin-media')).toBeInTheDocument()
   })
 
   it('cancels an edit without writing', async () => {

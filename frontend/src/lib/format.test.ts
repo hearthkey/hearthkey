@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { overwriteGetLocale, type Locale } from '@/paraglide/runtime'
-import { fullTime, parsePatterns, splitKey, timeAgo } from './format'
+import { durationLeft, fullTime, shortDate, splitKey, timeAgo } from './format'
 
 describe('timeAgo', () => {
   const now = Date.parse('2026-09-10T12:00:00Z')
@@ -51,12 +51,23 @@ describe('splitKey', () => {
   })
 })
 
-describe('parsePatterns', () => {
-  it('accepts lines and commas, trims, and dedupes', () => {
-    expect(parsePatterns('jellyfin/*\n shared/TZ ,, jellyfin/*\n\n')).toEqual([
-      'jellyfin/*',
-      'shared/TZ',
-    ])
-    expect(parsePatterns('')).toEqual([])
+describe('durationLeft', () => {
+  const now = Date.parse('2026-09-10T12:00:00Z')
+  it('says how long is left, in one or two units', () => {
+    expect(durationLeft('2026-09-10T15:12:00Z', now)).toBe('3 hr 12 min')
+    expect(durationLeft('2026-09-10T15:00:00Z', now)).toBe('3 hr')
+    expect(durationLeft('2026-09-10T12:45:00Z', now)).toBe('45 min')
+    expect(durationLeft('2026-09-16T18:00:00Z', now)).toBe('6 days 6 hr')
+  })
+  it('never counts backwards, and says nothing about garbage', () => {
+    expect(durationLeft('2026-09-09T12:00:00Z', now)).toBe('0 min')
+    expect(durationLeft('nope', now)).toBe('')
+  })
+})
+
+describe('shortDate', () => {
+  it('is a day without a year or a time', () => {
+    expect(shortDate('2026-09-14T12:00:00Z')).toMatch(/^(Sep 14|14 Sep)$/)
+    expect(shortDate('nope')).toBe('')
   })
 })

@@ -71,7 +71,6 @@ export interface FakeIdentity {
   id: string
   name: string
   clientId: string
-  allowPatterns: string[]
   lastLoginAt: string | null
 }
 
@@ -1207,7 +1206,6 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       id: `id-${nextId++}`,
       name: body.name,
       clientId: `client-${nextId++}`,
-      allowPatterns: body.allowPatterns,
       lastLoginAt: null,
     }
     state.identities.push(created)
@@ -1219,7 +1217,6 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (!existing) return fail(404, 'identity_not_found', 'no such identity')
     if (method === 'PATCH') {
       if (body.name !== undefined) existing.name = body.name
-      if (body.allowPatterns !== undefined) existing.allowPatterns = body.allowPatterns
       return json(200, identityRow(existing))
     }
     if (method === 'POST' && identity[2]) {

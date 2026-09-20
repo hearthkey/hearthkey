@@ -8,7 +8,6 @@ import {
   CopyButton,
   CopyTextButton,
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -27,7 +26,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TextArea,
 } from '@/components/primitive'
 import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform'
 import {
@@ -35,14 +33,13 @@ import {
   deleteIdentity,
   describeError,
   identitiesQueryOptions,
-  patternPattern,
   rotateIdentity,
   statusQueryOptions,
   updateIdentity,
   type Identity,
   type IdentityCredentials,
 } from '@/lib/api'
-import { fullTime, parsePatterns, timeAgo } from '@/lib/format'
+import { fullTime, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
 import { Rich } from '@/lib/i18n'
@@ -73,15 +70,7 @@ function IdentitiesPage() {
 
   return (
     <section className="space-y-4">
-      <PageHeader
-        title={m.identities_title()}
-        description={
-          <Rich
-            text={m.identities_intro()}
-            tags={{ code: (s) => <code className="font-mono text-[13px]">{s}</code> }}
-          />
-        }
-      />
+      <PageHeader title={m.identities_title()} description={m.identities_intro()} />
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
@@ -94,14 +83,13 @@ function IdentitiesPage() {
           <TableRow>
             <TableHead>{m.identities_column_name()}</TableHead>
             <TableHead>{m.identities_column_client_id()}</TableHead>
-            <TableHead>{m.identities_column_may_read()}</TableHead>
             <TableHead>{m.identities_column_last_login()}</TableHead>
             <TableHead variant="action" />
           </TableRow>
         </TableHeader>
         <TableBody>
           {identities.length === 0 ? (
-            <TableEmpty colSpan={5}>{m.identities_empty()}</TableEmpty>
+            <TableEmpty colSpan={4}>{m.identities_empty()}</TableEmpty>
           ) : (
             identities.map((i) => (
               <IdentityRow
@@ -194,7 +182,7 @@ function IdentityRow({
   if (editing) {
     return (
       <TableRow className="bg-container-hover hover:bg-container-hover">
-        <TableCell colSpan={5}>
+        <TableCell colSpan={4}>
           <EditForm
             identity={identity}
             onDone={(changed) => {
@@ -226,9 +214,6 @@ function IdentityRow({
           </code>
           <CopyButton value={identity.clientId} />
         </span>
-      </TableCell>
-      <TableCell>
-        <Patterns patterns={identity.allowPatterns} />
       </TableCell>
       <TableCell className="whitespace-nowrap text-label">
         {identity.lastLoginAt ? (
@@ -287,27 +272,10 @@ function IdentityRow({
   )
 }
 
-function Patterns({ patterns }: { patterns: string[] }) {
-  if (patterns.length === 0) return <span className="text-muted">{m.identities_no_patterns()}</span>
-  return (
-    <span className="flex flex-wrap gap-1">
-      {patterns.map((p) => (
-        <Badge key={p} variant="code" dir="ltr">
-          {p}
-        </Badge>
-      ))}
-    </span>
-  )
-}
-
-function patternsProblem(patterns: string[]): string | null {
-  const bad = patterns.find((p) => !patternPattern.test(p))
-  return bad ? m.identities_pattern_invalid({ pattern: bad }) : null
-}
-
 /**
- * Inline edit of the name and patterns, inside the row. `onDone` says
- * whether anything was written.
+ * Inline edit of the name, inside the row. `onDone` says whether anything was
+ * written. What an identity may read is its project memberships, changed on a
+ * project's access page, not here.
  */
 function EditForm({
   identity,
@@ -318,16 +286,11 @@ function EditForm({
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(identity.name)
-  const [text, setText] = useState(identity.allowPatterns.join('\n'))
-  const patterns = parsePatterns(text)
-  const problem = patternsProblem(patterns)
   const update = useMutation({
-    mutationFn: () => {
-      const input: { name?: string; allowPatterns?: string[] } = {}
-      if (name.trim() !== identity.name) input.name = name.trim()
-      if (patterns.join('\n') !== identity.allowPatterns.join('\n')) input.allowPatterns = patterns
-      return Object.keys(input).length ? updateIdentity(identity.id, input) : Promise.resolve(null)
-    },
+    mutationFn: () =>
+      name.trim() === identity.name
+        ? Promise.resolve(null)
+        : updateIdentity(identity.id, { name: name.trim() }),
     onSuccess: async (updated) => {
       if (updated) await queryClient.invalidateQueries({ queryKey: ['identities'] })
       onDone(updated !== null)
@@ -336,7 +299,7 @@ function EditForm({
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!problem && name.trim()) update.mutate()
+    if (name.trim()) update.mutate()
   }
 
   return (
@@ -352,30 +315,15 @@ function EditForm({
           autoComplete="off"
         />
       </Field>
-      <Field>
-        <FieldLabel htmlFor={`patterns-${identity.id}`} hint={m.identities_field_patterns_hint()}>
-          {m.identities_field_patterns()}
-        </FieldLabel>
-        <TextArea
-          id={`patterns-${identity.id}`}
-          isMono
-          dir="ltr"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={3}
-          spellCheck={false}
-          isError={!!problem}
-        />
-      </Field>
       <div className="sm:col-span-2">
-        <FieldError>{problem ?? (update.isError ? describeError(update.error) : null)}</FieldError>
+        <FieldError>{update.isError ? describeError(update.error) : null}</FieldError>
       </div>
       <div className="flex gap-2 sm:col-span-2">
         <Button
           type="submit"
           variant="primary"
           size="sm"
-          isDisabled={!!problem || !name.trim()}
+          isDisabled={!name.trim()}
           isPending={update.isPending}
         >
           {m.common_save()}
@@ -402,11 +350,8 @@ function CreateForm({
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
-  const [text, setText] = useState('')
-  const patterns = parsePatterns(text)
-  const problem = patternsProblem(patterns)
   const create = useMutation({
-    mutationFn: () => createIdentity({ name: name.trim(), allowPatterns: patterns }),
+    mutationFn: () => createIdentity({ name: name.trim() }),
     onSuccess: async (creds) => {
       await queryClient.invalidateQueries({ queryKey: ['identities'] })
       onCreated(creds)
@@ -415,7 +360,7 @@ function CreateForm({
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!problem && name.trim()) create.mutate()
+    if (name.trim()) create.mutate()
   }
 
   return (
@@ -434,32 +379,13 @@ function CreateForm({
             autoComplete="off"
           />
         </Field>
-        <Field>
-          <FieldLabel htmlFor="new-patterns" hint={m.identities_field_patterns_hint()}>
-            {m.identities_field_patterns()}
-          </FieldLabel>
-          <TextArea
-            id="new-patterns"
-            isMono
-            dir="ltr"
-            placeholder={'jellyfin/*\nshared/TZ'}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={4}
-            spellCheck={false}
-            isError={!!problem}
-          />
-          {patterns.length === 0 ? (
-            <FieldDescription>{m.identities_patterns_none_note()}</FieldDescription>
-          ) : null}
-        </Field>
-        <FieldError>{problem ?? (create.isError ? describeError(create.error) : null)}</FieldError>
+        <FieldError>{create.isError ? describeError(create.error) : null}</FieldError>
       </FieldGroup>
       <div className="flex gap-2">
         <Button
           type="submit"
           variant="primary"
-          isDisabled={!!problem || !name.trim()}
+          isDisabled={!name.trim()}
           isPending={create.isPending}
         >
           {m.identities_create()}
