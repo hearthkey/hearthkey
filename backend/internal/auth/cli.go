@@ -230,7 +230,7 @@ func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, u
 	if err != nil {
 		return err
 	}
-	sealed, keyVersion, err := s.ring.SealSecret(cliLoginAD(id), []byte(sess.Token))
+	sealed, keyVersion, err := s.ring.Seal(cliLoginAD(id), []byte(sess.Token))
 	if err != nil {
 		return fmt.Errorf("seal cli session: %w", err)
 	}
@@ -294,7 +294,7 @@ func (s *Service) PollCLILogin(ctx context.Context, id uuid.UUID, secret string)
 		return CLILoginPoll{Status: string(model.CLILoginPending)}, nil
 	}
 
-	token, err := s.ring.OpenSecret(cliLoginAD(id), *row.KMSKeyVersion, row.SealedToken)
+	token, err := s.ring.Open(cliLoginAD(id), *row.KMSKeyVersion, row.SealedToken)
 	if err != nil {
 		return CLILoginPoll{}, fmt.Errorf("open cli session: %w", err)
 	}

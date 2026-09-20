@@ -127,10 +127,11 @@ func (s *Service) Get(ctx context.Context, c auth.Caller, loc Location, addr mod
 }
 
 func (s *Service) open(sv store.SecretValue) (Value, error) {
-	// Until TB-03 the associated data is the address the secret is written
-	// at, so a blob cannot be moved to another address in the database. That
-	// is safe only because nothing can be renamed or moved yet.
-	plain, err := s.ring.OpenSecret(sv.Secret.Address().Name(), sv.Version.KMSKeyVersion, sv.Version.Ciphertext)
+	// A value is bound to the row that holds it, the secret's id and the
+	// version number, not to the address it was written at: renaming or
+	// moving therefore touches no ciphertext, and a blob copied onto another
+	// row or another version still fails to open.
+	plain, err := s.ring.OpenSecret(sv.Version)
 	if err != nil {
 		return Value{}, fmt.Errorf("open %s v%d: %w", sv.Secret.Address(), sv.Version.Version, err)
 	}
@@ -243,11 +244,17 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr mod
 		return PutResult{}, fmt.Errorf("get secret: %w", err)
 	}
 
-	blob, keyVersion, err := s.ring.SealSecret(addr.Name(), []byte(in.Value))
-	if err != nil {
-		return PutResult{}, fmt.Errorf("seal %s: %w", addr, err)
+	// The value is sealed inside the store's transaction, because what binds
+	// it is the secret's id and the version it is about to become, and both
+	// are known only once the row is there.
+	seal := func(secretID uuid.UUID, version int) ([]byte, int, error) {
+		blob, keyVersion, err := s.ring.SealSecret(secretID, version, []byte(in.Value))
+		if err != nil {
+			return nil, 0, fmt.Errorf("seal %s: %w", addr, err)
+		}
+		return blob, keyVersion, nil
 	}
-	sec, _, created, folders, err := s.st.PutSecret(ctx, loc.EnvironmentID, addr, in.CreateFolders, in.Comment, blob, keyVersion, c.Principal)
+	sec, _, created, folders, err := s.st.PutSecret(ctx, loc.EnvironmentID, addr, in.CreateFolders, in.Comment, c.Principal, seal)
 	if err != nil {
 		if missing := folderNotFound(err); missing != nil {
 			return PutResult{}, missing

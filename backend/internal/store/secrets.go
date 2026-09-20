@@ -240,16 +240,28 @@ func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scop
 	return values, nil
 }
 
+// SealFunc seals a value for the row that is about to hold it. The store
+// calls it inside the transaction, once the secret's id and the number of the
+// version being written are known, because those two are what the value is
+// bound to (internal/kms). It returns the blob and the data key version to
+// store beside it.
+type SealFunc func(secretID uuid.UUID, version int) (ciphertext []byte, kmsKeyVersion int, err error)
+
 // PutSecret appends a version to an address of one environment, creating the
 // secret row when no live one exists. A nil comment keeps the existing
 // comment. The secret row is locked for the transaction so concurrent puts
 // get consecutive versions.
 //
+// The value is sealed by seal, called with the id and version it is about to
+// be stored under: a new secret's row is therefore inserted before its first
+// version is sealed, in this same transaction, and nothing is written if
+// sealing fails.
+//
 // The folders of the address must exist, unless create is set, in which case
 // the missing levels are created in the same transaction and returned;
 // without it a missing level is a *MissingFolderError naming the first one
 // and nothing is written.
-func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, create bool, comment *string, ciphertext []byte, kmsKeyVersion int, by model.Principal) (model.Secret, model.SecretVersion, bool, []model.Folder, error) {
+func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, create bool, comment *string, by model.Principal, seal SealFunc) (model.Secret, model.SecretVersion, bool, []model.Folder, error) {
 	var zeroVersion model.SecretVersion
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -297,6 +309,10 @@ func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr mod
 	}
 
 	next := sec.CurrentVersion + 1
+	ciphertext, kmsKeyVersion, err := seal(sec.ID, next)
+	if err != nil {
+		return model.Secret{}, zeroVersion, false, nil, err
+	}
 	vrows, err := tx.Query(ctx,
 		"INSERT INTO secret_versions (secret_id, version, ciphertext, kms_key_version, created_by_type, created_by_id) VALUES ($1, $2, $3, $4, $5, $6) "+
 			"RETURNING id, secret_id, version, ciphertext, kms_key_version, created_by_type, created_by_id, created_at",

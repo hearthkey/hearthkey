@@ -45,10 +45,16 @@ func secretsFixture(t *testing.T) (st *Store, by model.Principal, dev, prod, oth
 	return st, model.Principal{Type: model.PrincipalUser, ID: u.ID}, homelab[0].ID, homelab[1].ID, billing[0].ID
 }
 
+// sealing is a SealFunc that stores fixed bytes under a fixed data key
+// version: these tests are about rows, so nothing here is really sealed.
+func sealing(ciphertext string, kmsKeyVersion int) SealFunc {
+	return func(uuid.UUID, int) ([]byte, int, error) { return []byte(ciphertext), kmsKeyVersion, nil }
+}
+
 // put writes one version, creating the folders of the address.
 func put(t *testing.T, st *Store, env uuid.UUID, addr model.Address, by model.Principal, ciphertext string) model.Secret {
 	t.Helper()
-	sec, _, _, _, err := st.PutSecret(context.Background(), env, addr, true, nil, []byte(ciphertext), 1, by)
+	sec, _, _, _, err := st.PutSecret(context.Background(), env, addr, true, nil, by, sealing(ciphertext, 1))
 	if err != nil {
 		t.Fatalf("put %s: %v", addr, err)
 	}
@@ -61,7 +67,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	comment := "database password"
 	addr := at("/jellyfin", "DB_PASSWORD")
 
-	sec, ver, created, folders, err := st.PutSecret(ctx, dev, addr, true, &comment, []byte("c1"), 1, by)
+	sec, ver, created, folders, err := st.PutSecret(ctx, dev, addr, true, &comment, by, sealing("c1", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +78,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if len(folders) != 1 || folders[0].Path != "/jellyfin" || folders[0].Name != "jellyfin" {
 		t.Fatalf("created folders: %+v", folders)
 	}
-	sec2, ver2, created, folders, err := st.PutSecret(ctx, dev, addr, false, nil, []byte("c2"), 1, by)
+	sec2, ver2, created, folders, err := st.PutSecret(ctx, dev, addr, false, nil, by, sealing("c2", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +89,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	// A write into a folder that is not there names the first missing level
 	// and creates nothing, unless it asked to.
 	var missing *MissingFolderError
-	_, _, _, _, err = st.PutSecret(ctx, dev, at("/new/deep", "K"), false, nil, []byte("x"), 1, by)
+	_, _, _, _, err = st.PutSecret(ctx, dev, at("/new/deep", "K"), false, nil, by, sealing("x", 1))
 	if !errors.As(err, &missing) || missing.Path != "/new" {
 		t.Fatalf("missing folder: %v", err)
 	}
@@ -91,13 +97,13 @@ func TestPutGetDeleteSecret(t *testing.T) {
 		t.Fatalf("a refused write created a folder: %v", err)
 	}
 
-	if _, _, _, _, err := st.PutSecret(ctx, dev, root("bad*key"), false, nil, []byte("x"), 1, by); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, dev, root("bad*key"), false, nil, by, sealing("x", 1)); err == nil {
 		t.Fatal("invalid key accepted by the database")
 	}
-	if _, _, _, _, err := st.PutSecret(ctx, dev, root("k"), false, nil, []byte("x"), 99, by); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, dev, root("k"), false, nil, by, sealing("x", 99)); err == nil {
 		t.Fatal("unknown kms key version accepted")
 	}
-	if _, _, _, _, err := st.PutSecret(ctx, uuid.New(), root("k"), false, nil, []byte("x"), 1, by); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, uuid.New(), root("k"), false, nil, by, sealing("x", 1)); err == nil {
 		t.Fatal("unknown environment accepted")
 	}
 
@@ -167,12 +173,53 @@ func TestPutGetDeleteSecret(t *testing.T) {
 		t.Fatalf("deleted history readable by address: %v", err)
 	}
 	// The address can be used again as a fresh secret; the old row keeps its history.
-	again, _, created, _, err := st.PutSecret(ctx, dev, addr, false, nil, []byte("c3"), 1, by)
+	again, _, created, _, err := st.PutSecret(ctx, dev, addr, false, nil, by, sealing("c3", 1))
 	if err != nil || !created || again.ID == sec.ID || again.CurrentVersion != 1 {
 		t.Fatalf("recreate: %+v created=%v %v", again, created, err)
 	}
 	if history, _ := st.ListSecretVersions(ctx, sec.ID); len(history) != 2 {
 		t.Fatalf("old history lost: %d", len(history))
+	}
+}
+
+// The value is sealed inside the transaction, against the row that is about
+// to hold it: the callback is handed the secret's id and the version number,
+// and a value that cannot be sealed leaves nothing behind.
+func TestPutSecretSealsAgainstTheRow(t *testing.T) {
+	st, by, dev, _, _ := secretsFixture(t)
+	ctx := context.Background()
+	addr := at("/jellyfin", "DB_PASSWORD")
+
+	var sealedFor []string
+	record := func(id uuid.UUID, version int) ([]byte, int, error) {
+		sealedFor = append(sealedFor, fmt.Sprintf("%s:%d", id, version))
+		return []byte("c"), 1, nil
+	}
+	sec, _, _, _, err := st.PutSecret(ctx, dev, addr, true, nil, by, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := st.PutSecret(ctx, dev, addr, false, nil, by, record); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{fmt.Sprintf("%s:1", sec.ID), fmt.Sprintf("%s:2", sec.ID)}
+	if fmt.Sprint(sealedFor) != fmt.Sprint(want) {
+		t.Fatalf("sealed for %v, want %v", sealedFor, want)
+	}
+
+	// A sealing failure rolls the whole write back, new row and all.
+	refuse := errors.New("no key")
+	fresh := at("/jellyfin", "OTHER")
+	if _, _, _, _, err := st.PutSecret(ctx, dev, fresh, false, nil, by, func(uuid.UUID, int) ([]byte, int, error) {
+		return nil, 0, refuse
+	}); !errors.Is(err, refuse) {
+		t.Fatalf("seal failure: %v", err)
+	}
+	if _, err := st.GetSecret(ctx, dev, UserScope, fresh); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a failed seal left a row: %v", err)
+	}
+	if v, err := st.GetSecretValue(ctx, dev, UserScope, addr, 0); err != nil || v.Version.Version != 2 {
+		t.Fatalf("the existing secret changed: %+v %v", v, err)
 	}
 }
 
@@ -183,7 +230,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 	ctx := context.Background()
 	addr := at("/jellyfin", "DB_PASSWORD")
 	for _, env := range []uuid.UUID{dev, prod, other} {
-		if _, _, created, _, err := st.PutSecret(ctx, env, addr, true, nil, []byte("c:"+env.String()), 1, by); err != nil || !created {
+		if _, _, created, _, err := st.PutSecret(ctx, env, addr, true, nil, by, sealing("c:"+env.String(), 1)); err != nil || !created {
 			t.Fatalf("put in %s: created=%v %v", env, created, err)
 		}
 	}

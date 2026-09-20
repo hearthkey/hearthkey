@@ -141,7 +141,7 @@ func TestAddressPredicateAgreesWithGoMatcher(t *testing.T) {
 		{Path: "/dot.dash-key", Key: "x.y-z"},
 	}
 	for _, addr := range addresses {
-		if _, _, _, _, err := st.PutSecret(ctx, env, addr, true, nil, []byte("c"), 1, principal); err != nil {
+		if _, _, _, _, err := st.PutSecret(ctx, env, addr, true, nil, principal, sealing("c", 1)); err != nil {
 			t.Fatalf("put %s: %v", addr, err)
 		}
 	}

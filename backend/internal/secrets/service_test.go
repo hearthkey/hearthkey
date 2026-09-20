@@ -501,10 +501,10 @@ func TestFolderLifecycle(t *testing.T) {
 	}
 }
 
-// The value is bound to the address it was written at, so a blob moved to
-// another address in the database must not open. TB-03 replaces this with the
-// secret's id and version.
-func TestValueBoundToAddress(t *testing.T) {
+// A value is bound to the row that holds it: the secret's id and the version
+// number. A blob copied onto another secret, or onto another version of the
+// same secret, must not open.
+func TestValueBoundToItsRow(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	a, b := at("/jellyfin", "A"), at("/jellyfin", "B")
@@ -512,20 +512,32 @@ func TestValueBoundToAddress(t *testing.T) {
 	f.put(t, f.dev, b, "secret-b")
 
 	stored, _ := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, a, 0)
-	if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, b, false, nil, stored.Version.Ciphertext, stored.Version.KMSKeyVersion, f.admin.Principal); err != nil {
-		t.Fatal(err)
+	// steal writes A's blob as the next version of another address, which is
+	// what an attacker with write access to the database can do.
+	steal := func(addr model.Address) {
+		t.Helper()
+		if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, addr, false, nil, f.admin.Principal,
+			func(uuid.UUID, int) ([]byte, int, error) {
+				return stored.Version.Ciphertext, stored.Version.KMSKeyVersion, nil
+			}); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	// Onto another secret.
+	steal(b)
 	if _, err := f.svc.Get(ctx, f.admin, f.dev, b, 0); err == nil {
-		t.Fatal("moved ciphertext opened under another key")
+		t.Fatal("a blob copied onto another secret opened")
 	}
-	// And the same key in another folder is another address.
-	elsewhere := at("/elsewhere", "A")
-	f.put(t, f.dev, elsewhere, "x")
-	if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, elsewhere, false, nil, stored.Version.Ciphertext, stored.Version.KMSKeyVersion, f.admin.Principal); err != nil {
-		t.Fatal(err)
+	// Onto another version of the secret it came from.
+	steal(a)
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, a, 0); err == nil {
+		t.Fatalf("a blob copied onto another version of the same secret opened: %q", v.Value)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, elsewhere, 0); err == nil {
-		t.Fatal("moved ciphertext opened in another folder")
+	// The version it was written as is still readable, so the failures above
+	// are the binding and not a broken blob.
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, a, 1); err != nil || v.Value != "secret-a" {
+		t.Fatalf("the original version: %+v %v", v, err)
 	}
 }
 

@@ -45,6 +45,8 @@ make run      # migrates, then listens on :8080
 
 `make help` lists the rest (build, image, test, lint, migrate, psql, db-reset).
 
+**Upgrading a development database.** A sealed value is now bound to the secret's id and version rather than to its key name, and there is one scheme and no conversion: values written by an earlier build cannot be opened by this one. Nothing is released, so nothing migrates; reset the database and write them again with `make db-reset`, then `make db` and `make run`.
+
 `make test` runs the unit tests. `make test-db` also runs the migration and schema tests against a throwaway `hearthkey_test` database in the Docker Postgres; they drop and recreate its schema, so `HEARTHKEY_TEST_DATABASE_URL` must never point at real data.
 
 ## API
@@ -297,6 +299,8 @@ Whichever server hands out the UI files needs the single-page fallback (`try_fil
 
 A backup is two things: the database dump and the root key. Either one alone is useless. Keep them in different places.
 
+**What a sealed value is bound to.** Every version of a secret is sealed with the bytes `hk:v2:<secret id>:<version>` as associated data, so the ciphertext belongs to that row and that version of it and to nothing else. A blob copied onto another secret, onto another version of the same secret, or into another environment's row does not open, and an incomplete dump cannot be patched up by moving ciphertext between rows. The binding is not the address, which is why renaming or moving a folder, and moving a secret between folders, rewrite paths only and touch no ciphertext. A restore therefore needs the whole `secrets` and `secret_versions` pair as it was dumped, with the ids intact; restoring `secret_versions` under freshly generated secret ids would leave every value unreadable.
+
 ```sh
 cd /opt/hearthkey
 docker compose exec -T postgres pg_dump -U hearthkey --clean --if-exists hearthkey | gzip > hearthkey-$(date +%F).sql.gz
@@ -439,4 +443,4 @@ It prints the link on standard output (the log goes to standard error), revokes 
 
 - Migrations are `internal/db/migrations/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down` sections, embedded in the binary and tracked in a `hearthkey_migrations` table. They run on startup unless `HEARTHKEY_AUTO_MIGRATE=false`.
 - Encrypted values are AES-256-GCM blobs laid out as nonce ‖ ciphertext ‖ tag. `internal/crypto` has known-answer tests; changes there need line-by-line review.
-- Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with their key name as associated data. **A database backup is useless without the root key**; see Backup and restore. The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.
+- Key hierarchy: the root key (`HEARTHKEY_ROOT_ENCRYPTION_KEY`, or `_FILE` for Docker and systemd secrets) wraps a data key generated on first start and stored in `kms_keys`. Secret values are sealed under the data key with the secret's id and version as associated data (see Backup and restore). **A database backup is useless without the root key**; see Backup and restore. The server refuses to start, with a message naming the setting, if the root key does not unwrap the stored data key, and `GET /api/v1/status` reports the active data key version.
