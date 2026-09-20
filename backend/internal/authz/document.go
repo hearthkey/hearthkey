@@ -98,6 +98,9 @@ func Operators() []Operator { return slices.Clone(operators) }
 // Document is a permission document: the rule list of a role or of an
 // additional privilege. It is stored as JSON and always read and written
 // whole, so nothing queries inside it.
+//
+// Decode into a Document rather than into a []Rule: both refuse the same
+// documents, but only this one can say which rule was at fault.
 type Document []Rule
 
 // Rule is one entry of a document: on Subject, Action is allowed, or
