@@ -94,16 +94,6 @@ export const directoryUsersQueryOptions = (query: string) =>
   })
 
 /**
- * Every group, for the "Group" side of the same picker. Groups (D10) are
- * instance-scale, so the full list is fetched once and filtered in the
- * dialog; `groups.ts` (TF-08) owns the fuller shape once it exists.
- */
-export const groupsQueryOptions = queryOptions({
-  queryKey: ['groups', 'picker'],
-  queryFn: () => api<{ groups: GroupRef[] }>(`${base}/groups`).then((r) => r.groups),
-})
-
-/**
  * The admin view of a project: everything `Project` has, plus who holds
  * `admin` here. `admins` is not yet in `P2` §1 — see this task's report.
  */

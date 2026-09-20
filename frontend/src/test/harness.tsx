@@ -65,6 +65,28 @@ export interface FakeProject {
   enforceMfa?: boolean
   /** Makes `:leave` answer `last_admin`, for a project the caller is the only admin of. */
   lastAdmin?: boolean
+  /** Default true: whether the signed-in user is a member of this project. */
+  isMember?: boolean
+  /** Set to give it a deletion date; admin.projects lists it struck through with Restore. */
+  deletedAt?: string | null
+  /** Names shown in admin.projects's Admins column (an instance-admin-only view). */
+  admins?: string[]
+}
+
+/** Who besides an instance admin may create a project (P2 §8). */
+export interface FakeInstancePrivilege {
+  id: string
+  subject: { type: 'user' | 'group'; id: string }
+  /** Unset or null: no expiry. */
+  temporaryAccessEndTime?: string | null
+  expired?: boolean
+}
+
+export interface FakeInstanceSettings {
+  requireMfa: 'off' | 'admins' | 'everyone'
+  hiddenBuiltInRoles: string[]
+  usersWithoutMfa: number
+  hiddenRoleAssignments: Record<string, number>
 }
 
 export interface FakeIdentity {
@@ -183,6 +205,7 @@ export interface FakePerson {
   id: string
   name: string
   email: string
+  photoUrl?: string | null
   status?: 'invited' | 'active' | 'disabled'
 }
 
@@ -326,6 +349,11 @@ export interface FakeApi {
   users: FakeUser[]
   requireMfa: 'off' | 'admins' | 'everyone'
   hiddenBuiltInRoles: string[]
+  instancePrivileges: FakeInstancePrivilege[]
+  instanceSettings: FakeInstanceSettings
+  /** The GET /status fields admin.settings reads that are not `mailConfigured`,
+   * which the account area already owns. */
+  serverFacts: { publicUrl: string; passkeysAvailable: boolean }
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -498,6 +526,9 @@ export interface FakeApiOptions {
   mailConfigured?: boolean
   requireMfa?: 'off' | 'admins' | 'everyone'
   hiddenBuiltInRoles?: string[]
+  instancePrivileges?: FakeInstancePrivilege[]
+  instanceSettings?: Partial<FakeInstanceSettings>
+  serverFacts?: Partial<FakeApi['serverFacts']> & { mailConfigured?: boolean }
 }
 
 /**
@@ -564,7 +595,11 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     passwordResets: opts.passwordResets ?? [],
     account: {
       locale: opts.account?.locale ?? null,
-      mailConfigured: opts.mailConfigured ?? opts.account?.mailConfigured ?? true,
+      mailConfigured:
+        opts.mailConfigured ??
+        opts.serverFacts?.mailConfigured ??
+        opts.account?.mailConfigured ??
+        true,
       passwordChangedAt: opts.account?.passwordChangedAt ?? now,
       mfa: { totp: opts.account?.mfa?.totp ?? false, passkeys: opts.account?.mfa?.passkeys ?? 0 },
       pendingEmail: opts.account?.pendingEmail ?? null,
@@ -583,6 +618,18 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     users: opts.users ?? [],
     requireMfa: opts.requireMfa ?? 'off',
     hiddenBuiltInRoles: opts.hiddenBuiltInRoles ?? [],
+    instancePrivileges: opts.instancePrivileges ?? [],
+    instanceSettings: {
+      requireMfa: opts.requireMfa ?? 'off',
+      hiddenBuiltInRoles: opts.hiddenBuiltInRoles ?? [],
+      usersWithoutMfa: 0,
+      hiddenRoleAssignments: {},
+      ...opts.instanceSettings,
+    },
+    serverFacts: {
+      publicUrl: opts.serverFacts?.publicUrl ?? 'https://hearthkey.example',
+      passkeysAvailable: opts.serverFacts?.passkeysAvailable ?? true,
+    },
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -789,8 +836,15 @@ const projectRow = (p: FakeProject) => ({
   environments: p.environments.map(environmentRow),
   roles: p.roles,
   viaGroups: p.viaGroups ?? [],
-  isMember: true,
-  deletedAt: null,
+  isMember: p.isMember ?? true,
+  deletedAt: p.deletedAt ?? null,
+  // Instance-admin (?all=true) view only; a plain listing ignores the extra field.
+  admins: (p.admins ?? []).map((name, i) => ({
+    id: `admin-${p.id}-${i}`,
+    name,
+    photoUrl: null,
+    status: 'active',
+  })),
   createdAt: now,
   updatedAt: now,
 })
@@ -1172,7 +1226,9 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       mail: 'log',
       setupRequired: state.setupRequired,
       dataKeyVersion: 1,
+      publicUrl: state.serverFacts.publicUrl,
       mailConfigured: state.account.mailConfigured,
+      passkeysAvailable: state.serverFacts.passkeysAvailable,
     })
   }
   if (p === '/auth/me') {
@@ -1436,7 +1492,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
 
   // Projects, their environments and the caller's own permissions in them.
   if (p === '/projects' && method === 'GET') {
-    return json(200, { projects: state.projects.map(projectRow), nextCursor: null })
+    // ?all=true (instance admin, admin.projects): every project, deleted ones
+    // included. A plain listing never shows one that has been deleted.
+    const all = q.get('all') === 'true'
+    const rows = all ? state.projects : state.projects.filter((x) => !x.deletedAt)
+    return json(200, { projects: rows.map(projectRow), nextCursor: null })
   }
   if (p === '/projects' && method === 'POST') {
     if (!state.session?.canCreateProjects) {
@@ -1497,6 +1557,35 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     state.projects.push(created)
     return json(201, projectRow(created))
   }
+
+  // Instance-admin project actions. Checked ahead of the generic
+  // /projects/{ref} match below. Leaving is the project's own route, handled
+  // with the rest of a project's writes.
+  const projectAction = /^\/projects\/([^/:]+):(join|restore)$/.exec(p)
+  if (projectAction) {
+    const ref = decodeURIComponent(projectAction[1]!)
+    const found = state.projects.find((x) => x.id === ref || x.slug === ref)
+    if (!found) return fail(404, 'project_not_found', 'no such project')
+    if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed')
+    if (projectAction[2] === 'join') {
+      const name = `${state.session!.firstName} ${state.session!.lastName}`.trim()
+      found.admins = [...new Set([...(found.admins ?? []), name])]
+      found.roles = ['admin']
+      found.isMember = true
+      return json(204)
+    }
+    // :restore
+    if (!found.deletedAt) return fail(400, 'nothing_to_change', 'this project is not deleted')
+    if (body?.slug) {
+      if (state.projects.some((x) => x !== found && x.slug === body.slug)) {
+        return fail(409, 'project_slug_taken', 'that slug is already in use')
+      }
+      found.slug = body.slug
+    }
+    found.deletedAt = null
+    return json(200, projectRow(found))
+  }
+
   const project = /^\/projects\/([^/:]+)((?::[a-z-]+)?(?:\/.*)?)$/.exec(p)
   if (project) {
     const ref = decodeURIComponent(project[1])
@@ -1956,14 +2045,6 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
 
   // Administration: users, invitations by another name, groups (read) and
   // the instance's two-step policy and hidden built-in roles (TF-07).
-  if (p === '/instance/settings' && method === 'GET') {
-    return json(200, {
-      requireMfa: state.requireMfa,
-      hiddenBuiltInRoles: state.hiddenBuiltInRoles,
-      usersWithoutMfa: 0,
-      hiddenRoleAssignments: {},
-    })
-  }
   if (p === '/users' && method === 'GET') {
     const rows = state.session
       ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
@@ -2152,6 +2233,84 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
       return json(204)
     }
+  }
+  // Instance settings: two-step verification policy and hidden built-in roles.
+  if (p === '/instance/settings') {
+    if (method === 'GET') return json(200, state.instanceSettings)
+    if (method === 'PATCH') {
+      if (body.requireMfa !== undefined) state.instanceSettings.requireMfa = body.requireMfa
+      if (body.hiddenBuiltInRoles !== undefined) {
+        state.instanceSettings.hiddenBuiltInRoles = body.hiddenBuiltInRoles
+      }
+      return json(200, state.instanceSettings)
+    }
+  }
+
+  const privilegeRow = (fp: FakeInstancePrivilege) => {
+    const directoryUser = state.access.people.find((u) => u.id === fp.subject.id)
+    const group = state.access.groups.find((g) => g.id === fp.subject.id)
+    const isTemporary = fp.temporaryAccessEndTime != null
+    return {
+      id: fp.id,
+      subject: fp.subject,
+      user:
+        fp.subject.type === 'user' && directoryUser
+          ? {
+              id: directoryUser.id,
+              name: directoryUser.name,
+              photoUrl: directoryUser.photoUrl ?? null,
+              status: directoryUser.status ?? 'active',
+            }
+          : null,
+      group:
+        fp.subject.type === 'group' && group
+          ? { id: group.id, slug: group.slug, name: group.name, memberCount: group.memberCount }
+          : null,
+      permissions: [{ subject: 'project', action: ['create'] }],
+      isTemporary,
+      temporaryMode: isTemporary ? 'relative' : null,
+      temporaryAccessStartTime: isTemporary ? now : null,
+      temporaryAccessEndTime: fp.temporaryAccessEndTime ?? null,
+      expired: fp.expired ?? false,
+      createdBy: { id: user.id, name: 'Ada Lovelace', photoUrl: null, status: 'active' },
+      createdAt: now,
+    }
+  }
+
+  // Who besides an instance admin may create a project.
+  if (p === '/instance/privileges' && method === 'GET') {
+    return json(200, { privileges: state.instancePrivileges.map(privilegeRow), nextCursor: null })
+  }
+  if (p === '/instance/privileges' && method === 'POST') {
+    if (
+      body.subject?.type === 'user' &&
+      !state.access.people.some((u) => u.id === body.subject.id)
+    ) {
+      return fail(404, 'user_not_found', 'no such user')
+    }
+    if (
+      body.subject?.type === 'group' &&
+      !state.access.groups.some((g) => g.id === body.subject.id)
+    ) {
+      return fail(404, 'group_not_found', 'no such group')
+    }
+    const created: FakeInstancePrivilege = {
+      id: `priv-${nextId++}`,
+      subject: body.subject,
+      temporaryAccessEndTime: body.temporaryRange ? '2026-09-27T10:00:00.000Z' : null,
+      expired: false,
+    }
+    state.instancePrivileges.push(created)
+    return json(201, privilegeRow(created))
+  }
+  const privilege = /^\/instance\/privileges\/([^/]+)$/.exec(p)
+  if (privilege && method === 'DELETE') {
+    const before = state.instancePrivileges.length
+    state.instancePrivileges = state.instancePrivileges.filter((x) => x.id !== privilege[1])
+    if (state.instancePrivileges.length === before) {
+      return fail(404, 'instance_privilege_not_found', 'no such instance privilege')
+    }
+    return json(204)
   }
 
   return fail(404, 'route_not_found', 'no such route')
