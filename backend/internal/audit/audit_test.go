@@ -33,4 +33,17 @@ func TestLogSink(t *testing.T) {
 	if strings.Contains(buf.String(), "version=") {
 		t.Errorf("version logged for a delete: %q", buf.String())
 	}
+	// A project and an environment appear when the event has them, and are
+	// left out entirely when it does not.
+	if line := buf.String(); strings.Contains(line, "project=") || strings.Contains(line, "env=") {
+		t.Errorf("project or env logged for an event without them: %q", line)
+	}
+	buf.Reset()
+	project := uuid.New()
+	sink.Record(context.Background(), Event{Action: EnvironmentCreated, ProjectID: project, Environment: "prod"})
+	for _, want := range []string{"action=environment.created", "project=" + project.String(), "env=prod"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("missing %q in %q", want, buf.String())
+		}
+	}
 }

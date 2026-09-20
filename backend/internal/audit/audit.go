@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -20,6 +22,16 @@ const (
 	SecretUpdated        = "secret.updated"
 	SecretCommentUpdated = "secret.comment_updated"
 	SecretDeleted        = "secret.deleted"
+
+	ProjectCreated  = "project.created"
+	ProjectUpdated  = "project.updated"
+	ProjectDeleted  = "project.deleted"
+	ProjectRestored = "project.restored"
+	ProjectPurged   = "project.purged"
+
+	EnvironmentCreated = "environment.created"
+	EnvironmentUpdated = "environment.updated"
+	EnvironmentDeleted = "environment.deleted"
 )
 
 // Event is one recorded change. It carries names and identifiers only; a
@@ -31,6 +43,12 @@ type Event struct {
 	Actor model.Principal
 	// ActorName is the actor's display name at the time, for readers of the log.
 	ActorName string
+	// ProjectID names the project the change is inside, or the project that
+	// changed. Zero for a change that belongs to no project.
+	ProjectID uuid.UUID
+	// Environment is the environment slug the change is inside, or the
+	// environment that changed. Empty when none applies.
+	Environment string
 	// Key is the secret key concerned.
 	Key string
 	// Version is the secret version written, or zero when none was.
@@ -56,15 +74,21 @@ func NewLogSink(log *slog.Logger) *LogSink {
 }
 
 // Record writes the event. The line carries action, actor_type, actor_id,
-// actor and key, plus version when one was written.
+// actor and key, plus project, env and version where the event has them.
 func (s *LogSink) Record(ctx context.Context, e Event) {
 	attrs := []any{
 		"action", e.Action,
 		"actor_type", e.Actor.Type,
 		"actor_id", e.Actor.ID,
 		"actor", e.ActorName,
-		"key", e.Key,
 	}
+	if e.ProjectID != uuid.Nil {
+		attrs = append(attrs, "project", e.ProjectID)
+	}
+	if e.Environment != "" {
+		attrs = append(attrs, "env", e.Environment)
+	}
+	attrs = append(attrs, "key", e.Key)
 	if e.Version > 0 {
 		attrs = append(attrs, "version", e.Version)
 	}
