@@ -71,7 +71,13 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 	if err != nil {
 		return model.Environment{}, err
 	}
-	env, err := insertEnvironment(ctx, tx, projectID, name, slug, len(current)+1)
+	// Past the last one, so the insert cannot collide on a position however
+	// the existing ones are numbered; a requested position renumbers below.
+	last := 0
+	for _, e := range current {
+		last = max(last, e.Position)
+	}
+	env, err := insertEnvironment(ctx, tx, projectID, name, slug, last+1)
 	if err != nil {
 		return model.Environment{}, err
 	}
