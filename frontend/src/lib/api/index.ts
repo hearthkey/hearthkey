@@ -6,6 +6,7 @@
 export * from './client'
 export * from './errors'
 export * from './status'
+export * from './account'
 export * from './auth'
 export * from './invitations'
 export * from './projects'
