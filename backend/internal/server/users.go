@@ -1,0 +1,373 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+// AdminUserResponse is a person as the administrative routes return them:
+// the whole record, which only an instance administrator sees. Everyone else
+// sees PersonRefResponse.
+type AdminUserResponse struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	FirstName   string `json:"firstName"`
+	LastName    string `json:"lastName"`
+	DisplayName string `json:"displayName"`
+	// Name is what to show, by the one rule model.User.Name holds.
+	Name string `json:"name"`
+	// PhotoURL is null until photos exist.
+	PhotoURL     *string `json:"photoUrl"`
+	Status       string  `json:"status"`
+	InstanceRole string  `json:"instanceRole"`
+	// CanCreateProjects is the resolved answer, so no client evaluates the
+	// rule: today that is exactly the administrators.
+	CanCreateProjects bool `json:"canCreateProjects"`
+	// MFA is zeros until two-step verification exists.
+	MFA MFASummaryResponse `json:"mfa"`
+	// Groups is empty until groups exist.
+	Groups          []GroupRefResponse `json:"groups"`
+	InviteExpiresAt *httpx.Time        `json:"inviteExpiresAt"`
+	LastLoginAt     *httpx.Time        `json:"lastLoginAt"`
+	CreatedAt       httpx.Time         `json:"createdAt"`
+	UpdatedAt       httpx.Time         `json:"updatedAt"`
+}
+
+// MFASummaryResponse is what a user has set up for two-step verification.
+type MFASummaryResponse struct {
+	TOTP     bool `json:"totp"`
+	Passkeys int  `json:"passkeys"`
+}
+
+// GroupRefResponse names a group a user belongs to.
+type GroupRefResponse struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// DirectoryUserResponse is how someone appears to a caller who is not an
+// administrator but needs to find them: a name, and the address they were
+// looked up by. Nothing about their access.
+type DirectoryUserResponse struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	PhotoURL *string `json:"photoUrl"`
+	Status   string  `json:"status"`
+	Email    string  `json:"email"`
+}
+
+// UserListResponse is returned by GET /users.
+type UserListResponse struct {
+	Users      []AdminUserResponse `json:"users"`
+	NextCursor *string             `json:"nextCursor"`
+}
+
+// DirectoryListResponse is returned by GET /directory/users.
+type DirectoryListResponse struct {
+	Users []DirectoryUserResponse `json:"users"`
+}
+
+// InviteResponse is returned by POST /users: the person, and the link to
+// give them. The link is returned whether or not a message went out, because
+// on an install with no relay it is the only path.
+type InviteResponse struct {
+	User          AdminUserResponse `json:"user"`
+	Link          string            `json:"link"`
+	LinkExpiresAt httpx.Time        `json:"linkExpiresAt"`
+	MailSent      bool              `json:"mailSent"`
+}
+
+// LinkResponse is returned by the two routes that reissue a link.
+type LinkResponse struct {
+	Link          string     `json:"link"`
+	LinkExpiresAt httpx.Time `json:"linkExpiresAt"`
+	MailSent      bool       `json:"mailSent"`
+}
+
+func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
+	return AdminUserResponse{
+		ID: d.ID.String(), Email: d.Email,
+		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
+		Name:              d.Name(),
+		Status:            string(d.Status),
+		InstanceRole:      string(d.InstanceRole),
+		CanCreateProjects: d.CanCreateProjects(),
+		Groups:            []GroupRefResponse{},
+		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
+		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
+		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
+	}
+}
+
+func newDirectoryUserResponse(d auth.UserDetails) DirectoryUserResponse {
+	return DirectoryUserResponse{ID: d.ID.String(), Name: d.Name(), Status: string(d.Status), Email: d.Email}
+}
+
+func newLinkResponse(l auth.Link) LinkResponse {
+	return LinkResponse{Link: l.URL, LinkExpiresAt: httpx.NewTime(l.ExpiresAt), MailSent: l.MailSent}
+}
+
+type inviteUserRequest struct {
+	Email        string `json:"email"`
+	InstanceRole string `json:"instanceRole"`
+	// Groups and Projects are part of the shape and not served yet; a
+	// request that names any is refused rather than losing them quietly.
+	Groups   []string                `json:"groups"`
+	Projects []projectAssignmentBody `json:"projects"`
+	SendMail *bool                   `json:"sendMail"`
+}
+
+type projectAssignmentBody struct {
+	Project string   `json:"project"`
+	Roles   []string `json:"roles"`
+}
+
+type sendMailRequest struct {
+	SendMail *bool `json:"sendMail"`
+}
+
+type patchUserRequest struct {
+	InstanceRole *string `json:"instanceRole"`
+	Status       *string `json:"status"`
+	FirstName    *string `json:"firstName"`
+	LastName     *string `json:"lastName"`
+	Email        *string `json:"email"`
+}
+
+func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	q := r.URL.Query()
+	filter := store.UserFilter{
+		Status: model.UserStatus(q.Get("status")),
+		Role:   q.Get("role"),
+		Search: q.Get("search"),
+	}
+	list, next, err := s.users.List(r.Context(), filter, page)
+	if err != nil {
+		// A filter naming a state or a role that does not exist is a bad
+		// request, not the conflict the same code means elsewhere.
+		if errors.Is(err, auth.ErrUserStatusInvalid) || errors.Is(err, authz.ErrRoleNotFound) {
+			httpx.Fail(w, http.StatusBadRequest, err)
+			return
+		}
+		s.internalError(w, r, err)
+		return
+	}
+	res := UserListResponse{Users: make([]AdminUserResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
+	for _, d := range list {
+		res.Users = append(res.Users, newAdminUserResponse(d))
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
+	var req inviteUserRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in := auth.InviteInput{
+		Email: req.Email, InstanceRole: req.InstanceRole, Groups: req.Groups, SendMail: req.SendMail,
+	}
+	for _, p := range req.Projects {
+		in.Projects = append(in.Projects, auth.ProjectAssignment{Project: p.Project, Roles: p.Roles})
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	user, link, err := s.users.Invite(r.Context(), c, in)
+	if s.userError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, InviteResponse{
+		User: newAdminUserResponse(user), Link: link.URL,
+		LinkExpiresAt: httpx.NewTime(link.ExpiresAt), MailSent: link.MailSent,
+	})
+}
+
+func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.userID(w, r)
+	if !ok {
+		return
+	}
+	user, err := s.users.Get(r.Context(), id)
+	if s.userError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newAdminUserResponse(user))
+}
+
+func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) {
+	var req patchUserRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.InstanceRole == nil && req.Status == nil && req.FirstName == nil && req.LastName == nil && req.Email == nil {
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
+		return
+	}
+	id, ok := s.userID(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	user, err := s.users.Patch(r.Context(), c, id, auth.PatchInput{
+		InstanceRole: req.InstanceRole, Status: req.Status,
+		FirstName: req.FirstName, LastName: req.LastName, Email: req.Email,
+	})
+	if s.userError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newAdminUserResponse(user))
+}
+
+func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.userID(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	err := s.users.Delete(r.Context(), c, id, r.URL.Query().Get("confirm"))
+	if s.userError(w, r, err) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) resendInvite(w http.ResponseWriter, r *http.Request) {
+	req, ok := s.sendMailBody(w, r)
+	if !ok {
+		return
+	}
+	id, ok := s.userID(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	link, err := s.users.ResendInvite(r.Context(), c, id, req.SendMail)
+	if s.userError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newLinkResponse(link))
+}
+
+func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
+	req, ok := s.sendMailBody(w, r)
+	if !ok {
+		return
+	}
+	id, ok := s.userID(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	link, err := s.users.IssueResetLink(r.Context(), c, id, req.SendMail)
+	if s.userError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newLinkResponse(link))
+}
+
+func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
+	list, err := s.users.Directory(r.Context(), r.URL.Query().Get("query"))
+	if s.userError(w, r, err) {
+		return
+	}
+	res := DirectoryListResponse{Users: make([]DirectoryUserResponse, 0, len(list))}
+	for _, d := range list {
+		res.Users = append(res.Users, newDirectoryUserResponse(d))
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// sendMailBody reads the optional {"sendMail": false} body the two reissue
+// routes take; no body at all means send.
+func (s *Server) sendMailBody(w http.ResponseWriter, r *http.Request) (sendMailRequest, bool) {
+	var req sendMailRequest
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &req); err != nil {
+			httpx.Fail(w, http.StatusBadRequest, err)
+			return req, false
+		}
+	}
+	return req, true
+}
+
+// userID reads the {id} path parameter. Anything that is not a UUID is the
+// same answer as a user who does not exist.
+func (s *Server) userID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusNotFound, auth.ErrUserNotFound)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// userError writes the response for a lifecycle error and reports whether it
+// did. A nil error writes nothing.
+func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bool {
+	var limited *auth.RateLimitedError
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, authz.ErrRoleNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
+	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLastAdmin),
+		errors.Is(err, auth.ErrCannotModifySelf), errors.Is(err, auth.ErrUserStatusInvalid):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, auth.ErrForbidden):
+		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.As(err, &limited):
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
+	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, auth.ErrInvitationInvalid),
+		errors.Is(err, auth.ErrResetTokenInvalid), errors.Is(err, auth.ErrInvalidEmail),
+		errors.Is(err, auth.ErrWeakPassword), errors.Is(err, model.ErrConfirmationMismatch),
+		isNameError(err):
+		httpx.Fail(w, http.StatusBadRequest, err)
+	default:
+		s.internalError(w, r, err)
+	}
+	return true
+}
+
+// requireInstanceAdmin refuses anyone who is not an instance administrator.
+// It is the whole instance permission check for now: every instance
+// permission belongs to the admin role, and privileges that hand one out
+// person by person arrive later. Identities never hold one, so they are
+// refused as they are on any user-session route.
+func (s *Server) requireInstanceAdmin(subject authz.Subject, action authz.Action) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, ok := auth.CallerFrom(r.Context())
+			if !ok || c.User == nil {
+				httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
+				return
+			}
+			role, err := s.users.InstanceRole(r.Context(), c.User.ID)
+			if err != nil {
+				s.internalError(w, r, err)
+				return
+			}
+			if role != authz.InstanceAdmin {
+				s.log.Warn("instance permission denied", "user", c.User.ID, "subject", subject, "action", action)
+				httpx.Fail(w, http.StatusForbidden, authz.Denied(subject, action))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

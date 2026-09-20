@@ -228,6 +228,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		httpx.Fail(w, http.StatusUnauthorized, err)
+	case errors.Is(err, auth.ErrAccountDisabled):
+		// Only ever answered after the right password, so the code tells
+		// nobody who does not already hold the credentials anything.
+		httpx.Fail(w, http.StatusUnauthorized, err)
 	case err != nil:
 		s.internalError(w, r, err)
 	default:

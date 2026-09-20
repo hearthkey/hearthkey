@@ -16,6 +16,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
@@ -34,6 +35,7 @@ type Server struct {
 	pool      *pgxpool.Pool
 	ring      *kms.Ring
 	auth      *auth.Service
+	users     *auth.Users
 	projects  *projects.Service
 	secrets   *secrets.Service
 	mail      *mail.Mailer
@@ -69,6 +71,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if pool != nil {
 		st := store.New(pool)
 		s.auth = auth.NewService(st, ring, log, cfg.KeyPolicy)
+		// Every mailed or displayed link comes from the configured public
+		// URL, never from a request.
+		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
 		s.projects = projects.NewService(st, opts.Audit)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)
@@ -123,6 +128,15 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Post("/auth/cli", s.startCLILogin)
 				db.Post("/auth/cli/{id}/poll", s.pollCLILogin)
 
+				// The routes a single-use link authenticates. The token in
+				// the path is the whole credential, so none of them sits
+				// behind requireAuth, and none of them says whether an
+				// account exists.
+				db.Get("/invitations/{token}", s.getInvitation)
+				db.Post("/invitations/{token}:accept", s.acceptInvitation)
+				db.Post("/auth/password/forgot", s.forgotPassword)
+				db.Post("/auth/password/reset", s.resetPassword)
+
 				db.Group(func(authed chi.Router) {
 					authed.Use(s.requireAuth)
 					authed.Post("/auth/logout", s.logout)
@@ -131,6 +145,21 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.With(requireUser).Get("/auth/cli/{id}", s.getCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/approve", s.approveCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/deny", s.denyCLILogin)
+
+					// People. Every route here is an instance administrator's
+					// except the directory, which anyone with a session may
+					// ask so that they can find someone to give access to.
+					authed.Group(func(us chi.Router) {
+						us.Use(requireUser)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionRead)).Get("/users", s.listUsers)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionCreate)).Post("/users", s.inviteUser)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionRead)).Get("/users/{id}", s.getUser)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Patch("/users/{id}", s.patchUser)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionDelete)).Delete("/users/{id}", s.deleteUser)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Post("/users/{id}:resend-invite", s.resendInvite)
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Post("/users/{id}:reset-password", s.resetUserPassword)
+						us.Get("/directory/users", s.directoryUsers)
+					})
 
 					authed.Group(func(ids chi.Router) {
 						ids.Use(requireUser)
@@ -148,7 +177,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.Group(func(pr chi.Router) {
 						pr.Use(requireUser)
 						pr.Get("/projects", s.listProjects)
-						pr.Post("/projects", s.createProject)
+						// Creating a project is an instance permission, and
+						// until it can be granted person by person that
+						// means an instance administrator.
+						pr.With(s.requireInstanceAdmin(authz.SubjectProject, authz.ActionCreate)).Post("/projects", s.createProject)
 						pr.Get("/projects/{project}", s.getProject)
 						pr.Patch("/projects/{project}", s.patchProject)
 						pr.Delete("/projects/{project}", s.deleteProject)

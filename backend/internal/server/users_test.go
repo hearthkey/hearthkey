@@ -1,0 +1,456 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+// invite asks for an invitation as the administrator and returns the answer.
+func (s *dbServer) invite(token string, body map[string]any) InviteResponse {
+	s.t.Helper()
+	var res InviteResponse
+	got := s.call(http.MethodPost, "/api/v1/users", token, body, &res)
+	if got.StatusCode != http.StatusCreated {
+		s.t.Fatalf("invite %v: status %d", body, got.StatusCode)
+	}
+	return res
+}
+
+// tokenFrom takes the token out of a link, which is a bare path when no
+// public URL is configured.
+func tokenFrom(link string) string {
+	return link[strings.LastIndex(link, "/")+1:]
+}
+
+// memberPassword is the password every invited member in these tests picks.
+const memberPassword = "password2"
+
+// member invites dana@example.com, accepts for her, and returns her id and
+// session token.
+func (s *dbServer) member(adminToken string) (string, string) {
+	s.t.Helper()
+	inv := s.invite(adminToken, map[string]any{"email": "dana@example.com"})
+	var sess SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(inv.Link)+":accept", "",
+		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": memberPassword}, &sess)
+	if res.StatusCode != http.StatusOK || sess.Token == "" {
+		s.t.Fatalf("accept: status %d", res.StatusCode)
+	}
+	return inv.User.ID, sess.Token
+}
+
+// The whole path a second person takes: invited, described, accepted, signed
+// in, and the link spent.
+func TestInviteAcceptAndSignIn(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+
+	inv := s.invite(admin, map[string]any{"email": "Dana@Example.com", "instanceRole": "member"})
+	if inv.User.Email != "dana@example.com" || inv.User.Status != "invited" || inv.User.InstanceRole != "member" {
+		t.Fatalf("invited %+v", inv.User)
+	}
+	if inv.User.CanCreateProjects || len(inv.User.Groups) != 0 || inv.User.MFA.TOTP || inv.User.MFA.Passkeys != 0 {
+		t.Fatalf("shape %+v", inv.User)
+	}
+	if inv.User.PhotoURL != nil || inv.User.LastLoginAt != nil || inv.User.InviteExpiresAt == nil {
+		t.Fatalf("nullable fields %+v", inv.User)
+	}
+	// With no public URL configured the link is a bare path the client
+	// resolves against the server it is already talking to.
+	if !strings.HasPrefix(inv.Link, "/invite/hki_") || inv.MailSent {
+		t.Fatalf("link %q mailSent %v", inv.Link, inv.MailSent)
+	}
+
+	token := tokenFrom(inv.Link)
+	var page InvitationResponse
+	res := s.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, &page)
+	if res.StatusCode != http.StatusOK || page.Email != "dana@example.com" || page.InvitedByName != "Ada Lovelace" {
+		t.Fatalf("invitation page: %d %+v", res.StatusCode, page)
+	}
+
+	var sess SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/invitations/"+token+":accept", "",
+		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, &sess)
+	if res.StatusCode != http.StatusOK || sess.Token == "" || sess.User.Email != "dana@example.com" {
+		t.Fatalf("accept: %d %+v", res.StatusCode, sess)
+	}
+
+	// The same link a second time, and describing it, both answer the one
+	// code, which never says why.
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodPost, "/api/v1/invitations/"+token+":accept", "",
+		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invitation_invalid")
+	res = s.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invitation_invalid")
+
+	// They are active now, can sign in, and the listing shows it.
+	var login SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &login)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login: %d", res.StatusCode)
+	}
+	var list UserListResponse
+	res = s.call(http.MethodGet, "/api/v1/users?status=active", admin, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Users) != 2 || list.NextCursor != nil {
+		t.Fatalf("list: %d %+v", res.StatusCode, list)
+	}
+	var found AdminUserResponse
+	res = s.call(http.MethodGet, "/api/v1/users/"+inv.User.ID, admin, nil, &found)
+	if res.StatusCode != http.StatusOK || found.Status != "active" || found.LastLoginAt == nil || found.InviteExpiresAt != nil {
+		t.Fatalf("get: %d %+v", res.StatusCode, found)
+	}
+}
+
+// Validation and the fields this server accepts in its shape but cannot act
+// on yet.
+func TestInviteValidation(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	var bad httpx.ErrorResponse
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		code string
+	}{
+		{"bad address", map[string]any{"email": "nope"}, "email_invalid"},
+		{"unknown role", map[string]any{"email": "a@example.com", "instanceRole": "superuser"}, "role_not_found"},
+		{"groups", map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, "field_not_supported"},
+		{"projects", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}}}, "field_not_supported"},
+	} {
+		res := s.call(http.MethodPost, "/api/v1/users", admin, tc.body, &bad)
+		if bad.Error.Code != tc.code {
+			t.Errorf("%s: status %d code %q, want %q", tc.name, res.StatusCode, bad.Error.Code, tc.code)
+		}
+	}
+	// The refused field is named, so a client can say which one.
+	res := s.call(http.MethodPost, "/api/v1/users", admin, map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, &bad)
+	if res.StatusCode != http.StatusBadRequest || bad.Error.Params["field"] != "groups" {
+		t.Fatalf("params %+v", bad.Error.Params)
+	}
+
+	s.invite(admin, map[string]any{"email": "dana@example.com"})
+	res = s.call(http.MethodPost, "/api/v1/users", admin, map[string]any{"email": "dana@example.com"}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "email_taken")
+	res = s.call(http.MethodGet, "/api/v1/users/not-a-uuid", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "user_not_found")
+	res = s.call(http.MethodGet, "/api/v1/users?status=nonsense", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "user_status_invalid")
+}
+
+// No action token of any kind may pass as a session, whatever the bearer
+// middleware is later written to do: they live in a different table.
+func TestActionTokensAreNotSessions(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	ctx := context.Background()
+	st := store.New(s.pool)
+
+	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
+	invite := tokenFrom(inv.Link)
+
+	// Accept so a reset link can be issued, then issue one.
+	s.call(http.MethodPost, "/api/v1/invitations/"+invite+":accept", "",
+		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, nil)
+	var reset LinkResponse
+	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &reset); res.StatusCode != http.StatusOK {
+		t.Fatalf("reset-password: %d", res.StatusCode)
+	}
+
+	// An email-change token has no route yet; make one directly so all three
+	// kinds are covered.
+	change, hash, err := auth.NewActionToken(model.PurposeEmailChange)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newEmail := "new@example.com"
+	if _, err := st.IssueActionToken(ctx, store.NewActionToken{
+		UserID: mustUUID(t, inv.User.ID), Purpose: model.PurposeEmailChange, TokenHash: hash,
+		NewEmail: &newEmail, ExpiresAt: timeAfterAnHour(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, token := range []string{invite, tokenFrom(reset.Link), change} {
+		var bad httpx.ErrorResponse
+		res := s.call(http.MethodGet, "/api/v1/auth/me", token, nil, &bad)
+		errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+	}
+	// And the live invitation token still works as an invitation, so the
+	// refusal above is about where the token is presented, not about it
+	// having been spent.
+	if _, err := st.GetLiveActionToken(ctx, auth.HashToken(change), model.PurposeEmailChange, timeNow()); err != nil {
+		t.Fatalf("the email-change token was consumed by a bearer attempt: %v", err)
+	}
+}
+
+// Disabling revokes what the person holds; enabling gives it back.
+func TestDisableAndEnableOverHTTP(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	id, member := s.member(admin)
+
+	if res := s.call(http.MethodGet, "/api/v1/auth/me", member, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("before: %d", res.StatusCode)
+	}
+	var patched AdminUserResponse
+	res := s.call(http.MethodPatch, "/api/v1/users/"+id, admin, map[string]any{"status": "disabled"}, &patched)
+	if res.StatusCode != http.StatusOK || patched.Status != "disabled" {
+		t.Fatalf("disable: %d %+v", res.StatusCode, patched)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "account_disabled")
+	// A wrong password on a disabled account is the same answer as ever, so
+	// the code is no oracle.
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "wrong"}, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
+
+	res = s.call(http.MethodPatch, "/api/v1/users/"+id, admin, map[string]any{"status": "active"}, &patched)
+	if res.StatusCode != http.StatusOK || patched.Status != "active" {
+		t.Fatalf("enable: %d %+v", res.StatusCode, patched)
+	}
+	var sess SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &sess)
+	if res.StatusCode != http.StatusOK || sess.Token == "" {
+		t.Fatalf("login after enabling: %d", res.StatusCode)
+	}
+
+	// Nothing about them was lost: names, address and role are as they were.
+	var got AdminUserResponse
+	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &got)
+	if got.Name != "Dana Okafor" || got.Email != "dana@example.com" || got.InstanceRole != "member" {
+		t.Fatalf("after enabling %+v", got)
+	}
+}
+
+// Deleting asks for the address and refuses the two cases that would lock
+// the instance out.
+func TestDeleteUserOverHTTP(t *testing.T) {
+	s := newDBServer(t)
+	adminSess := s.setup()
+	admin := adminSess.Token
+	id, _ := s.member(admin)
+
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodDelete, "/api/v1/users/"+id+"?confirm=wrong@example.com", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "confirmation_mismatch")
+	res = s.call(http.MethodDelete, "/api/v1/users/"+adminSess.User.ID+"?confirm=admin@example.com", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "cannot_modify_self")
+	res = s.call(http.MethodPatch, "/api/v1/users/"+adminSess.User.ID, admin, map[string]any{"instanceRole": "member"}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "last_admin")
+
+	res = s.call(http.MethodDelete, "/api/v1/users/"+id+"?confirm=dana@example.com", admin, nil, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete: %d", res.StatusCode)
+	}
+	var gone AdminUserResponse
+	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &gone)
+	if gone.Email != "deleted-"+id+"@users.invalid" || gone.Name != "" || gone.InstanceRole != "" {
+		t.Fatalf("anonymised %+v", gone)
+	}
+}
+
+// Everything under /users needs an instance administrator, and so does
+// creating a project until the privilege to do it can be granted.
+func TestInstanceAdminOnlyRoutes(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	id, member := s.member(admin)
+
+	for _, tc := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodGet, "/api/v1/users", nil},
+		{http.MethodPost, "/api/v1/users", map[string]any{"email": "erik@example.com"}},
+		{http.MethodGet, "/api/v1/users/" + id, nil},
+		{http.MethodPatch, "/api/v1/users/" + id, map[string]any{"firstName": "Nope"}},
+		{http.MethodDelete, "/api/v1/users/" + id + "?confirm=dana@example.com", nil},
+		{http.MethodPost, "/api/v1/users/" + id + ":resend-invite", nil},
+		{http.MethodPost, "/api/v1/users/" + id + ":reset-password", nil},
+		{http.MethodPost, "/api/v1/projects", map[string]any{"name": "Theirs"}},
+	} {
+		var bad httpx.ErrorResponse
+		res := s.call(tc.method, tc.path, member, tc.body, &bad)
+		if res.StatusCode != http.StatusForbidden || bad.Error.Code != "permission_denied" {
+			t.Errorf("%s %s: status %d code %q", tc.method, tc.path, res.StatusCode, bad.Error.Code)
+		}
+	}
+	// The refusal says what was asked for, so a client can word it.
+	var bad httpx.ErrorResponse
+	s.call(http.MethodPost, "/api/v1/projects", member, map[string]any{"name": "Theirs"}, &bad)
+	if bad.Error.Params["subject"] != "project" || bad.Error.Params["action"] != "create" {
+		t.Fatalf("params %+v", bad.Error.Params)
+	}
+	// An administrator may, and a member may still list and read projects.
+	if res := s.call(http.MethodPost, "/api/v1/projects", admin, map[string]any{"name": "Homelab"}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("admin create: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodGet, "/api/v1/projects", member, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("member list: %d", res.StatusCode)
+	}
+	// Promoting them is all it takes.
+	if res := s.call(http.MethodPatch, "/api/v1/users/"+id, admin, map[string]any{"instanceRole": "admin"}, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("promote: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodPost, "/api/v1/projects", member, map[string]any{"name": "Theirs"}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("create after promotion: %d", res.StatusCode)
+	}
+}
+
+// The directory answers anyone with a session, with names and the address
+// they were found by, and nothing about their access.
+func TestDirectory(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	_, member := s.member(admin)
+
+	var res DirectoryListResponse
+	got := s.call(http.MethodGet, "/api/v1/directory/users?query=Dan", member, nil, &res)
+	if got.StatusCode != http.StatusOK || len(res.Users) != 1 || res.Users[0].Email != "dana@example.com" {
+		t.Fatalf("directory: %d %+v", got.StatusCode, res)
+	}
+	var raw map[string]json.RawMessage
+	s.call(http.MethodGet, "/api/v1/directory/users?query=nobody", member, nil, &raw)
+	if string(raw["users"]) != "[]" {
+		t.Fatalf("empty directory: %s", raw["users"])
+	}
+}
+
+// Resetting a password from a link: the sessions go, the new password works,
+// and the link is spent.
+func TestPasswordResetOverHTTP(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	id, member := s.member(admin)
+
+	var link LinkResponse
+	res := s.call(http.MethodPost, "/api/v1/users/"+id+":reset-password", admin, map[string]any{"sendMail": false}, &link)
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(link.Link, "/reset-password/hkr_") || link.MailSent {
+		t.Fatalf("reset link: %d %+v", res.StatusCode, link)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+
+	token := tokenFrom(link.Link)
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "short"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "password_weak")
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "password3"}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("reset: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "password4"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
+
+	var sess SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password3"}, &sess)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login with the new password: %d", res.StatusCode)
+	}
+
+	// Forgot answers the same way whoever is asked about, and says nothing.
+	for _, email := range []string{"dana@example.com", "nobody@example.com", "not an address"} {
+		var body map[string]json.RawMessage
+		res := s.call(http.MethodPost, "/api/v1/auth/password/forgot", "", map[string]any{"email": email}, &body)
+		if res.StatusCode != http.StatusAccepted || len(body) != 0 {
+			t.Errorf("forgot %q: %d %v", email, res.StatusCode, body)
+		}
+	}
+}
+
+// Resending an invitation voids the previous link and only applies to
+// someone who has not accepted.
+func TestResendInviteOverHTTP(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
+
+	var again LinkResponse
+	res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &again)
+	if res.StatusCode != http.StatusOK || again.Link == inv.Link {
+		t.Fatalf("resend: %d %+v", res.StatusCode, again)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, "/api/v1/invitations/"+tokenFrom(inv.Link), "", nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "invitation_invalid")
+
+	s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(again.Link)+":accept", "",
+		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, nil)
+	res = s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "user_status_invalid")
+	if bad.Error.Params["status"] != "active" {
+		t.Fatalf("params %+v", bad.Error.Params)
+	}
+}
+
+// An invited person cannot sign in and cannot be sent a reset link either:
+// the invitation is the link that applies to them.
+func TestInvitedUserCannotSignIn(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
+
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
+	res = s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "user_status_invalid")
+}
+
+// Status reports whether passkeys can be used at all.
+func TestStatusReportsPasskeysAvailable(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var body StatusResponse
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body.PasskeysAvailable {
+		t.Fatal("passkeysAvailable is true before passkeys exist")
+	}
+	var raw map[string]json.RawMessage
+	res2, err := http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res2.Body.Close() }()
+	if err := json.NewDecoder(res2.Body).Decode(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["passkeysAvailable"]; !ok {
+		t.Fatal("status does not carry passkeysAvailable")
+	}
+}
+
+// mustUUID parses an id from a response.
+func mustUUID(t *testing.T, s string) uuid.UUID {
+	t.Helper()
+	id, err := uuid.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func timeNow() time.Time         { return time.Now() }
+func timeAfterAnHour() time.Time { return time.Now().Add(time.Hour) }

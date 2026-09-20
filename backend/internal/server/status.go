@@ -26,6 +26,10 @@ type StatusResponse struct {
 	// PublicURL is HEARTHKEY_PUBLIC_URL, or "" when unset: where a mailed
 	// or displayed link points.
 	PublicURL string `json:"publicUrl"`
+	// PasskeysAvailable says whether this server can register and verify
+	// passkeys. False until they are built; the login page offers the
+	// password only while it is.
+	PasskeysAvailable bool `json:"passkeysAvailable"`
 	// WebURL is where the web UI is served when it is not this process;
 	// empty means the same origin as the API. Clients build browser links from it.
 	WebURL string `json:"webUrl,omitempty"`
@@ -49,9 +53,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Mail:           s.mail.Transport(),
 		MailConfigured: s.mail.Configured(),
 		PublicURL:      s.cfg.PublicURL,
-		WebURL:         s.cfg.WebURL,
-		SetupRequired:  s.setupRequired(r),
-		DataKeyVersion: s.dataKeyVersion(),
+		// Passkeys are not built yet; this is the field clients read to know.
+		PasskeysAvailable: false,
+		WebURL:            s.cfg.WebURL,
+		SetupRequired:     s.setupRequired(r),
+		DataKeyVersion:    s.dataKeyVersion(),
 	})
 }
 
