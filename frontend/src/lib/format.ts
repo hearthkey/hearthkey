@@ -32,6 +32,25 @@ export function fullTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(getLocale())
 }
 
+/** Same calendar day as `now`, in the viewer's own timezone. */
+export function isToday(iso: string, now = Date.now()): boolean {
+  const d = new Date(iso)
+  const n = new Date(now)
+  return (
+    d.getFullYear() === n.getFullYear() &&
+    d.getMonth() === n.getMonth() &&
+    d.getDate() === n.getDate()
+  )
+}
+
+/** "7 Sep": for a date shown beside other short facts, never a sentence on its own. */
+export function shortDate(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })
+}
+
 /** Splits a key into its path and its last segment: jellyfin/DB_PASSWORD → ["jellyfin/", "DB_PASSWORD"]. */
 export function splitKey(key: string): [string, string] {
   const i = key.lastIndexOf('/')

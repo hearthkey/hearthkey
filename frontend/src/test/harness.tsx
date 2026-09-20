@@ -29,6 +29,9 @@ export interface FakeEnvironment {
   id: string
   name: string
   slug: string
+  /** Roles and privileges that would need rewriting on a slug change, to
+   * exercise the `environment_slug_in_use` confirmation. */
+  refs?: { roles: number; privileges: number }
 }
 
 export interface FakeProject {
@@ -42,6 +45,9 @@ export interface FakeProject {
   viaGroups?: string[]
   /** The caller's rules here, when they differ from the ones every project gets. */
   permissions?: Rule[]
+  enforceMfa?: boolean
+  /** Makes `:leave` answer `last_admin`, for a project the caller is the only admin of. */
+  lastAdmin?: boolean
 }
 
 export interface FakeIdentity {
@@ -336,7 +342,9 @@ const secretRow = (s: FakeSecret, where: Where) => ({
 const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now })
 
 const environmentRow = (e: FakeEnvironment, index: number) => ({
-  ...e,
+  id: e.id,
+  name: e.name,
+  slug: e.slug,
   position: index,
   createdAt: now,
   updatedAt: now,
@@ -347,7 +355,7 @@ const projectRow = (p: FakeProject) => ({
   name: p.name,
   slug: p.slug,
   description: p.description,
-  enforceMfa: false,
+  enforceMfa: p.enforceMfa ?? false,
   environments: p.environments.map(environmentRow),
   roles: p.roles,
   viaGroups: p.viaGroups ?? [],
@@ -356,6 +364,20 @@ const projectRow = (p: FakeProject) => ({
   createdAt: now,
   updatedAt: now,
 })
+
+/** The design leaves the maximum up to the server; the fake picks one so
+ * `too_many_environments` can be exercised. */
+const maxEnvironments = 20
+
+const slugGrammar = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+/** A slug the caller did not type: derived from the name, same rule as the server's. */
+const fakeSlugify = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || 'x'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function handle(state: FakeApi, method: string, path: string, q: URLSearchParams, body: any) {
@@ -651,7 +673,60 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   if (p === '/projects' && method === 'GET') {
     return json(200, { projects: state.projects.map(projectRow), nextCursor: null })
   }
-  const project = /^\/projects\/([^/]+)(\/.*)?$/.exec(p)
+  if (p === '/projects' && method === 'POST') {
+    const name = String(body.name ?? '').trim()
+    if (!name) return fail(400, 'name_empty', 'a name is required')
+    const slug = String(body.slug ?? fakeSlugify(name))
+    if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+    if (state.projects.some((p2) => p2.slug === slug)) {
+      return fail(409, 'project_slug_taken', 'a project with that slug already exists')
+    }
+    let environments: FakeEnvironment[]
+    if (body.environmentsFrom) {
+      const from = state.projects.find(
+        (p2) => p2.id === body.environmentsFrom || p2.slug === body.environmentsFrom,
+      )
+      if (!from) return fail(404, 'project_not_found', 'no such project')
+      environments = from.environments.map((e) => ({
+        id: `e-${nextId++}`,
+        name: e.name,
+        slug: e.slug,
+      }))
+    } else if (Array.isArray(body.environments)) {
+      if (body.environments.length > maxEnvironments) {
+        return fail(400, 'too_many_environments', 'too many environments', { max: maxEnvironments })
+      }
+      const seen = new Set<string>()
+      for (const e of body.environments as { name: string; slug: string }[]) {
+        if (seen.has(e.slug)) {
+          return fail(409, 'environment_slug_taken', 'duplicate environment slug')
+        }
+        seen.add(e.slug)
+      }
+      environments = body.environments.map((e: { name: string; slug: string }) => ({
+        id: `e-${nextId++}`,
+        name: e.name,
+        slug: e.slug,
+      }))
+    } else {
+      environments = [
+        { id: `e-${nextId++}`, name: 'Development', slug: 'dev' },
+        { id: `e-${nextId++}`, name: 'Staging', slug: 'staging' },
+        { id: `e-${nextId++}`, name: 'Production', slug: 'prod' },
+      ]
+    }
+    const created: FakeProject = {
+      id: `p-${nextId++}`,
+      name,
+      slug,
+      description: String(body.description ?? ''),
+      roles: ['admin'],
+      environments,
+    }
+    state.projects.push(created)
+    return json(201, projectRow(created))
+  }
+  const project = /^\/projects\/([^/:]+)((?::[a-z-]+)?(?:\/.*)?)$/.exec(p)
   if (project) {
     const ref = decodeURIComponent(project[1])
     const found = state.projects.find((x) => x.id === ref || x.slug === ref)
@@ -659,11 +734,111 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (!found) return fail(404, 'project_not_found', 'no such project')
     const rest = project[2] ?? ''
     if (rest === '' && method === 'GET') return json(200, projectRow(found))
+    if (rest === '' && method === 'PATCH') {
+      if (
+        body.name === undefined &&
+        body.slug === undefined &&
+        body.description === undefined &&
+        body.enforceMfa === undefined
+      ) {
+        return fail(400, 'nothing_to_change', 'nothing to change')
+      }
+      if (body.name !== undefined) {
+        const name = String(body.name).trim()
+        if (!name) return fail(400, 'name_empty', 'a name is required')
+        found.name = name
+      }
+      if (body.slug !== undefined) {
+        const slug = String(body.slug)
+        if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+        if (state.projects.some((p2) => p2 !== found && p2.slug === slug)) {
+          return fail(409, 'project_slug_taken', 'a project with that slug already exists')
+        }
+        found.slug = slug
+      }
+      if (body.description !== undefined) found.description = String(body.description)
+      if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa)
+      return json(200, projectRow(found))
+    }
+    if (rest === '' && method === 'DELETE') {
+      const confirm = q.get('confirm')
+      if (confirm !== found.slug) {
+        return fail(400, 'confirmation_mismatch', 'that does not match')
+      }
+      state.projects = state.projects.filter((p2) => p2 !== found)
+      return json(204)
+    }
+    if (rest === ':leave' && method === 'POST') {
+      if (found.lastAdmin) return fail(409, 'last_admin', 'this project needs at least one admin')
+      return json(204)
+    }
     if (rest === '/permissions' && method === 'GET') {
       return json(200, { permissions: found.permissions ?? state.permissions, roles: found.roles })
     }
     if (rest === '/environments' && method === 'GET') {
       return json(200, { environments: found.environments.map(environmentRow) })
+    }
+    if (rest === '/environments' && method === 'POST') {
+      if (found.environments.length >= maxEnvironments) {
+        return fail(400, 'too_many_environments', 'too many environments', { max: maxEnvironments })
+      }
+      const name = String(body.name ?? '').trim()
+      if (!name) return fail(400, 'name_empty', 'a name is required')
+      const slug = String(body.slug ?? '')
+      if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+      if (found.environments.some((e) => e.slug === slug)) {
+        return fail(409, 'environment_slug_taken', 'this project already has that slug')
+      }
+      const created: FakeEnvironment = { id: `e-${nextId++}`, name, slug }
+      const position =
+        typeof body.position === 'number' ? body.position - 1 : found.environments.length
+      found.environments.splice(
+        Math.max(0, Math.min(position, found.environments.length)),
+        0,
+        created,
+      )
+      return json(201, environmentRow(created, found.environments.indexOf(created)))
+    }
+    const env = /^\/environments\/([^/]+)$/.exec(rest)
+    if (env) {
+      const envSlug = decodeURIComponent(env[1])
+      const existing = found.environments.find((e) => e.slug === envSlug)
+      if (!existing) return fail(404, 'environment_not_found', 'no such environment')
+      if (method === 'PATCH') {
+        if (body.slug !== undefined && body.slug !== existing.slug) {
+          const nextSlug = String(body.slug)
+          if (!slugGrammar.test(nextSlug)) {
+            return fail(400, 'slug_invalid', 'that is not a valid slug')
+          }
+          if (found.environments.some((e) => e !== existing && e.slug === nextSlug)) {
+            return fail(409, 'environment_slug_taken', 'this project already has that slug')
+          }
+          if (existing.refs && !body.rewriteRules) {
+            return fail(409, 'environment_slug_in_use', 'roles and privileges name that slug', {
+              roles: existing.refs.roles,
+              privileges: existing.refs.privileges,
+            })
+          }
+          existing.slug = nextSlug
+          existing.refs = undefined
+        }
+        if (body.name !== undefined) existing.name = String(body.name)
+        if (typeof body.position === 'number') {
+          const from = found.environments.indexOf(existing)
+          found.environments.splice(from, 1)
+          const to = Math.max(0, Math.min(body.position - 1, found.environments.length))
+          found.environments.splice(to, 0, existing)
+        }
+        return json(200, environmentRow(existing, found.environments.indexOf(existing)))
+      }
+      if (method === 'DELETE') {
+        const confirm = q.get('confirm')
+        if (confirm !== existing.slug) {
+          return fail(400, 'confirmation_mismatch', 'that does not match')
+        }
+        found.environments = found.environments.filter((e) => e !== existing)
+        return json(204)
+      }
     }
 
     // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
