@@ -13,7 +13,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
-internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change
+internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, and the account lifecycle: invitations, single-use links, disabling, deleting and the instance role
 internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
@@ -53,8 +53,8 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `setupRequired`, active `dataKeyVersion` |
-| `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `firstName`, `lastName`, all required); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
+| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, active `dataKeyVersion` |
+| `POST /setup` | nobody yet | Create the first user (`email`, `password`, `firstName`, `lastName`, all required), who is the instance administrator; 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
@@ -65,8 +65,20 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/cli/{id}/approve` | user | `{userCode}`, the code the CLI printed → 204. Issues a session for the CLI, stored sealed for polling and never returned to the browser; its 30-day cap is counted from the approver's own login |
 | `POST /auth/cli/{id}/deny` | user | Refuse the request |
 | `POST /auth/cli/{id}/poll` | anyone | `{secret}` → `status` (pending, approved, denied, expired); an approved login hands over its token once and is deleted |
+| `GET /users` | instance admin | Everyone, with status, instance role and last login. `?status=`, `?role=` and `?search=` narrow it |
+| `POST /users` | instance admin | Invite: `email`, optional `instanceRole` (`member` by default) and `sendMail` (true by default) → the person, a single-use `link`, its `linkExpiresAt` and `mailSent`. The link is returned whether or not a message went out. `groups` and `projects` are part of the shape and refused with `field_not_supported` until groups and project memberships exist |
+| `GET /users/{id}` | instance admin | One person |
+| `PATCH /users/{id}` | instance admin | Any of `instanceRole`, `status` (`active` or `disabled`), `firstName`, `lastName`, `email`. Changing the address is how an install with no mail moves someone to a new one |
+| `DELETE /users/{id}` | instance admin | `?confirm=` the address. Anonymises the row rather than removing it, because history points at it; refused for your own account and for the last administrator |
+| `POST /users/{id}:resend-invite` | instance admin | A fresh invitation link, which voids the one it replaces. Only for someone who has not accepted |
+| `POST /users/{id}:reset-password` | instance admin | Revoke the person's sessions and issue a one-hour reset link. An administrator never types a password for someone else |
+| `GET /directory/users` | user | `?query=`: a name prefix or an exact address, at most ten matches, so someone can be found without the whole list |
+| `GET /invitations/{token}` | the link | Who invited whom, and until when |
+| `POST /invitations/{token}:accept` | the link | `firstName`, `lastName`, `password` → a session, as a cookie with `cookie: true` |
+| `POST /auth/password/forgot` | anyone | `{email}` → always 202 with an empty body. A link goes out only to an active account on an install with mail configured |
+| `POST /auth/password/reset` | the link | `token`, `newPassword` → 204. Every session is revoked and the address is told |
 | `GET /projects` | user | The projects, each with its environments inline. `?all=true` also lists deleted ones, which is how a restore or purge finds them |
-| `POST /projects` | user | `name`, optional `slug` (suggested from the name), `description`, and the environments to start with: `environments` (a list of `name` and `slug`), `environmentsFrom` (another project's id or slug), or neither, which is `dev`, `staging`, `prod` |
+| `POST /projects` | instance admin | `name`, optional `slug` (suggested from the name), `description`, and the environments to start with: `environments` (a list of `name` and `slug`), `environmentsFrom` (another project's id or slug), or neither, which is `dev`, `staging`, `prod` |
 | `GET /projects/{project}` | user | One project by id or slug, with its environments |
 | `PATCH /projects/{project}` | user | `name`, `slug` and/or `description` |
 | `DELETE /projects/{project}` | user | Soft delete with `?confirm=` the slug. Every route answers `project_not_found` at once and the slug is free again; nothing is destroyed |
@@ -119,6 +131,18 @@ A key is at most 256 characters of UTF-8 without NUL, and never contains `*`, wh
 
 The CLI adds its own two lists when it turns keys into variables: names that change how a program loads code (`PATH`, `LD_*`, `DYLD_*`, `BASH_ENV`, `PYTHONPATH`, `NODE_OPTIONS` and the like) are an error, and names that belong to the session (`HOME`, `USER`, `TERM`, `SHELL`, `XDG_*`, `LC_*`) are dropped with a warning. Those are about the process being started, not the key, so they live there.
 The CLI logs in through the browser the way a device flow does: it starts a login, prints a link to `/cli-login?id=…` in the web UI and an eight-letter user code, and polls. The page shows what the server knows about the request (when it started, the address it came from, the address the approver is on) and the terminal's self-reported name, and asks for the code; only a matching code approves, so a link alone, sent by someone else, cannot be. The session is issued for the CLI, sealed on the server for its poll, and never returned to the browser; its 30-day cap is counted from the approver's login, so approving cannot renew a session past that. Requests expire after ten minutes; an approved but unclaimed session is revoked when its request is swept.
+
+### People
+
+An instance has as many people as it is given. The first is created by setup and is the instance administrator; everyone else is invited. An invitation creates the user row straight away, as `invited`, so access can be given to it before the person has ever signed in, and issues a single-use link that lasts 72 hours. Accepting it asks for a first name, a last name and a password under the usual policy, sets the account `active` and answers with a session, so nobody is sent to the login page to type what they just chose. The address was fixed by the invitation, so it is verified by the fact that the link arrived.
+
+Those links live in `user_action_tokens`, never in `access_tokens`, and carry a prefix that says what they are: `hki_` invitation, `hkr_` password reset, `hke_` email change. Thirty-two random bytes of which only the SHA-256 is stored, usable once, and issuing a new one for the same person and purpose voids the one it replaces. The table is separate on purpose: `access_tokens` is what the bearer middleware resolves, and a link that arrives by email must never be able to pass as a session, whatever that middleware is later written to do. Every reason a link will not resolve — used, superseded, expired, never valid — answers one code (`invitation_invalid`, `reset_token_invalid`), which never says which and never confirms that an account exists.
+
+There are two ways off an instance. **Disabling** is the normal one: every token and every CLI login the person approved goes in the same transaction, login answers `account_disabled` but only after the right password, and memberships, group membership and history stay exactly as they were, so enabling puts the person back. **Deleting** is for removing someone's data: the row stays, because secret versions and audit lines point at it, and everything identifying goes — the address becomes an unroutable placeholder, the names and the hash are cleared, memberships and links are removed. It asks for the address as confirmation and is refused for your own account and for the last active administrator, as is demoting or disabling that administrator (`last_admin`, `cannot_modify_self`).
+
+An administrator never types a password for someone else: `:reset-password` revokes the person's sessions and issues a one-hour link, shown once and mailed. `POST /auth/password/forgot` is the self-service path and always answers 202 after the same work, whoever was asked about, through the same per-address budget failed logins use; a message goes out only to an active account on an install with mail configured, on its own goroutine so the answer never waits on a relay. With no relay there is no way to prove an address, so the login page says to ask an administrator, and the administrator has the link in front of them. If nobody can sign in at all, `hearthkey-server -reset-link` is the way back (see Backup and restore).
+
+The instance role is a membership with no project: `admin` or `member`, one row in `memberships` and one in `membership_roles`. `admin` holds every instance permission — people, identities, groups, settings, and creating projects; `member` holds nothing by itself, and everything a member can do will come from project memberships. Until instance privileges exist, "may create a project" is exactly "is an administrator", which is what `canCreateProjects` on a user answers, resolved, so no client evaluates the rule. The same tables carry project memberships when those arrive; a role assignment can be temporary, and every query that reads one filters on the window rather than waiting for a job to remove it.
 
 Machine identities log in with a client id (a UUID) and a client secret, shown once at creation and on rotation and stored as an Argon2id hash like a password. An identity may read the secrets whose keys match its allow patterns (`jellyfin/*`, `shared/TZ`, `*`) and nothing else: no writes, no history of keys outside its patterns, no identity management. The pattern check is a SQL predicate on every read, so an out-of-scope key looks like a missing one.
 
@@ -297,6 +321,24 @@ root key does not unwrap the stored data key (version 1): HEARTHKEY_ROOT_ENCRYPT
 ```
 
 That message means the database and the key come from different installs. No secret has been touched; fix the key and start again.
+
+### When nobody can sign in
+
+An administrator who has forgotten their password, on an install with no mail, still has the server binary. It works directly on the database, where the connection string and the root key already are, so it needs nobody to be signed in:
+
+```sh
+docker compose exec hearthkey /hearthkey-server -reset-link erik@example.com
+```
+
+```
+Password reset link for erik@example.com, valid for 1 hour, usable once:
+
+https://hearthkey.lan/reset-password/hkr_T3n8…w0Pz
+
+All of this user's sessions have been revoked. Two-step verification, if set up, still applies.
+```
+
+It prints the link on standard output (the log goes to standard error), revokes that user's sessions, records the issue with `server-cli` as the actor, and exits without listening. With no `HEARTHKEY_PUBLIC_URL` the link is a path rather than an address, to be opened on whatever host you reach Hearthkey at. This belongs to the server rather than to `hk`, which is a static API client with no database in it.
 
 ## Conventions
 
