@@ -19,10 +19,27 @@ export interface FakeSecret {
   comment: string
   versions: string[]
   updatedAt: string
+  /** Who wrote the current version; a name, as the server resolves one. */
+  updatedByName?: string
+  /** The caller may see that this key exists but not read its value. */
+  hidden?: boolean
   /** Where it lives. Left out, a secret sits at the root of the first project's first environment. */
   project?: string
   env?: string
   path?: string
+}
+
+/**
+ * A folder row. The root folder of every environment is implied, so a test
+ * lists only the folders it makes; `path` is absolute, as the server stores it.
+ */
+export interface FakeFolder {
+  path: string
+  description?: string
+  updatedAt?: string
+  /** As for a secret: left out, it sits in the first project's first environment. */
+  project?: string
+  env?: string
 }
 
 export interface FakeEnvironment {
@@ -168,6 +185,7 @@ export interface FakeApi {
   projects: FakeProject[]
   /** The caller's own resolved rules, the same set in every project. */
   permissions: Rule[]
+  folders: FakeFolder[]
   secrets: FakeSecret[]
   identities: FakeIdentity[]
   cliLogins: FakeCliLogin[]
@@ -272,6 +290,7 @@ export interface FakeApiOptions {
   session?: Partial<FakeSession>
   projects?: FakeProject[]
   permissions?: Rule[]
+  folders?: FakeFolder[]
   secrets?: FakeSecret[]
   identities?: FakeIdentity[]
   cliLogins?: FakeCliLogin[]
@@ -289,6 +308,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     setupRequired: opts.setupRequired ?? false,
     projects: opts.projects ?? defaultProjects(),
     permissions: opts.permissions ?? adminPermissions,
+    folders: opts.folders ?? [],
     secrets: opts.secrets ?? [],
     identities: opts.identities ?? [],
     cliLogins: opts.cliLogins ?? [],
@@ -332,12 +352,61 @@ const secretRow = (s: FakeSecret, where: Where) => ({
   path: where.path,
   comment: s.comment,
   version: s.versions.length,
-  secretValueHidden: false,
+  secretValueHidden: s.hidden ?? false,
   updatedBy: { type: 'user', id: user.id },
-  updatedByName: 'Admin',
+  updatedByName: s.updatedByName ?? 'Admin',
   createdAt: now,
   updatedAt: s.updatedAt,
 })
+
+/** The folder one level up; the root is its own parent, as on the server. */
+const parentOf = (path: string) => {
+  const cut = path.lastIndexOf('/')
+  return cut <= 0 ? '/' : path.slice(0, cut)
+}
+
+const childOf = (parent: string, name: string) =>
+  parent === '/' ? `/${name}` : `${parent}/${name}`
+
+/** Everything a path covers: the folder itself and its whole subtree. */
+const under = (path: string, other: string) => other === path || other.startsWith(path + '/')
+
+/** Where a row sits: what it says, else the first project's first environment, at the root. */
+function whereOf(state: FakeApi, row: { project?: string; env?: string; path?: string }): Where {
+  const first = state.projects[0]
+  return {
+    project: row.project ?? first?.slug ?? '',
+    env: row.env ?? first?.environments[0]?.slug ?? '',
+    path: row.path ?? '/',
+  }
+}
+
+const sameWhere = (a: Where, b: Where) =>
+  a.project === b.project && a.env === b.env && a.path === b.path
+
+const inSameEnv = (a: Where, b: Where) => a.project === b.project && a.env === b.env
+
+/** Ids are derived, so a folder keeps one across a rename in this fake. */
+const folderId = (at: Where) => `f-${at.project}-${at.env}-${at.path}`
+
+function folderRow(state: FakeApi, folder: FakeFolder, envId: string) {
+  const at = whereOf(state, folder)
+  return {
+    id: folderId(at),
+    name: at.path.slice(at.path.lastIndexOf('/') + 1),
+    path: at.path,
+    parentId: at.path === '/' ? null : folderId({ ...at, path: parentOf(at.path) }),
+    envId,
+    description: folder.description ?? '',
+    secretCount: state.secrets.filter((s) => sameWhere(whereOf(state, s), at)).length,
+    folderCount: state.folders.filter((f) => {
+      const other = whereOf(state, f)
+      return inSameEnv(other, at) && other.path !== '/' && parentOf(other.path) === at.path
+    }).length,
+    createdAt: now,
+    updatedAt: folder.updatedAt ?? now,
+  }
+}
 
 const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now })
 
@@ -848,23 +917,136 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
     }
 
+    // Folders: /environments/{env}/folders[/{id}]. Every environment has a
+    // root folder, which is implied here rather than listed; a path no row
+    // names simply holds nothing.
+    const inFolders = /^\/environments\/([^/]+)\/folders(?:\/([^/]+))?$/.exec(rest)
+    if (inFolders) {
+      const envSlug = decodeURIComponent(inFolders[1])
+      const environment = found.environments.find((e) => e.slug === envSlug)
+      if (!environment) return fail(404, 'environment_not_found', 'no such environment')
+      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path })
+      const row = (f: FakeFolder) => folderRow(state, f, environment.id)
+      const mine = () => state.folders.filter((f) => inSameEnv(whereOf(state, f), here('/')))
+      const at = (path: string) => mine().find((f) => whereOf(state, f).path === path)
+
+      if (!inFolders[2] && method === 'GET') {
+        const parent = q.get('path') ?? '/'
+        const search = (q.get('search') ?? '').toLowerCase()
+        const rows = mine()
+          .filter((f) => {
+            const path = whereOf(state, f).path
+            return path !== '/' && parentOf(path) === parent
+          })
+          .filter((f) => row(f).name.toLowerCase().includes(search))
+        return json(200, { folders: rows.map(row), nextCursor: null })
+      }
+      if (!inFolders[2] && method === 'POST') {
+        const name = String(body?.name ?? '')
+        if (name === '') return fail(400, 'name_empty', 'a name is required')
+        if (name.includes('/') || name.includes('*')) {
+          return fail(400, 'name_invalid', 'a name is one segment')
+        }
+        const path = childOf(String(body?.path ?? '/'), name)
+        if (at(path)) return fail(409, 'folder_exists', 'that folder already exists', { path })
+        const created: FakeFolder = {
+          ...here(path),
+          description: body?.description ?? '',
+          updatedAt: now,
+        }
+        state.folders.push(created)
+        return json(201, row(created))
+      }
+      if (inFolders[2]) {
+        const id = decodeURIComponent(inFolders[2])
+        const folder = mine().find((f) => row(f).id === id)
+        if (!folder) return fail(404, 'folder_not_found', 'no such folder')
+        const from = whereOf(state, folder).path
+        if (method === 'PATCH') {
+          const name = body?.name === undefined ? row(folder).name : String(body.name)
+          if (name === '') return fail(400, 'name_empty', 'a name is required')
+          if (name.includes('/') || name.includes('*')) {
+            return fail(400, 'name_invalid', 'a name is one segment')
+          }
+          const parent = body?.parentPath === undefined ? parentOf(from) : String(body.parentPath)
+          if (under(from, parent)) {
+            return fail(400, 'path_invalid', 'a folder cannot move into itself')
+          }
+          const to = childOf(parent, name)
+          if (to !== from && at(to)) {
+            return fail(409, 'folder_exists', 'that folder already exists', { path: to })
+          }
+          // A move rewrites the subtree's paths, and the secrets in it move with it.
+          const rewrite = (path: string) => to + path.slice(from.length)
+          for (const f of mine()) {
+            const w = whereOf(state, f)
+            if (under(from, w.path)) f.path = rewrite(w.path)
+          }
+          for (const s of state.secrets) {
+            const w = whereOf(state, s)
+            if (inSameEnv(w, here('/')) && under(from, w.path)) {
+              s.project = w.project
+              s.env = w.env
+              s.path = rewrite(w.path)
+            }
+          }
+          if (body?.description !== undefined) folder.description = String(body.description)
+          return json(200, row(folder))
+        }
+        if (method === 'DELETE') {
+          const holds = row(folder)
+          if ((holds.secretCount > 0 || holds.folderCount > 0) && q.get('recursive') !== 'true') {
+            return fail(409, 'folder_not_empty', 'that folder is not empty')
+          }
+          state.folders = state.folders.filter(
+            (f) =>
+              !(inSameEnv(whereOf(state, f), here('/')) && under(from, whereOf(state, f).path)),
+          )
+          state.secrets = state.secrets.filter(
+            (s) =>
+              !(inSameEnv(whereOf(state, s), here('/')) && under(from, whereOf(state, s).path)),
+          )
+          return json(204)
+        }
+      }
+    }
+
     // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
-    const inEnv = /^\/environments\/([^/]+)\/secrets(?:\/(.+?))?(\/versions)?$/.exec(rest)
+    const inEnv = /^\/environments\/([^/]+)\/secrets(:move)?(?:\/(.+?))?(\/versions)?$/.exec(rest)
     if (inEnv) {
       const envSlug = decodeURIComponent(inEnv[1])
       if (!found.environments.some((e) => e.slug === envSlug)) {
         return fail(404, 'environment_not_found', 'no such environment')
       }
       const here = (path: string): Where => ({ project: found.slug, env: envSlug, path })
-      const lives = (s: FakeSecret, w: Where) =>
-        (s.project ?? state.projects[0]?.slug) === w.project &&
-        (s.env ?? state.projects[0]?.environments[0]?.slug) === w.env &&
-        (s.path ?? '/') === w.path
+      const lives = (s: FakeSecret, w: Where) => sameWhere(whereOf(state, s), w)
+      const folderExists = (path: string) =>
+        path === '/' || state.folders.some((f) => sameWhere(whereOf(state, f), here(path)))
 
-      if (!inEnv[2]) {
+      if (inEnv[2] === ':move') {
+        if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed')
+        const to = String(body?.to ?? '')
+        if (!folderExists(to)) return fail(404, 'folder_not_found', 'no such folder', { path: to })
+        const from = here(String(body?.from ?? '/'))
+        const keys: string[] = body?.keys ?? []
+        let moved = 0
+        for (const s of state.secrets) {
+          if (!lives(s, from) || !keys.includes(s.key)) continue
+          s.project = from.project
+          s.env = from.env
+          s.path = to
+          moved++
+        }
+        return json(200, { moved })
+      }
+
+      if (!inEnv[3]) {
         if (method !== 'GET') return fail(405, 'method_not_allowed', 'method not allowed')
         const where = here(q.get('path') ?? '/')
-        const rows = state.secrets.filter((s) => lives(s, where))
+        const search = (q.get('search') ?? '').toLowerCase()
+        const rows = state.secrets.filter(
+          (s) => lives(s, where) && s.key.toLowerCase().includes(search),
+        )
         return json(200, {
           secrets: rows.map((s) => secretRow(s, where)),
           nextCursor: null,
@@ -872,12 +1054,12 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
 
       // Everything before the last segment is the folder, the last is the key.
-      const segments = inEnv[2].split('/').map(decodeURIComponent)
+      const segments = inEnv[3].split('/').map(decodeURIComponent)
       const key = segments.pop() ?? ''
       const where = here(segments.length ? '/' + segments.join('/') : '/')
       const existing = state.secrets.find((s) => lives(s, where) && s.key === key)
 
-      if (method === 'GET' && inEnv[3]) {
+      if (method === 'GET' && inEnv[4]) {
         if (!existing) return fail(404, 'secret_not_found', 'no such secret')
         return json(200, {
           key,
@@ -898,7 +1080,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         const version = Number(q.get('version') ?? existing.versions.length)
         return json(200, {
           ...secretRow(existing, where),
-          value: existing.versions[version - 1],
+          // A value the caller may not read is left out, as the contract says.
+          value: existing.hidden ? undefined : existing.versions[version - 1],
           version,
           currentVersion: existing.versions.length,
           createdBy: { type: 'user', id: user.id },
@@ -906,6 +1089,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         })
       }
       if (method === 'PUT') {
+        // A write never creates a folder unless it asks to, which the web UI
+        // never does: it always writes into the folder it is looking at.
+        if (!folderExists(where.path) && !body.createFolders) {
+          return fail(404, 'folder_not_found', 'no such folder', { path: where.path })
+        }
         const warnings = keyWarnings(key)
         if (warnings.length && !body.acknowledgeWarnings) {
           return fail(400, 'key_acknowledgement_required', 'flagged', { warnings })
