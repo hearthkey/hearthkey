@@ -556,51 +556,93 @@ func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in PatchInput
 	if err != nil {
 		return UserDetails{}, err
 	}
-	if err := u.patchProfile(ctx, c, user, in); err != nil {
+	// Everything is checked before anything is written, so a patch that is
+	// going to be refused changes nothing at all.
+	patch, err := profilePatch(in)
+	if err != nil {
 		return UserDetails{}, err
 	}
+	var role authz.InstanceRole
 	if in.InstanceRole != nil {
-		if err := u.setRole(ctx, c, user, *in.InstanceRole); err != nil {
+		role = authz.InstanceRole(*in.InstanceRole)
+		if !role.Valid() {
+			return UserDetails{}, authz.ErrRoleNotFound
+		}
+	}
+	var status model.UserStatus
+	if in.Status != nil {
+		// Invited is where the lifecycle starts, not somewhere to be put.
+		if status = model.UserStatus(*in.Status); status != model.UserActive && status != model.UserDisabled {
+			return UserDetails{}, statusInvalid(status)
+		}
+		if status == model.UserDisabled && user.ID == c.Principal.ID {
+			return UserDetails{}, ErrCannotModifySelf
+		}
+	}
+	// Taking the administrator role away, by demotion or by disabling, has to
+	// leave one behind.
+	if (role != "" && role != authz.InstanceAdmin) || status == model.UserDisabled {
+		last, err := u.isLastAdmin(ctx, user.ID)
+		if err != nil {
+			return UserDetails{}, err
+		}
+		if last {
+			return UserDetails{}, ErrLastAdmin
+		}
+	}
+
+	if patch != (store.UserPatch{}) {
+		if err := u.updateProfile(ctx, c, user, patch); err != nil {
 			return UserDetails{}, err
 		}
 	}
-	if in.Status != nil {
-		if err := u.setStatus(ctx, c, user, model.UserStatus(*in.Status)); err != nil {
+	if role != "" {
+		if err := u.st.SetInstanceRole(ctx, user.ID, string(role)); err != nil {
+			return UserDetails{}, fmt.Errorf("set instance role: %w", err)
+		}
+		u.record(ctx, c, audit.UserRoleUpdated, user.ID)
+		u.log.Info("instance role changed", "user", user.ID, "role", role, "by", c.Principal.ID)
+	}
+	if status != "" {
+		if err := u.setStatus(ctx, c, user, status); err != nil {
 			return UserDetails{}, err
 		}
 	}
 	return u.Get(ctx, id)
 }
 
-// patchProfile applies the names and the address an administrator may change
-// on someone else's account. Changing the address is how an install with no
-// mail moves a person to a new one, since they cannot confirm it themselves.
-func (u *Users) patchProfile(ctx context.Context, c Caller, user model.User, in PatchInput) error {
+// profilePatch normalises the names and the address an administrator may
+// change on someone else's account. Changing the address is how an install
+// with no mail moves a person to a new one, since they cannot confirm it
+// themselves.
+func profilePatch(in PatchInput) (store.UserPatch, error) {
 	patch := store.UserPatch{}
 	if in.FirstName != nil {
 		name, err := model.NormalizeFirstName(*in.FirstName)
 		if err != nil {
-			return err
+			return patch, err
 		}
 		patch.FirstName = &name
 	}
 	if in.LastName != nil {
 		name, err := model.NormalizeLastName(*in.LastName)
 		if err != nil {
-			return err
+			return patch, err
 		}
 		patch.LastName = &name
 	}
 	if in.Email != nil {
 		email, err := NormalizeEmail(*in.Email)
 		if err != nil {
-			return err
+			return patch, err
 		}
 		patch.Email = &email
 	}
-	if patch == (store.UserPatch{}) {
-		return nil
-	}
+	return patch, nil
+}
+
+// updateProfile writes an already-validated profile patch.
+func (u *Users) updateProfile(ctx context.Context, c Caller, user model.User, patch store.UserPatch) error {
 	_, err := u.st.UpdateUser(ctx, user.ID, patch)
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -614,55 +656,23 @@ func (u *Users) patchProfile(ctx context.Context, c Caller, user model.User, in 
 	return nil
 }
 
-// setRole changes the instance role, keeping one active administrator.
-func (u *Users) setRole(ctx context.Context, c Caller, user model.User, role string) error {
-	next := authz.InstanceRole(role)
-	if !next.Valid() {
-		return authz.ErrRoleNotFound
-	}
-	if next != authz.InstanceAdmin {
-		if last, err := u.isLastAdmin(ctx, user.ID); err != nil {
-			return err
-		} else if last {
-			return ErrLastAdmin
-		}
-	}
-	if err := u.st.SetInstanceRole(ctx, user.ID, string(next)); err != nil {
-		return fmt.Errorf("set instance role: %w", err)
-	}
-	u.record(ctx, c, audit.UserRoleUpdated, user.ID)
-	u.log.Info("instance role changed", "user", user.ID, "role", next, "by", c.Principal.ID)
-	return nil
-}
-
-// setStatus disables or enables an account. Disabling revokes everything the
-// person holds in one transaction; enabling puts them back as they were.
+// setStatus disables or enables an account, its guards already checked.
+// Disabling revokes everything the person holds in one transaction; enabling
+// puts them back as they were.
 func (u *Users) setStatus(ctx context.Context, c Caller, user model.User, status model.UserStatus) error {
-	switch status {
-	case model.UserDisabled:
-		if user.ID == c.Principal.ID {
-			return ErrCannotModifySelf
-		}
-		if last, err := u.isLastAdmin(ctx, user.ID); err != nil {
-			return err
-		} else if last {
-			return ErrLastAdmin
-		}
+	if status == model.UserDisabled {
 		if _, err := u.st.DisableUser(ctx, user.ID, u.now()); err != nil {
 			return fmt.Errorf("disable user: %w", err)
 		}
 		u.record(ctx, c, audit.UserDisabled, user.ID)
 		u.log.Info("user disabled", "user", user.ID, "by", c.Principal.ID)
-	case model.UserActive:
-		if _, err := u.st.EnableUser(ctx, user.ID); err != nil {
-			return fmt.Errorf("enable user: %w", err)
-		}
-		u.record(ctx, c, audit.UserEnabled, user.ID)
-		u.log.Info("user enabled", "user", user.ID, "by", c.Principal.ID)
-	default:
-		// Invited is where the lifecycle starts, not somewhere to be put.
-		return statusInvalid(status)
+		return nil
 	}
+	if _, err := u.st.EnableUser(ctx, user.ID); err != nil {
+		return fmt.Errorf("enable user: %w", err)
+	}
+	u.record(ctx, c, audit.UserEnabled, user.ID)
+	u.log.Info("user enabled", "user", user.ID, "by", c.Principal.ID)
 	return nil
 }
 

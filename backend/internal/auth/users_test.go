@@ -459,6 +459,14 @@ func TestLastAdminGuard(t *testing.T) {
 	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("demoting the last admin: %v", err)
 	}
+	// A patch that is going to be refused changes nothing else either.
+	rename := "Renamed"
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{FirstName: &rename, InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("refused patch: %v", err)
+	}
+	if got, err := f.users.Get(ctx, f.admin.User.ID); err != nil || got.FirstName != "Ada" {
+		t.Fatalf("a refused patch renamed them: %+v %v", got, err)
+	}
 	if err := f.users.Delete(ctx, f.admin, f.admin.User.ID, "admin@example.com"); !errors.Is(err, ErrCannotModifySelf) {
 		t.Fatalf("deleting yourself: %v", err)
 	}

@@ -358,26 +358,6 @@ func revokeUserSessions(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Ti
 	return nil
 }
 
-// CountUsersByStatus returns how many users hold each status, with every
-// status present even at zero.
-func (s *Store) CountUsersByStatus(ctx context.Context) (map[model.UserStatus]int, error) {
-	rows, err := s.pool.Query(ctx, "SELECT status, count(*) FROM users GROUP BY status")
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	defer rows.Close()
-	counts := map[model.UserStatus]int{model.UserInvited: 0, model.UserActive: 0, model.UserDisabled: 0}
-	for rows.Next() {
-		var st model.UserStatus
-		var n int
-		if err := rows.Scan(&st, &n); err != nil {
-			return nil, wrapErr(err)
-		}
-		counts[st] = n
-	}
-	return counts, wrapErr(rows.Err())
-}
-
 // getPrincipal loads the row a principal points at.
 func (s *Store) getPrincipal(ctx context.Context, p model.Principal) (*model.User, *model.Identity, error) {
 	switch p.Type {
