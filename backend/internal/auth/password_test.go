@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -78,12 +79,17 @@ func TestVerifyPasswordRejectsMalformedHash(t *testing.T) {
 
 func TestVerifyPasswordDetectsTampering(t *testing.T) {
 	hash, _ := HashPassword("tamper", testArgon2Params)
-	last := hash[len(hash)-1]
-	flipped := "A"
-	if last == 'A' {
-		flipped = "B"
+	// Flip a bit of the stored key itself rather than a character of its
+	// base64: the last character of an unpadded encoding carries bits that
+	// decode to nothing, so changing that one character often leaves the
+	// same bytes behind and the "tampered" hash still verifies.
+	cut := strings.LastIndexByte(hash, '$')
+	key, err := base64.RawStdEncoding.DecodeString(hash[cut+1:])
+	if err != nil {
+		t.Fatal(err)
 	}
-	ok, err := VerifyPassword(hash[:len(hash)-1]+flipped, "tamper")
+	key[0] ^= 0x01
+	ok, err := VerifyPassword(hash[:cut+1]+base64.RawStdEncoding.EncodeToString(key), "tamper")
 	if err != nil || ok {
 		t.Fatalf("tampered hash verified: ok=%v err=%v", ok, err)
 	}
