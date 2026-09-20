@@ -157,6 +157,20 @@ describe('secrets', () => {
     expect(api.find('DELETE', `${listPath}/API_KEY`)).toHaveLength(1)
   })
 
+  it('leaves out the controls the caller has no rule for', async () => {
+    const api = seeded()
+    // A viewer of this environment: they may see the keys and read them, and
+    // may neither add nor remove one.
+    api.permissions = [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }]
+    await openPage(api)
+    expect(screen.queryByRole('button', { name: 'New secret' })).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'API_KEY' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: 'Reveal' })).toBeInTheDocument()
+  })
+
   it('reads a folder out of the address', async () => {
     const api = seeded()
     api.secrets.push({

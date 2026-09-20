@@ -34,6 +34,7 @@ import {
   getSecretValue,
   keyWildcard,
   maxKeyLength,
+  permissionsQueryOptions,
   putSecret,
   secretHistoryQueryOptions,
   secretsKey,
@@ -43,6 +44,7 @@ import {
   type SecretsIn,
   type SecretVersion,
 } from '@/lib/api'
+import { can } from '@/lib/can'
 import { fullTime, timeAgo } from '@/lib/format'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
@@ -79,6 +81,13 @@ function SecretsPage() {
     [params.project, params.env, params._splat],
   )
   const { data } = useSuspenseQuery(secretsQueryOptions(where))
+  // The caller's own rules, loaded by the project layout. They decide which
+  // controls are offered here; the server decides what is allowed.
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project))
+  const mayCreate = can(permissions.permissions, 'secrets', 'create', {
+    environment: where.env,
+    secretPath: where.path,
+  })
   const [filter, setFilter] = useState('')
   const needle = filter.trim()
   const rows = useMemo(
@@ -123,10 +132,12 @@ function SecretsPage() {
             ? m.secrets_count({ count: data.secrets.length })
             : m.secrets_count_filtered({ shown: rows.length, total: data.secrets.length })}
         </span>
-        <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
-          <PlusIcon />
-          {m.secrets_new()}
-        </Button>
+        {mayCreate ? (
+          <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
+            <PlusIcon />
+            {m.secrets_new()}
+          </Button>
+        ) : null}
       </div>
 
       <Table>
@@ -217,6 +228,14 @@ function SecretForm({
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project))
+  const mayDelete =
+    !!secret &&
+    can(permissions.permissions, 'secrets', 'delete', {
+      environment: where.env,
+      secretPath: where.path,
+      secretName: secret.key,
+    })
   const [key, setKey] = useState(secret?.key ?? '')
   const [value, setValue] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -362,7 +381,7 @@ function SecretForm({
         <Button variant="ghost" onClick={onDone} isDisabled={save.isPending}>
           {m.common_cancel()}
         </Button>
-        {secret ? (
+        {mayDelete ? (
           <Button variant="danger" className="ms-auto" onClick={() => setConfirmDelete(true)}>
             {m.common_delete()}
           </Button>
