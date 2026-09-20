@@ -44,6 +44,13 @@ type Config struct {
 	// SMTP is the relay outbound mail goes through, from HEARTHKEY_SMTP_*.
 	// With no host set, mail is written to the log instead.
 	SMTP mail.SMTPConfig
+	// PublicURL is where a mailed or displayed link points, from
+	// HEARTHKEY_PUBLIC_URL: absolute, http or https, a host, no query or
+	// fragment, trailing slash trimmed. Optional with no SMTP host set;
+	// required once one is, since a mailed link needs a known origin.
+	// mail.Links builds every such link from this and never from a
+	// request.
+	PublicURL string
 	// Telemetry is off (the default) or log: the reporter that receives the
 	// start-up version ping.
 	Telemetry string
@@ -114,6 +121,10 @@ func Load() (Config, error) {
 	}
 
 	if cfg.SMTP, err = loadSMTP(); err != nil {
+		errs = append(errs, err)
+	}
+
+	if cfg.PublicURL, err = parsePublicURL(getenv("PUBLIC_URL", ""), cfg.SMTP.Host); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -258,6 +269,26 @@ func parseWebURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("%sWEB_URL must be an absolute http(s) URL such as http://localhost:5173", envPrefix)
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	return u.String(), nil
+}
+
+// parsePublicURL validates HEARTHKEY_PUBLIC_URL: absolute, http or https,
+// a host, no query or fragment; a trailing slash is trimmed. Empty is
+// fine unless smtpHost is set, since a link mailed out is useless with no
+// known origin in front of it.
+func parsePublicURL(raw, smtpHost string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		if smtpHost != "" {
+			return "", fmt.Errorf("%sPUBLIC_URL is required when %sSMTP_HOST is set", envPrefix, envPrefix)
+		}
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%sPUBLIC_URL must be an absolute http(s) URL with no query or fragment, such as https://hearthkey.example.com", envPrefix)
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	return u.String(), nil

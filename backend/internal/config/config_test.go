@@ -66,6 +66,43 @@ func TestParseWebURL(t *testing.T) {
 	}
 }
 
+func TestParsePublicURL(t *testing.T) {
+	for _, tc := range []struct {
+		in, smtpHost, want string
+		ok                 bool
+	}{
+		{"", "", "", true},
+		{"", "smtp.example.com", "", false},
+		{"https://hearthkey.example", "smtp.example.com", "https://hearthkey.example", true},
+		{"https://hearthkey.example/", "", "https://hearthkey.example", true},
+		{"http://localhost:8080", "", "http://localhost:8080", true},
+		{"localhost", "", "", false},
+		{"ftp://hearthkey.example", "", "", false},
+		{"https://hearthkey.example?x=1", "", "", false},
+		{"https://hearthkey.example#frag", "", "", false},
+	} {
+		got, err := parsePublicURL(tc.in, tc.smtpHost)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("parsePublicURL(%q, %q) = %q, %v; want %q ok=%v", tc.in, tc.smtpHost, got, err, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestLoadRequiresPublicURLWithSMTP(t *testing.T) {
+	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
+	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))
+	t.Setenv("HEARTHKEY_SMTP_HOST", "smtp.example.com")
+	t.Setenv("HEARTHKEY_SMTP_FROM", "hearthkey@example.com")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PUBLIC_URL") {
+		t.Fatalf("smtp host without a public url accepted: %v", err)
+	}
+	t.Setenv("HEARTHKEY_PUBLIC_URL", "https://hearthkey.example/")
+	cfg, err := Load()
+	if err != nil || cfg.PublicURL != "https://hearthkey.example" {
+		t.Fatalf("cfg %+v err %v", cfg, err)
+	}
+}
+
 func TestLoadTrustedProxies(t *testing.T) {
 	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
 	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))
