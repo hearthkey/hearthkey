@@ -46,24 +46,24 @@ func TestRequestDurationByRouteTemplate(t *testing.T) {
 	r.Use(m.Middleware)
 	r.Route("/api", func(api chi.Router) {
 		api.Route("/v1", func(v1 chi.Router) {
-			v1.Get("/secrets/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+			v1.Get("/projects/{project}/environments/{env}/secrets/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 			v1.Get("/identities/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 		})
 	})
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	for _, req := range []struct{ method, path string }{
-		{"GET", "/api/v1/secrets/jellyfin/DB_PASSWORD"},
-		{"GET", "/api/v1/secrets/homeassistant/TOKEN"},
+		{"GET", "/api/v1/projects/homelab/environments/prod/secrets/jellyfin/DB_PASSWORD"},
+		{"GET", "/api/v1/projects/billing/environments/dev/secrets/homeassistant/TOKEN"},
 		{"GET", "/api/v1/identities/0b3d6a56-3d5d-4a1e-9f6b-8d1c9f7b2a11"},
 		{"GET", "/assets/index-abc123.js"},
-		{"BREW", "/api/v1/secrets/x"},
+		{"BREW", "/api/v1/projects/homelab/environments/prod/secrets/x"},
 	} {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(req.method, req.path, nil))
 	}
 
 	out := scrape(t, m)
 	for _, want := range []string{
-		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",http_route="/api/v1/secrets/*"} 2`,
+		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",http_route="/api/v1/projects/{project}/environments/{env}/secrets/*"} 2`,
 		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="404",http_route="/api/v1/identities/{id}"} 1`,
 		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200"} 1`,
 		// chi answers an unknown method itself, before a route is matched, so no route label.
@@ -79,8 +79,9 @@ func TestRequestDurationByRouteTemplate(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	// No label carries a key name, a path with one, or an id.
-	for _, leak := range []string{"DB_PASSWORD", "homeassistant", "0b3d6a56", "index-abc123", "otel_scope"} {
+	// No label carries a project, an environment, a key name, a path with
+	// one, or an id.
+	for _, leak := range []string{"DB_PASSWORD", "homeassistant", "homelab", "billing", "prod", "0b3d6a56", "index-abc123", "otel_scope"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("%q leaked into the metrics", leak)
 		}

@@ -24,7 +24,7 @@ internal/mail/          mail sender: SMTP when HEARTHKEY_SMTP_HOST is set, else 
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
 internal/model/         domain types mirroring the schema, key, slug, name and allow-pattern validation
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
-internal/secrets/       secrets service: scope, seal and open values, one audit event per write
+internal/secrets/       secrets service: one environment's secrets, scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
 internal/store/         all SQL; the environment and allow-pattern checks are part of the queries
 internal/telemetry/     telemetry reporter: no-op by default, or log the payload; one start-up version ping
@@ -155,7 +155,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 
 | Metric | Labels | What |
 | --- | --- | --- |
-| `http_server_request_duration_seconds` (histogram) | `http_request_method`, `http_route`, `http_response_status_code` | Time to serve each request. The route is the chi template (`/api/v1/secrets/*`, `/api/v1/identities/{id}`), so no key name or id appears; requests that matched no route have no route label |
+| `http_server_request_duration_seconds` (histogram) | `http_request_method`, `http_route`, `http_response_status_code` | Time to serve each request. The route is the chi template (`/api/v1/projects/{project}/environments/{env}/secrets/*`, `/api/v1/identities/{id}`), so no project, environment, key name or id appears; requests that matched no route have no route label |
 | `hearthkey_db_pool_connections` | `state` = idle, acquired, constructing | pgx pool state; `hearthkey_db_pool_max_connections` is the limit |
 | `hearthkey_db_pool_acquires_total`, `hearthkey_db_pool_empty_acquires_total`, `hearthkey_db_pool_acquire_wait_seconds_total` | | Pool pressure |
 | `hearthkey_identities` | | Machine identities |
