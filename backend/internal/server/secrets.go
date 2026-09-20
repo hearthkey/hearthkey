@@ -14,7 +14,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // SecretResponse is a secret without its value.
@@ -31,7 +30,7 @@ func newSecretResponse(s model.Secret) SecretResponse {
 		CreatedAt: httpx.NewTime(s.CreatedAt), UpdatedAt: httpx.NewTime(s.UpdatedAt)}
 }
 
-// PutSecretResponse is returned by PUT /secrets/{key}: the secret, plus the
+// PutSecretResponse is returned by PUT …/secrets/{key}: the secret, plus the
 // key checks that fired at warn level under the server's policy, in the
 // same shape as an error body.
 type PutSecretResponse struct {
@@ -53,12 +52,10 @@ func warningBodies(warnings []*apierr.Error) []httpx.ErrorBody {
 	return out
 }
 
-// SecretListResponse is returned by GET /secrets.
+// SecretListResponse is returned by GET …/secrets.
 type SecretListResponse struct {
-	Secrets []SecretResponse `json:"secrets"`
-	// Limit is the row cap; Truncated says it was hit.
-	Limit     int  `json:"limit"`
-	Truncated bool `json:"truncated"`
+	Secrets    []SecretResponse `json:"secrets"`
+	NextCursor *string          `json:"nextCursor"`
 }
 
 // SecretValueResponse is a secret with the value of one version.
@@ -91,23 +88,23 @@ type SecretVersionResponse struct {
 	CreatedAt     httpx.Time      `json:"createdAt"`
 }
 
-// SecretVersionsResponse is returned by GET /secrets/{key}/versions.
+// SecretVersionsResponse is returned by GET …/secrets/{key}/versions.
 type SecretVersionsResponse struct {
 	Key            string                  `json:"key"`
 	CurrentVersion int                     `json:"currentVersion"`
 	Versions       []SecretVersionResponse `json:"versions"`
 }
 
-// ExportRequest selects secrets by key prefix; no prefixes means everything readable.
+// ExportRequest selects secrets by key prefix; no prefixes means everything
+// readable in the environment.
 type ExportRequest struct {
 	Prefixes []string `json:"prefixes"`
 }
 
-// ExportResponse is returned by POST /secrets:export.
+// ExportResponse is returned by POST …/secrets:export.
 type ExportResponse struct {
-	Secrets   []SecretValueResponse `json:"secrets"`
-	Limit     int                   `json:"limit"`
-	Truncated bool                  `json:"truncated"`
+	Secrets    []SecretValueResponse `json:"secrets"`
+	NextCursor *string               `json:"nextCursor"`
 }
 
 type putSecretRequest struct {
@@ -118,25 +115,47 @@ type putSecretRequest struct {
 	AcknowledgeWarnings bool `json:"acknowledgeWarnings"`
 }
 
+// locate turns the {project} and {env} segments into the rows behind them
+// and notes them for the request log. It writes the response and returns
+// false when either is unknown, so a caller cannot tell an environment it
+// may not see from one that does not exist.
+func (s *Server) locate(w http.ResponseWriter, r *http.Request) (secrets.Location, bool) {
+	project, env, err := s.projects.Locate(r.Context(), chi.URLParam(r, "project"), chi.URLParam(r, "env"))
+	if s.projectError(w, r, err) {
+		return secrets.Location{}, false
+	}
+	noteProject(r.Context(), project.Slug, env.Slug)
+	return secrets.Location{ProjectID: project.ID, EnvironmentID: env.ID, Environment: env.Slug}, true
+}
+
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
 	c, _ := auth.CallerFrom(r.Context())
-	list, truncated, err := s.secrets.List(r.Context(), c, r.URL.Query().Get("prefix"))
+	list, next, err := s.secrets.List(r.Context(), c, loc, r.URL.Query().Get("prefix"), page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list)), Limit: store.MaxListRows, Truncated: truncated}
+	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
 	for _, sec := range list {
 		res.Secrets = append(res.Secrets, newSecretResponse(sec))
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
 
-// secretKey extracts the key from a /secrets/* route. The wildcard is taken
+// secretKey extracts the key from a …/secrets/* route. The wildcard is taken
 // raw so a client can percent-encode a slash; the trailing "/versions"
 // sub-resource is recognised only when the slash before it is literal, which
 // keeps a key whose last segment is "versions" reachable as
-// /secrets/parent%2Fversions.
+// …/secrets/parent%2Fversions.
 func secretKey(r *http.Request) (key string, versions bool, err error) {
 	raw := chi.URLParam(r, "*")
 	if strings.HasSuffix(raw, "/versions") {
@@ -153,8 +172,12 @@ func secretKey(r *http.Request) (key string, versions bool, err error) {
 	return key, versions, nil
 }
 
-// secretByKey dispatches GET /secrets/{key} and GET /secrets/{key}/versions.
+// secretByKey dispatches GET …/secrets/{key} and GET …/secrets/{key}/versions.
 func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
 	key, versions, err := secretKey(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
@@ -162,7 +185,7 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	if versions {
-		s.secretVersions(w, r, c, key)
+		s.secretVersions(w, r, c, loc, key)
 		return
 	}
 	version := 0
@@ -172,7 +195,7 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v, err := s.secrets.Get(r.Context(), c, key, version)
+	v, err := s.secrets.Get(r.Context(), c, loc, key, version)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
@@ -183,8 +206,8 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.Caller, key string) {
-	sec, versions, err := s.secrets.Versions(r.Context(), c, key)
+func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.Caller, loc secrets.Location, key string) {
+	sec, versions, err := s.secrets.Versions(r.Context(), c, loc, key)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
@@ -201,6 +224,10 @@ func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.C
 }
 
 func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
 	key, versions, err := secretKey(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -220,7 +247,7 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	res, err := s.secrets.Put(r.Context(), c, key, *req.Value, req.Comment, req.AcknowledgeWarnings)
+	res, err := s.secrets.Put(r.Context(), c, loc, key, *req.Value, req.Comment, req.AcknowledgeWarnings)
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
@@ -245,13 +272,17 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
 	key, versions, err := secretKey(r)
 	if err != nil || versions {
 		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	err = s.secrets.Delete(r.Context(), c, key)
+	err = s.secrets.Delete(r.Context(), c, loc, key)
 	switch {
 	case errors.Is(err, secrets.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
@@ -265,6 +296,15 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
 	var req ExportRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
@@ -283,12 +323,12 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	values, truncated, err := s.secrets.Export(r.Context(), c, req.Prefixes)
+	values, next, err := s.secrets.Export(r.Context(), c, loc, req.Prefixes, page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	res := ExportResponse{Secrets: make([]SecretValueResponse, 0, len(values)), Limit: store.MaxListRows, Truncated: truncated}
+	res := ExportResponse{Secrets: make([]SecretValueResponse, 0, len(values)), NextCursor: httpx.Cursor(next)}
 	for _, v := range values {
 		res.Secrets = append(res.Secrets, newSecretValueResponse(v))
 	}

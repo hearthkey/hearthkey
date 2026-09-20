@@ -22,6 +22,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/web"
@@ -33,6 +34,7 @@ type Server struct {
 	pool      *pgxpool.Pool
 	ring      *kms.Ring
 	auth      *auth.Service
+	projects  *projects.Service
 	secrets   *secrets.Service
 	mail      mail.Sender
 	log       *slog.Logger
@@ -65,6 +67,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if pool != nil {
 		st := store.New(pool)
 		s.auth = auth.NewService(st, ring, log, cfg.KeyPolicy)
+		s.projects = projects.NewService(st, opts.Audit)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)
 		}
@@ -137,13 +140,35 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						ids.Delete("/identities/{id}", s.deleteIdentity)
 					})
 
+					// Projects and environments. Every route here is
+					// user-only for now, exactly as the write routes have
+					// always been; the permission check decides later.
+					authed.Group(func(pr chi.Router) {
+						pr.Use(requireUser)
+						pr.Get("/projects", s.listProjects)
+						pr.Post("/projects", s.createProject)
+						pr.Get("/projects/{project}", s.getProject)
+						pr.Patch("/projects/{project}", s.patchProject)
+						pr.Delete("/projects/{project}", s.deleteProject)
+						pr.Post("/projects/{project}:restore", s.restoreProject)
+						pr.Post("/projects/{project}:purge", s.purgeProject)
+						pr.Get("/projects/{project}/environments", s.listEnvironments)
+						pr.Post("/projects/{project}/environments", s.createEnvironment)
+						pr.Patch("/projects/{project}/environments/{env}", s.patchEnvironment)
+						pr.Delete("/projects/{project}/environments/{env}", s.deleteEnvironment)
+					})
+
+					// Secrets live in an environment of a project. An
+					// identity may read and export in any project, filtered
+					// by its allow patterns, until it can be a member of one.
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
-						sec.Get("/secrets", s.listSecrets)
-						sec.Post("/secrets:export", s.exportSecrets)
-						sec.Get("/secrets/*", s.secretByKey)
-						sec.With(requireUser).Put("/secrets/*", s.putSecret)
-						sec.With(requireUser).Delete("/secrets/*", s.deleteSecret)
+						const env = "/projects/{project}/environments/{env}"
+						sec.Get(env+"/secrets", s.listSecrets)
+						sec.Post(env+"/secrets:export", s.exportSecrets)
+						sec.Get(env+"/secrets/*", s.secretByKey)
+						sec.With(requireUser).Put(env+"/secrets/*", s.putSecret)
+						sec.With(requireUser).Delete(env+"/secrets/*", s.deleteSecret)
 					})
 				})
 			})
@@ -198,12 +223,15 @@ func uiSource(staticDir string, ui fs.FS) string {
 }
 
 // requestInfo is what the request log learns after the middleware chain has
-// started: the caller, once authentication resolved it, and on secret
-// routes the key name. Never a value. The logger puts one in the context;
-// requireAuth and the secret handlers fill it in.
+// started: the caller, once authentication resolved it, the project and
+// environment the request addressed, and on secret routes the key name.
+// Never a value. The logger puts one in the context; requireAuth and the
+// handlers fill it in.
 type requestInfo struct {
-	actor *model.Principal
-	key   string
+	actor   *model.Principal
+	project string
+	env     string
+	key     string
 }
 
 type requestInfoKey struct{}
@@ -212,6 +240,14 @@ type requestInfoKey struct{}
 func noteActor(ctx context.Context, p model.Principal) {
 	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
 		info.actor = &p
+	}
+}
+
+// noteProject records the project, and where one applies the environment, a
+// request addressed, by slug. An empty environment leaves that field out.
+func noteProject(ctx context.Context, project, env string) {
+	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
+		info.project, info.env = project, env
 	}
 }
 
@@ -224,8 +260,8 @@ func noteKey(ctx context.Context, key string) {
 
 // requestLogger logs one line per request with slog: method, path, status,
 // size, duration, remote, request id, plus the actor (principal type and id)
-// once known and the key name on secret routes, so reads are attributable
-// as well as writes.
+// once known, the project and environment the request resolved to, and the
+// key name on secret routes, so reads are attributable as well as writes.
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -245,6 +281,12 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 				}
 				if info.actor != nil {
 					attrs = append(attrs, "actor_type", info.actor.Type, "actor_id", info.actor.ID)
+				}
+				if info.project != "" {
+					attrs = append(attrs, "project", info.project)
+				}
+				if info.env != "" {
+					attrs = append(attrs, "env", info.env)
 				}
 				if info.key != "" {
 					attrs = append(attrs, "key", info.key)

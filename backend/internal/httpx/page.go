@@ -59,6 +59,15 @@ func ParsePage(r *http.Request) (Page, error) {
 	return p, nil
 }
 
+// Cursor renders a next-page cursor for a response: the opaque string, or
+// null when the page served was the last one.
+func Cursor(next string) *string {
+	if next == "" {
+		return nil
+	}
+	return &next
+}
+
 // NextCursor trims rows to the page size and returns the cursor for the page
 // after it, empty when rows is the last page. key names the sort key of a
 // row, which is what the next query continues strictly after; it must be the

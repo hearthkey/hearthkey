@@ -12,7 +12,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
-internal/audit/         audit sink: every secret write is an event naming the actor and key; the log sink is the one implementation
+internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change
 internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
@@ -22,10 +22,11 @@ internal/kms/           data keys: generated on first start, wrapped under the r
 internal/logging/       slog setup
 internal/mail/          mail sender: SMTP when HEARTHKEY_SMTP_HOST is set, else the log
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
-internal/model/         domain types mirroring the schema, key and allow-pattern validation
+internal/model/         domain types mirroring the schema, key, slug, name and allow-pattern validation
+internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
 internal/secrets/       secrets service: scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers
-internal/store/         all SQL; allow-pattern checks are part of the queries
+internal/store/         all SQL; the environment and allow-pattern checks are part of the queries
 internal/telemetry/     telemetry reporter: no-op by default, or log the payload; one start-up version ping
 internal/testdb/        throwaway database for tests (imported by test files only)
 internal/version/       build info set via -ldflags
@@ -64,12 +65,23 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/cli/{id}/approve` | user | `{userCode}`, the code the CLI printed → 204. Issues a session for the CLI, stored sealed for polling and never returned to the browser; its 30-day cap is counted from the approver's own login |
 | `POST /auth/cli/{id}/deny` | user | Refuse the request |
 | `POST /auth/cli/{id}/poll` | anyone | `{secret}` → `status` (pending, approved, denied, expired); an approved login hands over its token once and is deleted |
-| `GET /secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
-| `GET /secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
-| `GET /secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
-| `PUT /secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op. A key that fires a check at warn level (see Key policy) is refused with `key_acknowledgement_required` and the `warnings` in its params until the write is repeated with `acknowledgeWarnings: true`; the response then carries the same `warnings` |
-| `DELETE /secrets/{key}` | user | Soft delete; the key can be created again |
-| `POST /secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable; at most 32, each at most 256 characters) → current values in one round trip |
+| `GET /projects` | user | The projects, each with its environments inline. `?all=true` also lists deleted ones, which is how a restore or purge finds them |
+| `POST /projects` | user | `name`, optional `slug` (suggested from the name), `description`, and the environments to start with: `environments` (a list of `name` and `slug`), `environmentsFrom` (another project's id or slug), or neither, which is `dev`, `staging`, `prod` |
+| `GET /projects/{project}` | user | One project by id or slug, with its environments |
+| `PATCH /projects/{project}` | user | `name`, `slug` and/or `description` |
+| `DELETE /projects/{project}` | user | Soft delete with `?confirm=` the slug. Every route answers `project_not_found` at once and the slug is free again; nothing is destroyed |
+| `POST /projects/{project}:restore` | user | Bring a deleted project back, optionally `{"slug": "new-slug"}` when the old one has been taken |
+| `POST /projects/{project}:purge` | user | Destroy a deleted project and everything in it, with `?confirm=` the slug. The one operation that deletes ciphertext |
+| `GET /projects/{project}/environments` | user | The environments in position order |
+| `POST …/environments` | user | `name`, optional `slug` and `position` (appended by default) |
+| `PATCH …/environments/{env}` | user | `name`, `slug` and/or `position`; repositioning renumbers the rest in one transaction |
+| `DELETE …/environments/{env}` | user | Soft delete with `?confirm=` the slug; reads of it answer `environment_not_found` at once |
+| `GET …/environments/{env}/secrets` | user, identity | Keys with comment, version and timestamps, no values. `?prefix=` filters. Identities see only what their allow patterns match |
+| `GET …/environments/{env}/secrets/{key}` | user, identity | One secret with its value. `?version=N` reads history |
+| `GET …/secrets/{key}/versions` | user, identity | Who wrote each version and when, no values |
+| `PUT …/environments/{env}/secrets/{key}` | user | `value`, optional `comment`. 201 on create, 200 on update. Writing the current value again is a no-op. A key that fires a check at warn level (see Key policy) is refused with `key_acknowledgement_required` and the `warnings` in its params until the write is repeated with `acknowledgeWarnings: true`; the response then carries the same `warnings` |
+| `DELETE …/environments/{env}/secrets/{key}` | user | Soft delete; the key can be created again |
+| `POST …/environments/{env}/secrets:export` | user, identity | `{"prefixes": [...]}` (empty means everything readable in that environment; at most 32, each at most 256 characters) → current values in one round trip |
 | `GET /identities` | user | Every identity with its client id, allow patterns and last login |
 | `POST /identities` | user | `name`, `allowPatterns` → the identity plus `clientSecret`, the only time it is returned |
 | `GET /identities/{id}` | user | One identity |
@@ -77,7 +89,11 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /identities/{id}/rotate` | user | New `clientSecret`; the old one stops working, existing tokens live out their hour |
 | `DELETE /identities/{id}` | user | Delete the identity and revoke its tokens |
 
-Keys appear in paths with their slashes unescaped. Lists and exports return at most 1,000 rows and say `truncated` when they hit the cap. Every write logs one line naming the actor and the key.
+A secret lives in an environment of a project, and nothing in one project or environment is reachable from another: the pair in the path becomes a predicate on every query. `{project}` is a project id or its slug, and `{env}` is an environment slug; a slug is 1 to 64 lowercase letters, digits and hyphens, never starting or ending with a hyphen and never parseable as a UUID, so a path segment is unambiguously an id or a slug. Keys appear in paths with their slashes unescaped.
+
+A new instance has no projects: nothing creates one on its behalf, and the first thing to do with a fresh server is `POST /projects`. Deleting a project or an environment is a soft delete that frees the slug and hides everything below it at once; only `:purge` destroys anything.
+
+List routes page: `?limit=` (default 100, at most 1,000) and `?cursor=`, an opaque string from the previous response's `nextCursor`, which is `null` on the last page. Every write logs one line naming the actor, the project, the environment and the key.
 
 ### Key policy
 
@@ -144,11 +160,13 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_db_pool_acquires_total`, `hearthkey_db_pool_empty_acquires_total`, `hearthkey_db_pool_acquire_wait_seconds_total` | | Pool pressure |
 | `hearthkey_identities` | | Machine identities |
 | `hearthkey_tokens` | `principal_type` = user, identity | Live (unexpired, unrevoked) tokens |
+| `hearthkey_projects` | | Projects that are not deleted |
+| `hearthkey_environments` | | Environments that are not deleted, across every live project |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
 
-For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, identity and token counts. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
+For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, and counts of identities, tokens, projects and environments. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
 
 ## Telemetry
 
@@ -252,7 +270,7 @@ That message means the database and the key come from different installs. No sec
 ## Conventions
 
 - Configuration comes only from `HEARTHKEY_*` environment variables (see `.env.example`).
-- Every request logs one line (`msg=request`) with method, path, status, size, duration, remote address and request id, plus `actor_type` and `actor_id` when the caller authenticated and `key` on secret routes, so reads are attributable as well as writes. Secret writes additionally produce an `msg=audit` line through the audit sink. No log line ever carries a secret value.
+- Every request logs one line (`msg=request`) with method, path, status, size, duration, remote address and request id, plus `actor_type` and `actor_id` when the caller authenticated, `project` and `env` once the path resolved to them, and `key` on secret routes, so reads are attributable as well as writes. Secret writes additionally produce an `msg=audit` line through the audit sink. No log line ever carries a secret value.
 - Every API error is `{"error": {"code": "...", "message": "..."}}`, including 404 and 405. `code` names the exact failure and is stable forever; `message` is a fixed English sentence for developers and logs, the same on every occurrence and never carrying user data; the category is the HTTP status. An optional `params` object carries the scalars behind the sentence so a client can word it in its own language: it is absent unless the code below lists one, and keys may be added to it, so read it defensively. One code, `key_acknowledgement_required`, carries a list instead: the findings the caller is asked to acknowledge, each shaped like an error body.
 
 | Status | Code | Message | Params |
@@ -295,10 +313,12 @@ That message means the database and the key come from different installs. No sec
 | 400 | `name_invalid` | name must be printable text |  |
 | 400 | `description_too_long` | description must be at most 256 characters | `max` |
 | 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
-| 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
+| 400 | `nothing_to_change` | the request names no field to change |  |
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
+| 400 | `confirmation_mismatch` | the confirmation does not match |  |
+| 400 | `too_many_environments` | a project may have at most 50 environments | `max` |
 | 400 | `limit_invalid` | limit must be a whole number between 1 and 1000 | `max` |
 | 400 | `cursor_invalid` | the cursor is not one this server issued |  |
 | 400 | `too_many_prefixes` | at most 32 prefixes per export | `max` |
@@ -309,6 +329,8 @@ That message means the database and the key come from different installs. No sec
 | 403 | `cross_site_request` | cross-site request rejected |  |
 | 403 | `user_session_required` | this action requires a user session |  |
 | 403 | `identity_cannot_write` | identities may not write secrets |  |
+| 404 | `project_not_found` | no such project |  |
+| 404 | `environment_not_found` | no such environment |  |
 | 404 | `secret_not_found` | no such secret |  |
 | 404 | `identity_not_found` | no such identity |  |
 | 404 | `login_request_not_found` | no such login request |  |
@@ -316,6 +338,8 @@ That message means the database and the key come from different installs. No sec
 | 404 | `route_not_found` | no such route |  |
 | 405 | `method_not_allowed` | method not allowed |  |
 | 405 | `versions_read_only` | versions are read-only |  |
+| 409 | `project_slug_taken` | a project with that slug already exists |  |
+| 409 | `environment_slug_taken` | an environment with that slug already exists in this project |  |
 | 409 | `identity_name_taken` | an identity with that name already exists |  |
 | 409 | `setup_complete` | setup has already been completed |  |
 | 409 | `already_decided` | this login request has already been decided |  |

@@ -1,0 +1,228 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+// EnvironmentResponse is an environment as the API returns it.
+type EnvironmentResponse struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Slug      string     `json:"slug"`
+	Position  int        `json:"position"`
+	CreatedAt httpx.Time `json:"createdAt"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
+}
+
+func newEnvironmentResponse(e model.Environment) EnvironmentResponse {
+	return EnvironmentResponse{
+		ID: e.ID.String(), Name: e.Name, Slug: e.Slug, Position: e.Position,
+		CreatedAt: httpx.NewTime(e.CreatedAt), UpdatedAt: httpx.NewTime(e.UpdatedAt),
+	}
+}
+
+// ProjectResponse is a project with its environments inline, as every
+// project route returns it.
+type ProjectResponse struct {
+	ID           string                `json:"id"`
+	Name         string                `json:"name"`
+	Slug         string                `json:"slug"`
+	Description  string                `json:"description"`
+	Environments []EnvironmentResponse `json:"environments"`
+	// Roles are the caller's role slugs in this project, ViaGroups the groups
+	// the access comes through and IsMember whether they are a member at all.
+	// Nothing but a user session can reach these routes yet and every user
+	// may do everything in every project, which is what admin means, so the
+	// three are fixed until memberships exist.
+	Roles     []string    `json:"roles"`
+	ViaGroups []string    `json:"viaGroups"`
+	IsMember  bool        `json:"isMember"`
+	DeletedAt *httpx.Time `json:"deletedAt"`
+	CreatedAt httpx.Time  `json:"createdAt"`
+	UpdatedAt httpx.Time  `json:"updatedAt"`
+}
+
+func newProjectResponse(p projects.Project) ProjectResponse {
+	res := ProjectResponse{
+		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
+		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
+		Roles:        []string{"admin"}, ViaGroups: []string{}, IsMember: true,
+		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
+		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
+	}
+	for _, e := range p.Environments {
+		res.Environments = append(res.Environments, newEnvironmentResponse(e))
+	}
+	return res
+}
+
+// ProjectListResponse is returned by GET /projects.
+type ProjectListResponse struct {
+	Projects   []ProjectResponse `json:"projects"`
+	NextCursor *string           `json:"nextCursor"`
+}
+
+// EnvironmentListResponse is returned by GET /projects/{project}/environments.
+type EnvironmentListResponse struct {
+	Environments []EnvironmentResponse `json:"environments"`
+}
+
+type createProjectRequest struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	// Environments, when empty, is the three defaults, unless
+	// EnvironmentsFrom names a project to copy the list from.
+	Environments     []newEnvironmentRequest `json:"environments"`
+	EnvironmentsFrom string                  `json:"environmentsFrom"`
+}
+
+type newEnvironmentRequest struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+type patchProjectRequest struct {
+	Name        *string `json:"name"`
+	Slug        *string `json:"slug"`
+	Description *string `json:"description"`
+}
+
+type restoreProjectRequest struct {
+	// Slug renames the project as it comes back, for when the old slug has
+	// been taken since.
+	Slug *string `json:"slug"`
+}
+
+func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	// ?all=true is an instance admin asking past their own projects. Every
+	// user sees every project until memberships exist, so all it adds here
+	// is the deleted ones, which is what restore and purge need.
+	all := r.URL.Query().Get("all") == "true"
+	list, next, err := s.projects.List(r.Context(), all, page)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
+	for _, p := range list {
+		res.Projects = append(res.Projects, newProjectResponse(p))
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
+	var req createProjectRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	in := projects.CreateInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnvironmentsFrom: req.EnvironmentsFrom}
+	for _, e := range req.Environments {
+		in.Environments = append(in.Environments, store.NewEnvironment{Name: e.Name, Slug: e.Slug})
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	p, err := s.projects.Create(r.Context(), c, in)
+	if s.projectError(w, r, err) {
+		return
+	}
+	noteProject(r.Context(), p.Slug, "")
+	httpx.JSON(w, http.StatusCreated, newProjectResponse(p))
+}
+
+func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.projects.Get(r.Context(), chi.URLParam(r, "project"))
+	if s.projectError(w, r, err) {
+		return
+	}
+	noteProject(r.Context(), p.Slug, "")
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p))
+}
+
+func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
+	var req patchProjectRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Name == nil && req.Slug == nil && req.Description == nil {
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	p, err := s.projects.Patch(r.Context(), c, chi.URLParam(r, "project"), projects.PatchInput{Name: req.Name, Slug: req.Slug, Description: req.Description})
+	if s.projectError(w, r, err) {
+		return
+	}
+	noteProject(r.Context(), p.Slug, "")
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p))
+}
+
+func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	err := s.projects.Delete(r.Context(), c, chi.URLParam(r, "project"), r.URL.Query().Get("confirm"))
+	if s.projectError(w, r, err) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) restoreProject(w http.ResponseWriter, r *http.Request) {
+	var req restoreProjectRequest
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &req); err != nil {
+			httpx.Fail(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	p, err := s.projects.Restore(r.Context(), c, chi.URLParam(r, "project"), req.Slug)
+	if s.projectError(w, r, err) {
+		return
+	}
+	noteProject(r.Context(), p.Slug, "")
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p))
+}
+
+func (s *Server) purgeProject(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	err := s.projects.Purge(r.Context(), c, chi.URLParam(r, "project"), r.URL.Query().Get("confirm"))
+	if s.projectError(w, r, err) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// projectError writes the response for a project or environment service
+// error and reports whether it did. A nil error writes nothing.
+func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, projects.ErrEnvironmentNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
+	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, projects.ErrConfirmationMismatch), errors.Is(err, projects.ErrTooManyEnvironments),
+		errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong),
+		errors.Is(err, model.ErrNameInvalid), errors.Is(err, model.ErrDescriptionTooLong):
+		httpx.Fail(w, http.StatusBadRequest, err)
+	default:
+		s.internalError(w, r, err)
+	}
+	return true
+}

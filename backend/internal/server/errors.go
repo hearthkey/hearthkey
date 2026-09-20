@@ -23,7 +23,7 @@ const MaxExportPrefixes = 32
 var (
 	errPathInvalid          = apierr.New("path_invalid", "the path is not valid percent-encoding")
 	errValueRequired        = apierr.New("value_required", "value is required")
-	errNothingToChange      = apierr.New("nothing_to_change", "nothing to change: give name and/or allowPatterns")
+	errNothingToChange      = apierr.New("nothing_to_change", "the request names no field to change")
 	errCurrentPasswordWrong = apierr.New("current_password_incorrect", "current password is incorrect")
 	errCrossSiteRequest     = apierr.New("cross_site_request", "cross-site request rejected")
 	errLoginRequestNotFound = apierr.New("login_request_not_found", "no such login request")

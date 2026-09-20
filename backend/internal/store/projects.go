@@ -1,0 +1,184 @@
+package store
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+)
+
+const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.deleted_at, p.created_at, p.updated_at"
+
+// NewProject is what CreateProject inserts: the project and the environments
+// it starts with, in the order given.
+type NewProject struct {
+	Name        string
+	Slug        string
+	Description string
+	CreatedBy   uuid.UUID
+	// Environments must have distinct slugs; the caller has validated both
+	// the slugs and the names.
+	Environments []NewEnvironment
+}
+
+// NewEnvironment is one environment of a new project.
+type NewEnvironment struct {
+	Name string
+	Slug string
+}
+
+// ProjectCursorKey is the sort key a project listing pages on. A listing that
+// includes deleted projects can see the same slug twice, so the id settles
+// the tie and the listing always advances.
+func ProjectCursorKey(p model.Project) string { return p.Slug + "\x1f" + p.ID.String() }
+
+// splitCursor reads a key made by ProjectCursorKey. Anything else is read as
+// a slug with the nil id, so a cursor a client made up resumes somewhere in
+// the listing rather than failing: a cursor grants no access of its own.
+func splitCursor(after string) (string, uuid.UUID) {
+	slug, rest, _ := strings.Cut(after, "\x1f")
+	id, err := uuid.Parse(rest)
+	if err != nil {
+		return slug, uuid.Nil
+	}
+	return slug, id
+}
+
+// CreateProject inserts a project and its environments in one transaction,
+// numbering the environments from 1 in the order given. A taken slug is
+// ErrConflict.
+func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project, []model.Environment, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Project{}, nil, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx,
+		"INSERT INTO projects AS p (name, slug, description, created_by) VALUES ($1, $2, $3, $4) RETURNING "+projectColumns,
+		in.Name, in.Slug, in.Description, in.CreatedBy)
+	if err != nil {
+		return model.Project{}, nil, wrapErr(err)
+	}
+	project, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
+	if err != nil {
+		return model.Project{}, nil, wrapErr(err)
+	}
+
+	envs := make([]model.Environment, 0, len(in.Environments))
+	for i, e := range in.Environments {
+		env, err := insertEnvironment(ctx, tx, project.ID, e.Name, e.Slug, i+1)
+		if err != nil {
+			return model.Project{}, nil, err
+		}
+		envs = append(envs, env)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Project{}, nil, wrapErr(err)
+	}
+	return project, envs, nil
+}
+
+// GetProject looks a project up by id or slug. A slug can never be a UUID, so
+// the two never collide. Deleted projects are invisible unless asked for:
+// every route answers project_not_found the moment one is deleted.
+func (s *Store) GetProject(ctx context.Context, ref string, includeDeleted bool) (model.Project, error) {
+	where := "p.slug = $1"
+	var arg any = ref
+	if id, err := uuid.Parse(ref); err == nil {
+		where, arg = "p.id = $1", id
+	}
+	if !includeDeleted {
+		where += " AND p.deleted_at IS NULL"
+	}
+	rows, err := s.pool.Query(ctx, "SELECT "+projectColumns+" FROM projects p WHERE "+where, arg)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
+	return p, wrapErr(err)
+}
+
+// ListProjects returns projects in slug order, at most limit rows, resuming
+// after the cursor key. Deleted projects are left out unless asked for.
+func (s *Store) ListProjects(ctx context.Context, includeDeleted bool, after string, limit int) ([]model.Project, error) {
+	slug, id := splitCursor(after)
+	args := []any{slug, id, limit}
+	q := "SELECT " + projectColumns + " FROM projects p WHERE (p.slug, p.id) > ($1, $2)"
+	if !includeDeleted {
+		q += " AND p.deleted_at IS NULL"
+	}
+	q += " ORDER BY p.slug, p.id LIMIT $3"
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Project])
+	return list, wrapErr(err)
+}
+
+// UpdateProject changes the name, slug and/or description of a live project;
+// a nil argument leaves that field alone. ErrNotFound when it is gone or
+// deleted, ErrConflict when the new slug is taken.
+func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, name, slug, description *string) (model.Project, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE projects AS p SET name = COALESCE($2, p.name), slug = COALESCE($3, p.slug), description = COALESCE($4, p.description) "+
+			"WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
+		id, name, slug, description)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
+	return p, wrapErr(err)
+}
+
+// SoftDeleteProject marks a live project deleted, which frees its slug at
+// once. Its environments, secrets and history stay until a purge.
+func (s *Store) SoftDeleteProject(ctx context.Context, id uuid.UUID, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, "UPDATE projects SET deleted_at = $2 WHERE id = $1 AND deleted_at IS NULL", id, at)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// RestoreProject brings a deleted project back, under a new slug when one is
+// given. ErrNotFound if it is not deleted, ErrConflict if the slug is taken.
+func (s *Store) RestoreProject(ctx context.Context, id uuid.UUID, slug *string) (model.Project, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE projects AS p SET deleted_at = NULL, slug = COALESCE($2, p.slug) WHERE p.id = $1 AND p.deleted_at IS NOT NULL RETURNING "+projectColumns,
+		id, slug)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
+	return p, wrapErr(err)
+}
+
+// PurgeProject deletes a project that is already soft-deleted, and with it,
+// by cascade, its environments, their secrets and every version. It is the
+// one operation in this design that destroys ciphertext.
+func (s *Store) PurgeProject(ctx context.Context, id uuid.UUID) error {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM projects WHERE id = $1 AND deleted_at IS NOT NULL", id)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CountProjects returns how many live projects exist, for the metrics gauge.
+func (s *Store) CountProjects(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM projects WHERE deleted_at IS NULL").Scan(&n)
+	return n, wrapErr(err)
+}

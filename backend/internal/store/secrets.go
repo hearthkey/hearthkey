@@ -11,10 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// MaxListRows caps every list and export. Responses say when the cap was hit;
-// pagination arrives with projects.
-const MaxListRows = 1000
-
 // Scope is what a caller may read. Users read everything; an identity reads
 // the keys matching its allow patterns. It becomes a WHERE predicate on every
 // read so no more rows than the caller may see are ever fetched.
@@ -37,7 +33,7 @@ func (sc Scope) predicate(args *[]any) string {
 	return keyMatchesAny("s.key", sc.Patterns, args)
 }
 
-const secretColumns = "s.id, s.key, s.comment, s.current_version, s.deleted_at, s.created_at, s.updated_at" //nolint:gosec // column list, not a credential
+const secretColumns = "s.id, s.environment_id, s.key, s.comment, s.current_version, s.deleted_at, s.created_at, s.updated_at" //nolint:gosec // column list, not a credential
 
 // SecretValue is a secret with one of its versions, as read and export return it.
 type SecretValue struct {
@@ -52,32 +48,37 @@ type SecretVersionInfo struct {
 	CreatedByName string
 }
 
-// ListSecrets returns live secrets within scope whose key starts with prefix,
-// in key order, at most MaxListRows. truncated reports whether more exist.
-func (s *Store) ListSecrets(ctx context.Context, scope Scope, prefix string) (secrets []model.Secret, truncated bool, err error) {
-	var args []any
-	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.deleted_at IS NULL AND " +
-		scope.predicate(&args) + " AND " + keyHasPrefix("s.key", prefix, &args) +
-		" ORDER BY s.key LIMIT " + itoa(MaxListRows+1)
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, false, wrapErr(err)
-	}
-	secrets, err = pgx.CollectRows(rows, pgx.RowToStructByName[model.Secret])
-	if err != nil {
-		return nil, false, wrapErr(err)
-	}
-	if len(secrets) > MaxListRows {
-		return secrets[:MaxListRows], true, nil
-	}
-	return secrets, false, nil
+// environmentPredicate is the condition that pins a query to one environment.
+// Every secret query carries it: nothing in one project, or one environment,
+// is reachable from another.
+func environmentPredicate(environmentID uuid.UUID, args *[]any) string {
+	*args = append(*args, environmentID)
+	return "s.environment_id = $" + itoa(len(*args))
 }
 
-// GetSecret returns a live secret within scope. Missing and out of scope are
-// both ErrNotFound so an identity cannot probe for keys it may not read.
-func (s *Store) GetSecret(ctx context.Context, scope Scope, key string) (model.Secret, error) {
+// ListSecrets returns live secrets of one environment within scope whose key
+// starts with prefix, in key order, resuming after the cursor key and at most
+// limit rows.
+func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, prefix, after string, limit int) ([]model.Secret, error) {
+	var args []any
+	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.deleted_at IS NULL AND " +
+		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args) + " AND " + keyHasPrefix("s.key", prefix, &args) +
+		" AND " + keyAfter("s.key", after, &args) + " ORDER BY s.key LIMIT " + itoa(limit)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	secrets, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Secret])
+	return secrets, wrapErr(err)
+}
+
+// GetSecret returns a live secret of one environment within scope. Missing
+// and out of scope are both ErrNotFound so an identity cannot probe for keys
+// it may not read.
+func (s *Store) GetSecret(ctx context.Context, environmentID uuid.UUID, scope Scope, key string) (model.Secret, error) {
 	args := []any{key}
-	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.key = $1 AND s.deleted_at IS NULL AND " + scope.predicate(&args)
+	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.key = $1 AND s.deleted_at IS NULL AND " +
+		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return model.Secret{}, wrapErr(err)
@@ -89,6 +90,7 @@ func (s *Store) GetSecret(ctx context.Context, scope Scope, key string) (model.S
 // secretValueRow is the flat join pgx scans for GetSecretValue and Export.
 type secretValueRow struct {
 	ID             uuid.UUID
+	EnvironmentID  uuid.UUID
 	Key            string
 	Comment        string
 	CurrentVersion int
@@ -106,7 +108,7 @@ type secretValueRow struct {
 
 func (r secretValueRow) value() SecretValue {
 	return SecretValue{
-		Secret: model.Secret{ID: r.ID, Key: r.Key, Comment: r.Comment, CurrentVersion: r.CurrentVersion,
+		Secret: model.Secret{ID: r.ID, EnvironmentID: r.EnvironmentID, Key: r.Key, Comment: r.Comment, CurrentVersion: r.CurrentVersion,
 			DeletedAt: r.DeletedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt},
 		Version: model.SecretVersion{ID: r.VersionID, SecretID: r.ID, Version: r.Version, Ciphertext: r.Ciphertext,
 			KMSKeyVersion: r.KMSKeyVersion, CreatedBy: model.Principal{Type: r.CreatedByType, ID: r.CreatedByID}, CreatedAt: r.VersionAt},
@@ -116,12 +118,13 @@ func (r secretValueRow) value() SecretValue {
 const secretValueSelect = "SELECT " + secretColumns + ", v.id AS version_id, v.version, v.ciphertext, v.kms_key_version, " +
 	"v.created_by_type, v.created_by_id, v.created_at AS version_at FROM secrets s JOIN secret_versions v ON v.secret_id = s.id"
 
-// GetSecretValue returns a live secret and one version of it: the current one
-// when version is 0. A secret that exists but has no such version is ErrNotFound.
-func (s *Store) GetSecretValue(ctx context.Context, scope Scope, key string, version int) (SecretValue, error) {
+// GetSecretValue returns a live secret of one environment and one version of
+// it: the current one when version is 0. A secret that exists but has no such
+// version is ErrNotFound.
+func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, scope Scope, key string, version int) (SecretValue, error) {
 	args := []any{key, version}
 	q := secretValueSelect + " WHERE s.key = $1 AND s.deleted_at IS NULL AND v.version = CASE WHEN $2 = 0 THEN s.current_version ELSE $2 END AND " +
-		scope.predicate(&args)
+		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return SecretValue{}, wrapErr(err)
@@ -130,11 +133,13 @@ func (s *Store) GetSecretValue(ctx context.Context, scope Scope, key string, ver
 	return row.value(), wrapErr(err)
 }
 
-// ExportSecrets returns the current value of every live secret in scope whose
-// key starts with any of prefixes (all keys when prefixes is empty or holds an
-// empty string), in key order, capped at MaxListRows.
-func (s *Store) ExportSecrets(ctx context.Context, scope Scope, prefixes []string) (values []SecretValue, truncated bool, err error) {
+// ExportSecrets returns the current value of every live secret of one
+// environment in scope whose key starts with any of prefixes (all keys when
+// prefixes is empty or holds an empty string), in key order, resuming after
+// the cursor key and at most limit rows.
+func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, prefixes []string, after string, limit int) ([]SecretValue, error) {
 	var args []any
+	envPred := environmentPredicate(environmentID, &args)
 	prefixPred := "TRUE"
 	if len(prefixes) > 0 && !slices.Contains(prefixes, "") {
 		parts := make([]string, 0, len(prefixes))
@@ -143,30 +148,29 @@ func (s *Store) ExportSecrets(ctx context.Context, scope Scope, prefixes []strin
 		}
 		prefixPred = "(" + join(parts, " OR ") + ")"
 	}
-	q := secretValueSelect + " WHERE s.deleted_at IS NULL AND v.version = s.current_version AND " +
-		scope.predicate(&args) + " AND " + prefixPred + " ORDER BY s.key LIMIT " + itoa(MaxListRows+1)
+	q := secretValueSelect + " WHERE s.deleted_at IS NULL AND v.version = s.current_version AND " + envPred + " AND " +
+		scope.predicate(&args) + " AND " + prefixPred + " AND " + keyAfter("s.key", after, &args) +
+		" ORDER BY s.key LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, false, wrapErr(err)
+		return nil, wrapErr(err)
 	}
 	raw, err := pgx.CollectRows(rows, pgx.RowToStructByName[secretValueRow])
 	if err != nil {
-		return nil, false, wrapErr(err)
+		return nil, wrapErr(err)
 	}
-	if len(raw) > MaxListRows {
-		raw, truncated = raw[:MaxListRows], true
-	}
-	values = make([]SecretValue, len(raw))
+	values := make([]SecretValue, len(raw))
 	for i, r := range raw {
 		values[i] = r.value()
 	}
-	return values, truncated, nil
+	return values, nil
 }
 
-// PutSecret appends a version to key, creating the secret row when no live
-// one exists. A nil comment keeps the existing comment. The secret row is
-// locked for the transaction so concurrent puts get consecutive versions.
-func (s *Store) PutSecret(ctx context.Context, key string, comment *string, ciphertext []byte, kmsKeyVersion int, by model.Principal) (model.Secret, model.SecretVersion, bool, error) {
+// PutSecret appends a version to a key of one environment, creating the
+// secret row when no live one exists. A nil comment keeps the existing
+// comment. The secret row is locked for the transaction so concurrent puts
+// get consecutive versions.
+func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, key string, comment *string, ciphertext []byte, kmsKeyVersion int, by model.Principal) (model.Secret, model.SecretVersion, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
@@ -176,7 +180,7 @@ func (s *Store) PutSecret(ctx context.Context, key string, comment *string, ciph
 	// The partial unique index serialises creation of one key, so the loser
 	// of a create race sees ErrConflict; the caller may simply retry.
 	created := false
-	rows, err := tx.Query(ctx, "SELECT "+secretColumns+" FROM secrets s WHERE s.key = $1 AND s.deleted_at IS NULL FOR UPDATE", key)
+	rows, err := tx.Query(ctx, "SELECT "+secretColumns+" FROM secrets s WHERE s.environment_id = $1 AND s.key = $2 AND s.deleted_at IS NULL FOR UPDATE", environmentID, key)
 	if err != nil {
 		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
 	}
@@ -186,7 +190,8 @@ func (s *Store) PutSecret(ctx context.Context, key string, comment *string, ciph
 	}
 	if isNoRows(err) {
 		created = true
-		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (key, comment) VALUES ($1, $2) RETURNING "+secretColumns, key, deref(comment))
+		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (environment_id, key, comment) VALUES ($1, $2, $3) RETURNING "+secretColumns,
+			environmentID, key, deref(comment))
 		if err != nil {
 			return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
 		}
@@ -224,8 +229,10 @@ func (s *Store) PutSecret(ctx context.Context, key string, comment *string, ciph
 }
 
 // UpdateSecretComment changes only the comment of a live secret.
-func (s *Store) UpdateSecretComment(ctx context.Context, key, comment string) (model.Secret, error) {
-	rows, err := s.pool.Query(ctx, "UPDATE secrets AS s SET comment = $2 WHERE s.key = $1 AND s.deleted_at IS NULL RETURNING "+secretColumns, key, comment)
+func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID, key, comment string) (model.Secret, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE secrets AS s SET comment = $3 WHERE s.environment_id = $1 AND s.key = $2 AND s.deleted_at IS NULL RETURNING "+secretColumns,
+		environmentID, key, comment)
 	if err != nil {
 		return model.Secret{}, wrapErr(err)
 	}
@@ -235,8 +242,8 @@ func (s *Store) UpdateSecretComment(ctx context.Context, key, comment string) (m
 
 // DeleteSecret soft-deletes a live secret. Its versions stay readable through
 // history; the key can be created again as a new secret.
-func (s *Store) DeleteSecret(ctx context.Context, key string, at time.Time) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE secrets SET deleted_at = $2 WHERE key = $1 AND deleted_at IS NULL", key, at)
+func (s *Store) DeleteSecret(ctx context.Context, environmentID uuid.UUID, key string, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, "UPDATE secrets SET deleted_at = $3 WHERE environment_id = $1 AND key = $2 AND deleted_at IS NULL", environmentID, key, at)
 	if err != nil {
 		return wrapErr(err)
 	}

@@ -84,6 +84,7 @@ func TestCookieSession(t *testing.T) {
 		t.Fatalf("token login: %d %+v cookies %v", res.StatusCode, sess, res.Cookies())
 	}
 	bearer := sess.Token
+	s.project(bearer, "homelab")
 
 	cookie := map[string]string{"Cookie": c.Name + "=" + c.Value}
 	var me MeResponse
@@ -106,7 +107,7 @@ func TestCookieSession(t *testing.T) {
 		for k, v := range extra {
 			h[k] = v
 		}
-		res := s.do(http.MethodPut, "/api/v1/secrets/app/KEY", h, put, &errRes)
+		res := s.do(http.MethodPut, dev+"/secrets/app/KEY", h, put, &errRes)
 		if res.StatusCode != http.StatusForbidden || errRes.Error.Code != "cross_site_request" {
 			t.Errorf("%s: %d %q, want 403 cross_site_request", name, res.StatusCode, errRes.Error.Code)
 		}
@@ -120,7 +121,7 @@ func TestCookieSession(t *testing.T) {
 		for k, v := range extra {
 			h[k] = v
 		}
-		res := s.do(http.MethodPut, "/api/v1/secrets/app/KEY", h, put, nil)
+		res := s.do(http.MethodPut, dev+"/secrets/app/KEY", h, put, nil)
 		if res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusOK {
 			t.Errorf("%s: %d, want 2xx", name, res.StatusCode)
 		}
@@ -131,7 +132,7 @@ func TestCookieSession(t *testing.T) {
 		t.Fatalf("cross-site GET via cookie: %d", res.StatusCode)
 	}
 	// Bearer tokens are not cookies; fetch metadata does not apply to them.
-	if res := s.do(http.MethodPut, "/api/v1/secrets/app/OTHER", map[string]string{"Authorization": "Bearer " + bearer, "Sec-Fetch-Site": "cross-site"}, put, nil); res.StatusCode != http.StatusCreated {
+	if res := s.do(http.MethodPut, dev+"/secrets/app/OTHER", map[string]string{"Authorization": "Bearer " + bearer, "Sec-Fetch-Site": "cross-site"}, put, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("cross-site PUT via bearer: %d", res.StatusCode)
 	}
 

@@ -97,11 +97,14 @@ type KMSKey struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
-// Secret is one key in the flat namespace. Values live in SecretVersion.
+// Secret is one key of one environment. Values live in SecretVersion.
 type Secret struct {
-	ID      uuid.UUID `json:"id"`
-	Key     string    `json:"key"`
-	Comment string    `json:"comment"`
+	ID uuid.UUID `json:"id"`
+	// EnvironmentID is where the secret lives, until folders replace it with
+	// a folder id.
+	EnvironmentID uuid.UUID `json:"environmentId"`
+	Key           string    `json:"key"`
+	Comment       string    `json:"comment"`
 	// CurrentVersion is 0 until the first value is written.
 	CurrentVersion int        `json:"version"`
 	DeletedAt      *time.Time `json:"deletedAt,omitempty"`

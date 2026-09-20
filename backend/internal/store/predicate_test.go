@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
 func TestKeyMatchesAnyBuildsSQL(t *testing.T) {
@@ -46,8 +45,11 @@ func TestKeyHasPrefix(t *testing.T) {
 // The SQL predicate and the Go matcher are two implementations of one rule.
 // This runs a table of keys and patterns through both against real Postgres.
 func TestKeyMatchesAnyAgreesWithGoMatcher(t *testing.T) {
-	pool := testdb.Open(t)
+	st, by := projectsFixture(t)
+	pool := st.pool
 	ctx := context.Background()
+	_, envs := newProject(t, st, by, "homelab", "dev")
+	env := envs[0].ID
 
 	keys := []string{
 		"TZ", "shared/TZ", "shared/TZ2", "shared/tz", "shared/DB_PASSWORD",
@@ -57,13 +59,13 @@ func TestKeyMatchesAnyAgreesWithGoMatcher(t *testing.T) {
 	}
 	rows := make([][]any, 0, len(keys))
 	for _, k := range keys {
-		rows = append(rows, []any{k})
+		rows = append(rows, []any{env, k})
 	}
-	if _, err := pool.CopyFrom(ctx, pgx.Identifier{"secrets"}, []string{"key"}, pgx.CopyFromRows(rows)); err != nil {
+	if _, err := pool.CopyFrom(ctx, pgx.Identifier{"secrets"}, []string{"environment_id", "key"}, pgx.CopyFromRows(rows)); err != nil {
 		t.Fatal(err)
 	}
 	// A soft-deleted duplicate key must never be returned.
-	if _, err := pool.Exec(ctx, "INSERT INTO secrets (key, deleted_at) VALUES ('jellyfin/DB_PASSWORD', now())"); err != nil {
+	if _, err := pool.Exec(ctx, "INSERT INTO secrets (environment_id, key, deleted_at) VALUES ($1, 'jellyfin/DB_PASSWORD', now())", env); err != nil {
 		t.Fatal(err)
 	}
 
@@ -102,12 +104,16 @@ func TestKeyMatchesAnyAgreesWithGoMatcher(t *testing.T) {
 }
 
 // The C collation on secrets.key is what lets a prefix pattern use the unique
-// index. With sequential scans disabled, a usable index shows up in the plan.
+// index, which now leads with the environment. With sequential scans
+// disabled, a usable index shows up in the plan.
 func TestPrefixPatternUsesIndex(t *testing.T) {
-	pool := testdb.Open(t)
+	st, by := projectsFixture(t)
+	pool := st.pool
 	ctx := context.Background()
-	var args []any
-	q := "EXPLAIN SELECT key FROM secrets WHERE deleted_at IS NULL AND " + keyMatchesAny("key", model.AllowPatterns{"jellyfin/*", "shared/TZ"}, &args)
+	_, envs := newProject(t, st, by, "homelab", "dev")
+	args := []any{envs[0].ID}
+	q := "EXPLAIN SELECT key FROM secrets s WHERE s.deleted_at IS NULL AND s.environment_id = $1 AND " +
+		keyMatchesAny("s.key", model.AllowPatterns{"jellyfin/*", "shared/TZ"}, &args)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +131,8 @@ func TestPrefixPatternUsesIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := strings.Join(lines, "\n")
-	if !strings.Contains(plan, "secrets_key_live_idx") {
-		t.Fatalf("plan does not use secrets_key_live_idx:\n%s", plan)
+	if !strings.Contains(plan, "secrets_env_key_live_idx") {
+		t.Fatalf("plan does not use secrets_env_key_live_idx:\n%s", plan)
 	}
 }
 

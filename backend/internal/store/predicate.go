@@ -36,6 +36,18 @@ func keyHasPrefix(column, prefix string, args *[]any) string {
 	return fmt.Sprintf(`%s LIKE $%d ESCAPE '\'`, column, len(*args))
 }
 
+// keyAfter returns a SQL condition that holds for keys strictly after the
+// one a page cursor named. An empty cursor is the first page and matches
+// everything. The column is collated "C", so the comparison is the byte
+// order the listing is sorted by.
+func keyAfter(column, after string, args *[]any) string {
+	if after == "" {
+		return "TRUE"
+	}
+	*args = append(*args, after)
+	return fmt.Sprintf(`%s > $%d`, column, len(*args))
+}
+
 // escapeLike makes s match itself literally inside a LIKE pattern.
 func escapeLike(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

@@ -16,12 +16,14 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
-type fakeCounts struct{ identities, users, tokens int }
+type fakeCounts struct{ identities, users, tokens, projects, environments int }
 
 func (f fakeCounts) CountIdentities(context.Context) (int, error) { return f.identities, nil }
 func (f fakeCounts) CountLiveTokens(context.Context, time.Time) (map[model.PrincipalType]int, error) {
 	return map[model.PrincipalType]int{model.PrincipalUser: f.users, model.PrincipalIdentity: f.tokens}, nil
 }
+func (f fakeCounts) CountProjects(context.Context) (int, error)     { return f.projects, nil }
+func (f fakeCounts) CountEnvironments(context.Context) (int, error) { return f.environments, nil }
 
 func scrape(t *testing.T, m *Metrics) string {
 	t.Helper()
@@ -34,7 +36,7 @@ func scrape(t *testing.T, m *Metrics) string {
 }
 
 func TestRequestDurationByRouteTemplate(t *testing.T) {
-	m, err := New(nil, fakeCounts{identities: 3, users: 2, tokens: 5}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m, err := New(nil, fakeCounts{identities: 3, users: 2, tokens: 5, projects: 4, environments: 9}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +71,8 @@ func TestRequestDurationByRouteTemplate(t *testing.T) {
 		`hearthkey_identities 3`,
 		`hearthkey_tokens{principal_type="identity"} 5`,
 		`hearthkey_tokens{principal_type="user"} 2`,
+		`hearthkey_projects 4`,
+		`hearthkey_environments 9`,
 		`go_goroutines `,
 	} {
 		if !strings.Contains(out, want) {
@@ -99,7 +103,9 @@ func TestPoolGauges(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "hearthkey_identities") {
-		t.Error("count gauges registered without a counter")
+	for _, gauge := range []string{"hearthkey_identities", "hearthkey_projects", "hearthkey_environments"} {
+		if strings.Contains(out, gauge) {
+			t.Errorf("%s registered without a counter", gauge)
+		}
 	}
 }

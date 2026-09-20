@@ -1,6 +1,7 @@
 // Package secrets is the service behind the secrets API: it applies the
 // caller's scope, seals and opens values with the data key ring, and records
-// every change with the audit sink, naming the actor and the key.
+// every change with the audit sink, naming the actor, the project, the
+// environment and the key.
 package secrets
 
 import (
@@ -9,9 +10,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -28,6 +32,16 @@ var (
 	// checks set to warn, until the caller repeats it acknowledging them.
 	ErrAcknowledgementRequired = apierr.New("key_acknowledgement_required", "the key was flagged by checks set to warn; repeat the write with acknowledgeWarnings true to save it anyway")
 )
+
+// Location is the project and environment a call works in. The server
+// resolves the path segments into one before reaching this package, so no
+// query here can see another environment's rows.
+type Location struct {
+	ProjectID     uuid.UUID
+	EnvironmentID uuid.UUID
+	// Environment is the environment's slug, for the audit event.
+	Environment string
+}
 
 // Service reads and writes secrets on behalf of a caller.
 type Service struct {
@@ -66,24 +80,30 @@ func scope(c auth.Caller) store.Scope {
 	return store.IdentityScope(c.Identity.AllowPatterns)
 }
 
-// List returns the secrets the caller may read under prefix, without values.
-func (s *Service) List(ctx context.Context, c auth.Caller, prefix string) ([]model.Secret, bool, error) {
-	secrets, truncated, err := s.st.ListSecrets(ctx, scope(c), prefix)
+// cursorKey pages a secret listing on the key, which is unique among the
+// live secrets of one environment.
+func cursorKey(s model.Secret) string { return s.Key }
+
+// List returns one page of the secrets the caller may read under prefix,
+// without values, and the cursor for the page after it.
+func (s *Service) List(ctx context.Context, c auth.Caller, loc Location, prefix string, page httpx.Page) ([]model.Secret, string, error) {
+	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, scope(c), prefix, page.After, page.Rows())
 	if err != nil {
-		return nil, false, fmt.Errorf("list secrets: %w", err)
+		return nil, "", fmt.Errorf("list secrets: %w", err)
 	}
-	return secrets, truncated, nil
+	list, next := httpx.NextCursor(rows, page, cursorKey)
+	return list, next, nil
 }
 
 // Get returns one version of a secret with its value; version 0 is the current one.
-func (s *Service) Get(ctx context.Context, c auth.Caller, key string, version int) (Value, error) {
+func (s *Service) Get(ctx context.Context, c auth.Caller, loc Location, key string, version int) (Value, error) {
 	if err := model.CheckKey(key); err != nil {
 		return Value{}, ErrNotFound
 	}
 	if version < 0 {
 		return Value{}, ErrInvalidVersion
 	}
-	sv, err := s.st.GetSecretValue(ctx, scope(c), key, version)
+	sv, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, scope(c), key, version)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Value{}, ErrNotFound
@@ -102,11 +122,11 @@ func (s *Service) open(sv store.SecretValue) (Value, error) {
 }
 
 // Versions lists the history of a secret, newest first, without values.
-func (s *Service) Versions(ctx context.Context, c auth.Caller, key string) (model.Secret, []store.SecretVersionInfo, error) {
+func (s *Service) Versions(ctx context.Context, c auth.Caller, loc Location, key string) (model.Secret, []store.SecretVersionInfo, error) {
 	if err := model.CheckKey(key); err != nil {
 		return model.Secret{}, nil, ErrNotFound
 	}
-	sec, err := s.st.GetSecret(ctx, scope(c), key)
+	sec, err := s.st.GetSecret(ctx, loc.EnvironmentID, scope(c), key)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return model.Secret{}, nil, ErrNotFound
@@ -140,7 +160,7 @@ type PutResult struct {
 // key that fires warn-level checks is written only when acknowledge is set;
 // otherwise nothing is written and the result carries the warnings with
 // ErrAcknowledgementRequired, for the caller to show and ask again.
-func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, comment *string, acknowledge bool) (PutResult, error) {
+func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, key, value string, comment *string, acknowledge bool) (PutResult, error) {
 	if !c.IsUser() {
 		return PutResult{}, ErrForbidden
 	}
@@ -155,7 +175,7 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 		return PutResult{}, err
 	}
 
-	current, err := s.st.GetSecretValue(ctx, store.UserScope, key, 0)
+	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.UserScope, key, 0)
 	switch {
 	case err == nil:
 		cur, err := s.open(current)
@@ -165,10 +185,10 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 		if cur.Value == value {
 			sec := current.Secret
 			if comment != nil && *comment != sec.Comment {
-				if sec, err = s.st.UpdateSecretComment(ctx, key, *comment); err != nil {
+				if sec, err = s.st.UpdateSecretComment(ctx, loc.EnvironmentID, key, *comment); err != nil {
 					return PutResult{}, fmt.Errorf("update comment: %w", err)
 				}
-				s.record(ctx, c, audit.SecretCommentUpdated, key, sec.CurrentVersion)
+				s.record(ctx, c, loc, audit.SecretCommentUpdated, key, sec.CurrentVersion)
 				return PutResult{Secret: sec, Changed: true, Warnings: warnings}, nil
 			}
 			return PutResult{Secret: sec, Warnings: warnings}, nil
@@ -182,59 +202,63 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, key, value string, com
 	if err != nil {
 		return PutResult{}, fmt.Errorf("seal %s: %w", key, err)
 	}
-	sec, _, created, err := s.st.PutSecret(ctx, key, comment, blob, keyVersion, c.Principal)
+	sec, _, created, err := s.st.PutSecret(ctx, loc.EnvironmentID, key, comment, blob, keyVersion, c.Principal)
 	if err != nil {
 		return PutResult{}, fmt.Errorf("put secret: %w", err)
 	}
 	if created {
-		s.record(ctx, c, audit.SecretCreated, key, sec.CurrentVersion)
+		s.record(ctx, c, loc, audit.SecretCreated, key, sec.CurrentVersion)
 	} else {
-		s.record(ctx, c, audit.SecretUpdated, key, sec.CurrentVersion)
+		s.record(ctx, c, loc, audit.SecretUpdated, key, sec.CurrentVersion)
 	}
 	return PutResult{Secret: sec, Created: created, Changed: true, Warnings: warnings}, nil
 }
 
 // Delete soft-deletes a secret; its history stays readable through Versions
 // until the key is created again.
-func (s *Service) Delete(ctx context.Context, c auth.Caller, key string) error {
+func (s *Service) Delete(ctx context.Context, c auth.Caller, loc Location, key string) error {
 	if !c.IsUser() {
 		return ErrForbidden
 	}
 	if err := model.CheckKey(key); err != nil {
 		return ErrNotFound
 	}
-	err := s.st.DeleteSecret(ctx, key, s.now())
+	err := s.st.DeleteSecret(ctx, loc.EnvironmentID, key, s.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return ErrNotFound
 	case err != nil:
 		return fmt.Errorf("delete secret: %w", err)
 	}
-	s.record(ctx, c, audit.SecretDeleted, key, 0)
+	s.record(ctx, c, loc, audit.SecretDeleted, key, 0)
 	return nil
 }
 
-// Export returns the current values of every readable secret under any of the
-// prefixes (all readable secrets when prefixes is empty), in one round trip.
-func (s *Service) Export(ctx context.Context, c auth.Caller, prefixes []string) ([]Value, bool, error) {
-	rows, truncated, err := s.st.ExportSecrets(ctx, scope(c), prefixes)
+// Export returns one page of the current values of every readable secret
+// under any of the prefixes (all readable secrets when prefixes is empty),
+// with the cursor for the page after it.
+func (s *Service) Export(ctx context.Context, c auth.Caller, loc Location, prefixes []string, page httpx.Page) ([]Value, string, error) {
+	rows, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, scope(c), prefixes, page.After, page.Rows())
 	if err != nil {
-		return nil, false, fmt.Errorf("export secrets: %w", err)
+		return nil, "", fmt.Errorf("export secrets: %w", err)
 	}
+	rows, next := httpx.NextCursor(rows, page, func(v store.SecretValue) string { return v.Secret.Key })
 	values := make([]Value, 0, len(rows))
 	for _, row := range rows {
 		v, err := s.open(row)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 		values = append(values, v)
 	}
-	return values, truncated, nil
+	return values, next, nil
 }
 
-// record reports one change to the audit sink: who, what, which key.
-func (s *Service) record(ctx context.Context, c auth.Caller, action, key string, version int) {
+// record reports one change to the audit sink: who, what, where, which key.
+func (s *Service) record(ctx context.Context, c auth.Caller, loc Location, action, key string, version int) {
 	s.audit.Record(ctx, audit.Event{
-		Action: action, Actor: c.Principal, ActorName: c.Name(), Key: key, Version: version, At: s.now(),
+		Action: action, Actor: c.Principal, ActorName: c.Name(),
+		ProjectID: loc.ProjectID, Environment: loc.Environment,
+		Key: key, Version: version, At: s.now(),
 	})
 }

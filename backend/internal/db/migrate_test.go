@@ -68,7 +68,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -173,26 +173,84 @@ func TestSchemaConstraints(t *testing.T) {
 		mustExec(t, "INSERT INTO kms_keys (version, wrapped_key, active) VALUES (2, '\\x00', false)")
 	})
 
+	t.Run("projects", func(t *testing.T) {
+		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Homelab', 'homelab', id FROM users")
+		wantViolation(t, "projects_slug_live_idx", "INSERT INTO projects (name, slug, created_by) SELECT 'Again', 'homelab', id FROM users")
+		// The slug grammar is model.ValidateSlug's; a UUID in either spelling
+		// is refused so a path segment is a slug or an id, never both.
+		for _, bad := range []string{"", "-lead", "trail-", "Upper", "has space", "under_score", strings.Repeat("s", 65),
+			"3f2504e0-4f89-11d3-9a0c-0305e82c3301", "3f2504e04f8911d39a0c0305e82c3301"} {
+			wantViolation(t, "projects_slug_format", "INSERT INTO projects (name, slug, created_by) SELECT 'X', $1, id FROM users", bad)
+		}
+		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by) SELECT '', 'empty-name', id FROM users")
+		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by) SELECT $1, 'long-name', id FROM users", strings.Repeat("n", 65))
+		wantViolation(t, "projects_description_length", "INSERT INTO projects (name, slug, description, created_by) SELECT 'X', 'long-desc', $1, id FROM users", strings.Repeat("d", 257))
+
+		// Soft delete frees the slug and keeps the row.
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, deleted_at) SELECT 'Old', 'old', id, now() FROM users")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'New', 'old', id FROM users")
+	})
+
+	t.Run("environments", func(t *testing.T) {
+		const q = "INSERT INTO environments (project_id, name, slug, position) SELECT id, $1, $2, $3 FROM projects WHERE slug = 'homelab'"
+		mustExec(t, q, "Development", "dev", 1)
+		mustExec(t, q, "Production", "prod", 2)
+		wantViolation(t, "environments_slug_live_idx", q, "Again", "dev", 3)
+		wantViolation(t, "environments_position_unique", q, "Staging", "staging", 2)
+		wantViolation(t, "environments_position_positive", q, "Staging", "staging", 0)
+		wantViolation(t, "environments_slug_format", q, "Staging", "Staging", 3)
+		// The same slug and position in another project are free.
+		mustExec(t, "INSERT INTO environments (project_id, name, slug, position) SELECT id, 'Development', 'dev', 1 FROM projects WHERE slug = 'old' AND deleted_at IS NULL")
+
+		// A reorder is one transaction: deferring the constraint lets the two
+		// rows swap without a spare position in between.
+		tx, err := sqlDB.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec("SET CONSTRAINTS environments_position_unique DEFERRED"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec("UPDATE environments SET position = 3 - position WHERE slug IN ('dev', 'prod') AND position IN (1, 2)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("deferred reorder: %v", err)
+		}
+
+		// A soft delete releases the position for a live row to take.
+		mustExec(t, "UPDATE environments SET deleted_at = now() WHERE slug = 'prod'")
+		mustExec(t, q, "Staging", "staging", 1)
+	})
+
 	t.Run("secrets", func(t *testing.T) {
-		mustExec(t, "INSERT INTO secrets (key) VALUES ('jellyfin/DB_PASSWORD')")
-		wantViolation(t, "secrets_key_live_idx", "INSERT INTO secrets (key) VALUES ('jellyfin/DB_PASSWORD')")
+		const q = "INSERT INTO secrets (environment_id, key) SELECT e.id, $1 FROM environments e JOIN projects p ON p.id = e.project_id " +
+			"WHERE p.slug = 'homelab' AND e.slug = 'dev'"
+		mustExec(t, q, "jellyfin/DB_PASSWORD")
+		wantViolation(t, "secrets_env_key_live_idx", q, "jellyfin/DB_PASSWORD")
 		// Only the rules no policy can turn off are in the constraint; the
 		// rest is HEARTHKEY_KEY_CHECK_* and lives in model.KeyPolicy.
 		for _, bad := range []string{"", "a/*", strings.Repeat("k", 257)} {
-			wantViolation(t, "secrets_key_format", "INSERT INTO secrets (key) VALUES ($1)", bad)
+			wantViolation(t, "secrets_key_format", q, bad)
 		}
 		for _, loose := range []string{"has space", "a//b", "db:host", "ünicode", strings.Repeat("ü", 256)} {
-			mustExec(t, "INSERT INTO secrets (key) VALUES ($1)", loose)
+			mustExec(t, q, loose)
 		}
-		wantViolation(t, "secrets_current_version_nonnegative", "INSERT INTO secrets (key, current_version) VALUES ('neg', -1)")
+		wantViolation(t, "secrets_current_version_nonnegative",
+			"INSERT INTO secrets (environment_id, key, current_version) SELECT id, 'neg', -1 FROM environments WHERE slug = 'dev' LIMIT 1")
+		wantViolation(t, "secrets_environment_id_fkey", "INSERT INTO secrets (environment_id, key) VALUES (gen_random_uuid(), 'orphan')")
+
+		// The same key in another environment is a different secret.
+		mustExec(t, "INSERT INTO secrets (environment_id, key) SELECT e.id, 'jellyfin/DB_PASSWORD' FROM environments e JOIN projects p ON p.id = e.project_id "+
+			"WHERE p.slug = 'homelab' AND e.slug = 'staging'")
 
 		// Soft delete frees the key for a new live row and keeps the old one.
-		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'jellyfin/DB_PASSWORD'")
-		mustExec(t, "INSERT INTO secrets (key) VALUES ('jellyfin/DB_PASSWORD')")
+		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'jellyfin/DB_PASSWORD' AND environment_id = (SELECT id FROM environments WHERE slug = 'dev' LIMIT 1)")
+		mustExec(t, q, "jellyfin/DB_PASSWORD")
 		var n int
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'jellyfin/DB_PASSWORD'", &n)
-		if n != 2 {
-			t.Errorf("expected deleted and live rows, got %d", n)
+		if n != 3 {
+			t.Errorf("expected the deleted row, its replacement and the other environment's, got %d", n)
 		}
 	})
 
@@ -213,6 +271,26 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secret_versions", &n)
 		if n != 0 {
 			t.Errorf("versions survived cascade: %d", n)
+		}
+	})
+
+	// Purging a project is the only operation that destroys ciphertext: the
+	// cascade reaches environments, secrets and their versions.
+	t.Run("purge cascades", func(t *testing.T) {
+		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Purge', 'purge-me', id FROM users")
+		mustExec(t, "INSERT INTO environments (project_id, name, slug, position) SELECT id, 'Development', 'dev', 1 FROM projects WHERE slug = 'purge-me'")
+		mustExec(t, "INSERT INTO secrets (environment_id, key) SELECT e.id, 'K' FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.slug = 'purge-me'")
+		mustExec(t, "INSERT INTO secret_versions (secret_id, version, ciphertext, kms_key_version, created_by_type, created_by_id) "+
+			"SELECT id, 1, '\\x00', 1, 'user', gen_random_uuid() FROM secrets WHERE key = 'K'")
+		mustExec(t, "DELETE FROM projects WHERE slug = 'purge-me'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'K'", &n)
+		if n != 0 {
+			t.Errorf("%d secrets survived the purge", n)
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM secret_versions", &n)
+		if n != 0 {
+			t.Errorf("%d versions survived the purge", n)
 		}
 	})
 }
