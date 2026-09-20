@@ -23,6 +23,7 @@ import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectRouteImport } from './routes/projects.$project'
+import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password.$token'
 import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$project.access'
 import { Route as ProjectsProjectOverviewRouteImport } from './routes/projects.$project.overview'
 import { Route as ProjectsProjectRolesRouteImport } from './routes/projects.$project.roles'
@@ -99,6 +100,11 @@ const ProjectsProjectRoute = ProjectsProjectRouteImport.update({
   path: '/projects/$project',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
+  id: '/reset-password/$token',
+  path: '/reset-password/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsProjectAccessRoute = ProjectsProjectAccessRouteImport.update({
   id: '/access',
   path: '/access',
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AdminUsersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects/': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AdminUsersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/admin/users': typeof AdminUsersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects/': typeof ProjectsIndexRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/invite/$token'
     | '/projects/$project'
+    | '/reset-password/$token'
     | '/projects/'
     | '/projects/$project/access'
     | '/projects/$project/overview'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/invite/$token'
     | '/projects/$project'
+    | '/reset-password/$token'
     | '/projects'
     | '/projects/$project/access'
     | '/projects/$project/overview'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/invite/$token'
     | '/projects/$project'
+    | '/reset-password/$token'
     | '/projects/'
     | '/projects/$project/access'
     | '/projects/$project/overview'
@@ -270,6 +282,7 @@ export interface RootRouteChildren {
   AdminUsersRoute: typeof AdminUsersRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
+  ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
 }
 
@@ -373,6 +386,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password/$token': {
+      id: '/reset-password/$token'
+      path: '/reset-password/$token'
+      fullPath: '/reset-password/$token'
+      preLoaderRoute: typeof ResetPasswordTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$project/access': {
       id: '/projects/$project/access'
       path: '/access'
@@ -445,6 +465,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminUsersRoute: AdminUsersRoute,
   InviteTokenRoute: InviteTokenRoute,
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
+  ResetPasswordTokenRoute: ResetPasswordTokenRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
 }
 export const routeTree = rootRouteImport

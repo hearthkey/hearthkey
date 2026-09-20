@@ -157,4 +157,11 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     await open(fakeApi(), '/forgot-password', anyTitle)
     expectNoEnglish()
   })
+
+  it('renders /reset-password/$token from the catalogue', async () => {
+    const api = fakeApi()
+    api.passwordResets.push({ token: 'hkr_1', status: 'pending' })
+    await open(api, '/reset-password/hkr_1', anyTitle)
+    expectNoEnglish()
+  })
 })
