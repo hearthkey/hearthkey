@@ -116,8 +116,7 @@ async function openRowMenu(user: ReturnType<typeof userEvent.setup>, name: strin
 
 describe('project access', () => {
   it('lists the members of each kind with counts on the tabs', async () => {
-    const api = await openPage(seeded()).then(() => undefined)
-    expect(api).toBeUndefined()
+    await openPage(seeded())
     expect(screen.getByRole('tab', { name: /Users/ })).toHaveTextContent('5')
     expect(screen.getByRole('tab', { name: /Identities/ })).toHaveTextContent('1')
     expect(screen.getByRole('tab', { name: /Groups/ })).toHaveTextContent('1')
