@@ -49,14 +49,14 @@ files under `gallery/` have no prefix and are never listed. `gallery/helpers.tsx
 
 ## The groups
 
-| Group           | Holds                                                                     |
-| --------------- | ------------------------------------------------------------------------- |
-| `0-foundations` | the colour tokens and the type scale                                      |
-| `1-buttons`     | Button, IconButton, the copy buttons                                      |
-| `2-forms`       | Input, TextArea, Field and its parts, SecretField, Select                 |
-| `3-display`     | Badge, Table, Tabs, Avatar, Breadcrumb, KeyName, Spinner, Separator, Icon |
-| `4-overlays`    | Dialog, AlertDialog, Sheet, DropdownMenu, Tooltip                         |
-| `5-platform`    | PageHeader, ConfirmDialog, CopyBox, StatusCard, AuthPanel, Ember          |
+| Group           | Holds                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| `0-foundations` | the colour tokens and the type scale                                                                      |
+| `1-buttons`     | Button, IconButton, the copy buttons                                                                      |
+| `2-forms`       | Input, TextArea, Field and its parts, SecretField, Select, Checkbox, SegmentedControl, Switch, RadioGroup |
+| `3-display`     | Badge, Table, Tabs, Avatar, Breadcrumb, KeyName, Spinner, Separator, Icon                                 |
+| `4-overlays`    | Dialog, AlertDialog, Sheet, DropdownMenu, Tooltip                                                         |
+| `5-platform`    | PageHeader, ConfirmDialog, CopyBox, StatusCard, AuthPanel, Ember                                          |
 
 ## Viewing
 
