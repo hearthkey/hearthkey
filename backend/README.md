@@ -299,6 +299,8 @@ That message means the database and the key come from different installs. No sec
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
+| 400 | `limit_invalid` | limit must be a whole number between 1 and 1000 | `max` |
+| 400 | `cursor_invalid` | the cursor is not one this server issued |  |
 | 400 | `too_many_prefixes` | at most 32 prefixes per export | `max` |
 | 400 | `prefix_too_long` | a prefix must be at most 256 characters | `max` |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
