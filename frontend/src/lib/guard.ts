@@ -47,6 +47,18 @@ export async function requireSession(href: string) {
   }
 }
 
+/**
+ * For an administration route: someone who is not an instance admin is sent
+ * back to where they came in. The server refuses them either way; this keeps
+ * the address bar from promising a page that cannot load.
+ */
+export async function requireInstanceAdmin(href: string) {
+  await requireSession(href)
+  if (getSession()?.user.instanceRole !== 'admin') {
+    throw redirect({ to: '/', replace: true })
+  }
+}
+
 /** Only in-app paths may be used as a post-login destination. */
 export function safeRedirect(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//'))

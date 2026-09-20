@@ -43,7 +43,8 @@ function NavSection({
 }: React.ComponentProps<'div'> & { heading: React.ReactNode }) {
   return (
     <div data-slot="nav-section" className={cn('space-y-0.5', className)} {...props}>
-      <div className="truncate px-2.5 pt-1 pb-1 text-[11px] font-medium tracking-wide text-accent uppercase">
+      {/* The heading is shown as written: a project's name is data. */}
+      <div className="truncate px-2.5 pt-1 pb-1 text-[11px] font-medium tracking-wide text-accent">
         {heading}
       </div>
       {children}

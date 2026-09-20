@@ -183,6 +183,12 @@ describe('the sidebar', () => {
     expect(within(nav).getByText('Instance')).toBeInTheDocument()
   })
 
+  it('turns a non-admin away from an administration address', async () => {
+    const member = fakeApi({ signedIn: true, session: { instanceRole: 'member' } })
+    const app = renderApp(member, '/admin/users')
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()))
+  })
+
   it('keeps the last project in reach from a page outside every project', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() })
     const first = renderApp(api, secretsPath('billing-service', 'prod'))

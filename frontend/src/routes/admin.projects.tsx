@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { ComingSoon } from '@/components/platform'
-import { requireSession } from '@/lib/guard'
+import { requireInstanceAdmin } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
 import { m } from '@/paraglide/messages'
 
 // Built by TF-09; the navigation reaches it already.
 export const Route = createFileRoute('/admin/projects')({
-  beforeLoad: ({ location }) => requireSession(location.href),
+  beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
   component: AdminProjectsPage,
 })
 
