@@ -6,7 +6,7 @@ import { Example } from '../gallery/helpers'
 export const story = {
   name: 'Role picker',
   description:
-    'Which roles to give. Several can be chosen, because a membership is the union of its roles. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added.',
+    'Which roles to give. Several can be chosen, because a membership is the union of its roles. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added, and a locked one cannot be turned off at all.',
 }
 
 const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
@@ -33,6 +33,7 @@ const roles: ProjectRole[] = [
 export default function RolePickerStory() {
   const [fresh, setFresh] = useState<string[]>(['member'])
   const [held, setHeld] = useState<string[]>(['viewer', 'jellyfin-operator'])
+  const [lastAdmin, setLastAdmin] = useState<string[]>(['admin'])
   return (
     <div className="space-y-6">
       <Example label="Adding someone" note="the hidden Viewer is not offered">
@@ -40,6 +41,9 @@ export default function RolePickerStory() {
       </Example>
       <Example label="Changing a membership that holds a hidden role">
         <RolePicker roles={roles} value={held} onChange={setHeld} held={['viewer']} />
+      </Example>
+      <Example label="The last administrator" note="Admin cannot be turned off here">
+        <RolePicker roles={roles} value={lastAdmin} onChange={setLastAdmin} locked={['admin']} />
       </Example>
     </div>
   )

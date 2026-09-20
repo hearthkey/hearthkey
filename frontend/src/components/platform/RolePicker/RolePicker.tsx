@@ -16,6 +16,12 @@ type RolePickerProps = {
    * because a hidden role cannot be newly assigned.
    */
   held?: string[]
+  /**
+   * Slugs that cannot be turned off: the last administrator's Admin role, which
+   * the server refuses to drop with `last_admin`. Disabled rather than absent,
+   * so the reason can be read beside it.
+   */
+  locked?: string[]
   className?: string
 }
 
@@ -23,7 +29,14 @@ type RolePickerProps = {
  * Which roles to give. Several can be chosen: a membership's rules are the
  * union of its roles, and forbid wins across the lot.
  */
-function RolePicker({ roles, value, onChange, held = [], className }: RolePickerProps) {
+function RolePicker({
+  roles,
+  value,
+  onChange,
+  held = [],
+  locked = [],
+  className,
+}: RolePickerProps) {
   const offered = roles.filter((r) => !r.hidden || held.includes(r.slug))
   const hiddenHeld = offered.some((r) => r.hidden)
   const toggle = (slug: string) =>
@@ -40,6 +53,7 @@ function RolePicker({ roles, value, onChange, held = [], className }: RolePicker
               size="sm"
               variant={chosen ? 'primary' : 'outline'}
               aria-pressed={chosen}
+              isDisabled={locked.includes(role.slug)}
               onClick={() => toggle(role.slug)}
             >
               {chosen ? <CheckIcon /> : null}

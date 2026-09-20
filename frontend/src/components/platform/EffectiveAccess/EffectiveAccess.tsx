@@ -267,17 +267,21 @@ function RuleRow({ matched, roles }: { matched: MatchedRule; roles: ProjectRole[
             {matched.source === 'privilege' ? matched.slug : roleDisplayName(matched.slug, roles)}
           </bdi>
           <span className="text-accent">
-            {matched.source === 'privilege' ? m.access_effective_source_privilege() : null}
-            {group ? (
-              <Rich
-                text={m.access_effective_via_group({ slug: group })}
-                tags={{ name: (inner) => <span dir="ltr">{inner}</span> }}
-              />
-            ) : (
-              m.access_effective_via_direct()
-            )}
+            {matched.source === 'privilege' ? (
+              <span>{m.access_effective_source_privilege()}</span>
+            ) : null}
+            <span>
+              {group ? (
+                <Rich
+                  text={m.access_effective_via_group({ slug: group })}
+                  tags={{ name: (inner) => <span dir="ltr">{inner}</span> }}
+                />
+              ) : (
+                m.access_effective_via_direct()
+              )}
+            </span>
             <span className="text-muted"> · </span>
-            {m.access_effective_rule_index({ index: matched.ruleIndex + 1 })}
+            <span>{m.access_effective_rule_index({ index: matched.ruleIndex + 1 })}</span>
           </span>
         </div>
         <div className="text-accent">

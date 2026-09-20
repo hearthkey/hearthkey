@@ -89,8 +89,7 @@ export interface Privilege {
 export interface RoleAssignmentInput {
   role: string
   customRoleId?: string
-  isTemporary?: boolean
-  temporaryMode?: string
+  /** A relative range such as `4h` or `7d`; the server derives the window. */
   temporaryRange?: string
 }
 
@@ -243,10 +242,8 @@ export function checkPermission(project: string, query: PermissionQuery) {
 export function sameAssignment(assignment: RoleAssignment): RoleAssignmentInput {
   const input: RoleAssignmentInput = { role: assignment.role }
   if (assignment.customRoleId) input.customRoleId = assignment.customRoleId
-  if (assignment.isTemporary) {
-    input.isTemporary = true
-    input.temporaryMode = assignment.temporaryMode ?? 'relative'
-    if (assignment.temporaryRange) input.temporaryRange = assignment.temporaryRange
+  if (assignment.isTemporary && assignment.temporaryRange) {
+    input.temporaryRange = assignment.temporaryRange
   }
   return input
 }
