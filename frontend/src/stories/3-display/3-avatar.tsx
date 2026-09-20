@@ -3,8 +3,12 @@ import { Example, Row } from '../gallery/helpers'
 
 export const story = {
   name: 'Avatar',
-  description: 'Initials on the ember, from a display name or an email. Three sizes.',
+  description:
+    'Initials on the ember, from a display name or an email, or a photo when the person has one. Three sizes.',
 }
+
+const photo =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23c9b8a4'/%3E%3Ccircle cx='20' cy='16' r='7' fill='%23e6c9ae'/%3E%3Cpath d='M6 40c1-11 6-16 14-16s13 5 14 16z' fill='%2344515e'/%3E%3C/svg%3E"
 
 export default function AvatarStory() {
   return (
@@ -15,6 +19,14 @@ export default function AvatarStory() {
           <Avatar name="esteink@example.com" />
           <Avatar name="admin" />
           <Avatar name="" />
+        </Row>
+      </Example>
+      <Example label="With a photo" note="photoUrl null draws initials, as it always has.">
+        <Row>
+          <Avatar name="Erin Steinkerchner" photoUrl={photo} size="sm" />
+          <Avatar name="Erin Steinkerchner" photoUrl={photo} size="md" />
+          <Avatar name="Erin Steinkerchner" photoUrl={photo} size="lg" />
+          <Avatar name="Erin Steinkerchner" photoUrl={null} size="md" />
         </Row>
       </Example>
       <Example label="Sizes">

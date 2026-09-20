@@ -22,10 +22,28 @@ function initialsOf(name: string): string {
   )
 }
 
-type AvatarProps = React.ComponentProps<'span'> &
-  VariantProps<typeof avatarVariants> & { name: string }
+type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
+  VariantProps<typeof avatarVariants> & {
+    name: string
+    /** `photoUrl` from a `User` or `PersonRef`; initials draw when it is null or absent. */
+    photoUrl?: string | null
+  }
 
-function Avatar({ name, size, className, ...props }: AvatarProps) {
+/** A person's photo when they have one, else their initials. The name is
+ * always shown as text beside an avatar, so the image itself stays decorative. */
+function Avatar({ name, photoUrl, size, className, ...props }: AvatarProps) {
+  if (photoUrl) {
+    return (
+      <img
+        src={photoUrl}
+        alt=""
+        data-slot="avatar"
+        aria-hidden="true"
+        className={cn(avatarVariants({ size }), 'object-cover', className)}
+        {...props}
+      />
+    )
+  }
   return (
     <span
       data-slot="avatar"
