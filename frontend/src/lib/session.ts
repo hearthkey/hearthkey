@@ -12,6 +12,8 @@ export interface SessionUser {
   instanceRole: 'admin' | 'member'
   /** Where to fetch this person's photo, or null when they have none. */
   photoUrl: string | null
+  /** `users.locale`: null until the account page sets one (`applyServerLocale`). */
+  locale: string | null
   /**
    * Whether this person may create a project: an instance admin, or the holder
    * of a live instance privilege. The server resolves it; nothing here works

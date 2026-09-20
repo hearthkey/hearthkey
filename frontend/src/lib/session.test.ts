@@ -12,6 +12,7 @@ const session = {
     displayName: 'Ada Lovelace',
     instanceRole: 'admin' as const,
     photoUrl: null,
+    locale: null,
     canCreateProjects: true,
   },
 }

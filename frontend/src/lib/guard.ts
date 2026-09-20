@@ -1,5 +1,6 @@
 import { redirect } from '@tanstack/react-router'
 import { api, type Me } from './api'
+import { applyServerLocale } from './locale'
 import { clearSession, getSession, setSession } from './session'
 
 let restored: Promise<void> | null = null
@@ -24,9 +25,11 @@ export function restoreSession(): Promise<void> {
             displayName: me.displayName,
             instanceRole: me.instanceRole,
             photoUrl: me.photoUrl,
+            locale: me.locale,
             canCreateProjects: me.canCreateProjects,
           },
         })
+        applyServerLocale(me.locale)
       } catch {
         // 401: no session. A network error also leaves the visitor signed
         // out; the next request will report the problem in context.
