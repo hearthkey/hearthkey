@@ -2,65 +2,58 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
+
+const listPath = '/api/v1/projects/homelab/environments/dev/secrets'
 
 function seeded() {
   const api = fakeApi({ signedIn: true })
   const at = '2026-09-12T09:00:00.000Z'
   api.secrets.push(
-    {
-      key: 'jellyfin/DB_PASSWORD',
-      comment: 'database',
-      versions: ['hunter2', 'hunter3'],
-      updatedAt: at,
-    },
-    { key: 'jellyfin/API_KEY', comment: '', versions: ['k'], updatedAt: at },
-    { key: 'homeassistant/TOKEN', comment: '', versions: ['t'], updatedAt: at },
+    { key: 'DB_PASSWORD', comment: 'database', versions: ['hunter2', 'hunter3'], updatedAt: at },
+    { key: 'API_KEY', comment: '', versions: ['k'], updatedAt: at },
+    { key: 'TOKEN', comment: '', versions: ['t'], updatedAt: at },
+    // Another environment of the same project: never listed beside the above.
+    { key: 'PROD_ONLY', comment: '', versions: ['p'], updatedAt: at, env: 'prod' },
   )
   return api
 }
 
 async function openPage(api: FakeApi) {
-  const app = renderApp(api, '/secrets')
+  const app = renderApp(api, secretsPath())
   await screen.findByText('DB_PASSWORD')
   return app
 }
 
 describe('secrets', () => {
-  it('lists keys without values', async () => {
+  it('lists one environment of one project, without values', async () => {
     const api = seeded()
     await openPage(api)
     expect(screen.getByText('3 keys')).toBeInTheDocument()
     expect(screen.getByText('database')).toBeInTheDocument()
-    const listing = api.find('GET', '/api/v1/secrets')
+    expect(screen.queryByText('PROD_ONLY')).not.toBeInTheDocument()
+    const listing = api.find('GET', listPath)
     expect(listing).toHaveLength(1)
-    expect(listing[0].query.has('prefix')).toBe(false)
+    expect(listing[0].query.get('path')).toBe('/')
     expect(document.body.textContent).not.toContain('hunter')
   })
 
-  it('asks the server for a prefix instead of filtering what it has', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.type(screen.getByPlaceholderText(/Filter by prefix/), 'jellyfin/')
-    await waitFor(() =>
-      expect(
-        api.find('GET', '/api/v1/secrets').some((c) => c.query.get('prefix') === 'jellyfin/'),
-      ).toBe(true),
-    )
-    await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument())
-    expect(screen.getByText('2 of 3 keys')).toBeInTheDocument()
+  it('names the project and the environment in the header', async () => {
+    await openPage(seeded())
+    const crumbs = screen.getByRole('navigation', { name: 'breadcrumb' })
+    expect(within(crumbs).getByText('Homelab')).toBeInTheDocument()
+    expect(within(crumbs).getByText('dev')).toBeInTheDocument()
   })
 
-  it('reaches keys past the row cap through the prefix', async () => {
+  it('filters the keys the environment holds', async () => {
     const api = seeded()
-    api.limit = 2
     await openPage(api)
-    expect(screen.getByText('2+ keys')).toBeInTheDocument()
-    expect(screen.getByText(/Showing the first 2 keys\./)).toBeInTheDocument()
     const user = userEvent.setup()
-    await user.type(screen.getByPlaceholderText(/Filter by prefix/), 'homeassistant/')
-    await screen.findByText('TOKEN')
+    await user.type(screen.getByPlaceholderText('Filter keys'), 'API')
+    await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument())
+    expect(screen.getByText('1 of 3 keys')).toBeInTheDocument()
+    // Filtering is over what the environment already returned: no second call.
+    expect(api.find('GET', listPath)).toHaveLength(1)
   })
 
   it('creates a secret from the sheet', async () => {
@@ -69,14 +62,14 @@ describe('secrets', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'New secret' }))
     const sheet = await screen.findByRole('dialog')
-    await user.type(within(sheet).getByLabelText(/^Key/), 'shared/TZ')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'TZ')
     await user.click(within(sheet).getByLabelText(/^Value/))
     await user.keyboard('UTC')
     await user.type(within(sheet).getByLabelText(/^Comment/), 'timezone')
     await user.click(within(sheet).getByRole('button', { name: 'Create' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const [put] = api.find('PUT', '/api/v1/secrets/shared%2FTZ')
+    const [put] = api.find('PUT', `${listPath}/TZ`)
     expect(put.body).toEqual({ value: 'UTC', comment: 'timezone' })
     await screen.findByText('TZ')
     expect(screen.getByText('4 keys')).toBeInTheDocument()
@@ -88,7 +81,7 @@ describe('secrets', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'New secret' }))
     const sheet = await screen.findByRole('dialog')
-    await user.type(within(sheet).getByLabelText(/^Key/), 'db:HOST')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'DB:HOST')
     await user.click(within(sheet).getByLabelText(/^Value/))
     await user.keyboard('h')
     await user.click(within(sheet).getByRole('button', { name: 'Create' }))
@@ -97,18 +90,15 @@ describe('secrets', () => {
     // button now says what the next click does.
     expect(await within(sheet).findByText('A key cannot contain a colon.')).toBeInTheDocument()
     expect(within(sheet).getByText(/flagged this key/)).toBeInTheDocument()
-    expect(api.secrets.some((s) => s.key === 'db:HOST')).toBe(false)
-    expect(api.find('PUT', '/api/v1/secrets/db%3AHOST')[0].body).toEqual({
-      value: 'h',
-      comment: '',
-    })
+    expect(api.secrets.some((s) => s.key === 'DB:HOST')).toBe(false)
+    expect(api.find('PUT', `${listPath}/DB%3AHOST`)[0].body).toEqual({ value: 'h', comment: '' })
 
     await user.click(within(sheet).getByRole('button', { name: 'Save anyway' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const puts = api.find('PUT', '/api/v1/secrets/db%3AHOST')
+    const puts = api.find('PUT', `${listPath}/DB%3AHOST`)
     expect(puts).toHaveLength(2)
     expect(puts[1].body).toEqual({ value: 'h', comment: '', acknowledgeWarnings: true })
-    await screen.findByText('db:HOST')
+    await screen.findByText('DB:HOST')
   })
 
   it('forgets the acknowledgement when the key changes', async () => {
@@ -117,7 +107,7 @@ describe('secrets', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'New secret' }))
     const sheet = await screen.findByRole('dialog')
-    await user.type(within(sheet).getByLabelText(/^Key/), 'db:HOST')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'DB:HOST')
     await user.click(within(sheet).getByLabelText(/^Value/))
     await user.keyboard('h')
     await user.click(within(sheet).getByRole('button', { name: 'Create' }))
@@ -133,7 +123,7 @@ describe('secrets', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'New secret' }))
     const sheet = await screen.findByRole('dialog')
-    await user.type(within(sheet).getByLabelText(/^Key/), 'jellyfin/*')
+    await user.type(within(sheet).getByLabelText(/^Key/), 'A*')
     expect(await within(sheet).findByText(/cannot contain \*/)).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: 'Create' })).toBeDisabled()
   })
@@ -142,14 +132,14 @@ describe('secrets', () => {
     const api = seeded()
     await openPage(api)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'jellyfin/DB_PASSWORD' }))
+    await user.click(screen.getByRole('button', { name: 'DB_PASSWORD' }))
     const sheet = await screen.findByRole('dialog')
-    expect(api.find('GET', '/api/v1/secrets/jellyfin%2FDB_PASSWORD')).toHaveLength(0)
+    expect(api.find('GET', `${listPath}/DB_PASSWORD`)).toHaveLength(0)
     expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('••••••••')
 
     await user.click(within(sheet).getByRole('button', { name: 'Reveal' }))
     await waitFor(() => expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('hunter3'))
-    expect(api.find('GET', '/api/v1/secrets/jellyfin%2FDB_PASSWORD')).toHaveLength(1)
+    expect(api.find('GET', `${listPath}/DB_PASSWORD`)).toHaveLength(1)
     await user.click(within(sheet).getByRole('button', { name: 'Hide' }))
     expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('••••••••')
   })
@@ -158,12 +148,27 @@ describe('secrets', () => {
     const api = seeded()
     await openPage(api)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'jellyfin/API_KEY' }))
+    await user.click(screen.getByRole('button', { name: 'API_KEY' }))
     const sheet = await screen.findByRole('dialog')
     await user.click(within(sheet).getByRole('button', { name: 'Delete' }))
     const confirm = await screen.findByRole('alertdialog')
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('API_KEY')).not.toBeInTheDocument())
-    expect(api.find('DELETE', '/api/v1/secrets/jellyfin%2FAPI_KEY')).toHaveLength(1)
+    expect(api.find('DELETE', `${listPath}/API_KEY`)).toHaveLength(1)
+  })
+
+  it('reads a folder out of the address', async () => {
+    const api = seeded()
+    api.secrets.push({
+      key: 'REPLICA_URL',
+      comment: '',
+      versions: ['r'],
+      updatedAt: '2026-09-12T09:00:00.000Z',
+      path: '/jellyfin/db',
+    })
+    renderApp(api, secretsPath('homelab', 'dev', 'jellyfin/db'))
+    await screen.findByText('REPLICA_URL')
+    expect(screen.queryByText('DB_PASSWORD')).not.toBeInTheDocument()
+    expect(api.find('GET', listPath).at(-1)?.query.get('path')).toBe('/jellyfin/db')
   })
 })

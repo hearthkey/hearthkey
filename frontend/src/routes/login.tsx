@@ -26,7 +26,7 @@ export const Route = createFileRoute('/login')({
   beforeLoad: async ({ context, search }) => {
     await restoreSession()
     if (getSession()) {
-      throw redirect({ to: search.redirect ?? '/secrets', replace: true })
+      throw redirect({ to: search.redirect ?? '/', replace: true })
     }
     // A fresh server has nobody to sign in; it wants an admin first.
     const status = await context.queryClient.ensureQueryData(statusQueryOptions)
@@ -47,7 +47,7 @@ function LoginPage() {
     mutationFn: login,
     onSuccess: (session) => {
       setSession(session)
-      void navigate({ to: redirect ?? '/secrets', replace: true })
+      void navigate({ to: redirect ?? '/', replace: true })
     },
   })
 

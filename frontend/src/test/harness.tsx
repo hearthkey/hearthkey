@@ -11,12 +11,36 @@ import { vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
+import type { Rule } from '@/lib/can'
 
 export interface FakeSecret {
   key: string
   comment: string
   versions: string[]
   updatedAt: string
+  /** Where it lives. Left out, a secret sits at the root of the first project's first environment. */
+  project?: string
+  env?: string
+  path?: string
+}
+
+export interface FakeEnvironment {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface FakeProject {
+  id: string
+  name: string
+  slug: string
+  description: string
+  environments: FakeEnvironment[]
+  /** The caller's role slugs here. */
+  roles: string[]
+  viaGroups?: string[]
+  /** The caller's rules here, when they differ from the ones every project gets. */
+  permissions?: Rule[]
 }
 
 export interface FakeIdentity {
@@ -43,38 +67,76 @@ export interface FakeCliLogin {
   status: 'pending' | 'approved' | 'denied'
 }
 
+export interface FakeSession {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  displayName: string
+  instanceRole: 'admin' | 'member'
+  photoUrl: string | null
+  canCreateProjects: boolean
+}
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
   /** The signed-in user, or null. */
-  session: {
-    id: string
-    email: string
-    firstName: string
-    lastName: string
-    displayName: string
-  } | null
+  session: FakeSession | null
   password: string
   setupRequired: boolean
+  projects: FakeProject[]
+  /** The caller's own resolved rules, the same set in every project. */
+  permissions: Rule[]
   secrets: FakeSecret[]
   identities: FakeIdentity[]
   cliLogins: FakeCliLogin[]
-  /** Rows the list endpoint returns before it reports truncation. */
-  limit: number
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
   find(method: string, path: string): Call[]
 }
 
-const user = {
+const user: FakeSession = {
   id: 'u1',
   email: 'admin@example.com',
   firstName: 'Ada',
   lastName: 'Lovelace',
   displayName: 'Ada Lovelace',
+  instanceRole: 'admin',
+  photoUrl: null,
+  canCreateProjects: true,
 }
 const now = '2026-09-12T10:00:00.000Z'
+
+/** What the server resolves for a project admin: every action on every subject. */
+export const adminPermissions: Rule[] = [
+  { subject: 'secrets', action: ['describeSecret', 'readValue', 'create', 'edit', 'delete'] },
+  { subject: 'secret-folders', action: ['read', 'create', 'edit', 'delete'] },
+  { subject: 'environments', action: ['read', 'create', 'edit', 'delete'] },
+  { subject: 'member', action: ['read', 'create', 'edit', 'delete', 'grant-privileges'] },
+  { subject: 'identity', action: ['read', 'create', 'edit', 'delete', 'grant-privileges'] },
+  { subject: 'groups', action: ['read', 'create', 'edit', 'delete', 'grant-privileges'] },
+  { subject: 'role', action: ['read', 'create', 'edit', 'delete'] },
+  { subject: 'project', action: ['edit', 'delete'] },
+  { subject: 'audit-logs', action: ['read'] },
+]
+
+/** One project with the three environments a new one is created with. */
+export const defaultProjects = (): FakeProject[] => [
+  {
+    id: 'p1',
+    name: 'Homelab',
+    slug: 'homelab',
+    description: 'Everything on the rack.',
+    roles: ['admin'],
+    environments: [
+      { id: 'e1', name: 'Development', slug: 'dev' },
+      { id: 'e2', name: 'Staging', slug: 'staging' },
+      { id: 'e3', name: 'Production', slug: 'prod' },
+    ],
+  },
+]
 
 function json(status: number, body?: unknown) {
   return status === 204
@@ -96,17 +158,36 @@ const keyWarnings = (key: string) =>
 
 let nextId = 1
 
+/**
+ * What a test may set up, one field per area of the API, so a later page adds
+ * its own area rather than changing what other tests rely on. Everything has a
+ * working default: one signed-out visitor, one project with three
+ * environments, and the permissions of a project admin.
+ */
+export interface FakeApiOptions {
+  signedIn?: boolean
+  setupRequired?: boolean
+  /** Overrides for the signed-in user, for instance `{instanceRole: 'member'}`. */
+  session?: Partial<FakeSession>
+  projects?: FakeProject[]
+  permissions?: Rule[]
+  secrets?: FakeSecret[]
+  identities?: FakeIdentity[]
+  cliLogins?: FakeCliLogin[]
+}
+
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
-export function fakeApi(opts: { signedIn?: boolean; setupRequired?: boolean } = {}): FakeApi {
+export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
   const state: FakeApi = {
     calls: [],
-    session: opts.signedIn ? user : null,
+    session: opts.signedIn ? { ...user, ...opts.session } : null,
     password: 'correct horse battery',
     setupRequired: opts.setupRequired ?? false,
-    secrets: [],
-    identities: [],
-    cliLogins: [],
-    limit: 1000,
+    projects: opts.projects ?? defaultProjects(),
+    permissions: opts.permissions ?? adminPermissions,
+    secrets: opts.secrets ?? [],
+    identities: opts.identities ?? [],
+    cliLogins: opts.cliLogins ?? [],
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -121,15 +202,49 @@ export function fakeApi(opts: { signedIn?: boolean; setupRequired?: boolean } = 
   return state
 }
 
-const secretRow = (s: FakeSecret) => ({
+/** Where one secret sits: a project slug, an environment slug and a folder path. */
+interface Where {
+  project: string
+  env: string
+  path: string
+}
+
+const secretRow = (s: FakeSecret, where: Where) => ({
+  id: `s-${where.project}-${where.env}-${where.path}-${s.key}`,
   key: s.key,
+  path: where.path,
   comment: s.comment,
   version: s.versions.length,
+  secretValueHidden: false,
+  updatedBy: { type: 'user', id: user.id },
+  updatedByName: 'Admin',
   createdAt: now,
   updatedAt: s.updatedAt,
 })
 
 const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now })
+
+const environmentRow = (e: FakeEnvironment, index: number) => ({
+  ...e,
+  position: index,
+  createdAt: now,
+  updatedAt: now,
+})
+
+const projectRow = (p: FakeProject) => ({
+  id: p.id,
+  name: p.name,
+  slug: p.slug,
+  description: p.description,
+  enforceMfa: false,
+  environments: p.environments.map(environmentRow),
+  roles: p.roles,
+  viaGroups: p.viaGroups ?? [],
+  isMember: true,
+  deletedAt: null,
+  createdAt: now,
+  updatedAt: now,
+})
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function handle(state: FakeApi, method: string, path: string, q: URLSearchParams, body: any) {
@@ -253,66 +368,109 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     }
   }
 
-  if (p === '/secrets' && method === 'GET') {
-    const prefix = q.get('prefix') ?? ''
-    const rows = state.secrets.filter((s) => s.key.startsWith(prefix))
-    return json(200, {
-      secrets: rows.slice(0, state.limit).map(secretRow),
-      limit: state.limit,
-      truncated: rows.length > state.limit,
-    })
+  // Projects, their environments and the caller's own permissions in them.
+  if (p === '/projects' && method === 'GET') {
+    return json(200, { projects: state.projects.map(projectRow), nextCursor: null })
   }
-  const secret = /^\/secrets\/(.+?)(\/versions)?$/.exec(p)
-  if (secret) {
-    const key = decodeURIComponent(secret[1])
-    const existing = state.secrets.find((s) => s.key === key)
-    if (method === 'GET' && secret[2]) {
-      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
-      return json(200, {
-        key,
-        currentVersion: existing.versions.length,
-        versions: existing.versions
-          .map((_, i) => ({
-            version: i + 1,
-            createdBy: { type: 'user', id: user.id },
-            createdByName: 'Admin',
-            createdAt: now,
-          }))
-          .reverse(),
-      })
+  const project = /^\/projects\/([^/]+)(\/.*)?$/.exec(p)
+  if (project) {
+    const ref = decodeURIComponent(project[1])
+    const found = state.projects.find((x) => x.id === ref || x.slug === ref)
+    // Not a member is indistinguishable from not existing, as on the server.
+    if (!found) return fail(404, 'project_not_found', 'no such project')
+    const rest = project[2] ?? ''
+    if (rest === '' && method === 'GET') return json(200, projectRow(found))
+    if (rest === '/permissions' && method === 'GET') {
+      return json(200, { permissions: found.permissions ?? state.permissions, roles: found.roles })
     }
-    if (method === 'GET') {
-      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
-      const version = Number(q.get('version') ?? existing.versions.length)
-      return json(200, {
-        ...secretRow(existing),
-        value: existing.versions[version - 1],
-        version,
-        currentVersion: existing.versions.length,
-        createdBy: { type: 'user', id: user.id },
-        versionAt: now,
-      })
+    if (rest === '/environments' && method === 'GET') {
+      return json(200, { environments: found.environments.map(environmentRow) })
     }
-    if (method === 'PUT') {
-      const warnings = keyWarnings(key)
-      if (warnings.length && !body.acknowledgeWarnings) {
-        return fail(400, 'key_acknowledgement_required', 'flagged', { warnings })
+
+    // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
+    const inEnv = /^\/environments\/([^/]+)\/secrets(?:\/(.+?))?(\/versions)?$/.exec(rest)
+    if (inEnv) {
+      const envSlug = decodeURIComponent(inEnv[1])
+      if (!found.environments.some((e) => e.slug === envSlug)) {
+        return fail(404, 'environment_not_found', 'no such environment')
       }
-      const withWarnings = (row: ReturnType<typeof secretRow>) =>
-        warnings.length ? { ...row, warnings } : row
-      if (existing) {
-        if (existing.versions.at(-1) !== body.value) existing.versions.push(body.value)
-        if (body.comment !== undefined) existing.comment = body.comment
-        return json(200, withWarnings(secretRow(existing)))
+      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path })
+      const lives = (s: FakeSecret, w: Where) =>
+        (s.project ?? state.projects[0]?.slug) === w.project &&
+        (s.env ?? state.projects[0]?.environments[0]?.slug) === w.env &&
+        (s.path ?? '/') === w.path
+
+      if (!inEnv[2]) {
+        if (method !== 'GET') return fail(405, 'method_not_allowed', 'method not allowed')
+        const where = here(q.get('path') ?? '/')
+        const rows = state.secrets.filter((s) => lives(s, where))
+        return json(200, {
+          secrets: rows.map((s) => secretRow(s, where)),
+          nextCursor: null,
+        })
       }
-      const created = { key, comment: body.comment ?? '', versions: [body.value], updatedAt: now }
-      state.secrets.push(created)
-      return json(201, withWarnings(secretRow(created)))
-    }
-    if (method === 'DELETE') {
-      if (!existing) return fail(404, 'secret_not_found', 'no such secret')
-      state.secrets = state.secrets.filter((s) => s !== existing)
-      return json(204)
+
+      // Everything before the last segment is the folder, the last is the key.
+      const segments = inEnv[2].split('/').map(decodeURIComponent)
+      const key = segments.pop() ?? ''
+      const where = here(segments.length ? '/' + segments.join('/') : '/')
+      const existing = state.secrets.find((s) => lives(s, where) && s.key === key)
+
+      if (method === 'GET' && inEnv[3]) {
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
+        return json(200, {
+          key,
+          path: where.path,
+          currentVersion: existing.versions.length,
+          versions: existing.versions
+            .map((_, i) => ({
+              version: i + 1,
+              createdBy: { type: 'user', id: user.id },
+              createdByName: 'Admin',
+              createdAt: now,
+            }))
+            .reverse(),
+        })
+      }
+      if (method === 'GET') {
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
+        const version = Number(q.get('version') ?? existing.versions.length)
+        return json(200, {
+          ...secretRow(existing, where),
+          value: existing.versions[version - 1],
+          version,
+          currentVersion: existing.versions.length,
+          createdBy: { type: 'user', id: user.id },
+          versionAt: now,
+        })
+      }
+      if (method === 'PUT') {
+        const warnings = keyWarnings(key)
+        if (warnings.length && !body.acknowledgeWarnings) {
+          return fail(400, 'key_acknowledgement_required', 'flagged', { warnings })
+        }
+        const withWarnings = (row: ReturnType<typeof secretRow>) =>
+          warnings.length ? { ...row, warnings } : row
+        if (existing) {
+          if (existing.versions.at(-1) !== body.value) existing.versions.push(body.value)
+          if (body.comment !== undefined) existing.comment = body.comment
+          return json(200, withWarnings(secretRow(existing, where)))
+        }
+        const created: FakeSecret = {
+          ...where,
+          key,
+          comment: body.comment ?? '',
+          versions: [body.value],
+          updatedAt: now,
+        }
+        state.secrets.push(created)
+        return json(201, withWarnings(secretRow(created, where)))
+      }
+      if (method === 'DELETE') {
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
+        state.secrets = state.secrets.filter((s) => s !== existing)
+        return json(204)
+      }
     }
   }
 
@@ -376,4 +534,12 @@ export function renderApp(api: FakeApi, path: string) {
     ) as ReactElement,
   )
   return { ...result, router, location: () => router.state.location }
+}
+
+/**
+ * The address of one environment's secrets, the page the app opens on. Tests
+ * that only need "a signed-in page" use it with the defaults.
+ */
+export function secretsPath(project = 'homelab', env = 'dev', folder = '') {
+  return `/projects/${project}/secrets/${env}` + (folder ? `/${folder}` : '')
 }

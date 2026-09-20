@@ -51,9 +51,13 @@ export const errorCodes = [
   'cross_site_request',
   'user_session_required',
   'identity_cannot_write',
+  'permission_denied',
   // 404
   'secret_not_found',
   'identity_not_found',
+  'project_not_found',
+  'environment_not_found',
+  'folder_not_found',
   'login_request_not_found',
   'login_request_expired',
   'route_not_found',

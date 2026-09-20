@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, login } from './api'
+import { api, ApiError, login } from './api/index'
 import { clearSession, getSession, setSession, userLabel } from './session'
 
 const session = {
@@ -10,6 +10,9 @@ const session = {
     firstName: 'Ada',
     lastName: 'Lovelace',
     displayName: 'Ada Lovelace',
+    instanceRole: 'admin' as const,
+    photoUrl: null,
+    canCreateProjects: true,
   },
 }
 

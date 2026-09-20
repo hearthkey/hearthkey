@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp } from '@/test/harness'
+import { fakeApi, renderApp, secretsPath } from '@/test/harness'
 
 describe('setup', () => {
-  it('creates the admin account as a cookie session and lands on secrets', async () => {
+  it('creates the admin account as a cookie session and lands in the only project', async () => {
     const api = fakeApi({ setupRequired: true })
     const app = renderApp(api, '/setup')
     const user = userEvent.setup()
@@ -18,7 +18,7 @@ describe('setup', () => {
     await user.type(screen.getByLabelText('Confirm password'), 'correct horse battery')
     await user.click(screen.getByRole('button', { name: 'Create account and sign in' }))
 
-    await waitFor(() => expect(app.location().pathname).toBe('/secrets'))
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()))
     const [call] = api.find('POST', '/api/v1/setup')
     expect(call.body).toEqual({
       email: 'admin@example.com',

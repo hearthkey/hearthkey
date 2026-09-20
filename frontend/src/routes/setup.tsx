@@ -27,7 +27,7 @@ export const Route = createFileRoute('/setup')({
   beforeLoad: async ({ context, search }) => {
     await restoreSession()
     if (getSession()) {
-      throw redirect({ to: search.redirect ?? '/secrets', replace: true })
+      throw redirect({ to: search.redirect ?? '/', replace: true })
     }
     const status = await context.queryClient.ensureQueryData(statusQueryOptions)
     if (!status.setupRequired) {
@@ -54,7 +54,7 @@ function SetupPage() {
       queryClient.setQueryData(statusQueryOptions.queryKey, (s) =>
         s ? { ...s, setupRequired: false } : s,
       )
-      void navigate({ to: redirect ?? '/secrets', replace: true })
+      void navigate({ to: redirect ?? '/', replace: true })
     },
   })
   const mismatch = confirm !== '' && confirm !== password

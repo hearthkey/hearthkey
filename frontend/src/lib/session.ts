@@ -8,6 +8,16 @@ export interface SessionUser {
   firstName: string
   lastName: string
   displayName: string
+  /** Instance-wide standing: `admin` sees the Administration section. */
+  instanceRole: 'admin' | 'member'
+  /** Where to fetch this person's photo, or null when they have none. */
+  photoUrl: string | null
+  /**
+   * Whether this person may create a project: an instance admin, or the holder
+   * of a live instance privilege. The server resolves it; nothing here works
+   * it out from roles or privileges.
+   */
+  canCreateProjects: boolean
 }
 
 /** Who is signed in. The credential itself is an http-only cookie the browser

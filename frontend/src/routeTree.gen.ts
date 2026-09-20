@@ -15,6 +15,17 @@ import { Route as IdentitiesRouteImport } from './routes/identities'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as AdminGroupsRouteImport } from './routes/admin.groups'
+import { Route as AdminProjectsRouteImport } from './routes/admin.projects'
+import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
+import { Route as AdminUsersRouteImport } from './routes/admin.users'
+import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
+import { Route as ProjectsProjectRouteImport } from './routes/projects.$project'
+import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$project.access'
+import { Route as ProjectsProjectOverviewRouteImport } from './routes/projects.$project.overview'
+import { Route as ProjectsProjectRolesRouteImport } from './routes/projects.$project.roles'
+import { Route as ProjectsProjectSettingsRouteImport } from './routes/projects.$project.settings'
+import { Route as ProjectsProjectSecretsEnvSplatRouteImport } from './routes/projects.$project.secrets.$env.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +57,62 @@ const SetupRoute = SetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminGroupsRoute = AdminGroupsRouteImport.update({
+  id: '/admin/groups',
+  path: '/admin/groups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminProjectsRoute = AdminProjectsRouteImport.update({
+  id: '/admin/projects',
+  path: '/admin/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSettingsRoute = AdminSettingsRouteImport.update({
+  id: '/admin/settings',
+  path: '/admin/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/admin/users',
+  path: '/admin/users',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsProjectRoute = ProjectsProjectRouteImport.update({
+  id: '/projects/$project',
+  path: '/projects/$project',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsProjectAccessRoute = ProjectsProjectAccessRouteImport.update({
+  id: '/access',
+  path: '/access',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
+const ProjectsProjectOverviewRoute = ProjectsProjectOverviewRouteImport.update({
+  id: '/overview',
+  path: '/overview',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
+const ProjectsProjectRolesRoute = ProjectsProjectRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
+const ProjectsProjectSettingsRoute = ProjectsProjectSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => ProjectsProjectRoute,
+} as any)
+const ProjectsProjectSecretsEnvSplatRoute =
+  ProjectsProjectSecretsEnvSplatRouteImport.update({
+    id: '/secrets/$env/$',
+    path: '/secrets/$env/$',
+    getParentRoute: () => ProjectsProjectRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +121,17 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
+  '/admin/groups': typeof AdminGroupsRoute
+  '/admin/projects': typeof AdminProjectsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/projects/': typeof ProjectsIndexRoute
+  '/projects/$project/access': typeof ProjectsProjectAccessRoute
+  '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
+  '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +140,17 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
+  '/admin/groups': typeof AdminGroupsRoute
+  '/admin/projects': typeof AdminProjectsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/projects': typeof ProjectsIndexRoute
+  '/projects/$project/access': typeof ProjectsProjectAccessRoute
+  '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
+  '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,13 +160,57 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
+  '/admin/groups': typeof AdminGroupsRoute
+  '/admin/projects': typeof AdminProjectsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/projects/$project': typeof ProjectsProjectRouteWithChildren
+  '/projects/': typeof ProjectsIndexRoute
+  '/projects/$project/access': typeof ProjectsProjectAccessRoute
+  '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
+  '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/cli-login' | '/identities' | '/login' | '/secrets' | '/setup'
+    | '/'
+    | '/cli-login'
+    | '/identities'
+    | '/login'
+    | '/secrets'
+    | '/setup'
+    | '/admin/groups'
+    | '/admin/projects'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/projects/$project'
+    | '/projects/'
+    | '/projects/$project/access'
+    | '/projects/$project/overview'
+    | '/projects/$project/roles'
+    | '/projects/$project/settings'
+    | '/projects/$project/secrets/$env/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/cli-login' | '/identities' | '/login' | '/secrets' | '/setup'
+  to:
+    | '/'
+    | '/cli-login'
+    | '/identities'
+    | '/login'
+    | '/secrets'
+    | '/setup'
+    | '/admin/groups'
+    | '/admin/projects'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/projects/$project'
+    | '/projects'
+    | '/projects/$project/access'
+    | '/projects/$project/overview'
+    | '/projects/$project/roles'
+    | '/projects/$project/settings'
+    | '/projects/$project/secrets/$env/$'
   id:
     | '__root__'
     | '/'
@@ -86,6 +219,17 @@ export interface FileRouteTypes {
     | '/login'
     | '/secrets'
     | '/setup'
+    | '/admin/groups'
+    | '/admin/projects'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/projects/$project'
+    | '/projects/'
+    | '/projects/$project/access'
+    | '/projects/$project/overview'
+    | '/projects/$project/roles'
+    | '/projects/$project/settings'
+    | '/projects/$project/secrets/$env/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,6 +239,12 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SecretsRoute: typeof SecretsRoute
   SetupRoute: typeof SetupRoute
+  AdminGroupsRoute: typeof AdminGroupsRoute
+  AdminProjectsRoute: typeof AdminProjectsRoute
+  AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -141,8 +291,105 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/groups': {
+      id: '/admin/groups'
+      path: '/admin/groups'
+      fullPath: '/admin/groups'
+      preLoaderRoute: typeof AdminGroupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/projects': {
+      id: '/admin/projects'
+      path: '/admin/projects'
+      fullPath: '/admin/projects'
+      preLoaderRoute: typeof AdminProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/settings': {
+      id: '/admin/settings'
+      path: '/admin/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/admin/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$project': {
+      id: '/projects/$project'
+      path: '/projects/$project'
+      fullPath: '/projects/$project'
+      preLoaderRoute: typeof ProjectsProjectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$project/access': {
+      id: '/projects/$project/access'
+      path: '/access'
+      fullPath: '/projects/$project/access'
+      preLoaderRoute: typeof ProjectsProjectAccessRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/overview': {
+      id: '/projects/$project/overview'
+      path: '/overview'
+      fullPath: '/projects/$project/overview'
+      preLoaderRoute: typeof ProjectsProjectOverviewRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/roles': {
+      id: '/projects/$project/roles'
+      path: '/roles'
+      fullPath: '/projects/$project/roles'
+      preLoaderRoute: typeof ProjectsProjectRolesRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/settings': {
+      id: '/projects/$project/settings'
+      path: '/settings'
+      fullPath: '/projects/$project/settings'
+      preLoaderRoute: typeof ProjectsProjectSettingsRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
+    '/projects/$project/secrets/$env/$': {
+      id: '/projects/$project/secrets/$env/$'
+      path: '/secrets/$env/$'
+      fullPath: '/projects/$project/secrets/$env/$'
+      preLoaderRoute: typeof ProjectsProjectSecretsEnvSplatRouteImport
+      parentRoute: typeof ProjectsProjectRoute
+    }
   }
 }
+
+interface ProjectsProjectRouteChildren {
+  ProjectsProjectAccessRoute: typeof ProjectsProjectAccessRoute
+  ProjectsProjectOverviewRoute: typeof ProjectsProjectOverviewRoute
+  ProjectsProjectRolesRoute: typeof ProjectsProjectRolesRoute
+  ProjectsProjectSettingsRoute: typeof ProjectsProjectSettingsRoute
+  ProjectsProjectSecretsEnvSplatRoute: typeof ProjectsProjectSecretsEnvSplatRoute
+}
+
+const ProjectsProjectRouteChildren: ProjectsProjectRouteChildren = {
+  ProjectsProjectAccessRoute: ProjectsProjectAccessRoute,
+  ProjectsProjectOverviewRoute: ProjectsProjectOverviewRoute,
+  ProjectsProjectRolesRoute: ProjectsProjectRolesRoute,
+  ProjectsProjectSettingsRoute: ProjectsProjectSettingsRoute,
+  ProjectsProjectSecretsEnvSplatRoute: ProjectsProjectSecretsEnvSplatRoute,
+}
+
+const ProjectsProjectRouteWithChildren = ProjectsProjectRoute._addFileChildren(
+  ProjectsProjectRouteChildren,
+)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -151,6 +398,12 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SecretsRoute: SecretsRoute,
   SetupRoute: SetupRoute,
+  AdminGroupsRoute: AdminGroupsRoute,
+  AdminProjectsRoute: AdminProjectsRoute,
+  AdminSettingsRoute: AdminSettingsRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
+  ProjectsIndexRoute: ProjectsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

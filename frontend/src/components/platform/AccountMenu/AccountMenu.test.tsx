@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // The account menu sits in the shell of every signed-in page, so it is
-// exercised from /secrets through the real router, as a route test would.
+// exercised from a project's secrets page through the real router.
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
 
 async function openMenu(api: FakeApi) {
-  const app = renderApp(api, '/secrets')
+  const app = renderApp(api, secretsPath())
   await screen.findByText('No secrets yet.')
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }))
@@ -32,7 +32,7 @@ describe('sign out', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Still signed in' })
     expect(within(dialog).getByText('The server could not be reached.')).toBeInTheDocument()
-    expect(app.location().pathname).toBe('/secrets')
+    expect(app.location().pathname).toBe(secretsPath())
     expect(api.session).not.toBeNull()
 
     api.outage = false
@@ -50,7 +50,7 @@ describe('sign out', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Still signed in' })
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(app.location().pathname).toBe('/secrets')
+    expect(app.location().pathname).toBe(secretsPath())
     expect(screen.getByRole('button', { name: 'Account: Ada Lovelace' })).toBeInTheDocument()
   })
 
@@ -71,7 +71,7 @@ describe('sign out', () => {
     api.outage = true
     await user.click(within(dialog).getByRole('button', { name: 'Sign out everywhere' }))
     await within(dialog).findByText('The server could not be reached.')
-    expect(app.location().pathname).toBe('/secrets')
+    expect(app.location().pathname).toBe(secretsPath())
     expect(api.session).not.toBeNull()
   })
 })

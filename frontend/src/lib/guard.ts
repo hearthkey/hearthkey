@@ -22,6 +22,9 @@ export function restoreSession(): Promise<void> {
             firstName: me.firstName,
             lastName: me.lastName,
             displayName: me.displayName,
+            instanceRole: me.instanceRole,
+            photoUrl: me.photoUrl,
+            canCreateProjects: me.canCreateProjects,
           },
         })
       } catch {

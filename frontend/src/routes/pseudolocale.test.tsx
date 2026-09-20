@@ -9,8 +9,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { overwriteGetLocale } from '@/paraglide/runtime'
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
 import en from '../../messages/en.json'
 
 /** The runs of text a message owns, with its parameters and tags taken out. */
@@ -56,7 +57,7 @@ function expectNoEnglish() {
 const signedIn = () => {
   const api = fakeApi({ signedIn: true })
   api.secrets.push({
-    key: 'jellyfin/DB_PASSWORD',
+    key: 'DB_PASSWORD',
     comment: 'the database password',
     versions: ['one', 'two'],
     updatedAt: '2026-09-12T09:00:00.000Z',
@@ -92,8 +93,31 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
   beforeAll(() => overwriteGetLocale(() => 'en-XA'))
   afterAll(() => overwriteGetLocale(() => 'en'))
 
-  it('renders /secrets from the catalogue', async () => {
-    await open(signedIn(), '/secrets', anyTitle)
+  it("renders a project's secrets from the catalogue", async () => {
+    await open(signedIn(), secretsPath(), anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders the project list from the catalogue', async () => {
+    await open(signedIn(), '/projects', anyTitle)
+    expectNoEnglish()
+  })
+
+  it("renders a project's access page from the catalogue", async () => {
+    await open(signedIn(), '/projects/homelab/access', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders the administration pages from the catalogue', async () => {
+    await open(signedIn(), '/admin/users', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders the project switcher from the catalogue', async () => {
+    await open(signedIn(), secretsPath(), anyTitle)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /Homelab/ }))
+    await screen.findByRole('menu')
     expectNoEnglish()
   })
 

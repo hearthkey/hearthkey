@@ -1,9 +1,14 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 
-/** One step in the header's path. Without `onSelect` it is plain text. */
+/** One step in the header's path. Without `onSelect` or `menu` it is plain text. */
 export interface Crumb {
   label: ReactNode
   onSelect?: () => void
+  /**
+   * A menu this crumb opens: the shell renders the crumb as the trigger of a
+   * `DropdownMenu` whose content this is. The project crumb is one.
+   */
+  menu?: ReactNode
 }
 
 export interface HeaderState {
@@ -13,11 +18,16 @@ export interface HeaderState {
 }
 
 const empty: HeaderState = { crumbs: [], actions: null }
+let leading: Crumb | null = null
+let page: HeaderState = empty
 let current = empty
 const listeners = new Set<() => void>()
 
-function set(state: HeaderState) {
-  current = state
+function recompute() {
+  current = {
+    crumbs: leading ? [leading, ...page.crumbs] : page.crumbs,
+    actions: page.actions,
+  }
   for (const l of listeners) l()
 }
 
@@ -43,7 +53,33 @@ export function useHeaderState(): HeaderState {
  */
 export function useHeader(crumbs: Crumb[], actions: ReactNode = null) {
   useEffect(() => {
-    set({ crumbs, actions })
+    page = { crumbs, actions }
+    recompute()
   }, [crumbs, actions])
-  useEffect(() => () => set(empty), [])
+  useEffect(
+    () => () => {
+      page = empty
+      recompute()
+    },
+    [],
+  )
+}
+
+/**
+ * Called by a layout route to put one crumb in front of every page under it,
+ * so the pages themselves stay unaware of it. The project layout supplies the
+ * project crumb this way. Memoise the crumb.
+ */
+export function useLeadingCrumb(crumb: Crumb) {
+  useEffect(() => {
+    leading = crumb
+    recompute()
+  }, [crumb])
+  useEffect(
+    () => () => {
+      leading = null
+      recompute()
+    },
+    [],
+  )
 }
