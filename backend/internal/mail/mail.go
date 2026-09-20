@@ -1,9 +1,11 @@
 // Package mail is the seam outbound mail goes through. The server picks a
 // Sender at start from HEARTHKEY_SMTP_*: with no host set, messages are
-// written to the log; with a host set, they go out over SMTP. Nothing in
-// this milestone sends mail yet; invitations and password reset are the
-// first callers, and `hearthkey-server -send-test-mail` exercises the
-// transport for operators.
+// written to the log; with a host set, they go out over SMTP. A service or
+// handler never calls a Sender directly: Mailer (mailer.go) is the one
+// type they call, rendering one of the typed Templates (templates.go) and
+// addressing it with a link from Links (links.go), never from a request.
+// `hearthkey-server -send-test-mail` exercises the transport for operators
+// the same way any other caller would.
 package mail
 
 import (
