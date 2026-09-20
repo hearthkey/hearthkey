@@ -17,6 +17,14 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict is returned when a unique constraint rejects a write.
 var ErrConflict = errors.New("store: conflict")
 
+// ErrNotEmpty is returned when a folder that still holds something is
+// deleted without asking for the subtree.
+var ErrNotEmpty = errors.New("store: not empty")
+
+// ErrRootFolder is returned when an environment's root folder is deleted; it
+// exists for as long as the environment does.
+var ErrRootFolder = errors.New("store: root folder")
+
 // Store runs queries against a connection pool.
 type Store struct {
 	pool *pgxpool.Pool

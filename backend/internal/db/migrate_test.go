@@ -68,7 +68,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -227,36 +227,90 @@ func TestSchemaConstraints(t *testing.T) {
 		mustExec(t, q, "Staging", "staging", 1)
 	})
 
-	t.Run("secrets", func(t *testing.T) {
+	t.Run("folders", func(t *testing.T) {
 		// env is a scalar subquery for one live environment of the project.
 		const env = "(SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id " +
 			"WHERE p.slug = 'homelab' AND e.deleted_at IS NULL AND e.slug = "
 		const dev, staging = env + "'dev')", env + "'staging')"
-		const q = "INSERT INTO secrets (environment_id, key) VALUES (" + dev + ", $1)"
-		mustExec(t, q, "jellyfin/DB_PASSWORD")
-		wantViolation(t, "secrets_env_key_live_idx", q, "jellyfin/DB_PASSWORD")
+		// Every environment has exactly one root. The ones above were
+		// inserted by hand after the migration ran, so they get theirs here,
+		// the way store.insertEnvironment gives one to every new environment.
+		mustExec(t, "INSERT INTO folders (environment_id, name, path) SELECT id, '', '/' FROM environments")
+		wantViolation(t, "folders_root_idx", "INSERT INTO folders (environment_id, name, path) VALUES ("+dev+", '', '/')")
+
+		const devRoot = "(SELECT id FROM folders WHERE environment_id = " + dev + " AND parent_id IS NULL)"
+		const q = "INSERT INTO folders (environment_id, parent_id, name, path) VALUES (" + dev + ", " + devRoot + ", $1, '/' || $1)"
+		mustExec(t, q, "jellyfin")
+		wantViolation(t, "folders_path_live_idx", q, "jellyfin")
+		// A folder name is one segment: what a key may hold, minus / and *.
+		for _, bad := range []string{"", "a/b", "a*", strings.Repeat("n", 257)} {
+			wantViolation(t, "folders_name_format", q, bad)
+		}
+		for _, loose := range []string{"has space", "db:host", "ünicode"} {
+			mustExec(t, q, loose)
+		}
+		// Only the root has no parent, and only the root is "/".
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'x', 'x')")
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'x', '/x/')")
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'x', '//x')")
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, name, path) VALUES ("+staging+", '', '/x')")
+		// A path over 1,024 characters, with names and a depth that both fit.
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'd', $1)",
+			"/"+strings.TrimSuffix(strings.Repeat(strings.Repeat("d", 50)+"/", 32), "/"))
+		// 32 levels fit; the one below does not.
+		mustExec(t, "INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'deep', $1)",
+			"/"+strings.Repeat("d/", 31)+"deep")
+		wantViolation(t, "folders_path_format",
+			"INSERT INTO folders (environment_id, parent_id, name, path) VALUES ("+dev+", "+devRoot+", 'deep', $1)",
+			"/"+strings.Repeat("d/", 32)+"deep")
+
+		// The same path in another environment is a different folder, and a
+		// soft delete frees the path for a new live row.
+		mustExec(t, "INSERT INTO folders (environment_id, parent_id, name, path) SELECT "+staging+", id, 'jellyfin', '/jellyfin'"+
+			" FROM folders WHERE environment_id = "+staging+" AND parent_id IS NULL")
+		mustExec(t, "UPDATE folders SET deleted_at = now() WHERE path = '/jellyfin' AND environment_id = "+dev)
+		mustExec(t, q, "jellyfin")
+	})
+
+	t.Run("secrets", func(t *testing.T) {
+		const env = "(SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id " +
+			"WHERE p.slug = 'homelab' AND e.deleted_at IS NULL AND e.slug = "
+		const dev, staging = env + "'dev')", env + "'staging')"
+		const folder = "(SELECT id FROM folders WHERE environment_id = " + dev +
+			" AND path = '/jellyfin' AND deleted_at IS NULL)"
+		const q = "INSERT INTO secrets (folder_id, key) VALUES (" + folder + ", $1)"
+		mustExec(t, q, "DB_PASSWORD")
+		wantViolation(t, "secrets_folder_key_live_idx", q, "DB_PASSWORD")
 		// Only the rules no policy can turn off are in the constraint; the
-		// rest is HEARTHKEY_KEY_CHECK_* and lives in model.KeyPolicy.
-		for _, bad := range []string{"", "a/*", strings.Repeat("k", 257)} {
+		// rest is HEARTHKEY_KEY_CHECK_* and lives in model.KeyPolicy. The key
+		// is the last segment now, so it cannot carry a separator either.
+		for _, bad := range []string{"", "a*", "a/b", strings.Repeat("k", 257)} {
 			wantViolation(t, "secrets_key_format", q, bad)
 		}
-		for _, loose := range []string{"has space", "a//b", "db:host", "ünicode", strings.Repeat("ü", 256)} {
+		for _, loose := range []string{"has space", "db:host", "ünicode", strings.Repeat("ü", 256)} {
 			mustExec(t, q, loose)
 		}
 		wantViolation(t, "secrets_current_version_nonnegative",
-			"INSERT INTO secrets (environment_id, key, current_version) VALUES ("+dev+", 'neg', -1)")
-		wantViolation(t, "secrets_environment_id_fkey", "INSERT INTO secrets (environment_id, key) VALUES (gen_random_uuid(), 'orphan')")
+			"INSERT INTO secrets (folder_id, key, current_version) VALUES ("+folder+", 'neg', -1)")
+		wantViolation(t, "secrets_folder_id_fkey", "INSERT INTO secrets (folder_id, key) VALUES (gen_random_uuid(), 'orphan')")
 
-		// The same key in another environment is a different secret.
-		mustExec(t, "INSERT INTO secrets (environment_id, key) VALUES ("+staging+", 'jellyfin/DB_PASSWORD')")
+		// The same key in the root folder, and in another environment, are
+		// different secrets.
+		mustExec(t, "INSERT INTO secrets (folder_id, key) SELECT id, 'DB_PASSWORD' FROM folders WHERE environment_id = "+dev+" AND parent_id IS NULL")
+		mustExec(t, "INSERT INTO secrets (folder_id, key) SELECT id, 'DB_PASSWORD' FROM folders WHERE environment_id = "+staging+" AND path = '/jellyfin'")
 
 		// Soft delete frees the key for a new live row and keeps the old one.
-		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'jellyfin/DB_PASSWORD' AND environment_id = "+dev)
-		mustExec(t, q, "jellyfin/DB_PASSWORD")
+		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'DB_PASSWORD' AND folder_id = "+folder)
+		mustExec(t, q, "DB_PASSWORD")
 		var n int
-		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'jellyfin/DB_PASSWORD'", &n)
-		if n != 3 {
-			t.Errorf("expected the deleted row, its replacement and the other environment's, got %d", n)
+		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'DB_PASSWORD'", &n)
+		if n != 4 {
+			t.Errorf("expected the deleted row, its replacement, the root's and the other environment's, got %d", n)
 		}
 	})
 
@@ -281,11 +335,16 @@ func TestSchemaConstraints(t *testing.T) {
 	})
 
 	// Purging a project is the only operation that destroys ciphertext: the
-	// cascade reaches environments, secrets and their versions.
+	// cascade reaches environments, their folders, the secrets in them and
+	// every version.
 	t.Run("purge cascades", func(t *testing.T) {
 		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Purge', 'purge-me', id FROM users")
 		mustExec(t, "INSERT INTO environments (project_id, name, slug, position) SELECT id, 'Development', 'dev', 1 FROM projects WHERE slug = 'purge-me'")
-		mustExec(t, "INSERT INTO secrets (environment_id, key) SELECT e.id, 'K' FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.slug = 'purge-me'")
+		const purged = "(SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.slug = 'purge-me')"
+		mustExec(t, "INSERT INTO folders (environment_id, name, path) VALUES ("+purged+", '', '/')")
+		mustExec(t, "INSERT INTO folders (environment_id, parent_id, name, path) SELECT environment_id, id, 'jellyfin', '/jellyfin'"+
+			" FROM folders WHERE environment_id = "+purged+" AND parent_id IS NULL")
+		mustExec(t, "INSERT INTO secrets (folder_id, key) SELECT id, 'K' FROM folders WHERE environment_id = "+purged+" AND path = '/jellyfin'")
 		mustExec(t, "INSERT INTO secret_versions (secret_id, version, ciphertext, kms_key_version, created_by_type, created_by_id) "+
 			"SELECT id, 1, '\\x00', 1, 'user', gen_random_uuid() FROM secrets WHERE key = 'K'")
 		mustExec(t, "DELETE FROM projects WHERE slug = 'purge-me'")
@@ -293,6 +352,10 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'K'", &n)
 		if n != 0 {
 			t.Errorf("%d secrets survived the purge", n)
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM folders WHERE path = '/jellyfin' AND environment_id NOT IN (SELECT id FROM environments)", &n)
+		if n != 0 {
+			t.Errorf("%d folders survived the purge", n)
 		}
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secret_versions", &n)
 		if n != 0 {

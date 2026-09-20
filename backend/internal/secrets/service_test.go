@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
@@ -22,6 +24,10 @@ import (
 
 // page is the default page every test that does not care about paging asks for.
 var page = httpx.Page{Limit: httpx.DefaultLimit}
+
+// at is the address of key inside path; root is the same at the root folder.
+func at(path, key string) model.Address { return model.Address{Path: path, Key: key} }
+func root(key string) model.Address     { return at(model.RootPath, key) }
 
 type fixture struct {
 	svc      *Service
@@ -80,32 +86,63 @@ func newFixture(t *testing.T) *fixture {
 	}
 }
 
+// errParams is the params of a coded error, for the assertions below.
+func errParams(t *testing.T, err error) map[string]any {
+	t.Helper()
+	var coded *apierr.Error
+	if !errors.As(err, &coded) {
+		t.Fatalf("not a coded error: %v", err)
+	}
+	return coded.Params
+}
+
+// put writes a value, creating the folders of the address.
+func (f *fixture) put(t *testing.T, loc Location, addr model.Address, value string) PutResult {
+	t.Helper()
+	res, err := f.svc.Put(context.Background(), f.admin, loc, addr, PutInput{Value: value, CreateFolders: true})
+	if err != nil {
+		t.Fatalf("put %s: %v", addr, err)
+	}
+	return res
+}
+
 func TestPutGetRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	comment := "db"
+	addr := at("/jellyfin", "DB_PASSWORD")
 
-	res, err := f.svc.Put(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", "hunter2", &comment, false)
-	if err != nil || !res.Created || !res.Changed || res.Secret.CurrentVersion != 1 {
+	res, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "hunter2", Comment: &comment, CreateFolders: true})
+	if err != nil || !res.Created || !res.Changed || res.Secret.CurrentVersion != 1 || res.Secret.Path != "/jellyfin" {
 		t.Fatalf("create: %+v %v", res, err)
 	}
-	if len(f.audit.Events) != 1 {
+	if len(res.CreatedFolders) != 1 || res.CreatedFolders[0].Path != "/jellyfin" {
+		t.Fatalf("created folders: %+v", res.CreatedFolders)
+	}
+	if res.Secret.UpdatedBy != f.admin.Principal || res.Secret.UpdatedByName != "Ada Lovelace" {
+		t.Fatalf("updated by: %+v", res.Secret)
+	}
+	// One event for the folder, one for the secret.
+	if len(f.audit.Events) != 2 {
 		t.Fatalf("audit events: %+v", f.audit.Events)
 	}
-	if e := f.audit.Events[0]; e.Action != audit.SecretCreated || e.Actor != f.admin.Principal || e.ActorName != "Ada Lovelace" ||
-		e.Key != "jellyfin/DB_PASSWORD" || e.Version != 1 || e.At.IsZero() || e.ProjectID != f.dev.ProjectID || e.Environment != "dev" {
+	if e := f.audit.Events[0]; e.Action != audit.FolderCreated || e.Path != "/jellyfin" || e.Key != "" || e.Environment != "dev" {
+		t.Fatalf("folder event: %+v", e)
+	}
+	if e := f.audit.Events[1]; e.Action != audit.SecretCreated || e.Actor != f.admin.Principal || e.ActorName != "Ada Lovelace" ||
+		e.Path != "/jellyfin" || e.Key != "DB_PASSWORD" || e.Version != 1 || e.At.IsZero() || e.ProjectID != f.dev.ProjectID || e.Environment != "dev" {
 		t.Fatalf("audit event: %+v", e)
 	}
 
-	v, err := f.svc.Get(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", 0)
+	v, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0)
 	if err != nil || v.Value != "hunter2" || v.Version.Version != 1 || v.Secret.Comment != "db" || v.Version.CreatedBy != f.admin.Principal {
 		t.Fatalf("get: %+v %v", v, err)
 	}
 
-	// Same value again: no new version.
+	// Same value again: no new version, and no folder is created either.
 	f.audit.Events = nil
-	res, err = f.svc.Put(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", "hunter2", nil, false)
-	if err != nil || res.Created || res.Changed || res.Secret.CurrentVersion != 1 {
+	res, err = f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "hunter2"})
+	if err != nil || res.Created || res.Changed || res.Secret.CurrentVersion != 1 || len(res.CreatedFolders) != 0 {
 		t.Fatalf("idempotent put: %+v %v", res, err)
 	}
 	if len(f.audit.Events) != 0 {
@@ -113,7 +150,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 	// Same value, new comment: comment changes, still no version.
 	other := "database password"
-	res, err = f.svc.Put(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", "hunter2", &other, false)
+	res, err = f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "hunter2", Comment: &other})
 	if err != nil || res.Changed != true || res.Secret.CurrentVersion != 1 || res.Secret.Comment != other {
 		t.Fatalf("comment-only put: %+v %v", res, err)
 	}
@@ -121,67 +158,149 @@ func TestPutGetRoundTrip(t *testing.T) {
 		t.Fatalf("comment-only audit: %+v", f.audit.Events)
 	}
 
-	res, err = f.svc.Put(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", "hunter3", nil, false)
+	res, err = f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "hunter3"})
 	if err != nil || res.Created || !res.Changed || res.Secret.CurrentVersion != 2 || res.Secret.Comment != other {
 		t.Fatalf("update: %+v %v", res, err)
 	}
-	if v, _ := f.svc.Get(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", 1); v.Value != "hunter2" || v.Secret.CurrentVersion != 2 {
+	if v, _ := f.svc.Get(ctx, f.admin, f.dev, addr, 1); v.Value != "hunter2" || v.Secret.CurrentVersion != 2 {
 		t.Fatalf("history value: %+v", v)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", 9); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, addr, 9); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing version: %v", err)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD", -1); !errors.Is(err, ErrInvalidVersion) {
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, addr, -1); !errors.Is(err, ErrInvalidVersion) {
 		t.Fatalf("negative version: %v", err)
 	}
 
-	sec, versions, err := f.svc.Versions(ctx, f.admin, f.dev, "jellyfin/DB_PASSWORD")
-	if err != nil || sec.CurrentVersion != 2 || len(versions) != 2 || versions[0].Version != 2 || versions[0].CreatedByName != "Ada Lovelace" {
+	sec, versions, err := f.svc.Versions(ctx, f.admin, f.dev, addr)
+	if err != nil || sec.CurrentVersion != 2 || sec.Path != "/jellyfin" || len(versions) != 2 ||
+		versions[0].Version != 2 || versions[0].CreatedByName != "Ada Lovelace" {
 		t.Fatalf("versions: %+v %+v %v", sec, versions, err)
 	}
 }
 
+// The acceptance of the task: three addresses, the folders that appear, and
+// every value opening again.
+func TestWritingBuildsTheTree(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	writes := map[model.Address]string{
+		root("a"):          "value-a",
+		at("/x", "b"):      "value-b",
+		at("/x/y", "c"):    "value-c",
+		at("/x/y/z", "d"):  "value-d",
+		at("/other", "e"):  "value-e",
+		at("/x", "SECOND"): "value-f",
+	}
+	for addr, value := range writes {
+		f.put(t, f.dev, addr, value)
+	}
+	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		got = append(got, folder.Path)
+	}
+	if fmt.Sprint(got) != "[/other /x /x/y /x/y/z]" {
+		t.Fatalf("tree: %v", got)
+	}
+	for addr, value := range writes {
+		v, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0)
+		if err != nil || v.Value != value || v.Secret.Key != addr.Key || v.Secret.Path != addr.Path {
+			t.Fatalf("get %s: %+v %v", addr, v, err)
+		}
+	}
+	// Listing a folder is its own secrets; recursive reaches below it.
+	list, _, err := f.svc.List(ctx, f.admin, f.dev, "/x", false, page)
+	if err != nil || len(list) != 2 || list[0].Key != "SECOND" || list[1].Key != "b" {
+		t.Fatalf("list /x: %+v %v", list, err)
+	}
+	list, _, err = f.svc.List(ctx, f.admin, f.dev, "/x", true, page)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("list /x recursive: %+v %v", list, err)
+	}
+	// The same key in two folders is two secrets.
+	if v, _ := f.svc.Get(ctx, f.admin, f.dev, root("a"), 0); v.Value != "value-a" {
+		t.Fatalf("root value: %+v", v)
+	}
+}
+
+// A write into a folder that is not there is refused, naming the first
+// missing level, and creates nothing at all.
+func TestPutCreatesFoldersOnlyWhenAsked(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	addr := at("/new/deep", "KEY")
+
+	_, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "x"})
+	if !errors.Is(err, ErrFolderNotFound) {
+		t.Fatalf("missing folder: %v", err)
+	}
+	if got := errParams(t, err)["path"]; got != "/new" {
+		t.Fatalf("params.path = %v, want /new", got)
+	}
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page); len(folders) != 0 {
+		t.Fatalf("a refused write created %+v", folders)
+	}
+	if len(f.audit.Events) != 0 {
+		t.Fatalf("a refused write was audited: %+v", f.audit.Events)
+	}
+
+	res, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "x", CreateFolders: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.CreatedFolders) != 2 || res.CreatedFolders[0].Path != "/new" || res.CreatedFolders[1].Path != "/new/deep" {
+		t.Fatalf("created folders: %+v", res.CreatedFolders)
+	}
+	// A second write into the same folders creates none.
+	res, err = f.svc.Put(ctx, f.admin, f.dev, at("/new/deep", "OTHER"), PutInput{Value: "y", CreateFolders: true})
+	if err != nil || len(res.CreatedFolders) != 0 {
+		t.Fatalf("second write: %+v %v", res, err)
+	}
+}
+
 // Nothing in one project, or one environment, is visible from another: the
-// same key is a separate secret with its own value and history.
+// same address is a separate secret with its own value and history.
 func TestEnvironmentsAndProjectsAreSeparate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
+	addr := at("/jellyfin", "DB_PASSWORD")
 	for _, tc := range []struct {
 		loc   Location
 		value string
 	}{{f.dev, "in-dev"}, {f.prod, "in-prod"}, {f.other, "in-billing"}} {
-		if _, err := f.svc.Put(ctx, f.admin, tc.loc, "DB_PASSWORD", tc.value, nil, false); err != nil {
-			t.Fatal(err)
-		}
+		f.put(t, tc.loc, addr, tc.value)
 	}
 	for _, tc := range []struct {
 		loc   Location
 		value string
 	}{{f.dev, "in-dev"}, {f.prod, "in-prod"}, {f.other, "in-billing"}} {
-		v, err := f.svc.Get(ctx, f.admin, tc.loc, "DB_PASSWORD", 0)
+		v, err := f.svc.Get(ctx, f.admin, tc.loc, addr, 0)
 		if err != nil || v.Value != tc.value {
 			t.Fatalf("%s: %+v %v", tc.loc.Environment, v, err)
 		}
-		list, _, err := f.svc.List(ctx, f.admin, tc.loc, "", page)
+		list, _, err := f.svc.List(ctx, f.admin, tc.loc, model.RootPath, true, page)
 		if err != nil || len(list) != 1 {
 			t.Fatalf("%s list: %+v %v", tc.loc.Environment, list, err)
 		}
 	}
-	// A key written only in the other project is missing here, and deleting
-	// it there leaves this one alone.
-	if _, err := f.svc.Put(ctx, f.admin, f.other, "ONLY_BILLING", "x", nil, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "ONLY_BILLING", 0); !errors.Is(err, ErrNotFound) {
+	// An address written only in the other project is missing here, and
+	// deleting it there leaves this one alone.
+	only := at("/jellyfin", "ONLY_BILLING")
+	f.put(t, f.other, only, "x")
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, only, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another project's key is readable: %v", err)
 	}
-	if err := f.svc.Delete(ctx, f.admin, f.dev, "ONLY_BILLING"); !errors.Is(err, ErrNotFound) {
+	if err := f.svc.Delete(ctx, f.admin, f.dev, only); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another project's key is deletable: %v", err)
 	}
-	if err := f.svc.Delete(ctx, f.admin, f.other, "DB_PASSWORD"); err != nil {
+	if err := f.svc.Delete(ctx, f.admin, f.other, addr); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := f.svc.Get(ctx, f.admin, f.dev, "DB_PASSWORD", 0); err != nil || v.Value != "in-dev" {
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0); err != nil || v.Value != "in-dev" {
 		t.Fatalf("delete reached across projects: %+v %v", v, err)
 	}
 }
@@ -189,88 +308,96 @@ func TestEnvironmentsAndProjectsAreSeparate(t *testing.T) {
 func TestPutValidates(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "bad key", "v", nil, false); !errors.Is(err, model.ErrKeyWhitespace) {
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, root("bad key"), PutInput{Value: "v"}); !errors.Is(err, model.ErrKeyWhitespace) {
 		t.Errorf("key: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "k", strings.Repeat("x", model.MaxValueSize+1), nil, false); !errors.Is(err, model.ErrValueTooLarge) {
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, at("/bad folder", "K"), PutInput{Value: "v", CreateFolders: true}); !errors.Is(err, model.ErrKeyWhitespace) {
+		t.Errorf("folder name: %v", err)
+	}
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, root("k"), PutInput{Value: strings.Repeat("x", model.MaxValueSize+1)}); !errors.Is(err, model.ErrValueTooLarge) {
 		t.Errorf("size: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "k", "", nil, false); err != nil {
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, root("k"), PutInput{Value: ""}); err != nil {
 		t.Errorf("empty value should be allowed: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.jellyfin, f.dev, "jellyfin/X", "v", nil, false); !errors.Is(err, ErrForbidden) {
+	if _, err := f.svc.Put(ctx, f.jellyfin, f.dev, at("/jellyfin", "X"), PutInput{Value: "v"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity write: %v", err)
 	}
-	if err := f.svc.Delete(ctx, f.jellyfin, f.dev, "k"); !errors.Is(err, ErrForbidden) {
+	if err := f.svc.Delete(ctx, f.jellyfin, f.dev, root("k")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity delete: %v", err)
+	}
+	if err := f.svc.DeleteFolder(ctx, f.jellyfin, f.dev, uuid.New(), false); !errors.Is(err, ErrForbidden) {
+		t.Errorf("identity folder delete: %v", err)
 	}
 }
 
 func TestIdentityScope(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	for _, k := range []string{"jellyfin/DB_PASSWORD", "jellyfin/API_KEY", "homeassistant/TOKEN", "shared/TZ", "shared/OTHER"} {
-		if _, err := f.svc.Put(ctx, f.admin, f.dev, k, "v:"+k, nil, false); err != nil {
-			t.Fatal(err)
-		}
+	for _, addr := range []model.Address{
+		at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "API_KEY"),
+		at("/homeassistant", "TOKEN"), at("/shared", "TZ"), at("/shared", "OTHER"),
+	} {
+		f.put(t, f.dev, addr, "v:"+addr.Name())
 	}
-	list, _, err := f.svc.List(ctx, f.jellyfin, f.dev, "", page)
+	list, _, err := f.svc.List(ctx, f.jellyfin, f.dev, model.RootPath, true, page)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list: %+v %v", list, err)
 	}
-	if _, err := f.svc.Get(ctx, f.jellyfin, f.dev, "homeassistant/TOKEN", 0); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.Get(ctx, f.jellyfin, f.dev, at("/homeassistant", "TOKEN"), 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("out of scope reads as: %v", err)
 	}
-	if _, _, err := f.svc.Versions(ctx, f.jellyfin, f.dev, "homeassistant/TOKEN"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.svc.Versions(ctx, f.jellyfin, f.dev, at("/homeassistant", "TOKEN")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("out of scope versions: %v", err)
 	}
-	if v, err := f.svc.Get(ctx, f.jellyfin, f.dev, "shared/TZ", 0); err != nil || v.Value != "v:shared/TZ" {
+	if v, err := f.svc.Get(ctx, f.jellyfin, f.dev, at("/shared", "TZ"), 0); err != nil || v.Value != "v:shared/TZ" {
 		t.Fatalf("in scope: %+v %v", v, err)
 	}
-	exp, next, err := f.svc.Export(ctx, f.jellyfin, f.dev, nil, page)
+	exp, next, err := f.svc.Export(ctx, f.jellyfin, f.dev, nil, true, page)
 	if err != nil || next != "" || len(exp) != 3 || exp[0].Value != "v:jellyfin/API_KEY" {
 		t.Fatalf("export: %+v %v", exp, err)
 	}
-	exp, _, err = f.svc.Export(ctx, f.admin, f.dev, []string{"shared/"}, page)
+	exp, _, err = f.svc.Export(ctx, f.admin, f.dev, []string{"/shared"}, false, page)
 	if err != nil || len(exp) != 2 {
-		t.Fatalf("export prefix: %+v %v", exp, err)
+		t.Fatalf("export path: %+v %v", exp, err)
 	}
-	if list, _, _ := f.svc.List(ctx, auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity}}, f.dev, "", page); len(list) != 0 {
+	if list, _, _ := f.svc.List(ctx, auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity}}, f.dev, model.RootPath, true, page); len(list) != 0 {
 		t.Fatalf("identity without record sees %d", len(list))
 	}
 	// An identity's patterns are the same in every environment, and stop at
 	// the environment it is reading.
-	if list, _, _ := f.svc.List(ctx, f.jellyfin, f.prod, "", page); len(list) != 0 {
+	if list, _, _ := f.svc.List(ctx, f.jellyfin, f.prod, model.RootPath, true, page); len(list) != 0 {
 		t.Fatalf("identity sees %d rows in an empty environment", len(list))
 	}
 }
 
-// A listing and an export page through the environment in key order.
+// A listing and an export page through the environment in address order.
 func TestListAndExportPage(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, k := range []string{"A", "B", "C", "D", "E"} {
-		if _, err := f.svc.Put(ctx, f.admin, f.dev, k, "v:"+k, nil, false); err != nil {
-			t.Fatal(err)
-		}
+		f.put(t, f.dev, at("/bulk", k), "v:"+k)
 	}
-	first, next, err := f.svc.List(ctx, f.admin, f.dev, "", httpx.Page{Limit: 2})
+	cursor := func(key string) httpx.Page {
+		return httpx.Page{Limit: 2, After: store.AddressCursorKey("/bulk", key)}
+	}
+	first, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, httpx.Page{Limit: 2})
 	if err != nil || len(first) != 2 || first[0].Key != "A" || first[1].Key != "B" || next == "" {
 		t.Fatalf("first page: %+v %q %v", first, next, err)
 	}
-	second, next, err := f.svc.List(ctx, f.admin, f.dev, "", httpx.Page{Limit: 2, After: "B"})
+	second, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, cursor("B"))
 	if err != nil || len(second) != 2 || second[0].Key != "C" || next == "" {
 		t.Fatalf("second page: %+v %q %v", second, next, err)
 	}
-	last, next, err := f.svc.List(ctx, f.admin, f.dev, "", httpx.Page{Limit: 2, After: "D"})
+	last, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, cursor("D"))
 	if err != nil || len(last) != 1 || last[0].Key != "E" || next != "" {
 		t.Fatalf("last page: %+v %q %v", last, next, err)
 	}
-	exp, next, err := f.svc.Export(ctx, f.admin, f.dev, nil, httpx.Page{Limit: 3})
+	exp, next, err := f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3})
 	if err != nil || len(exp) != 3 || exp[2].Value != "v:C" || next == "" {
 		t.Fatalf("export page: %+v %q %v", exp, next, err)
 	}
-	exp, next, err = f.svc.Export(ctx, f.admin, f.dev, nil, httpx.Page{Limit: 3, After: "C"})
+	exp, next, err = f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3, After: store.AddressCursorKey("/bulk", "C")})
 	if err != nil || len(exp) != 2 || next != "" {
 		t.Fatalf("export last page: %+v %q %v", exp, next, err)
 	}
@@ -279,48 +406,126 @@ func TestListAndExportPage(t *testing.T) {
 func TestDeleteAndRecreate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "k", "one", nil, false); err != nil {
+	addr := at("/jellyfin", "k")
+	f.put(t, f.dev, addr, "one")
+	if err := f.svc.Delete(ctx, f.admin, f.dev, addr); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.Delete(ctx, f.admin, f.dev, "k"); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(f.audit.Events); n != 2 || f.audit.Events[1].Action != audit.SecretDeleted || f.audit.Events[1].Key != "k" ||
-		f.audit.Events[1].Version != 0 || f.audit.Events[1].Environment != "dev" {
+	if n := len(f.audit.Events); n != 3 || f.audit.Events[2].Action != audit.SecretDeleted || f.audit.Events[2].Key != "k" ||
+		f.audit.Events[2].Path != "/jellyfin" || f.audit.Events[2].Version != 0 || f.audit.Events[2].Environment != "dev" {
 		t.Fatalf("audit events: %+v", f.audit.Events)
 	}
-	if err := f.svc.Delete(ctx, f.admin, f.dev, "k"); !errors.Is(err, ErrNotFound) {
+	if err := f.svc.Delete(ctx, f.admin, f.dev, addr); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "k", 0); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted readable: %v", err)
 	}
-	res, err := f.svc.Put(ctx, f.admin, f.dev, "k", "two", nil, false)
+	// The folder stays: deleting the last secret in it does not remove it.
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page); len(folders) != 1 {
+		t.Fatalf("the folder went with the secret: %+v", folders)
+	}
+	res, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "two"})
 	if err != nil || !res.Created || res.Secret.CurrentVersion != 1 {
 		t.Fatalf("recreate: %+v %v", res, err)
 	}
-	if v, _ := f.svc.Get(ctx, f.admin, f.dev, "k", 0); v.Value != "two" {
+	if v, _ := f.svc.Get(ctx, f.admin, f.dev, addr, 0); v.Value != "two" {
 		t.Fatalf("recreated value %q", v.Value)
 	}
 }
 
-// The key name is bound into the ciphertext; a blob moved to another key in
-// the database must not open.
-func TestValueBoundToKey(t *testing.T) {
+// Folders are created, described and deleted, and a delete takes the subtree
+// only when it is asked to.
+func TestFolderLifecycle(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "a", "secret-a", nil, false); err != nil {
+
+	folder, parents, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "db", "the database")
+	if err != nil || folder.Path != "/jellyfin/db" || folder.Name != "db" || folder.Description != "the database" {
+		t.Fatalf("create: %+v %v", folder, err)
+	}
+	if len(parents) != 1 || parents[0].Path != "/jellyfin" {
+		t.Fatalf("parents: %+v", parents)
+	}
+	if n := len(f.audit.Events); n != 2 || f.audit.Events[0].Action != audit.FolderCreated || f.audit.Events[0].Path != "/jellyfin" ||
+		f.audit.Events[1].Path != "/jellyfin/db" {
+		t.Fatalf("audit: %+v", f.audit.Events)
+	}
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "db", ""); !errors.Is(err, ErrFolderExists) {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "bad name", ""); !errors.Is(err, model.ErrKeyWhitespace) {
+		t.Fatalf("bad name: %v", err)
+	}
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "sub", strings.Repeat("d", model.MaxDescriptionLength+1)); !errors.Is(err, model.ErrDescriptionTooLong) {
+		t.Fatalf("long description: %v", err)
+	}
+
+	described, err := f.svc.DescribeFolder(ctx, f.admin, f.dev, folder.ID, "changed")
+	if err != nil || described.Description != "changed" {
+		t.Fatalf("describe: %+v %v", described, err)
+	}
+	if _, err := f.svc.DescribeFolder(ctx, f.admin, f.dev, uuid.New(), "x"); !errors.Is(err, ErrFolderNotFound) {
+		t.Fatalf("describe missing: %v", err)
+	}
+	if got, err := f.svc.Folder(ctx, f.admin, f.dev, folder.ID); err != nil || got.Path != "/jellyfin/db" {
+		t.Fatalf("describe by id: %+v %v", got, err)
+	}
+
+	// A folder with something in it is refused, then deleted with its
+	// subtree, one audit event per secret.
+	f.put(t, f.dev, at("/jellyfin/db", "PASSWORD"), "x")
+	parent, err := f.svc.Folder(ctx, f.admin, f.dev, *folder.ParentID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Put(ctx, f.admin, f.dev, "b", "secret-b", nil, false); err != nil {
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, false); !errors.Is(err, ErrFolderNotEmpty) {
+		t.Fatalf("non-empty: %v", err)
+	}
+	f.audit.Events = nil
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, "a", 0)
-	if _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, "b", nil, a.Version.Ciphertext, a.Version.KMSKeyVersion, f.admin.Principal); err != nil {
+	if n := len(f.audit.Events); n != 3 || f.audit.Events[0].Action != audit.SecretDeleted || f.audit.Events[0].Key != "PASSWORD" ||
+		f.audit.Events[1].Action != audit.FolderDeleted || f.audit.Events[1].Path != "/jellyfin" || f.audit.Events[2].Path != "/jellyfin/db" {
+		t.Fatalf("delete audit: %+v", f.audit.Events)
+	}
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, at("/jellyfin/db", "PASSWORD"), 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("secret survived: %v", err)
+	}
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page); len(folders) != 0 {
+		t.Fatalf("tree survived: %+v", folders)
+	}
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, true); !errors.Is(err, ErrFolderNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+}
+
+// The value is bound to the address it was written at, so a blob moved to
+// another address in the database must not open. TB-03 replaces this with the
+// secret's id and version.
+func TestValueBoundToAddress(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	a, b := at("/jellyfin", "A"), at("/jellyfin", "B")
+	f.put(t, f.dev, a, "secret-a")
+	f.put(t, f.dev, b, "secret-b")
+
+	stored, _ := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, a, 0)
+	if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, b, false, nil, stored.Version.Ciphertext, stored.Version.KMSKeyVersion, f.admin.Principal); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "b", 0); err == nil {
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, b, 0); err == nil {
 		t.Fatal("moved ciphertext opened under another key")
+	}
+	// And the same key in another folder is another address.
+	elsewhere := at("/elsewhere", "A")
+	f.put(t, f.dev, elsewhere, "x")
+	if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, elsewhere, false, nil, stored.Version.Ciphertext, stored.Version.KMSKeyVersion, f.admin.Principal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, elsewhere, 0); err == nil {
+		t.Fatal("moved ciphertext opened in another folder")
 	}
 }
 
@@ -331,23 +536,32 @@ func TestPutAcknowledgesWarnings(t *testing.T) {
 	f.svc.policy[model.CheckColon] = model.LevelWarn
 	ctx := context.Background()
 
-	res, err := f.svc.Put(ctx, f.admin, f.dev, "db:HOST", "h", nil, false)
+	res, err := f.svc.Put(ctx, f.admin, f.dev, root("db:HOST"), PutInput{Value: "h"})
 	if !errors.Is(err, ErrAcknowledgementRequired) || len(res.Warnings) != 1 || !errors.Is(res.Warnings[0], model.ErrKeyColon) {
 		t.Fatalf("unacknowledged: %+v %v", res, err)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, "db:HOST", 0); !errors.Is(err, ErrNotFound) {
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, root("db:HOST"), 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("refused write stored something: %v", err)
 	}
 	if len(f.audit.Events) != 0 {
 		t.Fatalf("refused write was audited: %+v", f.audit.Events)
 	}
-	res, err = f.svc.Put(ctx, f.admin, f.dev, "db:HOST", "h", nil, true)
+	res, err = f.svc.Put(ctx, f.admin, f.dev, root("db:HOST"), PutInput{Value: "h", Acknowledge: true})
 	if err != nil || !res.Created || len(res.Warnings) != 1 {
 		t.Fatalf("acknowledged: %+v %v", res, err)
 	}
 	// A clean key needs no acknowledgement and reports none.
-	res, err = f.svc.Put(ctx, f.admin, f.dev, "DB_HOST", "h", nil, false)
+	res, err = f.svc.Put(ctx, f.admin, f.dev, root("DB_HOST"), PutInput{Value: "h"})
 	if err != nil || len(res.Warnings) != 0 {
 		t.Fatalf("clean key: %+v %v", res, err)
+	}
+	// A folder name follows the same policy, but silently: there is nothing
+	// to acknowledge a warning with.
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, at("/db:host", "K"), PutInput{Value: "h", CreateFolders: true}); err != nil {
+		t.Fatalf("warn-level folder name: %v", err)
+	}
+	f.svc.policy[model.CheckColon] = model.LevelError
+	if _, err := f.svc.Put(ctx, f.admin, f.dev, at("/db:other", "K"), PutInput{Value: "h", CreateFolders: true}); !errors.Is(err, model.ErrKeyColon) {
+		t.Fatalf("error-level folder name: %v", err)
 	}
 }

@@ -13,6 +13,12 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
+// at is the address of key inside path, for the tables below.
+func at(path, key string) model.Address { return model.Address{Path: path, Key: key} }
+
+// root is the address of key in the root folder.
+func root(key string) model.Address { return at(model.RootPath, key) }
+
 // secretsFixture is a store with a data key, a user, and two environments of
 // one project plus one of another, so every read can be shown to stop at the
 // environment it was given.
@@ -39,52 +45,87 @@ func secretsFixture(t *testing.T) (st *Store, by model.Principal, dev, prod, oth
 	return st, model.Principal{Type: model.PrincipalUser, ID: u.ID}, homelab[0].ID, homelab[1].ID, billing[0].ID
 }
 
+// put writes one version, creating the folders of the address.
+func put(t *testing.T, st *Store, env uuid.UUID, addr model.Address, by model.Principal, ciphertext string) model.Secret {
+	t.Helper()
+	sec, _, _, _, err := st.PutSecret(context.Background(), env, addr, true, nil, []byte(ciphertext), 1, by)
+	if err != nil {
+		t.Fatalf("put %s: %v", addr, err)
+	}
+	return sec
+}
+
 func TestPutGetDeleteSecret(t *testing.T) {
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	comment := "database password"
+	addr := at("/jellyfin", "DB_PASSWORD")
 
-	sec, ver, created, err := st.PutSecret(ctx, dev, "jellyfin/DB_PASSWORD", &comment, []byte("c1"), 1, by)
+	sec, ver, created, folders, err := st.PutSecret(ctx, dev, addr, true, &comment, []byte("c1"), 1, by)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !created || sec.CurrentVersion != 1 || sec.Comment != comment || sec.EnvironmentID != dev ||
+	if !created || sec.CurrentVersion != 1 || sec.Comment != comment || sec.Key != "DB_PASSWORD" ||
 		ver.Version != 1 || ver.SecretID != sec.ID || ver.CreatedBy != by || ver.KMSKeyVersion != 1 {
 		t.Fatalf("first put: %+v %+v created=%v", sec, ver, created)
 	}
-	sec2, ver2, created, err := st.PutSecret(ctx, dev, "jellyfin/DB_PASSWORD", nil, []byte("c2"), 1, by)
+	if len(folders) != 1 || folders[0].Path != "/jellyfin" || folders[0].Name != "jellyfin" {
+		t.Fatalf("created folders: %+v", folders)
+	}
+	sec2, ver2, created, folders, err := st.PutSecret(ctx, dev, addr, false, nil, []byte("c2"), 1, by)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created || sec2.ID != sec.ID || sec2.CurrentVersion != 2 || sec2.Comment != comment || ver2.Version != 2 {
-		t.Fatalf("second put: %+v %+v created=%v", sec2, ver2, created)
+	if created || sec2.ID != sec.ID || sec2.CurrentVersion != 2 || sec2.Comment != comment || ver2.Version != 2 || len(folders) != 0 {
+		t.Fatalf("second put: %+v %+v created=%v %+v", sec2, ver2, created, folders)
 	}
-	if _, _, _, err := st.PutSecret(ctx, dev, "bad*key", nil, []byte("x"), 1, by); err == nil {
+
+	// A write into a folder that is not there names the first missing level
+	// and creates nothing, unless it asked to.
+	var missing *MissingFolderError
+	_, _, _, _, err = st.PutSecret(ctx, dev, at("/new/deep", "K"), false, nil, []byte("x"), 1, by)
+	if !errors.As(err, &missing) || missing.Path != "/new" {
+		t.Fatalf("missing folder: %v", err)
+	}
+	if _, err := st.GetFolder(ctx, dev, "/new"); !errors.As(err, &missing) {
+		t.Fatalf("a refused write created a folder: %v", err)
+	}
+
+	if _, _, _, _, err := st.PutSecret(ctx, dev, root("bad*key"), false, nil, []byte("x"), 1, by); err == nil {
 		t.Fatal("invalid key accepted by the database")
 	}
-	if _, _, _, err := st.PutSecret(ctx, dev, "k", nil, []byte("x"), 99, by); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, dev, root("k"), false, nil, []byte("x"), 99, by); err == nil {
 		t.Fatal("unknown kms key version accepted")
 	}
-	if _, _, _, err := st.PutSecret(ctx, uuid.New(), "k", nil, []byte("x"), 1, by); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, uuid.New(), root("k"), false, nil, []byte("x"), 1, by); err == nil {
 		t.Fatal("unknown environment accepted")
 	}
 
-	cur, err := st.GetSecretValue(ctx, dev, UserScope, "jellyfin/DB_PASSWORD", 0)
-	if err != nil || cur.Version.Version != 2 || string(cur.Version.Ciphertext) != "c2" || cur.Secret.Key != "jellyfin/DB_PASSWORD" {
+	cur, err := st.GetSecretValue(ctx, dev, UserScope, addr, 0)
+	if err != nil || cur.Version.Version != 2 || string(cur.Version.Ciphertext) != "c2" ||
+		cur.Secret.Key != "DB_PASSWORD" || cur.Secret.Path != "/jellyfin" || cur.Secret.UpdatedBy != by || cur.Secret.UpdatedByName != "Ada Lovelace" {
 		t.Fatalf("current: %+v %v", cur, err)
 	}
-	old, err := st.GetSecretValue(ctx, dev, UserScope, "jellyfin/DB_PASSWORD", 1)
+	old, err := st.GetSecretValue(ctx, dev, UserScope, addr, 1)
 	if err != nil || old.Version.Version != 1 || string(old.Version.Ciphertext) != "c1" || old.Secret.CurrentVersion != 2 {
 		t.Fatalf("v1: %+v %v", old, err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, "jellyfin/DB_PASSWORD", 3); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, UserScope, addr, 3); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("v3: %v", err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, "nope", 0); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, UserScope, root("nope"), 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
+	// The same key in another folder is another secret, and one in a folder
+	// that does not exist is simply not found.
+	if _, err := st.GetSecret(ctx, dev, UserScope, root("DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("same key at the root: %v", err)
+	}
+	if _, err := st.GetSecret(ctx, dev, UserScope, at("/nothing", "DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("key in a missing folder: %v", err)
+	}
 
-	got, err := st.UpdateSecretComment(ctx, dev, "jellyfin/DB_PASSWORD", "changed")
+	got, err := st.UpdateSecretComment(ctx, dev, addr, "changed")
 	if err != nil || got.Comment != "changed" || got.CurrentVersion != 2 {
 		t.Fatalf("comment: %+v %v", got, err)
 	}
@@ -113,20 +154,20 @@ func TestPutGetDeleteSecret(t *testing.T) {
 		t.Fatalf("history %+v", history)
 	}
 
-	if err := st.DeleteSecret(ctx, dev, "jellyfin/DB_PASSWORD", time.Now()); err != nil {
+	if err := st.DeleteSecret(ctx, dev, addr, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteSecret(ctx, dev, "jellyfin/DB_PASSWORD", time.Now()); !errors.Is(err, ErrNotFound) {
+	if err := st.DeleteSecret(ctx, dev, addr, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, "jellyfin/DB_PASSWORD"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, UserScope, addr); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted still readable: %v", err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, "jellyfin/DB_PASSWORD", 1); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("deleted history readable by key: %v", err)
+	if _, err := st.GetSecretValue(ctx, dev, UserScope, addr, 1); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted history readable by address: %v", err)
 	}
-	// The key can be created again as a fresh secret; the old row keeps its history.
-	again, _, created, err := st.PutSecret(ctx, dev, "jellyfin/DB_PASSWORD", nil, []byte("c3"), 1, by)
+	// The address can be used again as a fresh secret; the old row keeps its history.
+	again, _, created, _, err := st.PutSecret(ctx, dev, addr, false, nil, []byte("c3"), 1, by)
 	if err != nil || !created || again.ID == sec.ID || again.CurrentVersion != 1 {
 		t.Fatalf("recreate: %+v created=%v %v", again, created, err)
 	}
@@ -135,142 +176,153 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	}
 }
 
-// Every secret query is pinned to one environment, so the same key in two of
-// them is two secrets and neither read, write nor delete crosses over.
+// Every secret query is pinned to one environment, so the same address in two
+// of them is two secrets and neither read, write nor delete crosses over.
 func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 	st, by, dev, prod, other := secretsFixture(t)
 	ctx := context.Background()
+	addr := at("/jellyfin", "DB_PASSWORD")
 	for _, env := range []uuid.UUID{dev, prod, other} {
-		if _, _, created, err := st.PutSecret(ctx, env, "DB_PASSWORD", nil, []byte("c:"+env.String()), 1, by); err != nil || !created {
+		if _, _, created, _, err := st.PutSecret(ctx, env, addr, true, nil, []byte("c:"+env.String()), 1, by); err != nil || !created {
 			t.Fatalf("put in %s: created=%v %v", env, created, err)
 		}
 	}
 	for _, env := range []uuid.UUID{dev, prod, other} {
-		v, err := st.GetSecretValue(ctx, env, UserScope, "DB_PASSWORD", 0)
-		if err != nil || string(v.Version.Ciphertext) != "c:"+env.String() || v.Secret.EnvironmentID != env {
+		v, err := st.GetSecretValue(ctx, env, UserScope, addr, 0)
+		if err != nil || string(v.Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("get in %s: %+v %v", env, v, err)
 		}
-		list, err := st.ListSecrets(ctx, env, UserScope, "", "", 100)
+		list, err := st.ListSecrets(ctx, env, UserScope, model.RootPath, true, "", 100)
 		if err != nil || len(list) != 1 {
 			t.Fatalf("list in %s: %+v %v", env, list, err)
 		}
-		exp, err := st.ExportSecrets(ctx, env, UserScope, nil, "", 100)
+		exp, err := st.ExportSecrets(ctx, env, UserScope, nil, true, "", 100)
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
+		folders, err := st.ListFolders(ctx, env, model.RootPath, true, "", 100)
+		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" {
+			t.Fatalf("folders in %s: %+v %v", env, folders, err)
+		}
 	}
-	if _, _, _, err := st.PutSecret(ctx, dev, "ONLY_DEV", nil, []byte("x"), 1, by); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.GetSecret(ctx, prod, UserScope, "ONLY_DEV"); !errors.Is(err, ErrNotFound) {
+	put(t, st, dev, root("ONLY_DEV"), by, "x")
+	if _, err := st.GetSecret(ctx, prod, UserScope, root("ONLY_DEV")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another environment's key is visible: %v", err)
 	}
-	if err := st.DeleteSecret(ctx, prod, "ONLY_DEV", time.Now()); !errors.Is(err, ErrNotFound) {
+	if err := st.DeleteSecret(ctx, prod, root("ONLY_DEV"), time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another environment's key is deletable: %v", err)
 	}
-	if _, err := st.UpdateSecretComment(ctx, prod, "ONLY_DEV", "x"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateSecretComment(ctx, prod, root("ONLY_DEV"), "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another environment's comment is writable: %v", err)
 	}
-	if err := st.DeleteSecret(ctx, other, "DB_PASSWORD", time.Now()); err != nil {
+	if err := st.DeleteSecret(ctx, other, addr, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, "DB_PASSWORD"); err != nil {
+	if _, err := st.GetSecret(ctx, dev, UserScope, addr); err != nil {
 		t.Fatalf("a delete in another project reached this one: %v", err)
 	}
 }
 
-func TestListAndExportSecretsHonourScopeAndPrefix(t *testing.T) {
+func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
-	keys := []string{"jellyfin/DB_PASSWORD", "jellyfin/API_KEY", "homeassistant/TOKEN", "shared/TZ", "shared/TZ2", "jellyfin2/X"}
-	for _, k := range keys {
-		if _, _, _, err := st.PutSecret(ctx, dev, k, nil, []byte("v:"+k), 1, by); err != nil {
-			t.Fatal(err)
-		}
+	addresses := []model.Address{
+		at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "API_KEY"), at("/jellyfin/db", "PORT"),
+		at("/homeassistant", "TOKEN"), at("/shared", "TZ"), at("/shared", "TZ2"), root("TOP"),
 	}
-	if _, _, _, err := st.PutSecret(ctx, dev, "shared/TZ", nil, []byte("v2:shared/TZ"), 1, by); err != nil {
-		t.Fatal(err)
+	for _, addr := range addresses {
+		put(t, st, dev, addr, by, "v:"+addr.Name())
 	}
-	if err := st.DeleteSecret(ctx, dev, "jellyfin2/X", time.Now()); err != nil {
+	put(t, st, dev, at("/shared", "TZ"), by, "v2:shared/TZ")
+	gone := at("/jellyfin2", "X")
+	put(t, st, dev, gone, by, "x")
+	if err := st.DeleteSecret(ctx, dev, gone, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	jellyfin := IdentityScope(model.AllowPatterns{"jellyfin/*", "shared/TZ"})
 
 	cases := []struct {
-		scope  Scope
-		prefix string
-		want   []string
+		scope     Scope
+		path      string
+		recursive bool
+		want      []string
 	}{
-		{UserScope, "", []string{"homeassistant/TOKEN", "jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "shared/TZ", "shared/TZ2"}},
-		{UserScope, "jellyfin/", []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD"}},
-		{UserScope, "shared/TZ", []string{"shared/TZ", "shared/TZ2"}},
-		{jellyfin, "", []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "shared/TZ"}},
-		{jellyfin, "shared/", []string{"shared/TZ"}},
-		{jellyfin, "homeassistant/", nil},
-		{IdentityScope(nil), "", nil},
+		{UserScope, "/", true, []string{"TOP", "homeassistant/TOKEN", "jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT", "shared/TZ", "shared/TZ2"}},
+		{UserScope, "/", false, []string{"TOP"}},
+		{UserScope, "/jellyfin", false, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD"}},
+		{UserScope, "/jellyfin", true, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT"}},
+		{UserScope, "/nothing", true, nil},
+		// A milestone 1 pattern is a LIKE, so jellyfin/* reaches below the folder too.
+		{jellyfin, "/", true, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT", "shared/TZ"}},
+		{jellyfin, "/shared", false, []string{"shared/TZ"}},
+		{jellyfin, "/homeassistant", true, nil},
+		{IdentityScope(nil), "/", true, nil},
 	}
 	for _, tc := range cases {
-		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.prefix, "", 100)
+		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", 100)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := make([]string, 0, len(list))
 		for _, s := range list {
-			got = append(got, s.Key)
+			got = append(got, s.Address().Name())
 		}
 		if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-			t.Errorf("list scope=%+v prefix=%q: got %v want %v", tc.scope, tc.prefix, got, tc.want)
+			t.Errorf("list scope=%+v path=%q recursive=%v: got %v want %v", tc.scope, tc.path, tc.recursive, got, tc.want)
 		}
 	}
 
-	if _, err := st.GetSecret(ctx, dev, jellyfin, "homeassistant/TOKEN"); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, jellyfin, at("/homeassistant", "TOKEN")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("out of scope get: %v", err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, jellyfin, "homeassistant/TOKEN", 0); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, jellyfin, at("/homeassistant", "TOKEN"), 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("out of scope value: %v", err)
 	}
-	if v, err := st.GetSecretValue(ctx, dev, jellyfin, "shared/TZ", 0); err != nil || string(v.Version.Ciphertext) != "v2:shared/TZ" {
+	if v, err := st.GetSecretValue(ctx, dev, jellyfin, at("/shared", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "v2:shared/TZ" {
 		t.Fatalf("in scope value: %+v %v", v, err)
 	}
 
-	exp, err := st.ExportSecrets(ctx, dev, jellyfin, nil, "", 100)
-	if err != nil || len(exp) != 3 || exp[2].Secret.Key != "shared/TZ" || string(exp[2].Version.Ciphertext) != "v2:shared/TZ" {
+	exp, err := st.ExportSecrets(ctx, dev, jellyfin, nil, true, "", 100)
+	if err != nil || len(exp) != 4 || exp[3].Secret.Address().Name() != "shared/TZ" || string(exp[3].Version.Ciphertext) != "v2:shared/TZ" {
 		t.Fatalf("export all in scope: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"jellyfin/", "shared/TZ2"}, "", 100)
-	if err != nil || len(exp) != 3 || exp[0].Secret.Key != "jellyfin/API_KEY" || exp[2].Secret.Key != "shared/TZ2" {
-		t.Fatalf("export prefixes: %+v %v", exp, err)
+	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/jellyfin", "/shared"}, false, "", 100)
+	if err != nil || len(exp) != 4 || exp[0].Secret.Key != "API_KEY" || exp[3].Secret.Key != "TZ2" {
+		t.Fatalf("export paths: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"nothing/"}, "", 100)
+	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/jellyfin"}, true, "", 100)
+	if err != nil || len(exp) != 3 || exp[2].Secret.Path != "/jellyfin/db" {
+		t.Fatalf("export recursive: %+v %v", exp, err)
+	}
+	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/nothing"}, true, "", 100)
 	if err != nil || len(exp) != 0 {
 		t.Fatalf("export none: %+v %v", exp, err)
 	}
-	// An empty prefix matches everything, however many others sit beside it.
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"nothing/", "", "jellyfin/"}, "", 100)
-	if err != nil || len(exp) != 5 {
-		t.Fatalf("export empty prefix: %d %v", len(exp), err)
+	// No paths is everything readable in the environment.
+	exp, err = st.ExportSecrets(ctx, dev, UserScope, nil, false, "", 100)
+	if err != nil || len(exp) != 7 {
+		t.Fatalf("export everything: %d %v", len(exp), err)
 	}
 }
 
-// A page is limit rows in key order, resuming strictly after the cursor key.
+// A page is limit rows in (path, key) order, resuming strictly after the
+// cursor address.
 func TestListAndExportSecretsPage(t *testing.T) {
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	for i := range 5 {
-		if _, _, _, err := st.PutSecret(ctx, dev, fmt.Sprintf("bulk/k%02d", i), nil, []byte("v"), 1, by); err != nil {
-			t.Fatal(err)
-		}
+		put(t, st, dev, at("/bulk", fmt.Sprintf("k%02d", i)), by, "v")
 	}
-	list, err := st.ListSecrets(ctx, dev, UserScope, "bulk/", "", 2)
-	if err != nil || len(list) != 2 || list[0].Key != "bulk/k00" || list[1].Key != "bulk/k01" {
+	list, err := st.ListSecrets(ctx, dev, UserScope, "/bulk", false, "", 2)
+	if err != nil || len(list) != 2 || list[0].Key != "k00" || list[1].Key != "k01" {
 		t.Fatalf("first page: %+v %v", list, err)
 	}
-	list, err = st.ListSecrets(ctx, dev, UserScope, "bulk/", "bulk/k03", 10)
-	if err != nil || len(list) != 1 || list[0].Key != "bulk/k04" {
+	list, err = st.ListSecrets(ctx, dev, UserScope, "/bulk", false, AddressCursorKey("/bulk", "k03"), 10)
+	if err != nil || len(list) != 1 || list[0].Key != "k04" {
 		t.Fatalf("after cursor: %+v %v", list, err)
 	}
-	exp, err := st.ExportSecrets(ctx, dev, UserScope, nil, "bulk/k02", 10)
-	if err != nil || len(exp) != 2 || exp[0].Secret.Key != "bulk/k03" {
+	exp, err := st.ExportSecrets(ctx, dev, UserScope, nil, true, AddressCursorKey("/bulk", "k02"), 10)
+	if err != nil || len(exp) != 2 || exp[0].Secret.Key != "k03" {
 		t.Fatalf("export after cursor: %+v %v", exp, err)
 	}
 }

@@ -133,7 +133,7 @@ func TestIdentityScopeIsEnforced(t *testing.T) {
 	tok := s.setup().Token
 	s.project(tok, "homelab")
 	for _, kv := range [][2]string{{"jellyfin/DB_PASSWORD", "jf-db"}, {"jellyfin/API_KEY", "jf-api"}, {"homeassistant/TOKEN", "ha-token"}, {"shared/TZ", "UTC"}} {
-		if res := s.call(http.MethodPut, dev+"/secrets/"+kv[0], tok, map[string]string{"value": kv[1]}, nil); res.StatusCode != http.StatusCreated {
+		if res := s.call(http.MethodPut, dev+"/secrets/"+kv[0], tok, map[string]any{"value": kv[1], "createFolders": true}, nil); res.StatusCode != http.StatusCreated {
 			t.Fatalf("seed %s: %d", kv[0], res.StatusCode)
 		}
 	}
@@ -146,20 +146,20 @@ func TestIdentityScopeIsEnforced(t *testing.T) {
 
 	// List and export show only the allowed keys.
 	var list SecretListResponse
-	s.call(http.MethodGet, dev+"/secrets", itok, nil, &list)
+	s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
 	keys := make([]string, 0, len(list.Secrets))
 	for _, sec := range list.Secrets {
-		keys = append(keys, sec.Key)
+		keys = append(keys, strings.TrimPrefix(sec.Path+"/"+sec.Key, "/"))
 	}
 	if strings.Join(keys, ",") != "jellyfin/API_KEY,jellyfin/DB_PASSWORD,shared/TZ" {
 		t.Fatalf("list as identity: %v", keys)
 	}
 	var exp ExportResponse
 	s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp)
-	if len(exp.Secrets) != 3 || exp.Secrets[0].Value != "jf-api" || exp.Secrets[2].Key != "shared/TZ" {
+	if len(exp.Secrets) != 3 || exp.Secrets[0].Value != "jf-api" || exp.Secrets[2].Key != "TZ" || exp.Secrets[2].Path != "/shared" {
 		t.Fatalf("export as identity: %+v", exp)
 	}
-	s.call(http.MethodPost, dev+"/secrets:export", itok, ExportRequest{Prefixes: []string{"homeassistant/"}}, &exp)
+	s.call(http.MethodPost, dev+"/secrets:export", itok, ExportRequest{Paths: []string{"/homeassistant"}}, &exp)
 	if len(exp.Secrets) != 0 {
 		t.Fatalf("export outside scope: %+v", exp)
 	}

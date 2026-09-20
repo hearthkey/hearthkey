@@ -15,13 +15,15 @@ const (
 	MaxKeyLength = 256
 	// MaxValueSize bounds a secret value in bytes: enough for certificates and kubeconfigs.
 	MaxValueSize = 64 * 1024
-	// KeySeparator splits a key into path-like segments by convention only.
-	KeySeparator = '/'
+	// KeySeparator joins a folder path to the segment below it. A key is the
+	// last segment alone and never contains it; an allow pattern still does.
+	KeySeparator = PathSeparator
 )
 
 // The rules no policy can turn off. They are what the database constraint
 // enforces too: an empty key names nothing, the length bounds the index, NUL
-// cannot be stored, and * is the allow-pattern wildcard.
+// cannot be stored, * is the allow-pattern wildcard, and / separates a key
+// from the folder it lives in.
 var (
 	// ErrKeyEmpty is returned for an empty key.
 	ErrKeyEmpty = apierr.New("key_empty", "key must not be empty")
@@ -32,6 +34,9 @@ var (
 	ErrKeyNotText = apierr.New("key_not_text", "key must be valid UTF-8 without NUL")
 	// ErrKeyWildcard is returned for a key containing *, which allow patterns use.
 	ErrKeyWildcard = apierr.New("key_wildcard", "key must not contain *, the allow-pattern wildcard")
+	// ErrKeySlash is returned for a key containing /, which now separates a
+	// key from the folder it lives in.
+	ErrKeySlash = apierr.New("key_slash", "key must not contain /, which separates a key from its folder")
 	// ErrValueTooLarge is returned for a value over MaxValueSize.
 	ErrValueTooLarge = apierr.New("value_too_large", fmt.Sprintf("value must be at most %d bytes", MaxValueSize)).
 				With(map[string]any{"max": MaxValueSize})
@@ -61,11 +66,14 @@ const (
 	CheckColon Check = "colon"
 	// CheckNonASCII rejects every character outside ASCII.
 	CheckNonASCII Check = "non_ascii"
-	// CheckStructure rejects an empty segment (a leading, trailing or doubled
-	// /) and a segment starting with . or -.
+	// CheckStructure rejects a segment that is empty or starts with . or -.
+	// A key and a folder name are one segment each; an allow pattern is
+	// matched against a whole address and so has several.
 	CheckStructure Check = "structure"
 	// CheckUppercase rejects a lowercase letter in the last segment, the way
-	// Infisical's uppercase project setting does. Off by default.
+	// Infisical's uppercase project setting does. Off by default, and never
+	// applied to a folder name: the convention is about key names, and a
+	// folder such as jellyfin stays lowercase.
 	CheckUppercase Check = "uppercase"
 )
 
@@ -83,7 +91,7 @@ var (
 	ErrKeyPunctuation  = apierr.New("key_punctuation", "key must not contain @ + , or %")
 	ErrKeyColon        = apierr.New("key_colon", "key must not contain a colon")
 	ErrKeyNonASCII     = apierr.New("key_non_ascii", "key must contain only ASCII characters")
-	ErrKeyStructure    = apierr.New("key_structure", "key segments must not be empty or start with . or -")
+	ErrKeyStructure    = apierr.New("key_structure", "a key or folder name must not be empty or start with . or -")
 	ErrKeyNotUppercase = apierr.New("key_not_uppercase", "the last segment of the key must be uppercase")
 )
 
@@ -107,7 +115,7 @@ func IsKeyError(err error) bool {
 		return false
 	}
 	switch coded.Code {
-	case ErrKeyEmpty.Code, ErrKeyTooLong.Code, ErrKeyNotText.Code, ErrKeyWildcard.Code:
+	case ErrKeyEmpty.Code, ErrKeyTooLong.Code, ErrKeyNotText.Code, ErrKeyWildcard.Code, ErrKeySlash.Code:
 		return true
 	}
 	for _, e := range checkErrors {
@@ -143,8 +151,8 @@ func ParseLevel(s string) (Level, error) {
 // off, so build one with DefaultKeyPolicy and adjust.
 type KeyPolicy map[Check]Level
 
-// DefaultKeyPolicy refuses everything but letters, digits, _ . - and /
-// between well-formed segments, and does not care about case.
+// DefaultKeyPolicy refuses everything but letters, digits, _ . and - in a
+// well-formed segment, and does not care about case.
 func DefaultKeyPolicy() KeyPolicy {
 	p := make(KeyPolicy, len(Checks))
 	for _, c := range Checks {
@@ -156,7 +164,8 @@ func DefaultKeyPolicy() KeyPolicy {
 
 // CheckKey applies the rules no policy can turn off. Reads use it alone, so
 // a key written under a looser policy stays reachable after the policy is
-// tightened.
+// tightened. They are also the secrets_key_format constraint, and the two
+// must stay in step.
 func CheckKey(key string) error {
 	if key == "" {
 		return ErrKeyEmpty
@@ -170,6 +179,9 @@ func CheckKey(key string) error {
 	if strings.IndexByte(key, '*') >= 0 {
 		return ErrKeyWildcard
 	}
+	if strings.IndexByte(key, KeySeparator) >= 0 {
+		return ErrKeySlash
+	}
 	return nil
 }
 
@@ -180,12 +192,13 @@ func (p KeyPolicy) Validate(key string) (warnings []*apierr.Error, err error) {
 	if err := CheckKey(key); err != nil {
 		return nil, err
 	}
-	return p.run(key, false)
+	return p.run(key, modeKey)
 }
 
 // ValidatePattern checks an allow pattern the same way, with * exempt from
-// the wildcard rule. Warn-level findings are accepted silently, since an
-// identity's patterns are written by the operator who set the levels.
+// the wildcard rule and / still allowed: a pattern is matched against a whole
+// address, not one segment. Warn-level findings are accepted silently, since
+// an identity's patterns are written by the operator who set the levels.
 func (p KeyPolicy) ValidatePattern(pattern string) error {
 	if pattern == "" {
 		return ErrKeyEmpty
@@ -196,12 +209,23 @@ func (p KeyPolicy) ValidatePattern(pattern string) error {
 	if utf8.RuneCountInString(pattern) > MaxKeyLength {
 		return ErrKeyTooLong
 	}
-	_, err := p.run(pattern, true)
+	_, err := p.run(pattern, modePattern)
 	return err
 }
 
-func (p KeyPolicy) run(key string, allowStar bool) ([]*apierr.Error, error) {
-	found := findings(key, allowStar)
+// mode says what a run of the checks is looking at: a key, a folder name, or
+// an allow pattern, which is the only one of the three that spans segments
+// and may hold the wildcard.
+type mode int
+
+const (
+	modeKey mode = iota
+	modeFolder
+	modePattern
+)
+
+func (p KeyPolicy) run(key string, m mode) ([]*apierr.Error, error) {
+	found := findings(key, m)
 	var warnings []*apierr.Error
 	for _, c := range Checks {
 		chars, hit := found[c]
@@ -224,8 +248,10 @@ func (p KeyPolicy) run(key string, allowStar bool) ([]*apierr.Error, error) {
 
 // findings runs every check and returns, per check that fired, the distinct
 // offending characters in order of appearance (empty for the structural
-// checks, which have no character to show).
-func findings(key string, allowStar bool) map[Check]string {
+// checks, which have no character to show). A key and a folder name are one
+// segment; only a pattern is split on the separator. The uppercase
+// convention is about key names, so it is not applied to a folder name.
+func findings(key string, m mode) map[Check]string {
 	out := map[Check]string{}
 	seen := map[rune]bool{}
 	add := func(c Check, r rune) {
@@ -238,7 +264,7 @@ func findings(key string, allowStar bool) map[Check]string {
 	for _, r := range key {
 		switch c := classify(r); {
 		case c == "":
-		case r == '*' && allowStar:
+		case r == '*' && m == modePattern:
 		default:
 			add(c, r)
 		}
@@ -248,6 +274,9 @@ func findings(key string, allowStar bool) map[Check]string {
 			out[CheckStructure] = ""
 			break
 		}
+	}
+	if m == modeFolder {
+		return out
 	}
 	last := key[strings.LastIndexByte(key, KeySeparator)+1:]
 	for _, r := range last {
@@ -259,7 +288,8 @@ func findings(key string, allowStar bool) map[Check]string {
 }
 
 // classify says which check a character belongs to, or "" for the base set
-// of letters, digits, _ . - and /.
+// of letters, digits, _ . - and the separator, which only a pattern reaches:
+// CheckKey and CheckFolderName have refused it in a key or a name already.
 func classify(r rune) Check {
 	switch {
 	case r == '_' || r == '.' || r == '-' || r == '/',

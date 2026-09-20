@@ -33,6 +33,10 @@ const (
 	EnvironmentUpdated = "environment.updated"
 	EnvironmentDeleted = "environment.deleted"
 
+	FolderCreated = "folder.created"
+	FolderUpdated = "folder.updated"
+	FolderDeleted = "folder.deleted"
+
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
 	// host configured) records neither. See internal/mail.
@@ -55,7 +59,10 @@ type Event struct {
 	// Environment is the environment slug the change is inside, or the
 	// environment that changed. Empty when none applies.
 	Environment string
-	// Key is the secret key concerned.
+	// Path is the folder the change is inside, or the folder that changed.
+	// Empty when none applies.
+	Path string
+	// Key is the secret key concerned, the last segment of its address.
 	Key string
 	// Version is the secret version written, or zero when none was.
 	Version int
@@ -100,6 +107,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.Environment != "" {
 		attrs = append(attrs, "env", e.Environment)
+	}
+	if e.Path != "" {
+		attrs = append(attrs, "path", e.Path)
 	}
 	attrs = append(attrs, "key", e.Key)
 	if e.Version > 0 {

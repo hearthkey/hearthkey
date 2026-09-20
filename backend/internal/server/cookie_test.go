@@ -96,7 +96,7 @@ func TestCookieSession(t *testing.T) {
 	}
 
 	// Writes through the cookie must come from this site.
-	put := map[string]any{"value": "v"}
+	put := map[string]any{"value": "v", "createFolders": true}
 	var errRes httpx.ErrorResponse
 	for name, extra := range map[string]map[string]string{
 		"cross-site fetch": {"Sec-Fetch-Site": "cross-site"},

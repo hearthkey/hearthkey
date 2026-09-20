@@ -160,12 +160,18 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						pr.Delete("/projects/{project}/environments/{env}", s.deleteEnvironment)
 					})
 
-					// Secrets live in an environment of a project. An
-					// identity may read and export in any project, filtered
-					// by its allow patterns, until it can be a member of one.
+					// Folders and secrets live in an environment of a
+					// project. An identity may read and export in any
+					// project, filtered by its allow patterns, until it can
+					// be a member of one; the folder tree is user-only, so
+					// an identity cannot enumerate what it may not read.
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
 						const env = "/projects/{project}/environments/{env}"
+						sec.With(requireUser).Get(env+"/folders", s.listFolders)
+						sec.With(requireUser).Post(env+"/folders", s.createFolder)
+						sec.With(requireUser).Patch(env+"/folders/{id}", s.patchFolder)
+						sec.With(requireUser).Delete(env+"/folders/{id}", s.deleteFolder)
 						sec.Get(env+"/secrets", s.listSecrets)
 						sec.Post(env+"/secrets:export", s.exportSecrets)
 						sec.Get(env+"/secrets/*", s.secretByKey)
@@ -226,13 +232,15 @@ func uiSource(staticDir string, ui fs.FS) string {
 
 // requestInfo is what the request log learns after the middleware chain has
 // started: the caller, once authentication resolved it, the project and
-// environment the request addressed, and on secret routes the key name.
+// environment the request addressed, and on folder and secret routes the
+// folder and the key name (logged as "folder", since "path" is the URL's).
 // Never a value. The logger puts one in the context; requireAuth and the
 // handlers fill it in.
 type requestInfo struct {
 	actor   *model.Principal
 	project string
 	env     string
+	path    string
 	key     string
 }
 
@@ -253,17 +261,26 @@ func noteProject(ctx context.Context, project, env string) {
 	}
 }
 
-// noteKey records the secret key a request addresses for the request log.
-func noteKey(ctx context.Context, key string) {
+// notePath records the folder a request addresses for the request log.
+func notePath(ctx context.Context, path string) {
 	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
-		info.key = key
+		info.path = path
+	}
+}
+
+// noteAddress records the folder and key a secret request addresses for the
+// request log. It never records a value.
+func noteAddress(ctx context.Context, addr model.Address) {
+	if info, ok := ctx.Value(requestInfoKey{}).(*requestInfo); ok {
+		info.path, info.key = addr.Path, addr.Key
 	}
 }
 
 // requestLogger logs one line per request with slog: method, path, status,
 // size, duration, remote, request id, plus the actor (principal type and id)
 // once known, the project and environment the request resolved to, and the
-// key name on secret routes, so reads are attributable as well as writes.
+// folder and key name on folder and secret routes, so reads are attributable
+// as well as writes.
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +306,9 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 				}
 				if info.env != "" {
 					attrs = append(attrs, "env", info.env)
+				}
+				if info.path != "" {
+					attrs = append(attrs, "folder", info.path)
 				}
 				if info.key != "" {
 					attrs = append(attrs, "key", info.key)

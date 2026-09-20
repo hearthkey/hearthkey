@@ -15,21 +15,28 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
-// dev is the path prefix of one environment of one project: every secret
-// route hangs below it.
+// dev is the path prefix of one environment of one project: every folder and
+// secret route hangs below it.
 const dev = "/api/v1/projects/homelab/environments/dev"
+
+// write is a PUT body that creates the folders of the address on the way.
+func write(value string) map[string]any {
+	return map[string]any{"value": value, "createFolders": true}
+}
 
 func TestSecretsWithoutKeyRing(t *testing.T) {
 	ts := newTestServer(t)
-	req, _ := http.NewRequest(http.MethodGet, ts.URL+dev+"/secrets", nil)
-	req.Header.Set("Authorization", "Bearer x")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("status %d", res.StatusCode)
+	for _, path := range []string{dev + "/secrets", dev + "/folders"} {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer x")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status %d", path, res.StatusCode)
+		}
 	}
 }
 
@@ -64,21 +71,34 @@ func TestSecretsCRUD(t *testing.T) {
 		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
 	}
 
-	// Create, then update, then no-op.
-	var sec SecretResponse
-	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter2", "comment": "db"}, &sec)
-	if res.StatusCode != http.StatusCreated || sec.Key != "jellyfin/DB_PASSWORD" || sec.Version != 1 || sec.Comment != "db" {
+	// Create, then update, then no-op. The address is the folder path and
+	// the key, and the response says where it landed and who wrote it.
+	var sec PutSecretResponse
+	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", tok, map[string]any{"value": "hunter2", "comment": "db", "createFolders": true}, &sec)
+	if res.StatusCode != http.StatusCreated || sec.Key != "DB_PASSWORD" || sec.Path != "/jellyfin" || sec.Version != 1 || sec.Comment != "db" {
 		t.Fatalf("create: %d %+v", res.StatusCode, sec)
 	}
+	if len(sec.CreatedFolders) != 1 || sec.CreatedFolders[0] != "/jellyfin" {
+		t.Fatalf("createdFolders: %+v", sec.CreatedFolders)
+	}
+	if sec.UpdatedBy.ID.String() != sess.User.ID || sec.UpdatedByName != "Ada Lovelace" || sec.SecretValueHidden {
+		t.Fatalf("updated by: %+v", sec)
+	}
 	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter3"}, &sec)
-	if res.StatusCode != http.StatusOK || sec.Version != 2 || sec.Comment != "db" {
+	if res.StatusCode != http.StatusOK || sec.Version != 2 || sec.Comment != "db" || len(sec.CreatedFolders) != 0 {
 		t.Fatalf("update: %d %+v", res.StatusCode, sec)
 	}
 	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", tok, map[string]string{"value": "hunter3"}, &sec)
 	if res.StatusCode != http.StatusOK || sec.Version != 2 {
 		t.Fatalf("idempotent: %d %+v", res.StatusCode, sec)
 	}
-	s.call(http.MethodPut, dev+"/secrets/shared/TZ", tok, map[string]string{"value": "UTC"}, nil)
+	s.call(http.MethodPut, dev+"/secrets/shared/TZ", tok, write("UTC"), nil)
+	// createdFolders is a list even when nothing was created.
+	raw := map[string]json.RawMessage{}
+	s.call(http.MethodPut, dev+"/secrets/shared/TZ2", tok, map[string]string{"value": "UTC"}, &raw)
+	if string(raw["createdFolders"]) != "[]" {
+		t.Fatalf("createdFolders shape: %s", raw["createdFolders"])
+	}
 
 	// Validation.
 	var bad httpx.ErrorResponse
@@ -96,11 +116,31 @@ func TestSecretsCRUD(t *testing.T) {
 	if bad.Error.Params["max"] != float64(model.MaxKeyLength) {
 		t.Fatalf("key_too_long params %+v", bad.Error.Params)
 	}
+	// A folder that is not there, named at the level it goes missing.
+	res = s.call(http.MethodPut, dev+"/secrets/new/deep/KEY", tok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
+	if bad.Error.Params["path"] != "/new" {
+		t.Fatalf("folder_not_found params %+v", bad.Error.Params)
+	}
+	var folders FolderListResponse
+	s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &folders)
+	for _, folder := range folders.Folders {
+		if strings.HasPrefix(folder.Path, "/new") {
+			t.Fatalf("the refused write created %s", folder.Path)
+		}
+	}
+	// Asking for them creates both levels and says so.
+	res = s.call(http.MethodPut, dev+"/secrets/new/deep/KEY", tok, write("x"), &sec)
+	if res.StatusCode != http.StatusCreated || len(sec.CreatedFolders) != 2 ||
+		sec.CreatedFolders[0] != "/new" || sec.CreatedFolders[1] != "/new/deep" {
+		t.Fatalf("createFolders: %d %+v", res.StatusCode, sec)
+	}
 
 	// Read current and historical values.
 	var val SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 || val.CreatedBy.ID.String() != sess.User.ID || val.Comment != "db" {
+	if res.StatusCode != http.StatusOK || val.Value != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 ||
+		val.Path != "/jellyfin" || val.Key != "DB_PASSWORD" || val.CreatedBy.ID.String() != sess.User.ID || val.Comment != "db" {
 		t.Fatalf("get: %d %+v", res.StatusCode, val)
 	}
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD?version=1", tok, nil, &val)
@@ -113,46 +153,71 @@ func TestSecretsCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "version_invalid")
 	res = s.call(http.MethodGet, dev+"/secrets/nope", tok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
+	// The same key in another folder is another secret.
+	res = s.call(http.MethodGet, dev+"/secrets/DB_PASSWORD", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// History.
 	var hist SecretVersionsResponse
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &hist)
-	if res.StatusCode != http.StatusOK || hist.Key != "jellyfin/DB_PASSWORD" || hist.CurrentVersion != 2 || len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Ada Lovelace" {
+	if res.StatusCode != http.StatusOK || hist.Key != "DB_PASSWORD" || hist.Path != "/jellyfin" || hist.CurrentVersion != 2 ||
+		len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Ada Lovelace" {
 		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
 	}
 	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD/versions", tok, map[string]string{"value": "x"}, &bad)
 	errorCode(t, res, &bad, http.StatusMethodNotAllowed, "versions_read_only")
 
-	// List with prefix.
-	res = s.call(http.MethodGet, dev+"/secrets?prefix=jellyfin/", tok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Key != "jellyfin/DB_PASSWORD" || list.Secrets[0].Version != 2 {
-		t.Fatalf("list prefix: %d %+v", res.StatusCode, list)
+	// List by folder, and below it.
+	res = s.call(http.MethodGet, dev+"/secrets?path=/jellyfin", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Key != "DB_PASSWORD" ||
+		list.Secrets[0].Path != "/jellyfin" || list.Secrets[0].Version != 2 {
+		t.Fatalf("list path: %d %+v", res.StatusCode, list)
 	}
-	raw := map[string]json.RawMessage{}
-	s.call(http.MethodGet, dev+"/secrets", tok, nil, &raw)
+	res = s.call(http.MethodGet, dev+"/secrets?path=/new", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 0 {
+		t.Fatalf("list an empty folder: %d %+v", res.StatusCode, list)
+	}
+	res = s.call(http.MethodGet, dev+"/secrets?path=/new&recursive=true", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Path != "/new/deep" {
+		t.Fatalf("list recursive: %d %+v", res.StatusCode, list)
+	}
+	// A path that names no folder lists nothing rather than failing.
+	res = s.call(http.MethodGet, dev+"/secrets?path=/nothing&recursive=true", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 0 {
+		t.Fatalf("list an unknown folder: %d %+v", res.StatusCode, list)
+	}
+	raw = map[string]json.RawMessage{}
+	s.call(http.MethodGet, dev+"/secrets?recursive=true", tok, nil, &raw)
 	if strings.Contains(string(raw["secrets"]), "hunter") {
 		t.Fatal("list leaks values")
 	}
 
-	// Export.
+	// Export, by folder and below it.
 	var exp ExportResponse
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Prefixes: []string{"jellyfin/", "shared/"}}, &exp)
-	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 || exp.Secrets[0].Value != "hunter3" || exp.Secrets[1].Key != "shared/TZ" {
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/jellyfin", "/shared"}}, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 || exp.Secrets[0].Value != "hunter3" ||
+		exp.Secrets[0].Path != "/jellyfin" || exp.Secrets[1].Key != "TZ" {
 		t.Fatalf("export: %d %+v", res.StatusCode, exp)
 	}
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/new"}, Recursive: true}, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 1 || exp.Secrets[0].Path != "/new/deep" {
+		t.Fatalf("export recursive: %d %+v", res.StatusCode, exp)
+	}
 	res = s.call(http.MethodPost, dev+"/secrets:export", tok, nil, &exp)
-	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 4 {
 		t.Fatalf("export all: %d %+v", res.StatusCode, exp)
 	}
-	// The prefix list is bounded in count and length before it reaches the database.
+	// The path list is bounded before it reaches the database.
 	var body httpx.ErrorResponse
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Prefixes: make([]string, MaxExportPrefixes+1)}, &body)
-	errorCode(t, res, &body, http.StatusBadRequest, "too_many_prefixes")
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Prefixes: []string{strings.Repeat("a", model.MaxKeyLength+1)}}, &body)
-	errorCode(t, res, &body, http.StatusBadRequest, "prefix_too_long")
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Prefixes: make([]string, MaxExportPrefixes)}, &exp)
-	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
-		t.Fatalf("export with empty prefixes: %d %+v", res.StatusCode, exp)
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: make([]string, MaxExportPaths+1)}, &body)
+	errorCode(t, res, &body, http.StatusBadRequest, "too_many_paths")
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/" + strings.Repeat("a", model.MaxKeyLength+1)}}, &body)
+	errorCode(t, res, &body, http.StatusBadRequest, "key_too_long")
+	// An empty path is the root folder, not "everything": only no paths at
+	// all is everything.
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: make([]string, MaxExportPaths)}, &exp)
+	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 0 {
+		t.Fatalf("export with empty paths: %d %+v", res.StatusCode, exp)
 	}
 
 	// Delete, then the key is gone and its history with it.
@@ -173,6 +238,50 @@ func TestSecretsCRUD(t *testing.T) {
 	// Unauthenticated.
 	res = s.call(http.MethodGet, dev+"/secrets", "", nil, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+}
+
+// The acceptance of the task, over HTTP: a, x/b and x/y/c give the tree and
+// every value opens again.
+func TestWritingBuildsTheTree(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	s.project(tok, "homelab")
+	for _, tc := range []struct{ address, value string }{{"a", "value-a"}, {"x/b", "value-b"}, {"x/y/c", "value-c"}} {
+		var put PutSecretResponse
+		if res := s.call(http.MethodPut, dev+"/secrets/"+tc.address, tok, write(tc.value), &put); res.StatusCode != http.StatusCreated {
+			t.Fatalf("put %s: %d", tc.address, res.StatusCode)
+		}
+	}
+	var folders FolderListResponse
+	s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &folders)
+	got := make([]string, 0, len(folders.Folders))
+	for _, folder := range folders.Folders {
+		got = append(got, folder.Path)
+	}
+	if strings.Join(got, ",") != "/x,/x/y" {
+		t.Fatalf("tree: %v", got)
+	}
+	for _, tc := range []struct{ address, value, path, key string }{
+		{"a", "value-a", "/", "a"},
+		{"x/b", "value-b", "/x", "b"},
+		{"x/y/c", "value-c", "/x/y", "c"},
+	} {
+		var val SecretValueResponse
+		res := s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
+		if res.StatusCode != http.StatusOK || val.Value != tc.value || val.Path != tc.path || val.Key != tc.key {
+			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
+		}
+	}
+	// Listing /x is b alone; recursive it is b and c.
+	var list SecretListResponse
+	s.call(http.MethodGet, dev+"/secrets?path=/x", tok, nil, &list)
+	if len(list.Secrets) != 1 || list.Secrets[0].Key != "b" {
+		t.Fatalf("list /x: %+v", list.Secrets)
+	}
+	s.call(http.MethodGet, dev+"/secrets?path=/x&recursive=true", tok, nil, &list)
+	if len(list.Secrets) != 2 || list.Secrets[0].Key != "b" || list.Secrets[1].Key != "c" {
+		t.Fatalf("list /x recursive: %+v", list.Secrets)
+	}
 }
 
 // A secret written in one project is invisible from another, and an unknown
@@ -205,7 +314,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 			t.Fatalf("%s export: %d %+v", path, res.StatusCode, exp)
 		}
 	}
-	// The same key in each is its own secret with its own history.
+	// The same address in each is its own secret with its own history.
 	if res := s.call(http.MethodPut, other+"/secrets/DB_PASSWORD", tok, map[string]string{"value": "billing"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("put in the other project: %d", res.StatusCode)
 	}
@@ -236,7 +345,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 }
 
-// A listing pages with limit and cursor and never repeats or skips a key.
+// A listing pages with limit and cursor and never repeats or skips a secret.
 func TestSecretListPages(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -267,40 +376,52 @@ func TestSecretListPages(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "cursor_invalid")
 }
 
-// A percent-encoded slash keeps a key whose last segment is "versions"
-// addressable as a secret rather than as the history sub-resource.
+// A percent-encoded slash keeps a secret whose key is "versions" addressable
+// as a secret rather than as the history sub-resource, at the root and in a
+// folder alike.
 func TestSecretKeyNamedVersions(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
-	var sec SecretResponse
-	res := s.call(http.MethodPut, dev+"/secrets/app%2Fversions", tok, map[string]string{"value": "1.2.3"}, &sec)
-	if res.StatusCode != http.StatusCreated || sec.Key != "app/versions" {
-		t.Fatalf("create: %d %+v", res.StatusCode, sec)
-	}
-	var val SecretValueResponse
-	res = s.call(http.MethodGet, dev+"/secrets/app%2Fversions", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "1.2.3" {
-		t.Fatalf("get: %d %+v", res.StatusCode, val)
-	}
-	var hist SecretVersionsResponse
-	res = s.call(http.MethodGet, dev+"/secrets/app%2Fversions/versions", tok, nil, &hist)
-	if res.StatusCode != http.StatusOK || hist.Key != "app/versions" || len(hist.Versions) != 1 {
-		t.Fatalf("versions: %d %+v", res.StatusCode, hist)
+	for _, tc := range []struct{ address, path string }{
+		{"app%2Fversions", "/app"},
+		{"%2Fversions", "/"},
+	} {
+		var sec PutSecretResponse
+		res := s.call(http.MethodPut, dev+"/secrets/"+tc.address, tok, write("1.2.3"), &sec)
+		if res.StatusCode != http.StatusCreated || sec.Key != "versions" || sec.Path != tc.path {
+			t.Fatalf("create %s: %d %+v", tc.address, res.StatusCode, sec)
+		}
+		var val SecretValueResponse
+		res = s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
+		if res.StatusCode != http.StatusOK || val.Value != "1.2.3" || val.Path != tc.path {
+			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
+		}
+		var hist SecretVersionsResponse
+		res = s.call(http.MethodGet, dev+"/secrets/"+tc.address+"/versions", tok, nil, &hist)
+		if res.StatusCode != http.StatusOK || hist.Key != "versions" || hist.Path != tc.path || len(hist.Versions) != 1 {
+			t.Fatalf("versions %s: %d %+v", tc.address, res.StatusCode, hist)
+		}
 	}
 	// Unencoded, the same path is the history of "app", which does not exist.
 	var bad httpx.ErrorResponse
-	res = s.call(http.MethodGet, dev+"/secrets/app/versions", tok, nil, &bad)
+	res := s.call(http.MethodGet, dev+"/secrets/app/versions", tok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
+	// And a key that is written as "versions" in a folder is reachable as the
+	// secret, not the sub-resource, only with the slash escaped.
+	res = s.call(http.MethodGet, dev+"/secrets/app%2Fversions/versions", tok, nil, &bad)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("history of the escaped key: %d", res.StatusCode)
+	}
 }
 
 func TestIdentitySecretsAccess(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
-	for _, k := range []string{"jellyfin/DB_PASSWORD", "homeassistant/TOKEN", "shared/TZ"} {
-		if res := s.call(http.MethodPut, dev+"/secrets/"+k, tok, map[string]string{"value": "v:" + k}, nil); res.StatusCode != http.StatusCreated {
-			t.Fatalf("put %s: %d", k, res.StatusCode)
+	for _, address := range []string{"jellyfin/DB_PASSWORD", "homeassistant/TOKEN", "shared/TZ"} {
+		if res := s.call(http.MethodPut, dev+"/secrets/"+address, tok, write("v:"+address), nil); res.StatusCode != http.StatusCreated {
+			t.Fatalf("put %s: %d", address, res.StatusCode)
 		}
 	}
 	ctx := context.Background()
@@ -314,8 +435,9 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	}
 
 	var list SecretListResponse
-	res := s.call(http.MethodGet, dev+"/secrets", itok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 || list.Secrets[0].Key != "jellyfin/DB_PASSWORD" || list.Secrets[1].Key != "shared/TZ" {
+	res := s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 ||
+		list.Secrets[0].Path != "/jellyfin" || list.Secrets[1].Key != "TZ" {
 		t.Fatalf("identity list: %d %+v", res.StatusCode, list)
 	}
 	var val SecretValueResponse
@@ -334,6 +456,9 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodDelete, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
+	// The folder tree stays closed to an identity until roles decide it.
+	res = s.call(http.MethodGet, dev+"/folders", itok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	// The project routes themselves stay closed to an identity.
 	res = s.call(http.MethodGet, "/api/v1/projects", itok, nil, &bad)
@@ -397,8 +522,16 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	if bad.Error.Params["found"] != "=" {
 		t.Fatalf("key_shell_chars params %+v", bad.Error.Params)
 	}
-	res = s.call(http.MethodPut, dev+"/secrets/a%2F*", tok, map[string]string{"value": "x"}, &bad)
+	res = s.call(http.MethodPut, dev+"/secrets/a/%2A", tok, map[string]string{"value": "x"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "key_wildcard")
+	// A folder name follows the same policy, and a relaxed one is accepted
+	// silently: there is nothing to acknowledge a folder with.
+	res = s.call(http.MethodPut, dev+"/secrets/db%3Ahost/KEY", tok, write("x"), &put)
+	if res.StatusCode != http.StatusCreated || put.Path != "/db:host" {
+		t.Fatalf("relaxed folder name: %d %+v", res.StatusCode, put)
+	}
+	res = s.call(http.MethodPut, dev+"/secrets/x%3D1/KEY", tok, write("x"), &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_shell_chars")
 
 	// Reads and deletes apply only the rules no policy can turn off, so the
 	// relaxed key stays reachable.

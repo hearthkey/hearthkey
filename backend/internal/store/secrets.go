@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"slices"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,32 +12,66 @@ import (
 )
 
 // Scope is what a caller may read. Users read everything; an identity reads
-// the keys matching its allow patterns. It becomes a WHERE predicate on every
-// read so no more rows than the caller may see are ever fetched.
+// the addresses matching its allow patterns. It becomes a WHERE predicate on
+// every read so no more rows than the caller may see are ever fetched.
 type Scope struct {
 	All      bool
 	Patterns model.AllowPatterns
 }
 
-// UserScope reads every key.
+// UserScope reads every secret.
 var UserScope = Scope{All: true}
 
-// IdentityScope reads keys matching patterns.
+// IdentityScope reads the secrets whose address matches patterns.
 func IdentityScope(patterns model.AllowPatterns) Scope { return Scope{Patterns: patterns} }
 
-// predicate is the scope as a condition on the secrets alias s.
+// predicate is the scope as a condition on the joined secret and folder. A
+// pattern is matched against the whole address, folder path included, which
+// is how it was written when a key carried its path.
 func (sc Scope) predicate(args *[]any) string {
 	if sc.All {
 		return "TRUE"
 	}
-	return keyMatchesAny("s.key", sc.Patterns, args)
+	return keyMatchesAny(addressExpr("f.path", "s.key"), sc.Patterns, args)
 }
 
-const secretColumns = "s.id, s.environment_id, s.key, s.comment, s.current_version, s.deleted_at, s.created_at, s.updated_at" //nolint:gosec // column list, not a credential
+// actorName is the writer's current name where the writer still exists: the
+// display name when set, else the first and last name, else an identity's
+// name. Never the email, which identities can read here and is the login
+// identifier.
+const actorName = "COALESCE(NULLIF(u.display_name, ''), NULLIF(btrim(u.first_name || ' ' || u.last_name), ''), i.name, '')"
+
+const secretColumns = "s.id, s.folder_id, f.path, s.key, s.comment, s.current_version, s.deleted_at, s.created_at, s.updated_at" //nolint:gosec // column list, not a credential
+
+// updatedByColumns name who wrote the current version. They come from an
+// outer join: a row whose version is still being written has none.
+const updatedByColumns = "v.created_by_type AS updated_by_type, v.created_by_id AS updated_by_id, " + actorName + " AS updated_by_name"
+
+// secretFrom joins a secret to its folder, to the version that is current and
+// to whoever wrote it. Every secret query goes through it, so the folder's
+// path is always in hand and no query can see another environment's rows.
+const secretFrom = " FROM secrets s JOIN folders f ON f.id = s.folder_id" +
+	" LEFT JOIN secret_versions v ON v.secret_id = s.id AND v.version = s.current_version" +
+	" LEFT JOIN users u ON v.created_by_type = 'user' AND u.id = v.created_by_id" +
+	" LEFT JOIN identities i ON v.created_by_type = 'identity' AND i.id = v.created_by_id"
+
+// SecretInfo is a secret with the path of its folder and who wrote its
+// current version, which is what every read returns.
+type SecretInfo struct {
+	model.Secret
+	Path string
+	// UpdatedBy is the principal that wrote the current version, and
+	// UpdatedByName its name at the time of reading, empty once it is gone.
+	UpdatedBy     model.Principal
+	UpdatedByName string
+}
+
+// Address is where the secret lives: the folder's path and the key.
+func (s SecretInfo) Address() model.Address { return model.Address{Path: s.Path, Key: s.Key} }
 
 // SecretValue is a secret with one of its versions, as read and export return it.
 type SecretValue struct {
-	Secret  model.Secret
+	Secret  SecretInfo
 	Version model.SecretVersion
 }
 
@@ -48,83 +82,118 @@ type SecretVersionInfo struct {
 	CreatedByName string
 }
 
-// environmentPredicate is the condition that pins a query to one environment.
-// Every secret query carries it: nothing in one project, or one environment,
-// is reachable from another.
-func environmentPredicate(environmentID uuid.UUID, args *[]any) string {
-	*args = append(*args, environmentID)
-	return "s.environment_id = $" + itoa(len(*args))
-}
-
-// ListSecrets returns live secrets of one environment within scope whose key
-// starts with prefix, in key order, resuming after the cursor key and at most
-// limit rows.
-func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, prefix, after string, limit int) ([]model.Secret, error) {
-	var args []any
-	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.deleted_at IS NULL AND " +
-		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args) + " AND " + keyHasPrefix("s.key", prefix, &args) +
-		" AND " + keyAfter("s.key", after, &args) + " ORDER BY s.key LIMIT " + itoa(limit)
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	secrets, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Secret])
-	return secrets, wrapErr(err)
-}
-
-// GetSecret returns a live secret of one environment within scope. Missing
-// and out of scope are both ErrNotFound so an identity cannot probe for keys
-// it may not read.
-func (s *Store) GetSecret(ctx context.Context, environmentID uuid.UUID, scope Scope, key string) (model.Secret, error) {
-	args := []any{key}
-	q := "SELECT " + secretColumns + " FROM secrets s WHERE s.key = $1 AND s.deleted_at IS NULL AND " +
-		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args)
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return model.Secret{}, wrapErr(err)
-	}
-	sec, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Secret])
-	return sec, wrapErr(err)
-}
-
-// secretValueRow is the flat join pgx scans for GetSecretValue and Export.
-type secretValueRow struct {
+// secretRow is the flat shape pgx scans a secret and its folder into.
+type secretRow struct {
 	ID             uuid.UUID
-	EnvironmentID  uuid.UUID
+	FolderID       uuid.UUID
+	Path           string
 	Key            string
 	Comment        string
 	CurrentVersion int
 	DeletedAt      *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	VersionID      uuid.UUID
-	Version        int
-	Ciphertext     []byte
-	KMSKeyVersion  int
-	CreatedByType  model.PrincipalType
-	CreatedByID    uuid.UUID
-	VersionAt      time.Time
+	UpdatedByType  *model.PrincipalType
+	UpdatedByID    *uuid.UUID
+	UpdatedByName  *string
+}
+
+func (r secretRow) info() SecretInfo {
+	info := SecretInfo{
+		Secret: model.Secret{ID: r.ID, FolderID: r.FolderID, Key: r.Key, Comment: r.Comment,
+			CurrentVersion: r.CurrentVersion, DeletedAt: r.DeletedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt},
+		Path: r.Path,
+	}
+	if r.UpdatedByType != nil && r.UpdatedByID != nil {
+		info.UpdatedBy = model.Principal{Type: *r.UpdatedByType, ID: *r.UpdatedByID}
+	}
+	if r.UpdatedByName != nil {
+		info.UpdatedByName = *r.UpdatedByName
+	}
+	return info
+}
+
+// secretValueRow is the flat join pgx scans for GetSecretValue and Export.
+type secretValueRow struct {
+	secretRow
+	VersionID     uuid.UUID
+	Version       int
+	Ciphertext    []byte
+	KMSKeyVersion int
+	CreatedByType model.PrincipalType
+	CreatedByID   uuid.UUID
+	VersionAt     time.Time
 }
 
 func (r secretValueRow) value() SecretValue {
 	return SecretValue{
-		Secret: model.Secret{ID: r.ID, EnvironmentID: r.EnvironmentID, Key: r.Key, Comment: r.Comment, CurrentVersion: r.CurrentVersion,
-			DeletedAt: r.DeletedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt},
+		Secret: r.info(),
 		Version: model.SecretVersion{ID: r.VersionID, SecretID: r.ID, Version: r.Version, Ciphertext: r.Ciphertext,
 			KMSKeyVersion: r.KMSKeyVersion, CreatedBy: model.Principal{Type: r.CreatedByType, ID: r.CreatedByID}, CreatedAt: r.VersionAt},
 	}
 }
 
-const secretValueSelect = "SELECT " + secretColumns + ", v.id AS version_id, v.version, v.ciphertext, v.kms_key_version, " +
-	"v.created_by_type, v.created_by_id, v.created_at AS version_at FROM secrets s JOIN secret_versions v ON v.secret_id = s.id"
+// secretValueSelect reads one named version rather than the current one, so
+// it joins secret_versions a second time under the name w.
+const secretValueSelect = "SELECT " + secretColumns + ", " + updatedByColumns +
+	", w.id AS version_id, w.version, w.ciphertext, w.kms_key_version, w.created_by_type, w.created_by_id, w.created_at AS version_at" +
+	secretFrom + " JOIN secret_versions w ON w.secret_id = s.id"
+
+// ListSecrets returns the live secrets of one environment within scope that
+// live at path, or anywhere below it when recursive, in (path, key) order,
+// resuming after the cursor address and at most limit rows.
+func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, after string, limit int) ([]SecretInfo, error) {
+	args := []any{environmentID}
+	var within string
+	if recursive {
+		within = pathUnder("f.path", path, &args)
+	} else {
+		within = pathIs("f.path", path, &args)
+	}
+	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
+		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + within +
+		" AND " + scope.predicate(&args) + " AND " + addressAfter(after, &args) +
+		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	raw, err := pgx.CollectRows(rows, pgx.RowToStructByName[secretRow])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list := make([]SecretInfo, len(raw))
+	for i, r := range raw {
+		list[i] = r.info()
+	}
+	return list, nil
+}
+
+// GetSecret returns a live secret of one environment within scope. Missing,
+// in a folder that does not exist, and out of scope are all ErrNotFound, so
+// an identity cannot probe for addresses it may not read.
+func (s *Store) GetSecret(ctx context.Context, environmentID uuid.UUID, scope Scope, addr model.Address) (SecretInfo, error) {
+	args := []any{environmentID, addr.Key}
+	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
+		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND " +
+		pathIs("f.path", addr.Path, &args) + " AND " + scope.predicate(&args)
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return SecretInfo{}, wrapErr(err)
+	}
+	row, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[secretRow])
+	return row.info(), wrapErr(err)
+}
 
 // GetSecretValue returns a live secret of one environment and one version of
 // it: the current one when version is 0. A secret that exists but has no such
 // version is ErrNotFound.
-func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, scope Scope, key string, version int) (SecretValue, error) {
-	args := []any{key, version}
-	q := secretValueSelect + " WHERE s.key = $1 AND s.deleted_at IS NULL AND v.version = CASE WHEN $2 = 0 THEN s.current_version ELSE $2 END AND " +
-		environmentPredicate(environmentID, &args) + " AND " + scope.predicate(&args)
+func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, scope Scope, addr model.Address, version int) (SecretValue, error) {
+	args := []any{environmentID, addr.Key, version}
+	q := secretValueSelect +
+		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1" +
+		" AND w.version = CASE WHEN $3 = 0 THEN s.current_version ELSE $3 END AND " +
+		pathIs("f.path", addr.Path, &args) + " AND " + scope.predicate(&args)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return SecretValue{}, wrapErr(err)
@@ -134,23 +203,28 @@ func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, sco
 }
 
 // ExportSecrets returns the current value of every live secret of one
-// environment in scope whose key starts with any of prefixes (all keys when
-// prefixes is empty or holds an empty string), in key order, resuming after
-// the cursor key and at most limit rows.
-func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, prefixes []string, after string, limit int) ([]SecretValue, error) {
-	var args []any
-	envPred := environmentPredicate(environmentID, &args)
-	prefixPred := "TRUE"
-	if len(prefixes) > 0 && !slices.Contains(prefixes, "") {
-		parts := make([]string, 0, len(prefixes))
-		for _, p := range prefixes {
-			parts = append(parts, keyHasPrefix("s.key", p, &args))
+// environment in scope that lives at any of paths, or below one of them when
+// recursive; an empty list is everything in the environment. Rows come in
+// (path, key) order, resuming after the cursor address and at most limit
+// rows.
+func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, paths []string, recursive bool, after string, limit int) ([]SecretValue, error) {
+	args := []any{environmentID}
+	within := "TRUE"
+	if len(paths) > 0 {
+		parts := make([]string, 0, len(paths))
+		for _, p := range paths {
+			if recursive {
+				parts = append(parts, pathUnder("f.path", p, &args))
+			} else {
+				parts = append(parts, pathIs("f.path", p, &args))
+			}
 		}
-		prefixPred = "(" + join(parts, " OR ") + ")"
+		within = "(" + join(parts, " OR ") + ")"
 	}
-	q := secretValueSelect + " WHERE s.deleted_at IS NULL AND v.version = s.current_version AND " + envPred + " AND " +
-		scope.predicate(&args) + " AND " + prefixPred + " AND " + keyAfter("s.key", after, &args) +
-		" ORDER BY s.key LIMIT " + itoa(limit)
+	q := secretValueSelect +
+		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND w.version = s.current_version AND " +
+		within + " AND " + scope.predicate(&args) + " AND " + addressAfter(after, &args) +
+		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -166,37 +240,59 @@ func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scop
 	return values, nil
 }
 
-// PutSecret appends a version to a key of one environment, creating the
+// PutSecret appends a version to an address of one environment, creating the
 // secret row when no live one exists. A nil comment keeps the existing
 // comment. The secret row is locked for the transaction so concurrent puts
 // get consecutive versions.
-func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, key string, comment *string, ciphertext []byte, kmsKeyVersion int, by model.Principal) (model.Secret, model.SecretVersion, bool, error) {
+//
+// The folders of the address must exist, unless create is set, in which case
+// the missing levels are created in the same transaction and returned;
+// without it a missing level is a *MissingFolderError naming the first one
+// and nothing is written.
+func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, create bool, comment *string, ciphertext []byte, kmsKeyVersion int, by model.Principal) (model.Secret, model.SecretVersion, bool, []model.Folder, error) {
+	var zeroVersion model.SecretVersion
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	var createdFolders []model.Folder
+	folder, err := resolveFolder(ctx, tx, environmentID, addr.Path)
+	var missing *MissingFolderError
+	switch {
+	case err == nil:
+	case !errors.As(err, &missing) || !create:
+		return model.Secret{}, zeroVersion, false, nil, err
+	default:
+		if createdFolders, err = createFolders(ctx, tx, environmentID, addr.Path); err != nil {
+			return model.Secret{}, zeroVersion, false, nil, err
+		}
+		if folder, err = resolveFolder(ctx, tx, environmentID, addr.Path); err != nil {
+			return model.Secret{}, zeroVersion, false, nil, err
+		}
+	}
 
 	// The partial unique index serialises creation of one key, so the loser
 	// of a create race sees ErrConflict; the caller may simply retry.
 	created := false
-	rows, err := tx.Query(ctx, "SELECT "+secretColumns+" FROM secrets s WHERE s.environment_id = $1 AND s.key = $2 AND s.deleted_at IS NULL FOR UPDATE", environmentID, key)
+	rows, err := tx.Query(ctx, "SELECT "+plainSecretColumns+" FROM secrets s WHERE s.folder_id = $1 AND s.key = $2 AND s.deleted_at IS NULL FOR UPDATE", folder.ID, addr.Key)
 	if err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	sec, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Secret])
 	if err != nil && !isNoRows(err) {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	if isNoRows(err) {
 		created = true
-		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (environment_id, key, comment) VALUES ($1, $2, $3) RETURNING "+secretColumns,
-			environmentID, key, deref(comment))
+		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (folder_id, key, comment) VALUES ($1, $2, $3) RETURNING "+plainSecretColumns,
+			folder.ID, addr.Key, deref(comment))
 		if err != nil {
-			return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+			return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 		}
 		if sec, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Secret]); err != nil {
-			return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+			return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 		}
 	}
 
@@ -206,33 +302,38 @@ func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, key stri
 			"RETURNING id, secret_id, version, ciphertext, kms_key_version, created_by_type, created_by_id, created_at",
 		sec.ID, next, ciphertext, kmsKeyVersion, by.Type, by.ID)
 	if err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	ver, err := pgx.CollectExactlyOneRow(vrows, pgx.RowToStructByName[secretVersionRow])
 	if err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 
 	rows, err = tx.Query(ctx,
-		"UPDATE secrets AS s SET current_version = $2, comment = COALESCE($3, s.comment) WHERE s.id = $1 RETURNING "+secretColumns,
+		"UPDATE secrets AS s SET current_version = $2, comment = COALESCE($3, s.comment) WHERE s.id = $1 RETURNING "+plainSecretColumns,
 		sec.ID, next, comment)
 	if err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	if sec, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Secret]); err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return model.Secret{}, model.SecretVersion{}, false, wrapErr(err)
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
-	return sec, ver.model(), created, nil
+	return sec, ver.model(), created, createdFolders, nil
 }
 
+// plainSecretColumns are the secret's own columns, for the writes that do not
+// need the folder join.
+const plainSecretColumns = "s.id, s.folder_id, s.key, s.comment, s.current_version, s.deleted_at, s.created_at, s.updated_at" //nolint:gosec // column list, not a credential
+
 // UpdateSecretComment changes only the comment of a live secret.
-func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID, key, comment string) (model.Secret, error) {
-	rows, err := s.pool.Query(ctx,
-		"UPDATE secrets AS s SET comment = $3 WHERE s.environment_id = $1 AND s.key = $2 AND s.deleted_at IS NULL RETURNING "+secretColumns,
-		environmentID, key, comment)
+func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID, addr model.Address, comment string) (model.Secret, error) {
+	args := []any{environmentID, addr.Key, comment}
+	q := "UPDATE secrets AS s SET comment = $3 FROM folders f WHERE f.id = s.folder_id AND s.key = $2 AND s.deleted_at IS NULL" +
+		" AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args) + " RETURNING " + plainSecretColumns
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return model.Secret{}, wrapErr(err)
 	}
@@ -241,9 +342,12 @@ func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID
 }
 
 // DeleteSecret soft-deletes a live secret. Its versions stay readable through
-// history; the key can be created again as a new secret.
-func (s *Store) DeleteSecret(ctx context.Context, environmentID uuid.UUID, key string, at time.Time) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE secrets SET deleted_at = $3 WHERE environment_id = $1 AND key = $2 AND deleted_at IS NULL", environmentID, key, at)
+// history; the key can be created again as a new secret in the same folder.
+func (s *Store) DeleteSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, at time.Time) error {
+	args := []any{environmentID, addr.Key, at}
+	q := "UPDATE secrets AS s SET deleted_at = $3 FROM folders f WHERE f.id = s.folder_id AND s.key = $2 AND s.deleted_at IS NULL" +
+		" AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args)
+	tag, err := s.pool.Exec(ctx, q, args...)
 	if err != nil {
 		return wrapErr(err)
 	}
@@ -284,7 +388,7 @@ type secretHistoryRow struct {
 func (s *Store) ListSecretVersions(ctx context.Context, secretID uuid.UUID) ([]SecretVersionInfo, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT v.id, v.secret_id, v.version, ''::bytea AS ciphertext, v.kms_key_version, v.created_by_type, v.created_by_id, v.created_at,
-		       COALESCE(NULLIF(u.display_name, ''), NULLIF(btrim(u.first_name || ' ' || u.last_name), ''), i.name, '') AS created_by_name
+		       `+actorName+` AS created_by_name
 		FROM secret_versions v
 		LEFT JOIN users u ON v.created_by_type = 'user' AND u.id = v.created_by_id
 		LEFT JOIN identities i ON v.created_by_type = 'identity' AND i.id = v.created_by_id

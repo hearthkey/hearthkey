@@ -13,24 +13,24 @@ func TestValidateKey(t *testing.T) {
 		want error
 	}{
 		{"DB_PASSWORD", nil},
-		{"jellyfin/DB_PASSWORD", nil},
-		{"shared/TZ", nil},
-		{"a/b/c/d", nil},
+		{"TZ", nil},
 		{"_leading", nil},
 		{"9starts.with-digit", nil},
-		{"dots.and-dashes/inside.too", nil},
-		{"lower/case", nil},
+		{"dots.and-dashes.too", nil},
+		{"lowercase", nil},
 		{strings.Repeat("a", MaxKeyLength), nil},
 		{"", ErrKeyEmpty},
 		{strings.Repeat("a", MaxKeyLength+1), ErrKeyTooLong},
 		{"nul\x00byte", ErrKeyNotText},
 		{"\xff\xfe", ErrKeyNotText},
-		{"star/*", ErrKeyWildcard},
-		{"/leading-slash", ErrKeyStructure},
-		{"trailing-slash/", ErrKeyStructure},
-		{"double//slash", ErrKeyStructure},
+		{"star*", ErrKeyWildcard},
+		// A key is the last segment of an address and never carries one of
+		// these: the folders are rows now.
+		{"jellyfin/DB_PASSWORD", ErrKeySlash},
+		{"/leading-slash", ErrKeySlash},
+		{"trailing-slash/", ErrKeySlash},
 		{".dot-start", ErrKeyStructure},
-		{"a/-dash-start", ErrKeyStructure},
+		{"-dash-start", ErrKeyStructure},
 		{"has space", ErrKeyWhitespace},
 		{"tab\there", ErrKeyWhitespace},
 		{"ünicode", ErrKeyNonASCII},
@@ -72,36 +72,45 @@ func TestKeyPolicyLevels(t *testing.T) {
 	p[CheckWhitespace] = LevelOff
 	p[CheckUppercase] = LevelWarn
 
-	warnings, err := p.Validate("db:host name/port")
+	warnings, err := p.Validate("db:host")
 	if err != nil {
 		t.Fatalf("relaxed key refused: %v", err)
 	}
 	if len(warnings) != 2 || !errors.Is(warnings[0], ErrKeyColon) || !errors.Is(warnings[1], ErrKeyNotUppercase) {
 		t.Fatalf("warnings %v", warnings)
 	}
-	if warnings[0].Params["found"] != ":" || warnings[1].Params["found"] != "port" {
+	if warnings[0].Params["found"] != ":" || warnings[1].Params["found"] != "dbhost" {
 		t.Errorf("found params %v %v", warnings[0].Params, warnings[1].Params)
 	}
 	// An error-level check still wins over the warnings.
 	if _, err := p.Validate("db:host=x"); !errors.Is(err, ErrKeyShellChars) {
 		t.Errorf("error over warn: %v", err)
 	}
-	// The uppercase check looks at the last segment only.
+	// The uppercase check is about key names; a folder name is exempt, so a
+	// lowercase folder such as jellyfin stays writable under it.
 	p[CheckUppercase] = LevelError
-	if _, err := p.Validate("jellyfin/DB_PASSWORD"); err != nil {
-		t.Errorf("uppercase leaf with lowercase prefix: %v", err)
+	if _, err := p.Validate("DB_PASSWORD"); err != nil {
+		t.Errorf("uppercase key: %v", err)
 	}
-	if _, err := p.Validate("jellyfin/db_password"); !errors.Is(err, ErrKeyNotUppercase) {
-		t.Errorf("lowercase leaf: %v", err)
+	if _, err := p.Validate("db_password"); !errors.Is(err, ErrKeyNotUppercase) {
+		t.Errorf("lowercase key: %v", err)
+	}
+	if err := p.ValidateFolderName("jellyfin"); err != nil {
+		t.Errorf("lowercase folder name: %v", err)
 	}
 	if _, err := p.Validate("DB_PASSWORD_2"); err != nil {
 		t.Errorf("digits and underscores: %v", err)
 	}
-	// A structural finding carries no characters.
+	// A structural finding carries no characters, and applies to a folder
+	// name as much as to a key.
 	p[CheckStructure] = LevelWarn
-	warnings, err = p.Validate("A//B")
+	warnings, err = p.Validate(".HIDDEN")
 	if err != nil || len(warnings) != 1 || warnings[0].Params != nil {
 		t.Errorf("structure warning: %v %v", warnings, err)
+	}
+	p[CheckStructure] = LevelError
+	if err := p.ValidateFolderName("-dash"); !errors.Is(err, ErrKeyStructure) {
+		t.Errorf("folder name structure: %v", err)
 	}
 	// Nothing turned off ever reaches the hard rules.
 	for _, c := range Checks {
@@ -110,13 +119,20 @@ func TestKeyPolicyLevels(t *testing.T) {
 	if _, err := p.Validate("anything goes: = ; ü \x1b"); err != nil {
 		t.Errorf("all off: %v", err)
 	}
-	if _, err := p.Validate("but/not/*"); !errors.Is(err, ErrKeyWildcard) {
+	if _, err := p.Validate("but-not-*"); !errors.Is(err, ErrKeyWildcard) {
 		t.Errorf("wildcard is always refused: %v", err)
+	}
+	if _, err := p.Validate("nor/a/slash"); !errors.Is(err, ErrKeySlash) {
+		t.Errorf("separator is always refused: %v", err)
+	}
+	if err := p.ValidateFolderName("nor/in/a/name"); !errors.Is(err, ErrKeySlash) {
+		t.Errorf("separator in a folder name: %v", err)
 	}
 	if err := CheckKey("has space:ü"); err != nil {
 		t.Errorf("CheckKey applies the hard rules only: %v", err)
 	}
-	if !IsKeyError(ErrKeyColon.With(nil)) || !IsKeyError(ErrKeyEmpty) || IsKeyError(ErrValueTooLarge) || IsKeyError(errors.New("x")) {
+	if !IsKeyError(ErrKeyColon.With(nil)) || !IsKeyError(ErrKeyEmpty) || !IsKeyError(ErrKeySlash) ||
+		IsKeyError(ErrValueTooLarge) || IsKeyError(errors.New("x")) {
 		t.Error("IsKeyError")
 	}
 }

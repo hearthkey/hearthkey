@@ -7,8 +7,8 @@ import (
 )
 
 // The request log names the caller on every authenticated request and the
-// key on secret routes, so a read is attributable, not only a write.
-func TestRequestLogCarriesActorAndKey(t *testing.T) {
+// address on secret routes, so a read is attributable, not only a write.
+func TestRequestLogCarriesActorAndAddress(t *testing.T) {
 	s := newDBServer(t)
 	sess := s.setup()
 	s.project(sess.Token, "homelab")
@@ -26,12 +26,13 @@ func TestRequestLogCarriesActorAndKey(t *testing.T) {
 	}
 
 	s.logs.Reset()
-	res := s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", sess.Token, map[string]string{"value": "hunter2"}, nil)
+	res := s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", sess.Token, map[string]any{"value": "hunter2", "createFolders": true}, nil)
 	if res.StatusCode != http.StatusCreated {
 		t.Fatalf("put %d", res.StatusCode)
 	}
-	if line := requestLine("PUT", dev+"/secrets/jellyfin/DB_PASSWORD"); !strings.Contains(line, actor) || !strings.Contains(line, "key=jellyfin/DB_PASSWORD") {
-		t.Fatalf("write line lacks actor or key: %s", line)
+	line := requestLine("PUT", dev+"/secrets/jellyfin/DB_PASSWORD")
+	if !strings.Contains(line, actor) || !strings.Contains(line, "folder=/jellyfin ") || !strings.Contains(line, "key=DB_PASSWORD") {
+		t.Fatalf("write line lacks actor or address: %s", line)
 	}
 	if strings.Contains(s.logs.String(), "hunter2") {
 		t.Fatal("a secret value reached the log")
@@ -41,13 +42,20 @@ func TestRequestLogCarriesActorAndKey(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("get %d", res.StatusCode)
 	}
-	if line := requestLine("GET", dev+"/secrets/jellyfin/DB_PASSWORD"); !strings.Contains(line, actor) || !strings.Contains(line, "key=jellyfin/DB_PASSWORD") {
-		t.Fatalf("read line lacks actor or key: %s", line)
+	line = requestLine("GET", dev+"/secrets/jellyfin/DB_PASSWORD")
+	if !strings.Contains(line, actor) || !strings.Contains(line, "folder=/jellyfin ") || !strings.Contains(line, "key=DB_PASSWORD") {
+		t.Fatalf("read line lacks actor or address: %s", line)
 	}
-	// The versions sub-resource logs the key, not the path suffix.
+	// The versions sub-resource logs the address, not the path suffix.
 	s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD/versions", sess.Token, nil, nil)
-	if line := requestLine("GET", dev+"/secrets/jellyfin/DB_PASSWORD/versions"); !strings.Contains(line, "key=jellyfin/DB_PASSWORD ") && !strings.HasSuffix(line, "key=jellyfin/DB_PASSWORD") {
+	line = requestLine("GET", dev+"/secrets/jellyfin/DB_PASSWORD/versions")
+	if !strings.Contains(line, "key=DB_PASSWORD ") && !strings.HasSuffix(line, "key=DB_PASSWORD") {
 		t.Fatalf("versions line: %s", line)
+	}
+	// A folder route logs the folder it addressed, and no key.
+	s.call(http.MethodGet, dev+"/folders?path=/jellyfin", sess.Token, nil, nil)
+	if line := requestLine("GET", dev+"/folders"); !strings.Contains(line, "folder=/jellyfin") || strings.Contains(line, "key=") {
+		t.Fatalf("folder line: %s", line)
 	}
 	// A list has an actor but no key; an unauthenticated request has neither.
 	s.call(http.MethodGet, dev+"/secrets", sess.Token, nil, nil)

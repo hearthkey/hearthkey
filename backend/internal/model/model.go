@@ -97,14 +97,15 @@ type KMSKey struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
-// Secret is one key of one environment. Values live in SecretVersion.
+// Secret is one key of one folder. Values live in SecretVersion; the project
+// and the environment are reached through the folder.
 type Secret struct {
 	ID uuid.UUID `json:"id"`
-	// EnvironmentID is where the secret lives, until folders replace it with
-	// a folder id.
-	EnvironmentID uuid.UUID `json:"environmentId"`
-	Key           string    `json:"key"`
-	Comment       string    `json:"comment"`
+	// FolderID is the folder the secret lives in.
+	FolderID uuid.UUID `json:"folderId"`
+	// Key is the last segment of the address and never contains "/".
+	Key     string `json:"key"`
+	Comment string `json:"comment"`
 	// CurrentVersion is 0 until the first value is written.
 	CurrentVersion int        `json:"version"`
 	DeletedAt      *time.Time `json:"deletedAt,omitempty"`
@@ -118,7 +119,8 @@ type SecretVersion struct {
 	SecretID uuid.UUID `json:"secretId"`
 	Version  int       `json:"version"`
 	// Ciphertext is nonce ‖ ciphertext ‖ tag under the data key named by
-	// KMSKeyVersion, with the secret key as associated data.
+	// KMSKeyVersion, with the secret's address as associated data until
+	// TB-03 binds it to the row instead.
 	Ciphertext    []byte    `json:"-"`
 	KMSKeyVersion int       `json:"kmsKeyVersion"`
 	CreatedBy     Principal `json:"createdBy"`

@@ -39,24 +39,41 @@ func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
 		t.Fatalf("seeded %d secrets", n)
 	}
 
-	// Migrating leaves no project and no secret, and keeps the people.
+	// Migrating leaves no project, no folder and no secret, and keeps the
+	// people.
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	for table, want := range map[string]int{"projects": 0, "environments": 0, "secrets": 0, "secret_versions": 0, "users": 1} {
+	for table, want := range map[string]int{"projects": 0, "environments": 0, "folders": 0, "secrets": 0, "secret_versions": 0, "users": 1} {
 		if n := countRows(t, sqlDB, table); n != want {
 			t.Errorf("%s: %d rows, want %d", table, n, want)
 		}
 	}
 
-	// The Down restores the previous schema: no projects, no environment on
-	// a secret, and the flat unique index back in force.
+	// The Down of the folders migration restores the environment on a secret
+	// and the key that carries its path.
 	provider, err = newProvider(sqlDB)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("down: %v", err)
+		t.Fatalf("down from folders: %v", err)
+	}
+	if tableExists(t, sqlDB, "folders") {
+		t.Error("folders survived its down migration")
+	}
+	if !columnExists(t, sqlDB, "secrets", "environment_id") || columnExists(t, sqlDB, "secrets", "folder_id") {
+		t.Error("the environment column was not restored on secrets")
+	}
+	if !indexExists(t, sqlDB, "secrets_env_key_live_idx") || indexExists(t, sqlDB, "secrets_folder_key_live_idx") {
+		t.Error("the environment-scoped index was not restored")
+	}
+
+	// And the Down below it restores the schema before projects: no
+	// projects, no environment on a secret, and the flat unique index back
+	// in force.
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("down from projects: %v", err)
 	}
 	for _, table := range []string{"projects", "environments"} {
 		if tableExists(t, sqlDB, table) {
