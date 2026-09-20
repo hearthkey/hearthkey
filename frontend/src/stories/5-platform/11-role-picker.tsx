@@ -1,0 +1,46 @@
+import { useState } from 'react'
+import { RolePicker } from '@/components/platform'
+import type { ProjectRole } from '@/lib/api'
+import { Example } from '../gallery/helpers'
+
+export const story = {
+  name: 'Role picker',
+  description:
+    'Which roles to give. Several can be chosen, because a membership is the union of its roles. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added.',
+}
+
+const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
+  id: null,
+  description: '',
+  builtIn: true,
+  permissions: [],
+  assignedCount: 0,
+  hidden: false,
+  hiddenBy: null,
+  createdAt: '',
+  updatedAt: '',
+  ...over,
+})
+
+const roles: ProjectRole[] = [
+  projectRole({ slug: 'admin', name: 'Admin' }),
+  projectRole({ slug: 'member', name: 'Developer' }),
+  projectRole({ slug: 'viewer', name: 'Viewer', hidden: true, hiddenBy: 'project' }),
+  projectRole({ slug: 'no-access', name: 'No access' }),
+  projectRole({ slug: 'jellyfin-operator', name: 'Jellyfin operator', builtIn: false }),
+]
+
+export default function RolePickerStory() {
+  const [fresh, setFresh] = useState<string[]>(['member'])
+  const [held, setHeld] = useState<string[]>(['viewer', 'jellyfin-operator'])
+  return (
+    <div className="space-y-6">
+      <Example label="Adding someone" note="the hidden Viewer is not offered">
+        <RolePicker roles={roles} value={fresh} onChange={setFresh} />
+      </Example>
+      <Example label="Changing a membership that holds a hidden role">
+        <RolePicker roles={roles} value={held} onChange={setHeld} held={['viewer']} />
+      </Example>
+    </div>
+  )
+}

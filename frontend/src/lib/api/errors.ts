@@ -1,5 +1,6 @@
 import { m } from '@/paraglide/messages'
 import type { ErrorCode } from '../errorCodes'
+import { roleName } from '../roles'
 import { ApiError, type ErrorBody } from './client'
 
 type Params = Record<string, unknown>
@@ -51,6 +52,9 @@ const byCode: Record<string, (p: Params) => string> = {
   display_name_invalid: () => m.error_display_name_invalid(),
   locale_invalid: () => m.error_locale_invalid(),
   nothing_to_change: () => m.error_nothing_to_change(),
+  permissions_invalid: (p) =>
+    m.error_permissions_invalid({ index: num(p.index, 0), reason: str(p.reason) }),
+  temporary_range_invalid: () => m.error_temporary_range_invalid(),
   email_invalid: () => m.error_email_invalid(),
   password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),
   user_code_mismatch: () => m.error_user_code_mismatch(),
@@ -82,6 +86,10 @@ const byCode: Record<string, (p: Params) => string> = {
   project_not_found: () => m.error_project_not_found(),
   environment_not_found: () => m.error_environment_not_found(),
   folder_not_found: (p) => m.error_folder_not_found({ path: str(p.path) }),
+  membership_not_found: () => m.error_membership_not_found(),
+  role_not_found: () => m.error_role_not_found(),
+  user_not_found: () => m.error_user_not_found(),
+  group_not_found: () => m.error_group_not_found(),
   login_request_not_found: () => m.error_login_request_not_found(),
   login_request_expired: () => m.error_login_request_expired(),
   session_not_found: () => m.error_session_not_found(),
@@ -92,6 +100,10 @@ const byCode: Record<string, (p: Params) => string> = {
   folder_exists: (p) => m.error_folder_exists({ path: str(p.path) }),
   folder_not_empty: () => m.error_folder_not_empty(),
   identity_name_taken: () => m.error_identity_name_taken(),
+  membership_exists: () => m.error_membership_exists(),
+  // Only a built-in can be hidden, so the slug always has a name to show.
+  role_hidden: (p) => m.error_role_hidden({ role: roleName(str(p.role)) }),
+  last_admin: () => m.error_last_admin(),
   setup_complete: () => m.error_setup_complete(),
   already_decided: () => m.error_already_decided(),
   email_taken: () => m.error_email_taken(),
