@@ -1,6 +1,6 @@
 /**
  * Every error code the backend can return, copied from its README code table.
- * `describeError` in api.ts must have a message for each one, which api.test.ts
+ * `describeError` in api/errors.ts must have a message for each one, which client.test.ts
  * asserts: adding a code to the backend fails the frontend's tests until its
  * sentence exists, which is the right amount of friction.
  */

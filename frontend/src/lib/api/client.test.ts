@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, describeError, describedCodes } from './api'
-import { errorCodes } from './errorCodes'
+import { api, ApiError, describeError, describedCodes } from './index'
+import { errorCodes } from '../errorCodes'
 
 describe('api', () => {
   afterEach(() => vi.unstubAllGlobals())

@@ -1,0 +1,108 @@
+import { m } from '@/paraglide/messages'
+import type { ErrorCode } from '../errorCodes'
+import { ApiError, type ErrorBody } from './client'
+
+type Params = Record<string, unknown>
+
+const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback)
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/** The key rules no server configuration turns off; `secrets.ts` uses them too. */
+export const maxKeyLength = 256
+
+/**
+ * One sentence per backend error code. `errorCodes.ts` is the list copied from
+ * the backend README, and client.test.ts asserts this table covers every entry.
+ */
+const byCode: Record<string, (p: Params) => string> = {
+  body_too_large: (p) => m.error_body_too_large({ max: num(p.max, 0) }),
+  body_empty: () => m.error_body_empty(),
+  body_malformed: () => m.error_body_malformed(),
+  body_not_single_object: () => m.error_body_not_single_object(),
+  path_invalid: () => m.error_path_invalid(),
+  key_empty: () => m.error_key_empty(),
+  key_too_long: (p) => m.error_key_too_long({ max: num(p.max, maxKeyLength) }),
+  key_not_text: () => m.error_key_not_text(),
+  key_wildcard: () => m.error_key_wildcard(),
+  key_control_chars: () => m.error_key_control_chars(),
+  key_shell_chars: (p) => m.error_key_shell_chars({ found: str(p.found) }),
+  key_quotes: (p) => m.error_key_quotes({ found: str(p.found) }),
+  key_whitespace: () => m.error_key_whitespace(),
+  key_punctuation: (p) => m.error_key_punctuation({ found: str(p.found) }),
+  key_colon: () => m.error_key_colon(),
+  key_non_ascii: (p) => m.error_key_non_ascii({ found: str(p.found) }),
+  key_structure: () => m.error_key_structure(),
+  key_not_uppercase: (p) => m.error_key_not_uppercase({ found: str(p.found) }),
+  key_acknowledgement_required: () => m.error_key_acknowledgement_required(),
+  value_required: () => m.error_value_required(),
+  value_too_large: (p) => m.error_value_too_large({ max: num(p.max, 0) }),
+  value_not_utf8: () => m.error_value_not_utf8(),
+  version_invalid: () => m.error_version_invalid(),
+  identity_name_empty: () => m.error_identity_name_empty(),
+  identity_name_too_long: (p) => m.error_identity_name_too_long({ max: num(p.max, 0) }),
+  identity_name_invalid: () => m.error_identity_name_invalid(),
+  first_name_empty: () => m.error_first_name_empty(),
+  first_name_too_long: (p) => m.error_first_name_too_long({ max: num(p.max, 0) }),
+  first_name_invalid: () => m.error_first_name_invalid(),
+  last_name_empty: () => m.error_last_name_empty(),
+  last_name_too_long: (p) => m.error_last_name_too_long({ max: num(p.max, 0) }),
+  last_name_invalid: () => m.error_last_name_invalid(),
+  pattern_invalid: (p) => m.error_pattern_invalid({ pattern: str(p.pattern) }),
+  nothing_to_change: () => m.error_nothing_to_change(),
+  email_invalid: () => m.error_email_invalid(),
+  password_weak: (p) => m.error_password_weak({ min: num(p.min, 8), max: num(p.max, 1024) }),
+  user_code_mismatch: () => m.error_user_code_mismatch(),
+  unauthorized: () => m.error_unauthorized(),
+  invalid_credentials: () => m.error_invalid_credentials(),
+  current_password_incorrect: () => m.error_current_password_incorrect(),
+  cross_site_request: () => m.error_cross_site_request(),
+  user_session_required: () => m.error_user_session_required(),
+  identity_cannot_write: () => m.error_identity_cannot_write(),
+  secret_not_found: () => m.error_secret_not_found(),
+  identity_not_found: () => m.error_identity_not_found(),
+  login_request_not_found: () => m.error_login_request_not_found(),
+  login_request_expired: () => m.error_login_request_expired(),
+  route_not_found: () => m.error_route_not_found(),
+  method_not_allowed: () => m.error_method_not_allowed(),
+  versions_read_only: () => m.error_versions_read_only(),
+  identity_name_taken: () => m.error_identity_name_taken(),
+  setup_complete: () => m.error_setup_complete(),
+  already_decided: () => m.error_already_decided(),
+  rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
+  unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),
+  internal_error: () => m.error_internal_error(),
+} satisfies Record<ErrorCode, (p: Params) => string>
+
+/**
+ * The one place a failure becomes words. The server's own English never
+ * reaches the screen: an unknown code shows the generic sentence with the code
+ * in brackets, so a half-translated screen is impossible and the gap is
+ * visible to whoever reports it.
+ */
+export function describeError(error: unknown): string {
+  if (error instanceof ApiError) return describeCode(error.code, error.params)
+  if (error instanceof TypeError) return m.error_unreachable()
+  return m.error_generic()
+}
+
+/** The sentence for one code and its params: an error, or a warning the server reported. */
+export function describeCode(code: string, params: Params = {}): string {
+  const render = byCode[code]
+  return render ? render(params) : m.error_unknown_code({ code })
+}
+
+/**
+ * The findings a `key_acknowledgement_required` answer asks the user to
+ * acknowledge, or null for any other error. The server writes nothing until
+ * the request is repeated with `acknowledgeWarnings: true`.
+ */
+export function flaggedWarnings(error: unknown): ErrorBody[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'key_acknowledgement_required') return null
+  const raw = error.params.warnings
+  return Array.isArray(raw)
+    ? raw.filter((w): w is ErrorBody => typeof w === 'object' && w !== null && 'code' in w)
+    : []
+}
+
+/** For the coverage test: the codes this table words. */
+export const describedCodes = () => Object.keys(byCode)
