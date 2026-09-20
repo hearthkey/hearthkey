@@ -346,14 +346,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
 
   // Signed-out links: reachable with no session, and never distinguish why a
-  // token fails (D04, M7.2), so every reason answers the same code.
+  // token fails (D04, M7.2), so every reason answers the one code for its kind.
   const invitation = /^\/invitations\/([^/]+?)(:accept)?$/.exec(p)
   if (invitation) {
     const token = decodeURIComponent(invitation[1])
     const invite = state.invitations.find((i) => i.token === token)
     if (method === 'GET' && !invitation[2]) {
       if (!invite || invite.status !== 'pending') {
-        return fail(400, 'action_token_invalid', 'this link no longer works')
+        return fail(400, 'invitation_invalid', 'this link no longer works')
       }
       return json(200, {
         email: invite.email,
@@ -363,7 +363,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     }
     if (method === 'POST' && invitation[2] === ':accept') {
       if (!invite || invite.status !== 'pending') {
-        return fail(400, 'action_token_invalid', 'this link no longer works')
+        return fail(400, 'invitation_invalid', 'this link no longer works')
       }
       if (!String(body.firstName ?? '').trim()) {
         return fail(400, 'first_name_empty', 'first name must not be empty')
@@ -395,7 +395,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   if (p === '/auth/password/reset' && method === 'POST') {
     const reset = state.passwordResets.find((r) => r.token === body.token)
     if (!reset || reset.status !== 'pending') {
-      return fail(400, 'action_token_invalid', 'this link no longer works')
+      return fail(400, 'reset_token_invalid', 'this link no longer works')
     }
     reset.status = 'used'
     state.password = body.newPassword

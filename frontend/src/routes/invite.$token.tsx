@@ -66,7 +66,7 @@ function InvitePage() {
       }
     },
   })
-  const tokenDead = accept.error instanceof ApiError && accept.error.code === 'action_token_invalid'
+  const tokenDead = accept.error instanceof ApiError && accept.error.code === 'invitation_invalid'
   const mismatch = confirm !== '' && confirm !== password
 
   if (tokenDead) return <SignInLink />

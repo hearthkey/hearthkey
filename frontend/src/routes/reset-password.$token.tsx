@@ -23,7 +23,7 @@ function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('')
   const reset = useMutation({ mutationFn: () => resetPassword(token, password) })
   const mismatch = confirm !== '' && confirm !== password
-  const tokenDead = reset.error instanceof ApiError && reset.error.code === 'action_token_invalid'
+  const tokenDead = reset.error instanceof ApiError && reset.error.code === 'reset_token_invalid'
 
   if (tokenDead) {
     return (

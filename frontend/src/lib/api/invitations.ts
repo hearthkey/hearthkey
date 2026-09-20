@@ -5,7 +5,7 @@ import { api, base, post } from './client'
 /**
  * Who invited the person at this link and until when it works: enough to
  * greet them before they have typed anything. `GET /invitations/{token}`
- * answers `action_token_invalid` for a token that is used, superseded or
+ * answers `invitation_invalid` for a token that is used, superseded or
  * expired, worded the same as any other reason a link stopped working.
  */
 export interface Invitation {
@@ -50,6 +50,8 @@ export function forgotPassword(email: string) {
   return post<void>(`${base}/auth/password/forgot`, { email })
 }
 
+/** A token that is used, superseded, expired or never valid answers
+ * `reset_token_invalid`: the same dead-link wording, never which reason. */
 export function resetPassword(token: string, newPassword: string) {
   return post<void>(`${base}/auth/password/reset`, { token, newPassword })
 }
