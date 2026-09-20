@@ -19,15 +19,18 @@ src/routes/projects.$project.tsx          the project layout: loads the project,
 src/routes/projects.$project.secrets.$env.$.tsx  one environment's keys: table, side panel, history, delete
 src/routes/identities.tsx machine identities: create with the one-time secret step, inline edit, rotate, delete
 src/routes/cli-login.tsx  approve a terminal that ran "hk login" by typing the code it printed
+src/routes/invite.$token.tsx           accept an invitation: name, password, then signed in
+src/routes/forgot-password.tsx         request a reset link; one confirmation for any address
+src/routes/reset-password.$token.tsx   choose a new password from a mailed link
 src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
 src/test/                 the fake API and render harness those tests share, and the jsdom setup
 src/lib/api/              the API client, one file per area (client, errors, auth, projects, secrets,
-                          identities, status); everything is re-exported from '@/lib/api'
+                          identities, invitations, status); everything is re-exported from '@/lib/api'
 src/lib/can.ts            the permission document and its evaluator, for hiding controls
 src/lib/project.ts        which project the app is in, and which one it opens next time
 src/lib/roles.ts          what a role is called on screen
 src/lib/session.ts        who is signed in, in memory; the credential is an http-only cookie
-src/lib/guard.ts          requireSession for protected routes
+src/lib/guard.ts          requireSession for protected routes, forgetLinkToken for single-use links
 src/lib/format.ts         relative times, key splitting, pattern parsing
 src/lib/header.ts         what the page puts in the shell's header: its path and its controls
 src/components/primitive/ the component library: behaviour and styling with no product knowledge (see below)
@@ -65,7 +68,7 @@ pnpm package 0.1.0   # same thing locally, for inspection
 `src/components/primitive` and `src/components/platform` share one pattern: one folder per component with a barrel, behaviour from [Base UI](https://base-ui.com) primitives (compose with the `render` prop), variants declared with [class-variance-authority](https://cva.style), and classes merged through `cn` (clsx plus tailwind-merge) so a caller's `className` can override a variant. Import from `@/components/primitive` and `@/components/platform`.
 
 - `primitive/` has no product knowledge: Button, IconButton, Badge, Input, TextArea, Label, Field, Dialog, AlertDialog (with optional typed confirmation), Sheet (side panel; `<Sheet isDismissable={false}>` for content that must be acknowledged, `<SheetContent initialFocus="panel">` to keep focus off its first field), DropdownMenu, Tooltip, Table, Breadcrumb, Separator, CopyButton, Avatar, Spinner, Icon (a lucide drawing, mirrored where the page reads the other way when it is given `mirrors`).
-- `platform/` composes them for Hearthkey: Shell, Nav, ProjectSwitcher, AccountMenu, StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel, ComingSoon, Ember.
+- `platform/` composes them for Hearthkey: Shell, Nav, ProjectSwitcher, AccountMenu, StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel (its intro takes several paragraphs, for a confirmation or a dead-link screen), DeadLinkPanel, PasswordStrengthMeter, ComingSoon, Ember.
 
 Every component has a story in `src/stories/`, a gallery the dev server serves at [`/stories/`](http://localhost:5173/stories/) (also linked from the Development group in the left navigation). A story is a file, `src/stories/<n>-<group>/<n>-<name>.tsx`, exporting a `story` name and description beside its default component; see `src/stories/README.md`. The production build takes `index.html` alone, so none of it ships.
 
@@ -73,7 +76,7 @@ Colours are semantic tokens defined in `src/styles.css` (`bg-container`, `text-a
 
 ## Pages
 
-Signed-in pages sit in a shell: a top bar with the current path and the account avatar, a left navigation rail, and a content column that scrolls on its own, centred with a small padding and capped at 8xl. Each page owns the header while it is mounted through `useHeader`; a layout route can put one crumb in front of every page under it with `useLeadingCrumb`, which is how the project crumb is supplied once for the whole project. Signed-out screens (setup, login) render without the shell.
+Signed-in pages sit in a shell: a top bar with the current path and the account avatar, a left navigation rail, and a content column that scrolls on its own, centred with a small padding and capped at 8xl. Each page owns the header while it is mounted through `useHeader`; a layout route can put one crumb in front of every page under it with `useLeadingCrumb`, which is how the project crumb is supplied once for the whole project. Signed-out screens (setup, login, the invitation and password-reset pages) render without the shell; `isPublicPath` in `__root.tsx` says which routes these are, by prefix where the path carries a token.
 
 Everything belongs to a project. `/projects/$project` is the layout route that loads the project, its environments and the caller's own permissions; under it sit the secrets browser, the overview, access, roles and settings. `/` and `/secrets` redirect into the project last opened in this browser (remembered under `hearthkey.project` in `localStorage`, a convenience and never a credential), else the only project there is, else `/projects`. A fresh instance has no projects until an admin creates one.
 
@@ -82,6 +85,8 @@ The project crumb is the project switcher: a chip, the name and a chevron openin
 The secrets table lists one environment's keys. Rows open a side panel where the value is loaded and readable only while its field has focus, and masked otherwise, a blank value keeps the current one when only the comment changes, and a history list can reveal any older version. Deleting asks first. The identities page lists client ids and allow patterns; creating or rotating shows the client secret once in a panel that only its own button dismisses; name and patterns edit inline in the row. The account menu holds password change, server status, sign out and sign out everywhere.
 
 `src/lib/can.ts` evaluates the caller's permission document with the same forbid-wins rule and the same glob semantics as the server (`*` within one path segment, `**` as a whole segment across any number of them). It is used only to leave out controls and pages the caller cannot use; the server remains the authority and refuses the request either way.
+
+`/invite/$token`, `/forgot-password` and `/reset-password/$token` are the other unauthenticated pages, reachable whoever, if anyone, is signed in on the browser. Each reads its token from the path and immediately drops it from the address bar with `forgetLinkToken` (`replaceState`, bypassing the router on purpose, so the already-loaded page is untouched and Back never returns to a URL that still has the token). Every reason a link stops working (used, superseded, expired) answers the same `action_token_invalid` code and the same `DeadLinkPanel`, never which one and never whether the account exists; `/forgot-password` answers with the same confirmation regardless of the address. Accepting an invitation is a login result exactly like `/login`'s; only the plain-session case is handled so far; a step-up or enrolment result shows a generic "sign in to continue" until `/login` (`TF-13`) has that handling to share.
 
 ## Sessions and the CLI
 
