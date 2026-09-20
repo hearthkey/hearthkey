@@ -35,6 +35,7 @@ type Counter interface {
 	CountLiveTokens(ctx context.Context, now time.Time) (map[model.PrincipalType]int, error)
 	CountProjects(ctx context.Context) (int, error)
 	CountEnvironments(ctx context.Context) (int, error)
+	CountFolders(ctx context.Context) (int, error)
 }
 
 // Metrics owns the meter provider and the registry the handler serves.
@@ -144,6 +145,10 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
+	folders, err := meter.Int64ObservableGauge("hearthkey.folders", metric.WithDescription("Folders that are not deleted, across every live environment; the root of each is one of them."))
+	if err != nil {
+		return err
+	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 		defer cancel()
@@ -171,8 +176,13 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			return nil
 		}
 		o.ObserveInt64(environments, int64(n))
+		if n, err = counts.CountFolders(ctx); err != nil {
+			m.log.Warn("metrics: count folders", "err", err)
+			return nil
+		}
+		o.ObserveInt64(folders, int64(n))
 		return nil
-	}, identities, tokens, projects, environments)
+	}, identities, tokens, projects, environments, folders)
 	return err
 }
 

@@ -191,6 +191,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_tokens` | `principal_type` = user, identity | Live (unexpired, unrevoked) tokens |
 | `hearthkey_projects` | | Projects that are not deleted |
 | `hearthkey_environments` | | Environments that are not deleted, across every live project |
+| `hearthkey_folders` | | Folders that are not deleted, across every live environment; each environment's root is one of them |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
