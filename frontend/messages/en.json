@@ -311,6 +311,8 @@
   "projects_env_copy": "Copy from a project",
   "projects_env_custom": "Custom",
   "projects_env_default": "Default",
+  "projects_env_move_down": "Move down",
+  "projects_env_move_up": "Move up",
   "projects_env_name_label": "Environment name",
   "projects_env_remove": "Remove {name}",
   "projects_env_slug_label": "Environment slug",

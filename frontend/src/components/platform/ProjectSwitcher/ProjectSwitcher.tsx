@@ -148,9 +148,13 @@ export function useProjectChoice() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   return useCallback(
     (choice: ProjectChoice) => {
-      if (choice === 'all-projects' || choice === 'new-project') {
-        // The list page owns the new-project dialog (TF-02).
+      if (choice === 'all-projects') {
         void navigate({ to: '/projects' })
+        return
+      }
+      if (choice === 'new-project') {
+        // The list page owns the dialog; ?new opens it as soon as it lands.
+        void navigate({ to: '/projects', search: { new: true } })
         return
       }
       const page = pathname.split('/')[3]
