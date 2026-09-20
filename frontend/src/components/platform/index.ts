@@ -1,3 +1,4 @@
+export * from './AccountCard'
 export * from './AccountMenu'
 export * from './AuthPanel'
 export * from './ComingSoon'
