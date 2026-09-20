@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { Rule } from '../can'
-import { api, base } from './client'
+import { api, base, post, send } from './client'
 
 // Projects and environments. Every project route takes an id or a slug; a
 // caller who is not a member gets 404 project_not_found on all of them.
@@ -70,3 +70,70 @@ export const permissionsQueryOptions = (project: string) =>
     queryKey: projectKey(project, 'permissions'),
     queryFn: () => api<ProjectPermissions>(`${projectPath(project)}/permissions`),
   })
+
+/** The slug grammar every slug in this design shares (D03, D07): lowercase
+ * letters, digits and hyphens, not starting or ending with one. Whether it
+ * reads as a UUID is a server-side check this pattern cannot make. */
+export const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+/** A first guess at a slug from a name, for the field to start from until the
+ * caller edits it by hand. The server has the final say. */
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64)
+}
+
+export interface NewEnvironmentInput {
+  name: string
+  slug: string
+}
+
+export interface NewProjectInput {
+  name: string
+  /** Derived from the name on the server when left out. */
+  slug?: string
+  description?: string
+  /** Either this, a starting list, or neither for the server's own default. */
+  environments?: NewEnvironmentInput[]
+  /** An existing project's environment names instead of a list. */
+  environmentsFrom?: string
+}
+
+export interface UpdateProjectInput {
+  name?: string
+  slug?: string
+  description?: string
+  enforceMfa?: boolean
+}
+
+export interface UpdateEnvironmentInput {
+  name?: string
+  slug?: string
+  position?: number
+  /** With a slug change: rewrite roles and privileges that name the old one. */
+  rewriteRules?: boolean
+}
+
+export const createProject = (input: NewProjectInput) => post<Project>(`${base}/projects`, input)
+
+export const updateProject = (project: string, input: UpdateProjectInput) =>
+  send<Project>('PATCH', projectPath(project), input)
+
+/** Soft delete: needs the slug repeated, as the UI makes the caller type it. */
+export const deleteProject = (project: string, slug: string) =>
+  send<void>('DELETE', `${projectPath(project)}?confirm=${encodeURIComponent(slug)}`)
+
+export const leaveProject = (project: string) => post<void>(`${projectPath(project)}:leave`)
+
+export const createEnvironment = (project: string, input: NewEnvironmentInput) =>
+  post<Environment>(`${projectPath(project)}/environments`, input)
+
+export const updateEnvironment = (project: string, env: string, input: UpdateEnvironmentInput) =>
+  send<Environment>('PATCH', environmentPath(project, env), input)
+
+/** Soft delete: identities reading from it get environment_not_found at once. */
+export const deleteEnvironment = (project: string, env: string, slug: string) =>
+  send<void>('DELETE', `${environmentPath(project, env)}?confirm=${encodeURIComponent(slug)}`)

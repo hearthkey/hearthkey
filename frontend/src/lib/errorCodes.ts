@@ -52,6 +52,15 @@ export const errorCodes = [
   'photo_type_unsupported',
   'photo_dimensions_too_large',
   'photo_unreadable',
+  'slug_invalid',
+  'name_empty',
+  'name_too_long',
+  'name_invalid',
+  'description_too_long',
+  'too_many_environments',
+  'limit_invalid',
+  'cursor_invalid',
+  'confirmation_mismatch',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -81,6 +90,10 @@ export const errorCodes = [
   'already_decided',
   'email_taken',
   'mail_not_configured',
+  'project_slug_taken',
+  'environment_slug_taken',
+  'environment_slug_in_use',
+  'last_admin',
   // 413
   'photo_too_large',
   // 429
