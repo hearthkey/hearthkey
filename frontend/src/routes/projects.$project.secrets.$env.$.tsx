@@ -70,7 +70,6 @@ import {
   SecretField,
 } from '@/components/platform'
 import {
-  childPath,
   createFolder,
   deleteFolder,
   deleteSecret,
@@ -685,10 +684,11 @@ function MoveDialog({
     },
   })
 
-  const into = folder ? childPath(destination, folder.name) : destination
+  // Its own parent is a destination: that is where the dialog opens. Itself,
+  // and anything under it, is not.
   const problem = !isFolderPath(destination)
     ? m.secrets_path_invalid()
-    : folder && (into === folder.path || into.startsWith(folder.path + '/'))
+    : folder && (destination === folder.path || destination.startsWith(folder.path + '/'))
       ? m.secrets_move_into_itself()
       : null
 

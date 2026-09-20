@@ -56,7 +56,8 @@ export function splatPath(splat: string | undefined) {
 
 /** Whether a typed destination can be a folder at all, before it is sent. */
 export const isFolderPath = (path: string) =>
-  path.startsWith('/') && !path.includes('*') && !path.includes('//') && !path.endsWith('/')
+  path === rootPath ||
+  (path.startsWith('/') && !path.includes('*') && !path.includes('//') && !path.endsWith('/'))
 
 const foldersPath = ({ project, env }: SecretsIn) => `${environmentPath(project, env)}/folders`
 

@@ -274,6 +274,9 @@ describe('secrets', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Move' }))
     const dialog = await screen.findByRole('dialog')
     const destination = within(dialog).getByLabelText(/^Destination folder/)
+    // It opens on the folder's own parent, the root here, which is a destination.
+    expect(destination).toHaveValue('/')
+    expect(within(dialog).getByRole('button', { name: 'Move' })).toBeEnabled()
     await user.clear(destination)
     await user.type(destination, '/media')
     await user.click(within(dialog).getByRole('button', { name: 'Move' }))
