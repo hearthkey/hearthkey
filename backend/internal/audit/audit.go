@@ -37,12 +37,30 @@ const (
 	FolderUpdated = "folder.updated"
 	FolderDeleted = "folder.deleted"
 
+	// The account lifecycle. Every one of these carries the person it is
+	// about as Target, by id: an audit event never names an email address.
+	UserInvited             = "user.invited"
+	UserInvitationAccepted  = "user.invitation_accepted"
+	UserRoleUpdated         = "user.role_updated"
+	UserDisabled            = "user.disabled"
+	UserEnabled             = "user.enabled"
+	UserPasswordResetIssued = "user.password_reset_issued"
+	UserDeleted             = "user.deleted"
+
+	AccountProfileUpdated = "account.profile_updated"
+	AccountPasswordReset  = "account.password_reset"
+
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
 	// host configured) records neither. See internal/mail.
 	MailSent   = "mail.sent"
 	MailFailed = "mail.failed"
 )
+
+// ActorServerCLI is the actor of a change made by the server binary's own
+// flags (hearthkey-server -reset-link), where nobody is signed in. It is not
+// a principal type any token can have.
+const ActorServerCLI model.PrincipalType = "server-cli"
 
 // Event is one recorded change. It carries names and identifiers only; a
 // secret's value never appears in an event.

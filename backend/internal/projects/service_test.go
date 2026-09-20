@@ -117,13 +117,13 @@ func TestDestructiveRequestsNeedTheSlugBack(t *testing.T) {
 	}
 	sink.Events = nil
 
-	if err := svc.Delete(ctx, c, "homelab", ""); !errors.Is(err, ErrConfirmationMismatch) {
+	if err := svc.Delete(ctx, c, "homelab", ""); !errors.Is(err, model.ErrConfirmationMismatch) {
 		t.Fatalf("no confirmation: %v", err)
 	}
-	if err := svc.Delete(ctx, c, "homelab", "Homelab"); !errors.Is(err, ErrConfirmationMismatch) {
+	if err := svc.Delete(ctx, c, "homelab", "Homelab"); !errors.Is(err, model.ErrConfirmationMismatch) {
 		t.Fatalf("the name is not the slug: %v", err)
 	}
-	if err := svc.DeleteEnvironment(ctx, c, "homelab", "dev", "prod"); !errors.Is(err, ErrConfirmationMismatch) {
+	if err := svc.DeleteEnvironment(ctx, c, "homelab", "dev", "prod"); !errors.Is(err, model.ErrConfirmationMismatch) {
 		t.Fatalf("another environment's slug: %v", err)
 	}
 	if len(sink.Events) != 0 {
@@ -131,7 +131,7 @@ func TestDestructiveRequestsNeedTheSlugBack(t *testing.T) {
 	}
 	// A confirmation is checked before the environment is looked up, so a
 	// missing one cannot be probed for through it.
-	if err := svc.DeleteEnvironment(ctx, c, "homelab", "nope", "wrong"); !errors.Is(err, ErrConfirmationMismatch) {
+	if err := svc.DeleteEnvironment(ctx, c, "homelab", "nope", "wrong"); !errors.Is(err, model.ErrConfirmationMismatch) {
 		t.Fatalf("unknown environment without confirmation: %v", err)
 	}
 	if err := svc.DeleteEnvironment(ctx, c, "homelab", "nope", "nope"); !errors.Is(err, ErrEnvironmentNotFound) {

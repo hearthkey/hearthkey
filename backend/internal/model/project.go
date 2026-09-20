@@ -31,6 +31,11 @@ var (
 	// ErrDescriptionTooLong is returned for a description over MaxDescriptionLength.
 	ErrDescriptionTooLong = apierr.New("description_too_long", fmt.Sprintf("description must be at most %d characters", MaxDescriptionLength)).
 				With(map[string]any{"max": MaxDescriptionLength})
+	// ErrConfirmationMismatch is returned when a destructive request does not
+	// repeat the name of what it would destroy. It lives here because more
+	// than one package asks for that confirmation: a project's slug, a
+	// person's address.
+	ErrConfirmationMismatch = apierr.New("confirmation_mismatch", "the confirmation does not match")
 )
 
 // Project is the unit of sharing: it owns environments, and through them

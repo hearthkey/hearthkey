@@ -1,6 +1,25 @@
 package authz
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+)
+
+var (
+	// ErrRoleNotFound answers a role slug this instance does not have,
+	// whether it was asked for on a project or on the instance itself.
+	ErrRoleNotFound = apierr.New("role_not_found", "no such role")
+	// ErrPermissionDenied answers a caller who holds no permission for what
+	// they asked. Its params name the subject and the action, so a client
+	// can word the refusal; use Denied to build one.
+	ErrPermissionDenied = apierr.New("permission_denied", "you do not have permission to do this")
+)
+
+// Denied returns ErrPermissionDenied naming what was refused.
+func Denied(subject Subject, action Action) error {
+	return ErrPermissionDenied.With(map[string]any{"subject": string(subject), "action": string(action)})
+}
 
 // RoleSlug names a project role: one of the built-in slugs, or the slug of a
 // custom role of that project.

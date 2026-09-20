@@ -347,7 +347,10 @@ That message means the database and the key come from different installs. No sec
 | 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
 | 400 | `permissions_invalid` | the permissions document is not valid | `index`, the rule at fault, absent when the document itself is not a list of rules; `reason`, what is wrong with it |
 | 400 | `nothing_to_change` | the request names no field to change |  |
+| 400 | `field_not_supported` | this field is not supported by this server yet | `field`, the one that was named |
 | 400 | `email_invalid` | invalid email address |  |
+| 400 | `invitation_invalid` | this invitation link is no longer valid |  |
+| 400 | `reset_token_invalid` | this password reset link is no longer valid |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
 | 400 | `confirmation_mismatch` | the confirmation does not match |  |
@@ -363,6 +366,7 @@ That message means the database and the key come from different installs. No sec
 | 401 | `account_disabled` | this account is disabled |  |
 | 403 | `cross_site_request` | cross-site request rejected |  |
 | 403 | `user_session_required` | this action requires a user session |  |
+| 403 | `permission_denied` | you do not have permission to do this | `subject` and `action`, what was refused |
 | 403 | `identity_cannot_write` | identities may not write secrets |  |
 | 404 | `project_not_found` | no such project |  |
 | 404 | `environment_not_found` | no such environment |  |
@@ -371,6 +375,8 @@ That message means the database and the key come from different installs. No sec
 | 409 | `folder_exists` | a folder with that name is already there |  |
 | 409 | `folder_not_empty` | the folder is not empty; repeat the request with recursive to delete what is in it |  |
 | 404 | `identity_not_found` | no such identity |  |
+| 404 | `user_not_found` | no such user |  |
+| 404 | `role_not_found` | no such role |  |
 | 404 | `login_request_not_found` | no such login request |  |
 | 404 | `login_request_expired` | the login request has expired |  |
 | 404 | `route_not_found` | no such route |  |
@@ -379,6 +385,10 @@ That message means the database and the key come from different installs. No sec
 | 409 | `project_slug_taken` | a project with that slug already exists |  |
 | 409 | `environment_slug_taken` | an environment with that slug already exists in this project |  |
 | 409 | `identity_name_taken` | an identity with that name already exists |  |
+| 409 | `email_taken` | a user with that email address already exists |  |
+| 409 | `last_admin` | the instance must keep one active administrator |  |
+| 409 | `cannot_modify_self` | you cannot do this to your own account |  |
+| 409 | `user_status_invalid` | this action does not apply to a user in that state | `status`, the one they are in |
 | 409 | `setup_complete` | setup has already been completed |  |
 | 409 | `already_decided` | this login request has already been decided |  |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |

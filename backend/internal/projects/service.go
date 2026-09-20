@@ -32,9 +32,6 @@ var (
 	// ErrEnvironmentSlugTaken answers a slug another live environment of the
 	// same project holds.
 	ErrEnvironmentSlugTaken = apierr.New("environment_slug_taken", "an environment with that slug already exists in this project")
-	// ErrConfirmationMismatch answers a destructive request whose confirm
-	// parameter does not repeat the slug.
-	ErrConfirmationMismatch = apierr.New("confirmation_mismatch", "the confirmation does not match")
 	// ErrTooManyEnvironments answers a create asking for more environments
 	// than one project may hold.
 	ErrTooManyEnvironments = apierr.New("too_many_environments", fmt.Sprintf("a project may have at most %d environments", MaxEnvironments)).
@@ -269,7 +266,7 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, ref, confirm string
 		return err
 	}
 	if confirm != project.Slug {
-		return ErrConfirmationMismatch
+		return model.ErrConfirmationMismatch
 	}
 	switch err := s.st.SoftDeleteProject(ctx, project.ID, s.now()); {
 	case errors.Is(err, store.ErrNotFound):
@@ -315,7 +312,7 @@ func (s *Service) Purge(ctx context.Context, c auth.Caller, ref, confirm string)
 		return err
 	}
 	if confirm != project.Slug {
-		return ErrConfirmationMismatch
+		return model.ErrConfirmationMismatch
 	}
 	switch err := s.st.PurgeProject(ctx, project.ID); {
 	case errors.Is(err, store.ErrNotFound):
@@ -424,7 +421,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, c auth.Caller, ref, slu
 		return err
 	}
 	if confirm != slug {
-		return ErrConfirmationMismatch
+		return model.ErrConfirmationMismatch
 	}
 	switch err := s.st.SoftDeleteEnvironment(ctx, project.ID, slug, s.now()); {
 	case errors.Is(err, store.ErrNotFound):
