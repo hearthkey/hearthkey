@@ -194,7 +194,7 @@ export interface FakeGroup {
 }
 
 /** A role assignable in the project. Built-ins carry their documents too. */
-export interface FakeProjectRole {
+export interface FakeRole {
   slug: string
   name: string
   description?: string
@@ -202,6 +202,10 @@ export interface FakeProjectRole {
   permissions: Rule[]
   hidden?: boolean
   hiddenBy?: 'instance' | 'project' | null
+  /** Who holds it, for the role editor's "Assigned to" tab. */
+  assignedTo?: FakeRoleAssignee[]
+  /** Which project holds it. Left out, the first one. */
+  project?: string
 }
 
 /** One role held by a membership. `endsAt` makes it temporary. */
@@ -234,12 +238,23 @@ export interface FakeMembership {
 export interface FakeAccess {
   people: FakePerson[]
   groups: FakeGroup[]
-  roles: FakeProjectRole[]
+  roles: FakeRole[]
   memberships: FakeMembership[]
 }
 
 /** An ISO time a number of minutes from now, for a temporary grant's window. */
 export const fromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+
+/** One membership that holds a role, for the role editor's "Assigned to" tab. */
+export interface FakeRoleAssignee {
+  /** The membership the assignment sits on; two roles may share one. */
+  membershipId: string
+  kind: 'user' | 'identity' | 'group'
+  name: string
+  /** Set to make the assignment a temporary one. */
+  endsAt?: string | null
+  expired?: boolean
+}
 
 export interface FakeApi {
   fetch: typeof fetch
@@ -259,6 +274,8 @@ export interface FakeApi {
   passwordResets: FakePasswordReset[]
   account: FakeAccountState
   access: FakeAccess
+  /** The folders every environment of every project has, for the role editor's glob fields. */
+  folderPaths: string[]
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -294,7 +311,7 @@ export const adminPermissions: Rule[] = [
  * The four roles the server ships, with the documents D09 gives them. A test
  * that needs a custom role adds it to this list.
  */
-export const defaultProjectRoles = (): FakeProjectRole[] => [
+export const builtInRoles = (): FakeRole[] => [
   {
     slug: 'admin',
     name: 'Admin',
@@ -339,7 +356,7 @@ export const defaultProjectRoles = (): FakeProjectRole[] => [
 export const defaultAccess = (): FakeAccess => ({
   people: [],
   groups: [],
-  roles: defaultProjectRoles(),
+  roles: builtInRoles(),
   memberships: [],
 })
 
@@ -419,6 +436,57 @@ export interface FakeApiOptions {
   account?: FakeAccountOptions
   /** The directory, the groups, the project's roles and its memberships. */
   access?: Partial<FakeAccess>
+  /** The project's roles, the same list as `access.roles`. Left out, the four built-ins. */
+  roles?: FakeRole[]
+  /** The folders a glob field in the role editor is checked against. */
+  folderPaths?: string[]
+}
+
+/**
+ * A role states who holds it (`assignedTo`), which is how the role editor's
+ * fixtures read; the access page keeps the same fact as a membership. They are
+ * one store, so the roles page's fixture is turned into memberships here and
+ * `…/memberships` is served from one place.
+ */
+function seedAssignees(state: FakeApi) {
+  for (const role of state.access.roles) {
+    for (const a of role.assignedTo ?? []) {
+      let membership = state.access.memberships.find((m) => m.id === a.membershipId)
+      if (!membership) {
+        const subjectId = `subject-${a.membershipId}`
+        membership = { id: a.membershipId, type: a.kind, subjectId, roles: [] }
+        state.access.memberships.push(membership)
+        if (a.kind === 'user') {
+          state.access.people.push({ id: subjectId, name: a.name, email: `${subjectId}@test` })
+        }
+        if (a.kind === 'identity') {
+          state.identities.push({
+            id: subjectId,
+            name: a.name,
+            clientId: subjectId,
+            lastLoginAt: null,
+          })
+        }
+        if (a.kind === 'group') {
+          state.access.groups.push({ id: subjectId, slug: subjectId, name: a.name, memberCount: 0 })
+        }
+      }
+      membership.roles.push({ role: role.slug, endsAt: a.endsAt ?? undefined })
+    }
+  }
+}
+
+/**
+ * The role editor checks a path glob against the project's real folders. They
+ * are the secrets pages' `folders`, so a `folderPaths` fixture is folded into
+ * that one store rather than answering its own route.
+ */
+function seedFolderPaths(state: FakeApi) {
+  for (const path of state.folderPaths) {
+    if (path === '/') continue
+    if (state.folders.some((f) => f.path === path)) continue
+    state.folders.push({ path })
+  }
 }
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
@@ -447,7 +515,8 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       projects: opts.account?.projects ?? [],
       sessions: opts.account?.sessions ?? defaultAccountSessions(),
     },
-    access: { ...defaultAccess(), ...opts.access },
+    access: { ...defaultAccess(), ...opts.access, ...(opts.roles ? { roles: opts.roles } : {}) },
+    folderPaths: opts.folderPaths ?? [],
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -459,6 +528,8 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       return handle(state, method, url.pathname, url.searchParams, body)
     },
   }
+  seedAssignees(state)
+  seedFolderPaths(state)
   return state
 }
 
@@ -677,14 +748,17 @@ const personRefRow = (p: FakePerson) => ({
   status: p.status ?? 'active',
 })
 
-const projectRoleRow = (r: FakeProjectRole) => ({
+/** The four slugs a custom role may not take. */
+const reservedSlugs = ['admin', 'member', 'viewer', 'no-access']
+
+const roleRow = (r: FakeRole) => ({
   id: r.builtIn ? null : `cr-${r.slug}`,
   slug: r.slug,
   name: r.name,
   description: r.description ?? '',
   builtIn: r.builtIn ?? false,
   permissions: r.permissions,
-  assignedCount: 0,
+  assignedCount: r.assignedTo?.length ?? 0,
   hidden: r.hidden ?? false,
   hiddenBy: r.hiddenBy ?? null,
   createdAt: now,
@@ -763,10 +837,6 @@ function handleAccess(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any,
 ): Response | null {
-  if (rest === '/roles' && method === 'GET') {
-    return json(200, { roles: state.access.roles.map(projectRoleRow) })
-  }
-
   if (rest === '/permissions:check' && method === 'POST') {
     const member = state.access.memberships.find(
       (m) => m.type === body.subject?.type && m.subjectId === body.subject?.id,
@@ -789,10 +859,12 @@ function handleAccess(
   }
 
   if (rest === '/memberships' && method === 'GET') {
-    const type = q.get('type') ?? 'user'
+    // The access page asks one kind at a time; the role editor's "Assigned to"
+    // tab asks for all of them, which is what no `type` at all means.
+    const type = q.get('type')
     return json(200, {
       memberships: state.access.memberships
-        .filter((m) => m.type === type)
+        .filter((m) => type === null || m.type === type)
         .map((m) => membershipRow(state, m)),
       nextCursor: null,
     })
@@ -879,6 +951,29 @@ function handleAccess(
       const slug = decodeURIComponent(membership[3])
       found.privileges = privileges.filter((p) => p.slug !== slug)
       return json(204)
+    }
+  }
+  return null
+}
+
+/**
+ * The validation a permission document gets here: the design's condition
+ * operators and nothing else, since an unknown one would silently widen a
+ * rule. Unknown subjects and actions are kept, as D09 says.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function invalidRule(permissions: any): { index: number; reason: string } | null {
+  if (!Array.isArray(permissions)) return { index: 0, reason: 'not_a_list' }
+  const known = ['$eq', '$neq', '$in', '$glob']
+  for (const [index, rule] of permissions.entries()) {
+    if (!rule || typeof rule !== 'object') return { index, reason: 'not_an_object' }
+    if (typeof rule.subject !== 'string') return { index, reason: 'subject_missing' }
+    for (const condition of Object.values(rule.conditions ?? {})) {
+      if (typeof condition === 'string') continue
+      if (!condition || typeof condition !== 'object') return { index, reason: 'unknown_operator' }
+      for (const operator of Object.keys(condition)) {
+        if (!known.includes(operator)) return { index, reason: 'unknown_operator' }
+      }
     }
   }
   return null
@@ -1367,10 +1462,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       if (!inFolders[2] && method === 'GET') {
         const parent = q.get('path') ?? '/'
         const search = (q.get('search') ?? '').toLowerCase()
+        // `recursive` is the whole subtree rather than one folder's children,
+        // which is how the role editor checks a path glob against them all.
+        const recursive = q.get('recursive') === 'true'
         const rows = mine()
           .filter((f) => {
             const path = whereOf(state, f).path
-            return path !== '/' && parentOf(path) === parent
+            if (path === '/') return false
+            return recursive ? under(parent, path) : parentOf(path) === parent
           })
           .filter((f) => row(f).name.toLowerCase().includes(search))
         return json(200, { folders: rows.map(row), nextCursor: null })
@@ -1562,6 +1661,80 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         if (!existing) return fail(404, 'secret_not_found', 'no such secret')
         state.secrets = state.secrets.filter((s) => s !== existing)
         return json(204)
+      }
+    }
+
+    // Roles: the built-ins the server ships and this project's custom ones.
+    const inThisProject = (r: FakeRole) => (r.project ?? state.projects[0]?.slug) === found.slug
+    const roles = () => state.access.roles.filter(inThisProject)
+    const role = /^\/roles(?:\/([^/]+))?$/.exec(rest)
+    if (role) {
+      const slug = role[1] ? decodeURIComponent(role[1]) : null
+      if (slug === null) {
+        if (method === 'GET') return json(200, { roles: roles().map(roleRow) })
+        if (method === 'POST') {
+          if (reservedSlugs.includes(body.slug)) {
+            return fail(409, 'role_slug_reserved', 'that slug belongs to a built-in role')
+          }
+          if (roles().some((r) => r.slug === body.slug)) {
+            return fail(409, 'role_slug_taken', 'a role with that slug already exists')
+          }
+          if (!String(body.name ?? '').trim())
+            return fail(400, 'name_empty', 'name must not be empty')
+          const invalid = invalidRule(body.permissions)
+          if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid)
+          const created: FakeRole = {
+            slug: body.slug,
+            name: body.name,
+            description: body.description ?? '',
+            permissions: body.permissions ?? [],
+            project: found.slug,
+          }
+          state.access.roles.push(created)
+          return json(201, roleRow(created))
+        }
+      } else {
+        const existing = roles().find((r) => r.slug === slug)
+        if (!existing) return fail(404, 'role_not_found', 'no such role')
+        if (method === 'GET') return json(200, roleRow(existing))
+        if (method === 'PATCH' && existing.builtIn) {
+          // The only field a built-in accepts; the instance's list is a ceiling.
+          if (body.hidden === undefined) {
+            return fail(400, 'role_slug_reserved', 'a built-in role cannot be edited')
+          }
+          if (existing.slug === 'admin') {
+            return fail(400, 'role_cannot_be_hidden', 'the admin role cannot be hidden')
+          }
+          if (!body.hidden && existing.hiddenBy === 'instance') {
+            return fail(409, 'role_hidden', 'the instance hides that role', { role: existing.slug })
+          }
+          existing.hidden = body.hidden
+          existing.hiddenBy = body.hidden ? 'project' : null
+          return json(200, roleRow(existing))
+        }
+        if (method === 'PATCH') {
+          if (body.permissions !== undefined) {
+            const invalid = invalidRule(body.permissions)
+            if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid)
+            existing.permissions = body.permissions
+          }
+          if (body.name !== undefined) {
+            if (!String(body.name).trim()) return fail(400, 'name_empty', 'name must not be empty')
+            existing.name = body.name
+          }
+          if (body.slug !== undefined) existing.slug = body.slug
+          if (body.description !== undefined) existing.description = body.description
+          return json(200, roleRow(existing))
+        }
+        if (method === 'DELETE') {
+          if (existing.builtIn) {
+            return fail(409, 'role_slug_reserved', 'a built-in role cannot be deleted')
+          }
+          const count = existing.assignedTo?.length ?? 0
+          if (count > 0) return fail(409, 'role_in_use', 'the role is assigned', { count })
+          state.access.roles = state.access.roles.filter((r) => r !== existing)
+          return json(204)
+        }
       }
     }
   }
