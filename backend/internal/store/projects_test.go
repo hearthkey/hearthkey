@@ -16,7 +16,7 @@ import (
 func projectsFixture(t *testing.T) (*Store, uuid.UUID) {
 	t.Helper()
 	st := New(testdb.Open(t))
-	u, err := st.CreateFirstUser(context.Background(), "admin@example.com", "$h", "Ada", "Lovelace")
+	u, err := st.CreateFirstUser(context.Background(), "admin@example.com", "$h", "Ada", "Lovelace", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

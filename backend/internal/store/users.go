@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,7 +13,52 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const userColumns = "id, email, password_hash, first_name, last_name, display_name, created_at, updated_at"
+const userColumns = "u.id, u.email, u.password_hash, u.first_name, u.last_name, u.display_name, " +
+	"u.status, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at"
+
+// instanceRoleExpr is the role a user's instance membership carries, or the
+// empty string when they hold none. It is a correlated subquery rather than a
+// join so that a user row can never be doubled by one.
+//
+// A temporary assignment is filtered here by its window, never by a job: the
+// cleanup job planned in the design is housekeeping for long-expired rows, and
+// this filter stays as the enforcement, so access never depends on it running.
+const instanceRoleExpr = `COALESCE((
+    SELECT mr.role FROM memberships m
+    JOIN membership_roles mr ON mr.membership_id = m.id
+    WHERE m.user_id = u.id AND m.project_id IS NULL
+      AND (NOT mr.is_temporary OR (mr.temporary_access_start_time <= now() AND mr.temporary_access_end_time > now()))
+    ORDER BY mr.role LIMIT 1), '')`
+
+// inviteExpiryExpr is when the user's outstanding invitation runs out, or
+// NULL when they have none. Expiry is a filter in the query, as above.
+const inviteExpiryExpr = `(
+    SELECT t.expires_at FROM user_action_tokens t
+    WHERE t.user_id = u.id AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > now())`
+
+const userWithRoleColumns = userColumns + ", " + instanceRoleExpr + " AS instance_role, " +
+	inviteExpiryExpr + " AS invite_expires_at"
+
+// UserWithRole is a user row with what the administrative views need beside
+// it: the instance role their membership carries ("" for none) and when their
+// outstanding invitation expires (nil when there is none).
+type UserWithRole struct {
+	model.User
+	InstanceRole    string
+	InviteExpiresAt *time.Time
+}
+
+// UserFilter narrows a user listing. Empty fields do not filter.
+type UserFilter struct {
+	Status model.UserStatus
+	Role   string
+	// Search matches a substring of the email or of any of the names.
+	Search string
+}
+
+// UserCursorKey is the sort key a user listing pages on. Emails are unique,
+// so nothing more is needed to make the listing advance.
+func UserCursorKey(u UserWithRole) string { return u.Email }
 
 // CountUsers returns how many user rows exist. Setup is allowed only at zero.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -20,10 +67,11 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	return n, wrapErr(err)
 }
 
-// CreateFirstUser inserts the admin user if and only if the table is empty.
-// It returns ErrConflict when a user already exists. A transaction-scoped
-// advisory lock serialises concurrent setup calls so exactly one wins.
-func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstName, lastName string) (model.User, error) {
+// CreateFirstUser inserts the first user, and the instance membership that
+// gives them role, if and only if the table is empty. It returns ErrConflict
+// when a user already exists. A transaction-scoped advisory lock serialises
+// concurrent setup calls so exactly one wins.
+func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstName, lastName, role string) (model.User, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.User{}, wrapErr(err)
@@ -41,14 +89,46 @@ func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstN
 		return model.User{}, ErrConflict
 	}
 	rows, err := tx.Query(ctx,
-		"INSERT INTO users (email, password_hash, first_name, last_name) VALUES ($1, $2, $3, $4) RETURNING "+userColumns,
-		email, passwordHash, firstName, lastName)
+		"INSERT INTO users AS u (email, password_hash, first_name, last_name, status) VALUES ($1, $2, $3, $4, $5) RETURNING "+userColumns,
+		email, passwordHash, firstName, lastName, model.UserActive)
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}
 	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
 	if err != nil {
 		return model.User{}, wrapErr(err)
+	}
+	if err := insertInstanceMembership(ctx, tx, u.ID, role); err != nil {
+		return model.User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	return u, nil
+}
+
+// CreateInvitedUser inserts a person who has not signed in yet: no password
+// hash, status invited, and the instance membership they were invited with.
+// ErrConflict when the address is taken.
+func (s *Store) CreateInvitedUser(ctx context.Context, email, role string, invitedBy uuid.UUID) (model.User, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx,
+		"INSERT INTO users AS u (email, first_name, last_name, status, invited_by) VALUES ($1, '', '', $2, $3) RETURNING "+userColumns,
+		email, model.UserInvited, invitedBy)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	if err := insertInstanceMembership(ctx, tx, u.ID, role); err != nil {
+		return model.User{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return model.User{}, wrapErr(err)
@@ -58,7 +138,7 @@ func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstN
 
 // GetUserByEmail looks a user up by exact (lowercased) email.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (model.User, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users WHERE email = $1", email)
+	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users u WHERE u.email = $1", email)
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}
@@ -68,12 +148,65 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (model.User, e
 
 // GetUser looks a user up by id.
 func (s *Store) GetUser(ctx context.Context, id uuid.UUID) (model.User, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users WHERE id = $1", id)
+	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users u WHERE u.id = $1", id)
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}
 	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
 	return u, wrapErr(err)
+}
+
+// GetUserWithRole is GetUser plus the instance role and invitation expiry the
+// administrative views show.
+func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID) (UserWithRole, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+userWithRoleColumns+" FROM users u WHERE u.id = $1", id)
+	if err != nil {
+		return UserWithRole{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[UserWithRole])
+	return u, wrapErr(err)
+}
+
+// ListUsers returns users in email order, at most limit rows, resuming after
+// the cursor key, narrowed by the filter.
+func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int) ([]UserWithRole, error) {
+	args := []any{after, limit}
+	q := "SELECT " + userWithRoleColumns + " FROM users u WHERE u.email > $1"
+	if f.Status != "" {
+		args = append(args, f.Status)
+		q += fmt.Sprintf(" AND u.status = $%d", len(args))
+	}
+	if f.Role != "" {
+		args = append(args, f.Role)
+		q += fmt.Sprintf(" AND %s = $%d", instanceRoleExpr, len(args))
+	}
+	if f.Search != "" {
+		args = append(args, "%"+escapeLike(f.Search)+"%")
+		q += fmt.Sprintf(" AND (u.email ILIKE $%[1]d ESCAPE '\\' OR u.first_name ILIKE $%[1]d ESCAPE '\\'"+
+			" OR u.last_name ILIKE $%[1]d ESCAPE '\\' OR u.display_name ILIKE $%[1]d ESCAPE '\\')", len(args))
+	}
+	q += " ORDER BY u.email LIMIT $2"
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserWithRole])
+	return list, wrapErr(err)
+}
+
+// SearchUsers is the directory lookup: at most limit users whose name starts
+// with the query or whose email is exactly it, active and invited alike.
+func (s *Store) SearchUsers(ctx context.Context, query string, limit int) ([]UserWithRole, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+userWithRoleColumns+" FROM users u WHERE u.status <> $1 AND ("+
+			"u.email = $2 OR u.first_name ILIKE $3 ESCAPE '\\' OR u.last_name ILIKE $3 ESCAPE '\\' OR u.display_name ILIKE $3 ESCAPE '\\') "+
+			"ORDER BY u.email LIMIT $4",
+		model.UserDisabled, strings.ToLower(query), escapeLike(query)+"%", limit)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserWithRole])
+	return list, wrapErr(err)
 }
 
 // UpdateUserPassword replaces the stored hash. ErrNotFound if the user is gone.
@@ -86,6 +219,163 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHa
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UserPatch changes a user's profile. A nil field is left alone.
+type UserPatch struct {
+	Email     *string
+	FirstName *string
+	LastName  *string
+}
+
+// UpdateUser changes what the patch names. ErrNotFound if the user is gone,
+// ErrConflict if the new address is taken.
+func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UserPatch) (model.User, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE users AS u SET email = COALESCE($2, u.email), first_name = COALESCE($3, u.first_name), "+
+			"last_name = COALESCE($4, u.last_name) WHERE u.id = $1 RETURNING "+userColumns,
+		id, in.Email, in.FirstName, in.LastName)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	return u, wrapErr(err)
+}
+
+// ActivateUser is what accepting an invitation writes: the names, the first
+// password, and the status that lets them sign in. ErrNotFound when the row
+// is no longer invited, so two accepts of one link cannot both win.
+func (s *Store) ActivateUser(ctx context.Context, id uuid.UUID, firstName, lastName, passwordHash string, at time.Time) (model.User, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE users AS u SET first_name = $2, last_name = $3, password_hash = $4, status = $5, "+
+			"disabled_at = NULL, last_login_at = $6 WHERE u.id = $1 AND u.status = $7 RETURNING "+userColumns,
+		id, firstName, lastName, passwordHash, model.UserActive, at, model.UserInvited)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	return u, wrapErr(err)
+}
+
+// TouchUserLogin records a successful sign-in.
+func (s *Store) TouchUserLogin(ctx context.Context, id uuid.UUID, at time.Time) error {
+	_, err := s.pool.Exec(ctx, "UPDATE users SET last_login_at = $2 WHERE id = $1", id, at)
+	return wrapErr(err)
+}
+
+// DisableUser turns an account off and, in the same transaction, revokes
+// every token it holds and removes the CLI logins it approved but nobody has
+// claimed, so nothing issued before the disable can still be used. A login
+// request that is still pending belongs to no user yet and has nothing to
+// revoke. It returns the user as it now stands.
+func (s *Store) DisableUser(ctx context.Context, id uuid.UUID, at time.Time) (model.User, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx,
+		"UPDATE users AS u SET status = $2, disabled_at = $3 WHERE u.id = $1 RETURNING "+userColumns,
+		id, model.UserDisabled, at)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	if err := revokeUserSessions(ctx, tx, id, at); err != nil {
+		return model.User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	return u, nil
+}
+
+// EnableUser turns an account back on. Someone who never accepted their
+// invitation goes back to invited rather than to active, because there is
+// still no password to sign in with; everyone else becomes active again with
+// their memberships and history untouched.
+func (s *Store) EnableUser(ctx context.Context, id uuid.UUID) (model.User, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE users AS u SET status = CASE WHEN u.password_hash IS NULL THEN $2 ELSE $3 END, disabled_at = NULL "+
+			"WHERE u.id = $1 RETURNING "+userColumns,
+		id, model.UserInvited, model.UserActive)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	return u, wrapErr(err)
+}
+
+// AnonymiseUser is what deleting a person does: the row stays, because secret
+// versions and audit lines point at it, but everything identifying goes. The
+// address is replaced with an unroutable placeholder, the names and the hash
+// are cleared, memberships and single-use links are removed and every token
+// is revoked, all in one transaction.
+func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmail string, at time.Time) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx,
+		"UPDATE users SET email = $2, first_name = '', last_name = '', display_name = '', password_hash = NULL, "+
+			"status = $3, disabled_at = $4, invited_by = NULL WHERE id = $1",
+		id, placeholderEmail, model.UserDisabled, at)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM memberships WHERE user_id = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM user_action_tokens WHERE user_id = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	if err := revokeUserSessions(ctx, tx, id, at); err != nil {
+		return err
+	}
+	return wrapErr(tx.Commit(ctx))
+}
+
+// revokeUserSessions revokes every live token of a user and drops the CLI
+// logins they approved, inside the caller's transaction.
+func revokeUserSessions(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
+	if _, err := tx.Exec(ctx,
+		"UPDATE access_tokens SET revoked_at = $3 WHERE principal_type = $1 AND principal_id = $2 AND revoked_at IS NULL",
+		model.PrincipalUser, id, at); err != nil {
+		return wrapErr(err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM cli_logins WHERE approved_by = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	return nil
+}
+
+// CountUsersByStatus returns how many users hold each status, with every
+// status present even at zero.
+func (s *Store) CountUsersByStatus(ctx context.Context) (map[model.UserStatus]int, error) {
+	rows, err := s.pool.Query(ctx, "SELECT status, count(*) FROM users GROUP BY status")
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	defer rows.Close()
+	counts := map[model.UserStatus]int{model.UserInvited: 0, model.UserActive: 0, model.UserDisabled: 0}
+	for rows.Next() {
+		var st model.UserStatus
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return nil, wrapErr(err)
+		}
+		counts[st] = n
+	}
+	return counts, wrapErr(rows.Err())
 }
 
 // getPrincipal loads the row a principal points at.

@@ -15,7 +15,7 @@ import (
 func newFixture(t *testing.T) (*Service, *audit.Memory, auth.Caller) {
 	t.Helper()
 	st := store.New(testdb.Open(t))
-	u, err := st.CreateFirstUser(context.Background(), "admin@example.com", "$h", "Ada", "Lovelace")
+	u, err := st.CreateFirstUser(context.Background(), "admin@example.com", "$h", "Ada", "Lovelace", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

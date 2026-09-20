@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -46,6 +47,10 @@ var (
 	// ErrWeakPassword is returned for a password outside the length bounds.
 	ErrWeakPassword = apierr.New("password_weak", fmt.Sprintf("password must be %d to %d characters", MinPasswordLength, maxPasswordBytes)).
 			With(map[string]any{"min": MinPasswordLength, "max": maxPasswordBytes})
+	// ErrAccountDisabled is returned to a disabled user who typed the right
+	// password. It is answered only then, so it is never an oracle for which
+	// addresses have an account.
+	ErrAccountDisabled = apierr.New("account_disabled", "this account is disabled")
 )
 
 // RateLimitedError says how long the caller must wait before another attempt.
@@ -213,8 +218,9 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	return n == 0, err
 }
 
-// Setup creates the admin user and logs them in. It returns ErrSetupComplete
-// once any user exists. Both names are required; no display name is set.
+// Setup creates the first user, as an instance administrator, and logs them
+// in. It returns ErrSetupComplete once any user exists. Both names are
+// required; no display name is set.
 func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
@@ -235,7 +241,7 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
-	user, err := s.st.CreateFirstUser(ctx, email, hash, firstName, lastName)
+	user, err := s.st.CreateFirstUser(ctx, email, hash, firstName, lastName, string(authz.InstanceAdmin))
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return model.User{}, Session{}, ErrSetupComplete
@@ -252,9 +258,14 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 
 // Login verifies an email and password and issues a session. Unknown emails
 // and wrong passwords are indistinguishable to the caller, in both the error
-// and the time taken. addr is the client address, for the failure limits:
-// an address over its budget is refused, and a credential past its free
-// failures is slowed down, but a correct password is never refused.
+// and the time taken, and so is an account that has no password yet. addr is
+// the client address, for the failure limits: an address over its budget is
+// refused, and a credential past its free failures is slowed down, but a
+// correct password is never refused.
+//
+// A disabled account answers ErrAccountDisabled, and only after the right
+// password, so the code says nothing to anyone who does not already hold the
+// credentials.
 func (s *Service) Login(ctx context.Context, email, password, addr string) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
@@ -265,14 +276,18 @@ func (s *Service) Login(ctx context.Context, email, password, addr string) (mode
 	var user model.User
 	err = s.checkCredential(ctx, email, addr, func(ctx context.Context) (bool, error) {
 		u, err := s.st.GetUserByEmail(ctx, email)
-		storedHash := u.PasswordHash
-		known := true
+		storedHash, known := s.dummyHash, true
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			known = false
-			storedHash = s.dummyHash
 		case err != nil:
 			return false, fmt.Errorf("look up user: %w", err)
+		case u.PasswordHash != nil:
+			storedHash = *u.PasswordHash
+		default:
+			// Invited or anonymised: there is nothing to check against, so
+			// the attempt costs a hash and fails like a wrong password.
+			known = false
 		}
 		ok, err := s.verifyPassword(ctx, storedHash, password)
 		if err != nil {
@@ -288,11 +303,20 @@ func (s *Service) Login(ctx context.Context, email, password, addr string) (mode
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
+	if user.Status != model.UserActive {
+		s.log.Warn("login refused for a disabled account", "user", user.ID, "addr", addr)
+		return model.User{}, Session{}, ErrAccountDisabled
+	}
 
+	now := s.now()
 	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, SessionTTL)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
+	if err := s.st.TouchUserLogin(ctx, user.ID, now); err != nil {
+		return model.User{}, Session{}, fmt.Errorf("record login: %w", err)
+	}
+	user.LastLoginAt = &now
 	s.log.Info("login", "user", user.ID, "email", user.Email, "addr", addr)
 	return user, sess, nil
 }
@@ -334,6 +358,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Caller, error
 	}
 	now := s.now()
 	if !tok.Usable(now) {
+		return Caller{}, ErrUnauthenticated
+	}
+	// Disabling revokes every token in the same transaction; this is the
+	// second lock on the same door, so that a token issued in the moment
+	// around a disable cannot outlive it.
+	if user != nil && user.Status != model.UserActive {
 		return Caller{}, ErrUnauthenticated
 	}
 
@@ -378,14 +408,14 @@ func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error)
 // current password counts against the same limits as a failed login, under
 // the user's email and the client address addr.
 func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next, addr string) error {
-	if c.User == nil {
+	if c.User == nil || c.User.PasswordHash == nil {
 		return ErrUnauthenticated
 	}
 	if err := ValidatePassword(next); err != nil {
 		return err
 	}
 	err := s.checkCredential(ctx, c.User.Email, addr, func(ctx context.Context) (bool, error) {
-		ok, err := s.verifyPassword(ctx, c.User.PasswordHash, current)
+		ok, err := s.verifyPassword(ctx, *c.User.PasswordHash, current)
 		if err != nil {
 			return false, fmt.Errorf("verify password: %w", err)
 		}

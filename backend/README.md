@@ -360,6 +360,7 @@ That message means the database and the key come from different installs. No sec
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |
+| 401 | `account_disabled` | this account is disabled |  |
 | 403 | `cross_site_request` | cross-site request rejected |  |
 | 403 | `user_session_required` | this action requires a user session |  |
 | 403 | `identity_cannot_write` | identities may not write secrets |  |

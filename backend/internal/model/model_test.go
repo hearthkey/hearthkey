@@ -38,12 +38,14 @@ func TestAccessTokenUsable(t *testing.T) {
 
 // Sensitive fields must never reach a JSON response by accident.
 func TestSensitiveFieldsAreNotMarshalled(t *testing.T) {
+	secret := "SENSITIVE"
 	cases := map[string]any{
-		"user":     User{PasswordHash: "SENSITIVE"},
-		"identity": Identity{ClientSecretHash: "SENSITIVE"},
-		"token":    AccessToken{TokenHash: []byte("SENSITIVE")},
-		"kmsKey":   KMSKey{WrappedKey: []byte("SENSITIVE")},
-		"version":  SecretVersion{Ciphertext: []byte("SENSITIVE")},
+		"user":        User{PasswordHash: &secret},
+		"identity":    Identity{ClientSecretHash: "SENSITIVE"},
+		"token":       AccessToken{TokenHash: []byte("SENSITIVE")},
+		"kmsKey":      KMSKey{WrappedKey: []byte("SENSITIVE")},
+		"version":     SecretVersion{Ciphertext: []byte("SENSITIVE")},
+		"actionToken": UserActionToken{TokenHash: []byte("SENSITIVE"), NewEmail: &secret},
 	}
 	for name, v := range cases {
 		b, err := json.Marshal(v)

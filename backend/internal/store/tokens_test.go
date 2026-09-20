@@ -21,7 +21,7 @@ func hashOf(s string) []byte {
 func TestAccessTokens(t *testing.T) {
 	st := New(testdb.Open(t))
 	ctx := context.Background()
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

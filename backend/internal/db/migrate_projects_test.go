@@ -49,14 +49,27 @@ func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
 			t.Errorf("%s: %d rows, want %d", table, n, want)
 		}
 	}
+	// The person who ran setup is the instance administrator, and the
+	// migration is what gives an existing install that membership.
+	var status, role string
+	if err := sqlDB.QueryRow("SELECT u.status, mr.role FROM users u "+
+		"JOIN memberships m ON m.user_id = u.id AND m.project_id IS NULL "+
+		"JOIN membership_roles mr ON mr.membership_id = m.id").Scan(&status, &role); err != nil {
+		t.Fatalf("instance membership: %v", err)
+	}
+	if status != "active" || role != "admin" {
+		t.Errorf("existing user is %q with role %q, want active admin", status, role)
+	}
 
 	// The Down of the folders migration restores the environment on a secret
 	// and the key that carries its path.
+	// Each step names its target version, so that migrations added after
+	// folders come off first instead of being mistaken for it.
 	provider, err = newProvider(sqlDB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Down(ctx); err != nil {
+	if _, err := provider.DownTo(ctx, 6); err != nil {
 		t.Fatalf("down from folders: %v", err)
 	}
 	if tableExists(t, sqlDB, "folders") {
@@ -72,7 +85,7 @@ func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
 	// And the Down below it restores the schema before projects: no
 	// projects, no environment on a secret, and the flat unique index back
 	// in force.
-	if _, err := provider.Down(ctx); err != nil {
+	if _, err := provider.DownTo(ctx, 5); err != nil {
 		t.Fatalf("down from projects: %v", err)
 	}
 	for _, table := range []string{"projects", "environments"} {

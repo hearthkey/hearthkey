@@ -68,7 +68,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -163,6 +163,73 @@ func TestSchemaConstraints(t *testing.T) {
 		wantViolation(t, "access_tokens_token_hash_unique", q, hash, "identity")
 		wantViolation(t, "access_tokens_token_hash_sha256", q, []byte("short"), "user")
 		wantViolation(t, "access_tokens_principal_type", q, append([]byte{1}, hash[1:]...), "robot")
+	})
+
+	t.Run("user action tokens", func(t *testing.T) {
+		const q = "INSERT INTO user_action_tokens (user_id, purpose, token_hash, expires_at) " +
+			"SELECT id, $1, $2, now() + interval '1 hour' FROM users WHERE email = 'admin@example.com'"
+		hash := make([]byte, 32)
+		mustExec(t, q, "invite", hash)
+		// One link per user and purpose: issuing a new one replaces it.
+		wantViolation(t, "user_action_tokens_user_purpose_unique", q, "invite", append([]byte{1}, hash[1:]...))
+		wantViolation(t, "user_action_tokens_token_hash_unique", q, "password_reset", hash)
+		wantViolation(t, "user_action_tokens_token_hash_sha256", q, "password_reset", []byte("short"))
+		wantViolation(t, "user_action_tokens_purpose", q, "something_else", append([]byte{2}, hash[1:]...))
+		wantViolation(t, "user_action_tokens_new_email_lowercase",
+			"INSERT INTO user_action_tokens (user_id, purpose, token_hash, new_email, expires_at) "+
+				"SELECT id, 'email_change', $1, 'Mixed@example.com', now() FROM users WHERE email = 'admin@example.com'",
+			append([]byte{3}, hash[1:]...))
+
+		// Deleting the person takes their links with them.
+		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('temp@example.com', 'h', 'T', 'U')")
+		mustExec(t, "INSERT INTO user_action_tokens (user_id, purpose, token_hash, expires_at) "+
+			"SELECT id, 'invite', $1, now() FROM users WHERE email = 'temp@example.com'", append([]byte{4}, hash[1:]...))
+		mustExec(t, "DELETE FROM users WHERE email = 'temp@example.com'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM user_action_tokens", &n)
+		if n != 1 {
+			t.Errorf("%d tokens after the cascade, want 1", n)
+		}
+		// An invited user has no password hash; that is why the column is nullable.
+		mustExec(t, "INSERT INTO users (email, first_name, last_name, status) VALUES ('invited@example.com', '', '', 'invited')")
+		wantViolation(t, "users_status", "INSERT INTO users (email, first_name, last_name, status) VALUES ('odd@example.com', '', '', 'somewhere')")
+		mustExec(t, "DELETE FROM users WHERE email = 'invited@example.com'")
+	})
+
+	t.Run("memberships", func(t *testing.T) {
+		// One membership per scope and principal: the instance scope is a
+		// NULL project, and NULLS NOT DISTINCT is what makes it collide with
+		// itself.
+		const instance = "INSERT INTO memberships (project_id, user_id) SELECT NULL, id FROM users"
+		mustExec(t, instance)
+		wantViolation(t, "memberships_user_scope_idx", instance)
+		wantViolation(t, "memberships_one_principal", "INSERT INTO memberships (project_id) VALUES (NULL)")
+		wantViolation(t, "memberships_one_principal",
+			"INSERT INTO memberships (user_id, identity_id) VALUES ((SELECT id FROM users), (SELECT id FROM identities))")
+
+		mustExec(t, "INSERT INTO identities (name, client_secret_hash) VALUES ('throwaway', 'h')")
+		const attach = "INSERT INTO memberships (project_id, identity_id) SELECT NULL, id FROM identities WHERE name = 'throwaway'"
+		mustExec(t, attach)
+		wantViolation(t, "memberships_identity_scope_idx", attach)
+
+		const roles = "INSERT INTO membership_roles (membership_id, role) SELECT id, $1 FROM memberships WHERE identity_id IS NOT NULL"
+		mustExec(t, roles, "member")
+		wantViolation(t, "membership_roles_membership_role_unique", roles, "member")
+		wantViolation(t, "membership_roles_temporary_window",
+			"INSERT INTO membership_roles (membership_id, role, is_temporary) SELECT id, 'viewer', true FROM memberships WHERE identity_id IS NOT NULL")
+
+		// Deleting the identity takes its membership and its roles with it,
+		// leaving the user's.
+		mustExec(t, "DELETE FROM identities WHERE name = 'throwaway'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM memberships", &n)
+		if n != 1 {
+			t.Errorf("%d memberships after the cascade, want only the user's", n)
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM membership_roles", &n)
+		if n != 0 {
+			t.Errorf("%d role rows survived the cascade", n)
+		}
 	})
 
 	t.Run("kms keys", func(t *testing.T) {

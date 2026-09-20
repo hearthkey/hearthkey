@@ -29,7 +29,7 @@ func secretsFixture(t *testing.T) (st *Store, by model.Principal, dev, prod, oth
 	if _, err := st.InsertKMSKey(ctx, 1, []byte("wrapped"), true); err != nil {
 		t.Fatal(err)
 	}
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

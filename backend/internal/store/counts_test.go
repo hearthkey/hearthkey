@@ -24,7 +24,7 @@ func TestCounts(t *testing.T) {
 		t.Fatalf("empty: %v %v", live, err)
 	}
 
-	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace")
+	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

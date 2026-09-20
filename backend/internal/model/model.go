@@ -41,19 +41,96 @@ type Principal struct {
 	ID   uuid.UUID     `json:"id"`
 }
 
-// User is a human account. Only one exists in milestone 1. FirstName and
-// LastName are required; DisplayName is empty unless something (a directory,
-// later) set one, and Name is what to show.
+// UserStatus is where a person stands in the account lifecycle. It is stored
+// as text with a CHECK constraint, like the other small enumerations here.
+type UserStatus string
+
+const (
+	// UserInvited has a row and access but has never signed in: no password
+	// hash, and an invitation link outstanding.
+	UserInvited UserStatus = "invited"
+	// UserActive can sign in.
+	UserActive UserStatus = "active"
+	// UserDisabled is off: every token revoked, everything else left in
+	// place so that enabling restores the person exactly as they were. A
+	// deleted (anonymised) row is disabled too.
+	UserDisabled UserStatus = "disabled"
+)
+
+// Valid reports whether s is one of the known statuses.
+func (s UserStatus) Valid() bool {
+	switch s {
+	case UserInvited, UserActive, UserDisabled:
+		return true
+	}
+	return false
+}
+
+// User is a human account. FirstName and LastName are required from the
+// moment an invitation is accepted; DisplayName is empty unless something (a
+// directory, later) set one, and Name is what to show.
 type User struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
 	FirstName   string    `json:"firstName"`
 	LastName    string    `json:"lastName"`
 	DisplayName string    `json:"displayName"`
-	// PasswordHash is an Argon2id encoded string with its parameters inline.
-	PasswordHash string    `json:"-"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	// PasswordHash is an Argon2id encoded string with its parameters inline,
+	// or nil for a user who has none: one still invited, or one anonymised by
+	// a delete. Neither can sign in.
+	PasswordHash *string    `json:"-"`
+	Status       UserStatus `json:"status"`
+	LastLoginAt  *time.Time `json:"lastLoginAt"`
+	// InvitedBy is the administrator who invited them, nil for the first user
+	// and for anyone whose inviter has since been deleted.
+	InvitedBy  *uuid.UUID `json:"-"`
+	DisabledAt *time.Time `json:"-"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+}
+
+// CanSignIn reports whether this row could authenticate at all: active, with
+// a password to check. It is not the whole login check, only the part that
+// does not depend on what was typed.
+func (u User) CanSignIn() bool { return u.Status == UserActive && u.PasswordHash != nil }
+
+// UserActionPurpose names what a single-use link does. The three purposes are
+// the ones user_action_tokens allows.
+type UserActionPurpose string
+
+const (
+	// PurposeInvite accepts an invitation: names and a first password.
+	PurposeInvite UserActionPurpose = "invite"
+	// PurposePasswordReset sets a new password.
+	PurposePasswordReset UserActionPurpose = "password_reset"
+	// PurposeEmailChange confirms a new address.
+	PurposeEmailChange UserActionPurpose = "email_change"
+)
+
+// Valid reports whether p is one of the known purposes.
+func (p UserActionPurpose) Valid() bool {
+	switch p {
+	case PurposeInvite, PurposePasswordReset, PurposeEmailChange:
+		return true
+	}
+	return false
+}
+
+// UserActionToken is a single-use link. The token itself is never stored;
+// TokenHash is its SHA-256. It deliberately lives outside access_tokens, so
+// that a link that arrives by email cannot resolve to a session however the
+// bearer middleware is later written.
+type UserActionToken struct {
+	ID        uuid.UUID         `json:"-"`
+	UserID    uuid.UUID         `json:"-"`
+	Purpose   UserActionPurpose `json:"-"`
+	TokenHash []byte            `json:"-"`
+	// NewEmail is the address being confirmed, on an email change only.
+	NewEmail  *string    `json:"-"`
+	ExpiresAt time.Time  `json:"-"`
+	UsedAt    *time.Time `json:"-"`
+	CreatedBy *uuid.UUID `json:"-"`
+	CreatedAt time.Time  `json:"-"`
 }
 
 // Identity is a machine identity that logs in with a client id and secret.
