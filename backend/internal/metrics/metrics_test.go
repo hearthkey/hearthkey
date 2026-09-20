@@ -88,6 +88,29 @@ func TestRequestDurationByRouteTemplate(t *testing.T) {
 	}
 }
 
+func TestMailAttemptsCounter(t *testing.T) {
+	m, err := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+
+	m.RecordMailAttempt("invitation", "sent")
+	m.RecordMailAttempt("invitation", "failed")
+	m.RecordMailAttempt("password_reset", "not_configured")
+
+	out := scrape(t, m)
+	for _, want := range []string{
+		`hearthkey_mail_attempts_total{outcome="sent",template="invitation"} 1`,
+		`hearthkey_mail_attempts_total{outcome="failed",template="invitation"} 1`,
+		`hearthkey_mail_attempts_total{outcome="not_configured",template="password_reset"} 1`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestPoolGauges(t *testing.T) {
 	pool := testdb.Open(t)
 	m, err := New(pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))

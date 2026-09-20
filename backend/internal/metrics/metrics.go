@@ -39,10 +39,11 @@ type Counter interface {
 
 // Metrics owns the meter provider and the registry the handler serves.
 type Metrics struct {
-	provider *sdkmetric.MeterProvider
-	registry *prometheus.Registry
-	duration metric.Float64Histogram
-	log      *slog.Logger
+	provider     *sdkmetric.MeterProvider
+	registry     *prometheus.Registry
+	duration     metric.Float64Histogram
+	mailAttempts metric.Int64Counter
+	log          *slog.Logger
 }
 
 // scrapeTimeout bounds the count queries a scrape triggers.
@@ -71,6 +72,13 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
+
+	m.mailAttempts, err = meter.Int64Counter("hearthkey.mail.attempts",
+		metric.WithDescription("mail.Mailer send attempts, by template and outcome (sent, failed, not_configured)."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
 	if pool != nil {
 		if err := registerPool(meter, pool); err != nil {
 			return nil, fmt.Errorf("metrics: %w", err)
@@ -193,6 +201,17 @@ func (m *Metrics) Middleware(next http.Handler) http.Handler {
 		}
 		m.duration.Record(r.Context(), time.Since(start).Seconds(), metric.WithAttributes(attrs...))
 	})
+}
+
+// RecordMailAttempt implements mail.MetricsRecorder: it counts one
+// mail.Mailer send attempt by template and outcome (sent, failed,
+// not_configured), both fixed enumerations; never a recipient or an
+// address.
+func (m *Metrics) RecordMailAttempt(template, outcome string) {
+	m.mailAttempts.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("template", template),
+		attribute.String("outcome", outcome),
+	))
 }
 
 // Shutdown flushes and stops the provider.
