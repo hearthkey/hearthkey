@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  Badge,
   Field,
   FieldLabel,
   Select,
@@ -33,6 +34,7 @@ const actions = [
 export default function SelectStory() {
   const [environment, setEnvironment] = useState<string | null>('prod')
   const [action, setAction] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string[]>(['dev', 'staging'])
   return (
     <div className="space-y-6">
       <Example label="In a field">
@@ -73,9 +75,38 @@ export default function SelectStory() {
           </Field>
         </Row>
       </Example>
+      <Example label="Several" note="multiple keeps an array; the trigger shows what is chosen.">
+        <Field className="w-64">
+          <FieldLabel htmlFor="story-envs">Environments</FieldLabel>
+          <Select multiple value={chosen} onValueChange={setChosen}>
+            <SelectTrigger id="story-envs" size="sm">
+              <SelectValue placeholder="Any">
+                {(values: string[]) =>
+                  values.length === 0 ? null : (
+                    <span className="flex flex-wrap items-center gap-1">
+                      {values.map((slug) => (
+                        <Badge key={slug} variant="code" dir="ltr">
+                          {slug}
+                        </Badge>
+                      ))}
+                    </span>
+                  )
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {environments.map((e) => (
+                <SelectItem key={e.value} value={e.value}>
+                  {e.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      </Example>
       <Example label="Disabled">
-        <Select items={environments} value="dev" disabled>
-          <SelectTrigger aria-label="Environment" className="w-48">
+        <Select items={environments} value="dev">
+          <SelectTrigger aria-label="Environment" isDisabled className="w-48">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

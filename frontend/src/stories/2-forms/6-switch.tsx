@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Label, Switch } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { Example, Row, Stack } from '../gallery/helpers'
 
 export const story = {
   name: 'Switch',
@@ -20,12 +20,20 @@ export default function SwitchStory() {
         </Row>
       </Example>
       <Example label="With a label" note="id and htmlFor associate the two, as any field does.">
-        <Row>
-          <Switch id="story-switch" checked={checked} onCheckedChange={setChecked} />
-          <Label htmlFor="story-switch" className="font-normal text-accent">
-            Only show differences
-          </Label>
-        </Row>
+        <Stack>
+          <Row>
+            <Switch id="story-switch" checked={checked} onCheckedChange={setChecked} />
+            <Label htmlFor="story-switch" className="font-normal text-accent">
+              Only show differences
+            </Label>
+          </Row>
+          <Row>
+            <Switch id="story-switch-locked" checked disabled />
+            <Label htmlFor="story-switch-locked" className="font-normal text-accent">
+              Hidden for the whole instance
+            </Label>
+          </Row>
+        </Stack>
       </Example>
     </>
   )

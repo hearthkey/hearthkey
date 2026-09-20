@@ -40,6 +40,7 @@ function TabsTab({
       className={cn(
         'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-t-md border-0 bg-transparent px-3 text-sm font-medium whitespace-nowrap text-accent select-none',
         'outline-0 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-active:text-foreground',
+        'data-disabled:pointer-events-none data-disabled:opacity-50',
         className,
       )}
       {...props}

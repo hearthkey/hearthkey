@@ -6,20 +6,25 @@ import { inputVariants } from '../Input'
 /**
  * A choice from a short list, shaped like an `Input` so a row of fields lines
  * up. `items` lets the trigger show a chosen item's label rather than its raw
- * value; without it the trigger shows the value.
+ * value; without it the trigger shows the value. With `multiple` it keeps an
+ * array, which is how a rule names several environments at once.
  */
-function Select<Value>(props: SelectPrimitive.Root.Props<Value>) {
-  return <SelectPrimitive.Root {...props} />
+const Select = SelectPrimitive.Root
+
+type SelectTriggerProps = Omit<SelectPrimitive.Trigger.Props, 'disabled'> & {
+  size?: 'sm' | 'md' | 'lg'
+  isDisabled?: boolean
 }
 
-function SelectTrigger({ className, children, ...props }: SelectPrimitive.Trigger.Props) {
+function SelectTrigger({ className, size, isDisabled, children, ...props }: SelectTriggerProps) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
+      disabled={isDisabled}
       className={cn(
-        inputVariants(),
+        inputVariants({ size }),
         'flex cursor-pointer items-center justify-between gap-2 text-start whitespace-nowrap',
-        'data-popup-open:border-ring data-disabled:opacity-50',
+        'data-popup-open:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50',
         className,
       )}
       {...props}
@@ -98,4 +103,12 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
   )
 }
 
-export { Select, SelectContent, type SelectContentProps, SelectItem, SelectTrigger, SelectValue }
+export {
+  Select,
+  SelectContent,
+  type SelectContentProps,
+  SelectItem,
+  SelectTrigger,
+  type SelectTriggerProps,
+  SelectValue,
+}
