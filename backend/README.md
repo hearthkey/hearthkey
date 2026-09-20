@@ -20,7 +20,7 @@ internal/db/            pgx pool, goose migrations (migrations/*.sql are embedde
 internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
 internal/logging/       slog setup
-internal/mail/          mail sender: SMTP when HEARTHKEY_SMTP_HOST is set, else the log
+internal/mail/          mail.Mailer: renders one of seven templates and sends through SMTP (HEARTHKEY_SMTP_HOST set) or the log; links come from mail.Links, never a request
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
 internal/model/         domain types mirroring the schema, key, slug, name and allow-pattern validation
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
@@ -53,7 +53,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /status` | anyone | Version, database and UI state, `mail` transport, `setupRequired`, active `dataKeyVersion` |
+| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `setupRequired`, active `dataKeyVersion` |
 | `POST /setup` | nobody yet | Create the admin user (`email`, `password`, `firstName`, `lastName`, all required); 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
@@ -137,17 +137,20 @@ Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
 
 ## Mail
 
-Nothing sends mail yet; invitations and password reset will. The transport is chosen at start-up from `HEARTHKEY_SMTP_*` so it is in place for them:
+`mail.Mailer` (`internal/mail`) is the only thing a service or handler may call to send mail; nothing calls `Sender.Send` or `net/smtp` directly. It renders one of seven typed templates, sends it through the transport chosen at start-up from `HEARTHKEY_SMTP_*`, and reports only whether a message really left through SMTP — `false` on the log transport and `false` on any failure — so a mail problem never fails the request that caused it. There is no queue and no retry (see the comment in `mailer.go`); a send happens once, inside the request or just after it, and a caller that gets back `false` still has the link it already built to show or send by hand.
 
 | Variable | Meaning |
 | --- | --- |
-| `HEARTHKEY_SMTP_HOST` | Relay hostname. Unset means messages are written to the server log, body included, and `GET /api/v1/status` reports `"mail": "log"` |
+| `HEARTHKEY_SMTP_HOST` | Relay hostname. Unset means messages are written to the server log, body included, and `GET /api/v1/status` reports `"mail": "log"`, `"mailConfigured": false` |
 | `HEARTHKEY_SMTP_PORT` | Default 587 |
 | `HEARTHKEY_SMTP_TLS` | `starttls` (default; the relay must offer it, there is no downgrade), `tls` for an implicit-TLS port such as 465, or `none` for a relay on localhost or a private network |
 | `HEARTHKEY_SMTP_FROM` | Required with a host: `hearthkey@example.com` or `Hearthkey <hearthkey@example.com>` |
 | `HEARTHKEY_SMTP_USERNAME`, `HEARTHKEY_SMTP_PASSWORD` | PLAIN authentication when set; `HEARTHKEY_SMTP_PASSWORD_FILE` reads the password from a Docker or systemd secret |
+| `HEARTHKEY_PUBLIC_URL` | Where a mailed or displayed link points: absolute, `http` or `https`, no query or fragment. Optional with no SMTP host; required once one is set (the server refuses to start otherwise, naming the missing setting). `GET /api/v1/status` reports it as `publicUrl` (`""` when unset) |
 
-`hearthkey-server -send-test-mail you@example.com` sends one message through the configured transport and exits, which is the way to check a relay before it matters. In development, `docker compose --profile mail up -d` starts Mailpit: SMTP on `localhost:1025` with `HEARTHKEY_SMTP_TLS=none`, inbox at <http://localhost:8025>.
+Every link a message or a page carries comes from `mail.Links`, built once from `HEARTHKEY_PUBLIC_URL`; it takes only a token and never reads a request, so a forged `Host` header cannot influence one. The seven templates (`internal/mail/templates.go`), plain text and English: `invitation`, `password_reset` and `email_confirm` each carry exactly one such link and an expiry; `password_changed`, `email_change_requested`, `email_changed` and `mfa_reset` are notices and never carry one. `hearthkey-server -send-test-mail you@example.com` sends an eighth, `test`, template through the same `Mailer` and exits, which is the way to check a relay before it matters. In development, `docker compose --profile mail up -d` starts Mailpit: SMTP on `localhost:1025` with `HEARTHKEY_SMTP_TLS=none`, inbox at <http://localhost:8025>.
+
+Every attempt that reaches the SMTP transport records `mail.sent` or `mail.failed` through the audit sink, naming the template and the recipient's user id when the caller supplied one, never the address; the log transport (no SMTP host) records neither. Every attempt, on any transport, counts by template and outcome (`sent`, `failed`, `not_configured`) in `hearthkey_mail_attempts_total` (see Metrics).
 
 ## Metrics
 
@@ -162,6 +165,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_tokens` | `principal_type` = user, identity | Live (unexpired, unrevoked) tokens |
 | `hearthkey_projects` | | Projects that are not deleted |
 | `hearthkey_environments` | | Environments that are not deleted, across every live project |
+| `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
