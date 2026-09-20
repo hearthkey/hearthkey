@@ -79,7 +79,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos", "instance_privileges"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -261,6 +261,46 @@ func TestSchemaConstraints(t *testing.T) {
 		if n != 0 {
 			t.Errorf("%d role rows survived the cascade", n)
 		}
+	})
+
+	t.Run("instance privileges", func(t *testing.T) {
+		const grant = "INSERT INTO instance_privileges (user_id, permissions, created_by) " +
+			"SELECT id, $1, id FROM users WHERE email = 'admin@example.com'"
+		mustExec(t, grant, `[{"subject": "project", "action": ["create"]}]`)
+		// Exactly one holder column is set; group_id widens this check.
+		wantViolation(t, "instance_privileges_one_holder",
+			"INSERT INTO instance_privileges (permissions) VALUES ('[]'::jsonb)")
+		// A temporary grant carries the whole window or none of it.
+		wantViolation(t, "instance_privileges_temporary_window",
+			"INSERT INTO instance_privileges (user_id, permissions, is_temporary) "+
+				"SELECT id, '[]'::jsonb, true FROM users WHERE email = 'admin@example.com'")
+		// An expired window is a row like any other: expiry is a filter in the
+		// query that reads it, never a constraint and never a job.
+		mustExec(t, "INSERT INTO instance_privileges (user_id, permissions, created_by, is_temporary, temporary_mode,"+
+			" temporary_range, temporary_access_start_time, temporary_access_end_time)"+
+			" SELECT id, '[]'::jsonb, id, true, 'relative', '1m', now() - interval '2 minutes', now() - interval '1 minute'"+
+			" FROM users WHERE email = 'admin@example.com'")
+
+		// Deleting the holder takes the grant with it; deleting whoever
+		// granted it leaves the grant and clears the attribution.
+		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('holder@example.com', 'h', 'H', 'R')")
+		mustExec(t, "INSERT INTO instance_privileges (user_id, permissions, created_by)"+
+			" SELECT h.id, '[]'::jsonb, a.id FROM users h, users a"+
+			" WHERE h.email = 'holder@example.com' AND a.email = 'admin@example.com'")
+		mustExec(t, "INSERT INTO instance_privileges (user_id, permissions, created_by)"+
+			" SELECT a.id, '[]'::jsonb, h.id FROM users h, users a"+
+			" WHERE h.email = 'holder@example.com' AND a.email = 'admin@example.com'")
+		mustExec(t, "DELETE FROM users WHERE email = 'holder@example.com'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM instance_privileges", &n)
+		if n != 3 {
+			t.Errorf("%d grants after the holder went, want the three held by the administrator", n)
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM instance_privileges WHERE created_by IS NULL", &n)
+		if n != 1 {
+			t.Errorf("%d grants outlived their granter with the attribution cleared, want 1", n)
+		}
+		mustExec(t, "DELETE FROM instance_privileges")
 	})
 
 	t.Run("kms keys", func(t *testing.T) {
