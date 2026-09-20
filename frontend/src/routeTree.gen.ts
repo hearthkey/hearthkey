@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CliLoginRouteImport } from './routes/cli-login'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as IdentitiesRouteImport } from './routes/identities'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SecretsRouteImport } from './routes/secrets'
@@ -36,6 +37,11 @@ const IndexRoute = IndexRouteImport.update({
 const CliLoginRoute = CliLoginRouteImport.update({
   id: '/cli-login',
   path: '/cli-login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IdentitiesRoute = IdentitiesRouteImport.update({
@@ -123,6 +129,7 @@ const ProjectsProjectSecretsEnvSplatRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
@@ -143,6 +150,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
@@ -164,6 +172,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/cli-login': typeof CliLoginRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
@@ -186,6 +195,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/cli-login'
+    | '/forgot-password'
     | '/identities'
     | '/login'
     | '/secrets'
@@ -206,6 +216,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/cli-login'
+    | '/forgot-password'
     | '/identities'
     | '/login'
     | '/secrets'
@@ -226,6 +237,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/cli-login'
+    | '/forgot-password'
     | '/identities'
     | '/login'
     | '/secrets'
@@ -247,6 +259,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CliLoginRoute: typeof CliLoginRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   IdentitiesRoute: typeof IdentitiesRoute
   LoginRoute: typeof LoginRoute
   SecretsRoute: typeof SecretsRoute
@@ -274,6 +287,13 @@ declare module '@tanstack/react-router' {
       path: '/cli-login'
       fullPath: '/cli-login'
       preLoaderRoute: typeof CliLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/identities': {
@@ -414,6 +434,7 @@ const ProjectsProjectRouteWithChildren = ProjectsProjectRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CliLoginRoute: CliLoginRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   IdentitiesRoute: IdentitiesRoute,
   LoginRoute: LoginRoute,
   SecretsRoute: SecretsRoute,

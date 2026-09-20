@@ -152,4 +152,9 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     await open(api, '/invite/hki_1', anyTitle)
     expectNoEnglish()
   })
+
+  it('renders /forgot-password from the catalogue', async () => {
+    await open(fakeApi(), '/forgot-password', anyTitle)
+    expectNoEnglish()
+  })
 })
