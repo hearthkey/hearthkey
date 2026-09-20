@@ -36,21 +36,23 @@ CREATE UNIQUE INDEX projects_slug_live_idx ON projects (slug) WHERE deleted_at I
 CREATE TRIGGER projects_set_updated_at BEFORE UPDATE ON projects
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- position is 1-based and unique per project. The constraint is deferrable so
--- a reorder is one transaction rather than a shuffle through spare numbers,
--- and it carries deleted_at with NULLS NOT DISTINCT: two live rows (both NULL)
--- collide, a deleted row never collides with a live one, so a soft delete
--- releases its position. A partial index cannot be deferred, which is why the
--- deleted_at column is part of the key here and not a WHERE clause.
+-- position is 1-based and unique per project among live rows. The constraint
+-- has to be deferrable, so that a reorder is one transaction rather than a
+-- shuffle through spare numbers, and a deferrable constraint cannot be a
+-- partial index. deleted_key stands in for the WHERE clause: it is NULL while
+-- the row is live and the row's own id once it is deleted, so with NULLS NOT
+-- DISTINCT two live rows collide on a position and a deleted row collides
+-- with nothing, which is what frees its position the moment it is deleted.
 CREATE TABLE environments (
-    id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
-    name       text        NOT NULL,
-    slug       text        COLLATE "C" NOT NULL,
-    position   integer     NOT NULL,
-    deleted_at timestamptz,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now(),
+    id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id  uuid        NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+    name        text        NOT NULL,
+    slug        text        COLLATE "C" NOT NULL,
+    position    integer     NOT NULL,
+    deleted_at  timestamptz,
+    deleted_key uuid        GENERATED ALWAYS AS (CASE WHEN deleted_at IS NULL THEN NULL::uuid ELSE id END) STORED,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT environments_name_length CHECK (char_length(name) BETWEEN 1 AND 64),
     CONSTRAINT environments_slug_format CHECK (
         slug ~ '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
@@ -59,7 +61,7 @@ CREATE TABLE environments (
         AND slug !~ '^[0-9a-f]{32}$'
     ),
     CONSTRAINT environments_position_positive CHECK (position >= 1),
-    CONSTRAINT environments_position_unique UNIQUE NULLS NOT DISTINCT (project_id, position, deleted_at)
+    CONSTRAINT environments_position_unique UNIQUE NULLS NOT DISTINCT (project_id, position, deleted_key)
         DEFERRABLE INITIALLY IMMEDIATE
 );
 

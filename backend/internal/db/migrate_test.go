@@ -218,14 +218,21 @@ func TestSchemaConstraints(t *testing.T) {
 			t.Fatalf("deferred reorder: %v", err)
 		}
 
-		// A soft delete releases the position for a live row to take.
-		mustExec(t, "UPDATE environments SET deleted_at = now() WHERE slug = 'prod'")
+		// A soft delete releases the position for a live row to take, and two
+		// rows deleted at the very same instant from the same position do not
+		// collide with each other either.
+		mustExec(t, "UPDATE environments SET deleted_at = '2026-01-01 00:00:00+00' WHERE slug = 'prod'")
+		mustExec(t, q, "Staging", "staging", 1)
+		mustExec(t, "UPDATE environments SET deleted_at = '2026-01-01 00:00:00+00' WHERE slug = 'staging'")
 		mustExec(t, q, "Staging", "staging", 1)
 	})
 
 	t.Run("secrets", func(t *testing.T) {
-		const q = "INSERT INTO secrets (environment_id, key) SELECT e.id, $1 FROM environments e JOIN projects p ON p.id = e.project_id " +
-			"WHERE p.slug = 'homelab' AND e.slug = 'dev'"
+		// env is a scalar subquery for one live environment of the project.
+		const env = "(SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id " +
+			"WHERE p.slug = 'homelab' AND e.deleted_at IS NULL AND e.slug = "
+		const dev, staging = env + "'dev')", env + "'staging')"
+		const q = "INSERT INTO secrets (environment_id, key) VALUES (" + dev + ", $1)"
 		mustExec(t, q, "jellyfin/DB_PASSWORD")
 		wantViolation(t, "secrets_env_key_live_idx", q, "jellyfin/DB_PASSWORD")
 		// Only the rules no policy can turn off are in the constraint; the
@@ -237,15 +244,14 @@ func TestSchemaConstraints(t *testing.T) {
 			mustExec(t, q, loose)
 		}
 		wantViolation(t, "secrets_current_version_nonnegative",
-			"INSERT INTO secrets (environment_id, key, current_version) SELECT id, 'neg', -1 FROM environments WHERE slug = 'dev' LIMIT 1")
+			"INSERT INTO secrets (environment_id, key, current_version) VALUES ("+dev+", 'neg', -1)")
 		wantViolation(t, "secrets_environment_id_fkey", "INSERT INTO secrets (environment_id, key) VALUES (gen_random_uuid(), 'orphan')")
 
 		// The same key in another environment is a different secret.
-		mustExec(t, "INSERT INTO secrets (environment_id, key) SELECT e.id, 'jellyfin/DB_PASSWORD' FROM environments e JOIN projects p ON p.id = e.project_id "+
-			"WHERE p.slug = 'homelab' AND e.slug = 'staging'")
+		mustExec(t, "INSERT INTO secrets (environment_id, key) VALUES ("+staging+", 'jellyfin/DB_PASSWORD')")
 
 		// Soft delete frees the key for a new live row and keeps the old one.
-		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'jellyfin/DB_PASSWORD' AND environment_id = (SELECT id FROM environments WHERE slug = 'dev' LIMIT 1)")
+		mustExec(t, "UPDATE secrets SET deleted_at = now() WHERE key = 'jellyfin/DB_PASSWORD' AND environment_id = "+dev)
 		mustExec(t, q, "jellyfin/DB_PASSWORD")
 		var n int
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secrets WHERE key = 'jellyfin/DB_PASSWORD'", &n)
