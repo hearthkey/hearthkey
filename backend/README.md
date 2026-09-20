@@ -289,6 +289,11 @@ That message means the database and the key come from different installs. No sec
 | 400 | `last_name_empty` | last name must not be empty |  |
 | 400 | `last_name_too_long` | last name must be at most 64 characters | `max` |
 | 400 | `last_name_invalid` | last name must be printable text |  |
+| 400 | `slug_invalid` | a slug is 1 to 64 lowercase letters, digits and hyphens, must not start or end with a hyphen, and must not be a UUID |  |
+| 400 | `name_empty` | name must not be empty |  |
+| 400 | `name_too_long` | name must be at most 64 characters | `max` |
+| 400 | `name_invalid` | name must be printable text |  |
+| 400 | `description_too_long` | description must be at most 256 characters | `max` |
 | 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
 | 400 | `nothing_to_change` | nothing to change: give name and/or allowPatterns |  |
 | 400 | `email_invalid` | invalid email address |  |
