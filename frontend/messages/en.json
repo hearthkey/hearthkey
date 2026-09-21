@@ -594,7 +594,6 @@
     }
   ],
   "error_mfa_method_unavailable": "You have not set that up, so there is nothing to use.",
-  "error_mfa_required": "This needs two-step verification on your account.",
   "error_mfa_required_by_policy": "This server requires two-step verification, so you cannot remove your last step.",
   "error_mfa_required_for_project": "This project requires two-step verification, and you signed in with a password only.",
   "error_mfa_token_invalid": "That sign-in is no longer valid. Start again with your password.",

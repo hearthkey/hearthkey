@@ -86,9 +86,6 @@ export const errorCodes = [
   'permission_denied',
   'step_up_required',
   'mfa_required_for_project',
-  // Not in the backend README's table: no route answers it yet, and it is
-  // worded here so the sentence exists the moment one does.
-  'mfa_required',
   // 404
   'project_not_found',
   'environment_not_found',

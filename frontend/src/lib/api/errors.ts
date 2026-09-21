@@ -104,7 +104,6 @@ const byCode: Record<string, (p: Params) => string> = {
   // Raised into a dialog rather than a sentence; the sentence is what shows
   // if a call reaches a page that has no step-up dialog to open.
   step_up_required: () => m.error_step_up_required(),
-  mfa_required: () => m.error_mfa_required(),
   // Every route under a project that enforces it answers this to a session
   // that signed in with a password alone. The project layout turns it into a
   // panel that says what to do; this is the sentence anywhere else.
