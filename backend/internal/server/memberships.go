@@ -200,6 +200,17 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, res)
 }
 
+// getMembership answers with one membership. Reading it is the permission of
+// the kind of principal it is about, so a membership the caller may not read
+// is one that is not there.
+func (s *Server) getMembership(w http.ResponseWriter, r *http.Request) {
+	_, m, ok := s.membership(w, r, authz.ActionRead)
+	if !ok {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newMembershipResponse(m))
+}
+
 // addMembership gives a principal access to the project. It needs create on
 // the kind of principal and grant-privileges as well, because the request
 // names the roles they arrive with, and handing out a role is what

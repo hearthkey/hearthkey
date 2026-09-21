@@ -275,6 +275,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.Group(func(ms chi.Router) {
 						ms.Get("/projects/{project}/memberships", s.listMemberships)
 						ms.Post("/projects/{project}/memberships", s.addMembership)
+						ms.Get("/projects/{project}/memberships/{id}", s.getMembership)
 						ms.Patch("/projects/{project}/memberships/{id}", s.patchMembership)
 						ms.Delete("/projects/{project}/memberships/{id}", s.deleteMembership)
 					})

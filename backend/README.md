@@ -113,6 +113,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /projects/{project}:purge` | instance admin | Destroy a deleted project and everything in it, with `?confirm=` the slug. The one operation that deletes ciphertext |
 | `GET /projects/{project}/permissions` | member | The caller's own resolved rules and role slugs, for a client to decide what to offer |
 | `GET · POST …/memberships` | `member`, `identity` or `groups: read`· plus `create` and `grant-privileges` | Who may reach the project. `?type=user\|identity\|group` narrows the listing; a body names the principal and the roles to give it |
+| `GET …/memberships/{id}` | `read` on the principal's subject | One membership |
 | `PATCH · DELETE …/memberships/{id}` | `grant-privileges` · `delete` on the principal's subject | Replace the roles a membership carries, or take it away. 409 `last_admin` when it is the last one |
 | `GET /projects/{project}/environments` | `environments: read` | The environments in position order |
 | `POST …/environments` | `environments: create` | `name`, optional `slug` and `position` (appended by default) |

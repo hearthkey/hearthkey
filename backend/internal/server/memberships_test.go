@@ -335,12 +335,15 @@ func TestMembershipRoutes(t *testing.T) {
 		t.Fatalf("permissions shape: %s %v", raw, err)
 	}
 
-	// An id from another project is not this project's membership.
+	// One membership by id, and an id from another project is not this
+	// project's membership.
+	var one MembershipResponse
+	if res := s.call(http.MethodGet, homelab+"/memberships/"+m.ID, admin, nil, &one); res.StatusCode != http.StatusOK || one.ID != m.ID {
+		t.Fatalf("get one: %d %+v", res.StatusCode, one)
+	}
 	s.project(admin, "billing")
 	res = s.call(http.MethodGet, "/api/v1/projects/billing/memberships/"+m.ID, admin, nil, &bad)
-	if res.StatusCode != http.StatusMethodNotAllowed && res.StatusCode != http.StatusNotFound {
-		t.Fatalf("a membership across projects: %d", res.StatusCode)
-	}
+	errorCode(t, res, &bad, http.StatusNotFound, "membership_not_found")
 	res = s.call(http.MethodDelete, "/api/v1/projects/billing/memberships/"+m.ID, admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "membership_not_found")
 	res = s.call(http.MethodDelete, homelab+"/memberships/"+uuid.New().String(), admin, nil, &bad)
