@@ -72,14 +72,14 @@ type secondStepRequest struct {
 
 // respondLogin answers a login result: a session, or the challenge the second
 // step needs. It is the one place the three shapes of P2 §6 are written.
-func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, status int, res auth.LoginResult, cookie bool) {
+func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, res auth.LoginResult, cookie bool) {
 	if res.MFARequired {
 		httpx.JSON(w, http.StatusOK, MFAChallengeResponse{
 			MFARequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
 		})
 		return
 	}
-	s.respondSession(w, r, status, res.User, res.Session, cookie)
+	s.respondSession(w, r, http.StatusOK, res.User, res.Session, cookie)
 }
 
 // completeTOTP finishes a sign-in with an authenticator code.
@@ -305,9 +305,8 @@ func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) boo
 	case errors.Is(err, auth.ErrMFATokenInvalid), errors.Is(err, auth.ErrMFACodeInvalid),
 		errors.Is(err, auth.ErrRecoveryCodeInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
-	case errors.Is(err, auth.ErrMFAMethodUnavailable), errors.Is(err, auth.ErrTOTPNotPending):
-		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrTOTPAlreadyEnabled):
+	case errors.Is(err, auth.ErrMFAMethodUnavailable), errors.Is(err, auth.ErrTOTPNotPending),
+		errors.Is(err, auth.ErrTOTPAlreadyEnabled):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrStepUpRequired):
 		httpx.Fail(w, http.StatusForbidden, err)

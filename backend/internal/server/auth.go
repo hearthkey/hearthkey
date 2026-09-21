@@ -255,7 +255,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		s.respondLogin(w, r, http.StatusOK, res, req.Cookie)
+		s.respondLogin(w, r, res, req.Cookie)
 	}
 }
 
