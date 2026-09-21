@@ -355,7 +355,9 @@ const projectRow = (p: FakeProject) => ({
   name: p.name,
   slug: p.slug,
   description: p.description,
-  enforceMfa: p.enforceMfa ?? false,
+  // Absent until TB-15, like the real TB-01: the settings page hides the
+  // toggle rather than assume what an older response's silence means.
+  ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
   environments: p.environments.map(environmentRow),
   roles: p.roles,
   viaGroups: p.viaGroups ?? [],
@@ -790,8 +792,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         return fail(409, 'environment_slug_taken', 'this project already has that slug')
       }
       const created: FakeEnvironment = { id: `e-${nextId++}`, name, slug }
-      const position =
-        typeof body.position === 'number' ? body.position - 1 : found.environments.length
+      const position = typeof body.position === 'number' ? body.position : found.environments.length
       found.environments.splice(
         Math.max(0, Math.min(position, found.environments.length)),
         0,
@@ -826,7 +827,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         if (typeof body.position === 'number') {
           const from = found.environments.indexOf(existing)
           found.environments.splice(from, 1)
-          const to = Math.max(0, Math.min(body.position - 1, found.environments.length))
+          const to = Math.max(0, Math.min(body.position, found.environments.length))
           found.environments.splice(to, 0, existing)
         }
         return json(200, environmentRow(existing, found.environments.indexOf(existing)))

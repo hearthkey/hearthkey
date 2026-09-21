@@ -19,7 +19,8 @@ export interface Project {
   name: string
   slug: string
   description: string
-  enforceMfa: boolean
+  /** Absent until TB-15 serves it; the settings page hides the toggle then. */
+  enforceMfa?: boolean
   /** In position order. */
   environments: Environment[]
   /** The caller's role slugs here; custom roles by slug. */

@@ -79,9 +79,9 @@ const signedIn = () => {
   return api
 }
 
-async function open(api: FakeApi, path: string, heading: RegExp) {
+async function open(api: FakeApi, path: string, heading: RegExp, level?: number) {
   const app = renderApp(api, path)
-  await screen.findByRole('heading', { name: heading })
+  await screen.findByRole('heading', { name: heading, level })
   return app
 }
 
@@ -100,6 +100,19 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
 
   it('renders the project list from the catalogue', async () => {
     await open(signedIn(), '/projects', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders the new project dialog from the catalogue', async () => {
+    await open(signedIn(), '/projects?new=true', anyTitle)
+    await screen.findByRole('dialog')
+    expectNoEnglish()
+  })
+
+  it("renders a project's settings from the catalogue", async () => {
+    // level: 1 keeps this to the page's own title: General, Environments and
+    // Danger zone are section headings of their own, also bracketed.
+    await open(signedIn(), '/projects/homelab/settings', anyTitle, 1)
     expectNoEnglish()
   })
 
