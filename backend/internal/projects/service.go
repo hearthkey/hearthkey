@@ -196,10 +196,11 @@ func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 }
 
 // List returns one page of projects in slug order and the cursor for the
-// page after it, each with its environments. Deleted projects appear only
-// when includeDeleted is set.
-func (s *Service) List(ctx context.Context, includeDeleted bool, page httpx.Page) ([]Project, string, error) {
-	rows, err := s.st.ListProjects(ctx, includeDeleted, page.After, page.Rows())
+// page after it, each with its environments. The filter is what the caller
+// may see: their own projects, or, for an instance administrator who asked,
+// every project including the deleted ones.
+func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page httpx.Page) ([]Project, string, error) {
+	rows, err := s.st.ListProjects(ctx, filter, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list projects: %w", err)
 	}

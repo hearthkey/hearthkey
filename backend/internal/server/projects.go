@@ -114,7 +114,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	// user sees every project until memberships exist, so all it adds here
 	// is the deleted ones, which is what restore and purge need.
 	all := r.URL.Query().Get("all") == "true"
-	list, next, err := s.projects.List(r.Context(), all, page)
+	list, next, err := s.projects.List(r.Context(), store.ProjectFilter{IncludeDeleted: all}, page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -23,6 +24,22 @@ type NewProject struct {
 	// Environments must have distinct slugs; the caller has validated both
 	// the slugs and the names.
 	Environments []NewEnvironment
+	// CreatorRole is the role the creator's membership carries, written in the
+	// same transaction so that no project exists without an administrator. It
+	// is a slug the caller chose in internal/authz; an empty one makes no
+	// membership at all, which only a fixture wants.
+	CreatorRole string
+}
+
+// ProjectFilter narrows a project listing.
+type ProjectFilter struct {
+	// IncludeDeleted keeps the soft-deleted projects, which only an instance
+	// administrator asks for: they are what a restore or a purge names.
+	IncludeDeleted bool
+	// MemberOf, when set, keeps only the projects this principal holds a
+	// membership of. It is a predicate in the query rather than a pass over
+	// its rows, so a page is a page of what the caller can see.
+	MemberOf *model.Principal
 }
 
 // NewEnvironment is one environment of a new project.
@@ -77,6 +94,12 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project
 		}
 		envs = append(envs, env)
 	}
+	if in.CreatorRole != "" {
+		creator := model.Principal{Type: model.PrincipalUser, ID: in.CreatedBy}
+		if _, err := insertProjectMembership(ctx, tx, project.ID, creator, []NewRole{{Role: in.CreatorRole}}); err != nil {
+			return model.Project{}, nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return model.Project{}, nil, wrapErr(err)
 	}
@@ -104,13 +127,22 @@ func (s *Store) GetProject(ctx context.Context, ref string, includeDeleted bool)
 }
 
 // ListProjects returns projects in slug order, at most limit rows, resuming
-// after the cursor key. Deleted projects are left out unless asked for.
-func (s *Store) ListProjects(ctx context.Context, includeDeleted bool, after string, limit int) ([]model.Project, error) {
+// after the cursor key, narrowed by the filter. Deleted projects are left out
+// unless asked for.
+func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string, limit int) ([]model.Project, error) {
 	slug, id := splitCursor(after)
 	args := []any{slug, id, limit}
 	q := "SELECT " + projectColumns + " FROM projects p WHERE (p.slug, p.id) > ($1, $2)"
-	if !includeDeleted {
+	if !f.IncludeDeleted {
 		q += " AND p.deleted_at IS NULL"
+	}
+	if f.MemberOf != nil {
+		column, ok := principalColumn(*f.MemberOf)
+		if !ok {
+			return []model.Project{}, nil
+		}
+		args = append(args, f.MemberOf.ID)
+		q += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND %s = $%d)", column, len(args))
 	}
 	q += " ORDER BY p.slug, p.id LIMIT $3"
 	rows, err := s.pool.Query(ctx, q, args...)

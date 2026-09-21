@@ -1,0 +1,356 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+)
+
+// slugs names a list of projects, for the assertions below.
+func slugs(list []model.Project) string {
+	out := make([]string, 0, len(list))
+	for _, p := range list {
+		out = append(out, p.Slug)
+	}
+	return fmt.Sprint(out)
+}
+
+// user is a principal of the user kind; identity of the other.
+func user(id uuid.UUID) model.Principal {
+	return model.Principal{Type: model.PrincipalUser, ID: id}
+}
+
+func identity(id uuid.UUID) model.Principal {
+	return model.Principal{Type: model.PrincipalIdentity, ID: id}
+}
+
+// A project's first administrator is written with the project: nothing can
+// create one that nobody administers.
+func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+
+	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by,
+		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}, CreatorRole: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, roles, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
+	if err != nil || !member || !slices.Equal(roles, []string{"admin"}) {
+		t.Fatalf("standing: %v %v %v", member, roles, err)
+	}
+	// The instance membership is a different row and is not confused with it.
+	if role, err := st.InstanceRole(ctx, by, time.Now()); err != nil || role != "admin" {
+		t.Fatalf("instance role: %q %v", role, err)
+	}
+}
+
+// Standing separates two answers a route treats differently: a stranger, who
+// is told the project does not exist, and a member with nothing granted, who
+// is told they may not.
+func TestProjectStandingTellsAStrangerFromAMemberWithNoRole(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab")
+
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); err != nil || member || len(roles) != 0 {
+		t.Fatalf("a stranger: %v %v %v", member, roles, err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), nil); err != nil {
+		t.Fatal(err)
+	}
+	member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
+	if err != nil || !member || len(roles) != 0 {
+		t.Fatalf("a member with no role: %v %v %v", member, roles, err)
+	}
+	// One membership per principal and scope; a second is the index's answer.
+	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second membership: %v", err)
+	}
+}
+
+// An expired assignment stops resolving without anything having run, and the
+// moment it is judged against is the one the caller passes in.
+func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab")
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	window := &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h", Start: now, End: now.Add(4 * time.Hour)}
+	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "viewer", Temporary: window}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Roles) != 1 || !m.Roles[0].IsTemporary || m.Roles[0].TemporaryAccessEndTime == nil {
+		t.Fatalf("stored assignment: %+v", m.Roles)
+	}
+	if _, roles, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(roles, []string{"viewer"}) {
+		t.Errorf("inside the window: %v", roles)
+	}
+	// Outside it the membership is still there and grants nothing.
+	member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(5*time.Hour))
+	if err != nil || !member || len(roles) != 0 {
+		t.Errorf("after the window: %v %v %v", member, roles, err)
+	}
+	if _, roles, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-time.Hour)); len(roles) != 0 {
+		t.Errorf("before the window: %v", roles)
+	}
+}
+
+// Identities hold memberships like people, in the other column, and a
+// listing says which kind it wants.
+func TestListingMembershipsByKind(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab")
+
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, user(by), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	both, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, "", 100)
+	if err != nil || len(both) != 2 {
+		t.Fatalf("both kinds: %d %v", len(both), err)
+	}
+	people, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true}, "", 100)
+	if err != nil || len(people) != 1 || people[0].Principal() != user(by) {
+		t.Fatalf("users: %+v %v", people, err)
+	}
+	machines, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Identities: true}, "", 100)
+	if err != nil || len(machines) != 1 || machines[0].Principal() != identity(jellyfin.ID) {
+		t.Fatalf("identities: %+v %v", machines, err)
+	}
+	if len(machines[0].Roles) != 1 || machines[0].Roles[0].Role != "viewer" {
+		t.Fatalf("roles of an identity: %+v", machines[0].Roles)
+	}
+	// Neither kind is an empty page rather than every row.
+	if none, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{}, "", 100); err != nil || len(none) != 0 {
+		t.Fatalf("no kind: %d %v", len(none), err)
+	}
+	// The page resumes where the cursor says, and the cursor is the row's own.
+	page, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, MembershipCursorKey(both[0]), 100)
+	if err != nil || len(page) != 1 || page[0].ID != both[1].ID {
+		t.Fatalf("second page: %+v %v", page, err)
+	}
+}
+
+// A PATCH sends the set of roles rather than a change to it, and a removed
+// membership stops resolving at once.
+func TestReplacingAndRemovingMemberships(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab")
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "viewer"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := st.ReplaceMembershipRoles(ctx, p.ID, m.ID, []NewRole{{Role: "member"}})
+	if err != nil || len(updated.Roles) != 1 || updated.Roles[0].Role != "member" {
+		t.Fatalf("replace: %+v %v", updated.Roles, err)
+	}
+	// A membership of another project is not this project's to change.
+	other, _ := newProject(t, st, by, "billing")
+	if _, err := st.ReplaceMembershipRoles(ctx, other.ID, m.ID, []NewRole{{Role: "admin"}}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("across projects: %v", err)
+	}
+	if _, err := st.GetProjectMembership(ctx, other.ID, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("read across projects: %v", err)
+	}
+
+	found, err := st.FindProjectMembership(ctx, p.ID, user(dana.ID))
+	if err != nil || found.ID != m.ID {
+		t.Fatalf("find: %+v %v", found, err)
+	}
+	removed, err := st.DeleteProjectMembership(ctx, p.ID, m.ID)
+	if err != nil || removed.ID != m.ID || len(removed.Roles) != 1 {
+		t.Fatalf("delete: %+v %v", removed, err)
+	}
+	if member, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); member {
+		t.Error("the removed membership still resolves")
+	}
+	if _, err := st.DeleteProjectMembership(ctx, p.ID, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete twice: %v", err)
+	}
+}
+
+// The guard counts the administrators a project would be left with: not a
+// temporary grant, not an identity, not an account that cannot sign in.
+func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab")
+	mine, err := st.CreateProjectMembership(ctx, p.ID, user(by), []NewRole{{Role: "admin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.CountProjectRoleHolders(ctx, p.ID, "admin", uuid.Nil); err != nil || n != 1 {
+		t.Fatalf("admins: %d %v", n, err)
+	}
+	if n, _ := st.CountProjectRoleHolders(ctx, p.ID, "admin", mine.ID); n != 0 {
+		t.Fatalf("the last admin must not be counted past themselves: %d", n)
+	}
+
+	// An invited person is not somebody the project can be left to.
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := st.CountProjectRoleHolders(ctx, p.ID, "admin", mine.ID); n != 0 {
+		t.Fatalf("an invited admin was counted: %d", n)
+	}
+	if _, err := st.ActivateUser(ctx, dana.ID, "Dana", "Okafor", "$d", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := st.CountProjectRoleHolders(ctx, p.ID, "admin", mine.ID); n != 1 {
+		t.Fatalf("a second admin: %d", n)
+	}
+
+	// Neither is an identity, however much it is granted.
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Nor a temporary grant, however long it has left to run.
+	erik, err := st.CreateInvitedUser(ctx, "erik@example.com", "member", by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ActivateUser(ctx, erik.ID, "Erik", "Steinke", "$e", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if _, err := st.CreateProjectMembership(ctx, p.ID, user(erik.ID), []NewRole{{Role: "admin",
+		Temporary: &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "7d", Start: now, End: now.Add(7 * 24 * time.Hour)}}}); err != nil {
+		t.Fatal(err)
+	}
+	danas, err := st.FindProjectMembership(ctx, p.ID, user(dana.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := st.CountProjectRoleHolders(ctx, p.ID, "admin", danas.ID); n != 1 {
+		t.Fatalf("only the permanent administrators of a person count: %d", n)
+	}
+}
+
+// A listing of projects is a listing of what the caller belongs to, as a
+// predicate in the query, and the roles of the page are read in one go.
+func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	homelab, _ := newProject(t, st, by, "homelab")
+	billing, _ := newProject(t, st, by, "billing")
+	newProject(t, st, by, "unreachable")
+
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, homelab.ID, user(by), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, billing.ID, user(by), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, homelab.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	me := user(by)
+	mine, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &me}, "", 100)
+	if err != nil || slugs(mine) != "[billing homelab]" {
+		t.Fatalf("mine: %s %v", slugs(mine), err)
+	}
+	machine := identity(jellyfin.ID)
+	theirs, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &machine}, "", 100)
+	if err != nil || slugs(theirs) != "[homelab]" {
+		t.Fatalf("the identity's: %s %v", slugs(theirs), err)
+	}
+	all, err := st.ListProjects(ctx, ProjectFilter{}, "", 100)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("every project: %d %v", len(all), err)
+	}
+
+	roles, err := st.ProjectRolesOf(ctx, me, []uuid.UUID{homelab.ID, billing.ID, all[2].ID}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(roles[homelab.ID], []string{"admin"}) || !slices.Equal(roles[billing.ID], []string{}) {
+		t.Fatalf("roles by project: %v", roles)
+	}
+	if _, ok := roles[all[2].ID]; ok {
+		t.Fatalf("a project they do not belong to is in the map: %v", roles)
+	}
+
+	// The roles a caller holds anywhere answer the questions that are not
+	// about one project, and a deleted project stops carrying any.
+	anywhere, err := st.ProjectRolesOfPrincipal(ctx, me, time.Now())
+	if err != nil || !slices.Equal(anywhere, []string{"admin"}) {
+		t.Fatalf("anywhere: %v %v", anywhere, err)
+	}
+	if err := st.SoftDeleteProject(ctx, homelab.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if anywhere, _ := st.ProjectRolesOfPrincipal(ctx, me, time.Now()); len(anywhere) != 0 {
+		t.Fatalf("after the delete: %v", anywhere)
+	}
+}
+
+// Deleting a person or an identity takes their memberships with it, which is
+// why the row carries three nullable keys rather than an untyped id.
+func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
+	st := New(testdb.Open(t))
+	ctx := context.Background()
+	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := newProject(t, st, admin.ID, "homelab")
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if member, _, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); member {
+		t.Error("a deleted identity still holds its membership")
+	}
+}

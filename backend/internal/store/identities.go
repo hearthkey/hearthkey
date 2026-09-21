@@ -42,6 +42,21 @@ func (s *Store) ListIdentities(ctx context.Context) ([]model.Identity, error) {
 	return list, wrapErr(err)
 }
 
+// GetIdentitiesByID returns the identities with these ids, in name order, for
+// naming a page of memberships in one query rather than one per row. Ids that
+// match nothing are simply absent.
+func (s *Store) GetIdentitiesByID(ctx context.Context, ids []uuid.UUID) ([]model.Identity, error) {
+	if len(ids) == 0 {
+		return []model.Identity{}, nil
+	}
+	rows, err := s.pool.Query(ctx, "SELECT "+identityColumns+" FROM identities WHERE id = ANY($1) ORDER BY name", ids)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Identity])
+	return list, wrapErr(err)
+}
+
 // CreateIdentity inserts an identity; the database assigns its client id.
 // A taken name is ErrConflict.
 func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string, patterns model.AllowPatterns) (model.Identity, error) {

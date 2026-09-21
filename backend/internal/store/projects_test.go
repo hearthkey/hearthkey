@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -147,32 +146,25 @@ func TestListProjectsPagesAndCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	slugs := func(list []model.Project) string {
-		out := make([]string, 0, len(list))
-		for _, p := range list {
-			out = append(out, p.Slug)
-		}
-		return fmt.Sprint(out)
-	}
-	live, err := st.ListProjects(ctx, false, "", 100)
+	live, err := st.ListProjects(ctx, ProjectFilter{}, "", 100)
 	if err != nil || slugs(live) != "[alpha bravo charlie delta]" {
 		t.Fatalf("live: %s %v", slugs(live), err)
 	}
-	all, err := st.ListProjects(ctx, true, "", 100)
+	all, err := st.ListProjects(ctx, ProjectFilter{IncludeDeleted: true}, "", 100)
 	if err != nil || slugs(all) != "[alpha bravo charlie delta echo]" {
 		t.Fatalf("all: %s %v", slugs(all), err)
 	}
-	first, err := st.ListProjects(ctx, false, "", 2)
+	first, err := st.ListProjects(ctx, ProjectFilter{}, "", 2)
 	if err != nil || slugs(first) != "[alpha bravo]" {
 		t.Fatalf("first page: %s %v", slugs(first), err)
 	}
-	next, err := st.ListProjects(ctx, false, ProjectCursorKey(first[1]), 2)
+	next, err := st.ListProjects(ctx, ProjectFilter{}, ProjectCursorKey(first[1]), 2)
 	if err != nil || slugs(next) != "[charlie delta]" {
 		t.Fatalf("second page: %s %v", slugs(next), err)
 	}
 	// A cursor a client made up is read as a slug with the nil id, so the
 	// listing resumes somewhere sensible rather than failing.
-	if made, err := st.ListProjects(ctx, false, "bravo", 100); err != nil || slugs(made) != "[bravo charlie delta]" {
+	if made, err := st.ListProjects(ctx, ProjectFilter{}, "bravo", 100); err != nil || slugs(made) != "[bravo charlie delta]" {
 		t.Fatalf("invented cursor: %s %v", slugs(made), err)
 	}
 

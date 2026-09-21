@@ -4,7 +4,9 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -19,4 +21,27 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// timeCursorKey is the sort key of a listing ordered by when a row was made:
+// the moment and the id, because rows made in the same instant are ordinary
+// and the id is what makes the listing advance past them.
+func timeCursorKey(at time.Time, id uuid.UUID) string {
+	return at.UTC().Format(time.RFC3339Nano) + "\x1f" + id.String()
+}
+
+// splitTimeCursor reads a key made by timeCursorKey. Anything else resumes at
+// the start of the listing rather than failing: a cursor is opaque and grants
+// nothing of its own.
+func splitTimeCursor(after string) (time.Time, uuid.UUID) {
+	stamp, rest, _ := strings.Cut(after, "\x1f")
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return time.Time{}, uuid.Nil
+	}
+	id, err := uuid.Parse(rest)
+	if err != nil {
+		return at, uuid.Nil
+	}
+	return at, id
 }

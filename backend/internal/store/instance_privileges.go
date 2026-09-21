@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -79,25 +78,7 @@ type InstancePrivilegeFilter struct {
 // InstancePrivilegeCursorKey is the sort key a privilege listing pages on.
 // Grants made in the same instant are common enough — a script hands out
 // several — that the id settles the tie and the listing always advances.
-func InstancePrivilegeCursorKey(p InstancePrivilege) string {
-	return p.CreatedAt.UTC().Format(time.RFC3339Nano) + "\x1f" + p.ID.String()
-}
-
-// splitInstancePrivilegeCursor reads a key made by InstancePrivilegeCursorKey.
-// Anything else resumes at the start of the listing rather than failing: a
-// cursor is opaque and grants nothing of its own.
-func splitInstancePrivilegeCursor(after string) (time.Time, uuid.UUID) {
-	stamp, rest, _ := strings.Cut(after, "\x1f")
-	at, err := time.Parse(time.RFC3339Nano, stamp)
-	if err != nil {
-		return time.Time{}, uuid.Nil
-	}
-	id, err := uuid.Parse(rest)
-	if err != nil {
-		return at, uuid.Nil
-	}
-	return at, id
-}
+func InstancePrivilegeCursorKey(p InstancePrivilege) string { return timeCursorKey(p.CreatedAt, p.ID) }
 
 // CreateInstancePrivilege writes one grant.
 func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivilege) (InstancePrivilege, error) {
@@ -137,7 +118,7 @@ func (s *Store) DeleteInstancePrivilege(ctx context.Context, id uuid.UUID) (Inst
 // resuming after the cursor key. Expired grants are included: they are what
 // answers "who had this last Tuesday" until someone removes them.
 func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, after string, limit int) ([]InstancePrivilege, error) {
-	at, id := splitInstancePrivilegeCursor(after)
+	at, id := splitTimeCursor(after)
 	args := []any{at, id, limit}
 	q := "SELECT " + instancePrivilegeColumns + " FROM instance_privileges ip WHERE (ip.created_at, ip.id) > ($1, $2)"
 	if f.UsersOnly {
