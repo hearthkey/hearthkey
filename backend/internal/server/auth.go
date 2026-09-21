@@ -178,8 +178,11 @@ type MeResponse struct {
 	// CanCreateProjects is the resolved answer to whether this caller may
 	// create a project, so a client offers the control rather than working the
 	// rule out. Always false for an identity.
-	CanCreateProjects bool       `json:"canCreateProjects"`
-	TokenExpiresAt    httpx.Time `json:"tokenExpiresAt"`
+	CanCreateProjects bool `json:"canCreateProjects"`
+	// AuthMethods is what this session proved when it was made: "pwd", and
+	// whatever second step went with it. Always present.
+	AuthMethods    []string   `json:"authMethods"`
+	TokenExpiresAt httpx.Time `json:"tokenExpiresAt"`
 }
 
 type setupRequest struct {
@@ -228,14 +231,17 @@ type loginRequest struct {
 	Cookie bool `json:"cookie"`
 }
 
-// login exchanges email and password for a session token.
+// login exchanges email and password for a session token, or, for a person
+// with a second factor, for the challenge that has to be completed first. The
+// second shape carries no cookie and no token: nothing a client holds after it
+// will authenticate anything.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password, s.origin(r))
+	res, err := s.auth.Login(r.Context(), req.Email, req.Password, s.origin(r))
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):
@@ -249,7 +255,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		s.respondSession(w, r, http.StatusOK, user, sess, req.Cookie)
+		s.respondLogin(w, r, http.StatusOK, res, req.Cookie)
 	}
 }
 
@@ -299,6 +305,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		ID:                c.Principal.ID.String(),
 		Name:              c.Name(),
 		CanCreateProjects: canCreateProjects,
+		AuthMethods:       c.Token.AuthMethods.Strings(),
 		TokenExpiresAt:    httpx.NewTime(c.Token.ExpiresAt),
 	}
 	switch {

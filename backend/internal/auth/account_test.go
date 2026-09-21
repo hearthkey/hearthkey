@@ -20,11 +20,12 @@ const memberPassword = "password2"
 func (f *usersFixture) memberCaller(t *testing.T) Caller {
 	t.Helper()
 	ctx := context.Background()
-	user, sess, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin)
+	res, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Caller{Token: sess.AccessToken, Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, User: &user}
+	user := res.User
+	return Caller{Token: res.Session.AccessToken, Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, User: &user}
 }
 
 // The whole path of a change of address: asked for with the current password,
@@ -68,10 +69,10 @@ func TestEmailChange(t *testing.T) {
 		account.PendingEmail.Email != "dana@newdomain.example" {
 		t.Fatalf("account %+v %v", account, err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); err != nil {
+	if _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); err != nil {
 		t.Fatalf("old address before confirming: %v", err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@newdomain.example", memberPassword, testOrigin); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := f.auth.Login(ctx, "dana@newdomain.example", memberPassword, testOrigin); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("new address before confirming: %v", err)
 	}
 
@@ -84,10 +85,10 @@ func TestEmailChange(t *testing.T) {
 	if err != nil || len(sessions) != 0 {
 		t.Fatalf("%d sessions survived the change (%v)", len(sessions), err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@newdomain.example", memberPassword, testOrigin); err != nil {
+	if _, err := f.auth.Login(ctx, "dana@newdomain.example", memberPassword, testOrigin); err != nil {
 		t.Fatalf("new address after confirming: %v", err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("old address after confirming: %v", err)
 	}
 	// Both addresses are told: the new one that it now signs in, the old one

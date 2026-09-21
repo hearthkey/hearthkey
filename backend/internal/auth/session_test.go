@@ -21,10 +21,11 @@ func TestLoginPathsRecordKindAndOrigin(t *testing.T) {
 	}
 
 	browser := Origin{Addr: "198.51.100.7", UserAgent: "Mozilla/5.0 (X11; Linux x86_64)"}
-	_, sess, err := f.auth.Login(ctx, "admin@example.com", "password1", browser)
+	res, err := f.auth.Login(ctx, "admin@example.com", "password1", browser)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sess := res.Session
 	if sess.Kind != model.TokenBrowser || sess.CreatedFrom != browser.Addr || sess.UserAgent != browser.UserAgent || sess.Label != "" {
 		t.Fatalf("login session %+v", sess.AccessToken)
 	}
@@ -42,10 +43,11 @@ func TestLoginPathsRecordKindAndOrigin(t *testing.T) {
 	// A user agent is whatever bytes a client sent: it is cut to what the
 	// column holds and anything that is not valid UTF-8 goes.
 	long := Origin{Addr: testAddr, UserAgent: strings.Repeat("u", model.MaxUserAgentLength+10) + "\xff"}
-	_, sess, err = f.auth.Login(ctx, "admin@example.com", "password1", long)
+	res, err = f.auth.Login(ctx, "admin@example.com", "password1", long)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sess = res.Session
 	if len(sess.UserAgent) != model.MaxUserAgentLength {
 		t.Fatalf("user agent kept %d characters", len(sess.UserAgent))
 	}

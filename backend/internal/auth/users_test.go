@@ -16,10 +16,13 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
 // recordingSender is a mail.Sender that keeps what it was given instead of
@@ -51,25 +54,65 @@ type usersFixture struct {
 	users  *Users
 	auth   *Service
 	st     *store.Store
+	ring   *kms.Ring
 	sink   *audit.Memory
 	sender *recordingSender
 	admin  Caller
+	// at is the fixture's clock when it has been pinned, which the tests
+	// about authenticator codes need: a code is accepted once in its own
+	// thirty seconds, so they move time on a step at a time. Zero means the
+	// fixture is using the real clock.
+	at time.Time
 }
+
+// pin fixes the fixture's clock so a test can move it on deliberately.
+func (f *usersFixture) pin() {
+	f.at = time.Now()
+	f.auth.now = func() time.Time { return f.at }
+	f.users.now = func() time.Time { return f.at }
+}
+
+// tick moves the fixture's clock on by one authenticator time step.
+func (f *usersFixture) tick() { f.at = f.at.Add(TOTPPeriod) }
 
 // newTestUsers builds the lifecycle over a fresh database with a mail
 // transport that records instead of sending, and runs setup so there is an
-// administrator to act as.
+// administrator to act as. The credential service reports its own changes
+// through the same sink and mailer, as it does in the server.
 func newTestUsers(t *testing.T, transport string) *usersFixture {
+	return newUsersFixture(t, transport, false)
+}
+
+// newTestUsersWithKeys is newTestUsers with a data key ring, for the tests
+// that touch something sealed: an authenticator secret, a CLI session.
+func newTestUsersWithKeys(t *testing.T, transport string) *usersFixture {
+	return newUsersFixture(t, transport, true)
+}
+
+func newUsersFixture(t *testing.T, transport string, withKeys bool) *usersFixture {
 	t.Helper()
-	svc, st := newTestService(t)
+	ctx := context.Background()
+	st := store.New(testdb.Open(t))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sink := &audit.Memory{}
 	sender := &recordingSender{transport: transport}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f := &usersFixture{
-		auth: svc, st: st, sink: sink, sender: sender,
-		users: NewUsers(st, svc, sink, mail.NewMailer(sender, sink, log), mail.NewLinks("https://hearthkey.example"), log),
+	mailer := mail.NewMailer(sender, sink, log)
+	var ring *kms.Ring
+	if withKeys {
+		root, err := crypto.NewKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ring, err = kms.Load(ctx, st, root, log); err != nil {
+			t.Fatal(err)
+		}
 	}
-	user, sess, err := svc.Setup(context.Background(), "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
+	svc := newTestServiceOver(t, st, ring, sink, mailer)
+	f := &usersFixture{
+		auth: svc, st: st, ring: ring, sink: sink, sender: sender,
+		users: NewUsers(st, svc, sink, mailer, mail.NewLinks("https://hearthkey.example"), log),
+	}
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +120,9 @@ func newTestUsers(t *testing.T, transport string) *usersFixture {
 		Token:     sess.AccessToken,
 		Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID},
 		User:      &user,
+	}
+	if withKeys {
+		f.pin()
 	}
 	return f
 }
@@ -147,7 +193,7 @@ func TestInviteAndAccept(t *testing.T) {
 	if accepted.Status != model.UserActive || accepted.Name() != "Dana Okafor" || sess.Token == "" {
 		t.Fatalf("accepted %+v", accepted)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login after accepting: %v", err)
 	}
 
@@ -260,10 +306,11 @@ func TestAdminResetPassword(t *testing.T) {
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
 
-	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
+	res, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
+	sess := res.Session
 	link, err := f.users.IssueResetLink(ctx, f.admin, dana.ID, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +329,7 @@ func TestAdminResetPassword(t *testing.T) {
 	if err := f.users.ResetPassword(ctx, token, "password3"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password3", Origin{Addr: testAddr}); err != nil {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "password3", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login with the new password: %v", err)
 	}
 	if err := f.users.ResetPassword(ctx, token, "password4"); !errors.Is(err, ErrResetTokenInvalid) {
@@ -409,10 +456,11 @@ func TestDisableAndEnable(t *testing.T) {
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
-	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
+	res, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
+	sess := res.Session
 
 	disabled := "disabled"
 	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &disabled}); err != nil {
@@ -423,10 +471,10 @@ func TestDisableAndEnable(t *testing.T) {
 	}
 	// The right password is answered with account_disabled, the wrong one
 	// with the same thing every wrong password gets.
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrAccountDisabled) {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login while disabled: %v", err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("wrong password while disabled: %v", err)
 	}
 
@@ -435,7 +483,7 @@ func TestDisableAndEnable(t *testing.T) {
 	if err != nil || back.Status != model.UserActive {
 		t.Fatalf("enable: %+v %v", back, err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login after enabling: %v", err)
 	}
 
@@ -516,7 +564,7 @@ func TestDeleteAnonymises(t *testing.T) {
 	if gone.InstanceRole != "" {
 		t.Fatalf("memberships survived: %q", gone.InstanceRole)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("a deleted account still answers: %v", err)
 	}
 	// The address is free again.

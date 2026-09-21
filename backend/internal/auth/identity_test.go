@@ -152,7 +152,7 @@ func TestIdentityLoginBackoff(t *testing.T) {
 		t.Fatalf("sixth wrong attempt: %v", err)
 	}
 	// The user login limiter is a separate key space.
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); err != nil {
+	if _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("user login affected: %v", err)
 	}
 	// The right secret is delayed, not refused.

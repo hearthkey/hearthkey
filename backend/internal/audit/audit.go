@@ -52,12 +52,21 @@ const (
 	UserDeleted             = "user.deleted"
 
 	AccountProfileUpdated       = "account.profile_updated"
+	AccountPasswordChanged      = "account.password_changed"
 	AccountPasswordReset        = "account.password_reset"
 	AccountPhotoUpdated         = "account.photo_updated"
 	AccountPhotoRemoved         = "account.photo_removed"
 	AccountSessionRevoked       = "account.session_revoked"
 	AccountEmailChangeRequested = "account.email_change_requested"
 	AccountEmailChanged         = "account.email_changed"
+
+	// Two-step verification, all about the person who did it to their own
+	// account. A code is never recorded, spent or not; only that one was used.
+	AccountTOTPEnabled              = "account.totp_enabled"
+	AccountTOTPDisabled             = "account.totp_disabled"
+	AccountRecoveryCodesRegenerated = "account.recovery_codes_regenerated"
+	AccountRecoveryCodeUsed         = "account.recovery_code_used"
+	AccountSteppedUp                = "account.stepped_up"
 
 	// Instance privileges: what someone was given on the instance itself
 	// without being made an administrator. Both carry the holder as Target and

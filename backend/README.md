@@ -57,11 +57,13 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | --- | --- | --- |
 | `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, active `dataKeyVersion` |
 | `POST /setup` | nobody yet | Create the first user (`email`, `password`, `firstName`, `lastName`, all required), who is the instance administrator; 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
-| `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
+| `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body. For someone who has a second factor the answer is `{mfaRequired, mfaToken, methods, expiresIn}` instead, with no cookie and no session: the second step is what issues one |
+| `POST /auth/mfa/totp` | the `mfaToken` | `mfaToken`, `code` → the session the password step withheld. A wrong code is `mfa_code_invalid` with `attemptsLeft`; five wrong ones burn the challenge and the next request is `mfa_token_invalid` |
+| `POST /auth/mfa/recovery` | the `mfaToken` | `mfaToken`, `code` → the session, plus `recoveryCodesRemaining`. A code works once |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
 | `GET /auth/me` | any token | Principal type, id, name, and `canCreateProjects`, already resolved; for users also email, names, `instanceRole`, `locale` and `photoUrl`; client id and allow patterns for identities (an identity's `canCreateProjects` is always false). A user's `name` is their `displayName` when one is set, else `firstName` and `lastName` joined, and every client shows a person by that rule |
-| `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions. A wrong current password counts as a failed login for the same limit |
+| `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions, records `account.password_changed` and tells the address. A wrong current password counts as a failed login for the same limit |
 | `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `userCode`, `expiresAt`, `pollInterval`. At most 100 pending at once |
 | `GET /auth/cli/{id}` | user | Describe a pending login for the approval page: the self-reported `label`, when it started, the address it `startedFrom` and the address this request was `viewedFrom` |
 | `POST /auth/cli/{id}/approve` | user | `{userCode}`, the code the CLI printed → 204. Issues a session for the CLI, stored sealed for polling and never returned to the browser; its 30-day cap is counted from the approver's own login |
@@ -83,6 +85,11 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /account/sessions` | user | Every live session of the caller, with how it came about (`browser`, `cli`), its label, user agent, address and times, and which one is `current`. Never a token or a hash. CLI login requests nobody has approved yet are listed too, with `pending: true`; they are denied through `POST /auth/cli/{id}/deny` |
 | `DELETE /account/sessions/{id}` | user | Sign one session out, the calling one included. Anything that is not a live session of the caller's own is `session_not_found` |
 | `POST /account/sessions:revoke-others` | user | Sign out everywhere else → `{"revoked": 2}`. The calling session is always kept |
+| `GET /account/mfa` | user | What is set up: `enabled`, `totp` (`confirmedAt`, `lastUsedAt`) or null, `passkeys` (empty until passkeys exist), `recoveryCodesRemaining`, `requiredByPolicy` and `passkeysAvailable` |
+| `POST /account/mfa/totp` | user | Begin: the base32 `secret` and the `otpauthUri`, returned once. The browser draws the QR code itself |
+| `POST /account/mfa/totp:confirm` | user | `{code}` turns it on. When it is the first factor the answer carries the ten `recoveryCodes`, shown once; otherwise they are null |
+| `DELETE /account/mfa/totp` | user | Remove it, which turns two-step verification off and takes the recovery codes with it. 204 whether or not there was one |
+| `POST /account/mfa/recovery-codes:regenerate` | user | Replace all ten and return them once |
 | `PUT /account/photo` | user | Your profile photo: the image itself as the body, `image/jpeg`, `image/png` or `image/webp`, at most 5 MiB. The one route that does not take JSON → `photoUrl` |
 | `DELETE /account/photo` | user | Remove your own photo |
 | `GET /users/{id}/photo` | any token | The stored 256 by 256 JPEG, or 404 `photo_not_found`. The one cacheable API response |
@@ -168,6 +175,18 @@ Machine identities log in with a client id (a UUID) and a client secret, shown o
 
 Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or, when a browser sends no fetch metadata, an `Origin` matching the origin the browser used (`X-Forwarded-Host` and `X-Forwarded-Proto` from a proxy, else the request's own host and scheme); anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Failed logins are limited on two axes, and neither can lock the real operator out. Per client address, 50 failures on any credentials within 15 minutes answer 429 with `Retry-After` before the password is looked at; only that address is affected. Per email or client id, five failures within 15 minutes are free, and after that every attempt on that credential waits, one second doubling per failure up to 30 seconds, one attempt at a time, before the password is checked: a wrong password then answers 429 naming the next wait, and a right one gets in after the wait. Argon2 work is bounded process-wide as well, so a flood spread over many addresses and credentials queues briefly and then answers 429 rather than exhausting the server. An unknown email costs the same time as a wrong password, and a wrong current password on a password change counts like a failed login, so a hijacked session guesses no faster than an anonymous one. The address comes from `X-Forwarded-For` only when the connection peer is in `HEARTHKEY_TRUSTED_PROXIES` (see Reverse proxies); otherwise it is the peer itself.
 
+### Two-step verification
+
+A secrets manager's login is the most valuable password its users have, so a second factor is offered that works on a homelab with no mail server and no public hostname. Today that is an **authenticator app**: RFC 6238 with the parameters every app supports (SHA-1, six digits, thirty seconds, one step of tolerance either side, a 160-bit secret), so it works offline, over plain HTTP on a LAN, on any phone or password manager. One per user. Passkeys join it later; codes by email or SMS never will, because a second factor that lives in a mailbox is as strong as that mailbox, and a reset link goes to the same place.
+
+The shared secret is sealed under the data key with the user's id as associated data (`hk:totp:<id>`), so a database dump alone yields no working secret and a row copied onto another account will not open. The last accepted time step is stored and moved forward in the same statement that checks it, so a code cannot be replayed inside its own thirty seconds, even by two requests at once. `POST /account/mfa/totp` returns the base32 secret and the `otpauth://` URI once; the browser draws the QR code from the URI, and the server never renders a secret into an image.
+
+**Recovery codes** are the self-service answer to a lost phone: ten single-use codes of 80 bits each, shown once when the first factor is confirmed and replaced together, stored as SHA-256 hashes because that much entropy makes a slow hash unnecessary. They are written `xxxx-xxxx-xxxx-xxxx` from 32 lower-case alphanumerics (Crockford's base32 set, so no `i`, `l`, `o` or `u` to read back wrongly), and never digits only, because the CLI tells a recovery code from an authenticator code by shape. Using one signs in and says how many are left. Removing the last factor turns two-step verification off and takes the codes with it: they are the way back to a factor, not a factor of their own.
+
+**Signing in becomes two steps.** `POST /auth/login` with a correct password answers, for someone who has a factor, `{"mfaRequired": true, "mfaToken": "hkm_…", "methods": [...], "expiresIn": 300}` and *no cookie and no session*: nothing a client holds after that step will authenticate anything. The challenge lives in `auth_challenges`, never in `access_tokens`, for the reason single-use links live in their own table — a half-finished login must not be resolvable as a session however the bearer middleware is later written — and a challenge token presented as a bearer is `unauthorized` like any other string. `POST /auth/mfa/totp` and `/auth/mfa/recovery` complete it and return the session the first step withheld. Five minutes, five attempts, single use: every wrong code counts against the challenge *and* against the per-credential backoff a wrong password pays, the fifth burns the challenge, and the person starts again from the password. Nothing locks an account.
+
+A session records **how it was made**: `auth_methods` (`pwd`, `otp`, `passkey`, `recovery`) and `mfa_at`, which is what a project that requires two steps will ask about. A CLI session inherits the methods and the moment from the browser session that approved it, because nothing more is proved at the approval. A password reset never removes a factor — if it did, the mailbox would be the only credential that mattered — so the second step still applies at the next sign-in.
+
 ### Photos
 
 A person may have one profile photo, and it lives in Postgres, inside the backup that already matters, rather than on a volume or in an object store: a few tens of kilobytes each, with no second service to run.
@@ -248,6 +267,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_folders` | | Folders that are not deleted, across every live environment; each environment's root is one of them |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
+| `hearthkey_mfa_attempts_total` | `method` = otp, recovery; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
@@ -431,6 +451,9 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `invitation_invalid` | this invitation link is no longer valid |  |
 | 400 | `reset_token_invalid` | this password reset link is no longer valid |  |
 | 400 | `email_change_invalid` | this email change link is no longer valid |  |
+| 400 | `mfa_token_invalid` | this sign-in is no longer valid; start again from the password |  |
+| 400 | `mfa_code_invalid` | that code is not correct | `attemptsLeft`, how many the challenge has left, on the second step of a sign-in |
+| 400 | `recovery_code_invalid` | that recovery code is not correct | `attemptsLeft`, as above |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
 | 400 | `confirmation_mismatch` | the confirmation does not match |  |
@@ -481,6 +504,9 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `setup_complete` | setup has already been completed |  |
 | 409 | `already_decided` | this login request has already been decided |  |
 | 409 | `mail_not_configured` | this server cannot send mail, so an address cannot be confirmed |  |
+| 409 | `totp_already_enabled` | an authenticator app is already set up |  |
+| 409 | `totp_not_pending` | no authenticator app is waiting to be confirmed |  |
+| 409 | `mfa_method_unavailable` | that second step is not available on this account |  |
 | 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
 | 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |

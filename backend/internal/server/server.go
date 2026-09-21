@@ -41,10 +41,18 @@ type Server struct {
 	secrets   *secrets.Service
 	photos    *photos.Service
 	mail      *mail.Mailer
-	metrics   PhotoMetrics // what the middleware cannot count; nil when off
+	metrics   Metrics // what the middleware cannot count; nil when off
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
+}
+
+// Metrics is what the handlers count themselves, beside the request
+// timings the middleware records. internal/metrics implements it; a server
+// built without metrics counts nothing.
+type Metrics interface {
+	PhotoMetrics
+	MFAMetrics
 }
 
 // Options are the seams main wires from configuration. A nil field takes
@@ -78,7 +86,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	}
 	if pool != nil {
 		st := store.New(pool)
-		s.auth = auth.NewService(st, ring, log, cfg.KeyPolicy)
+		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy)
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
@@ -134,6 +142,12 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Use(s.requireDatabase)
 				db.Post("/setup", s.setup)
 				db.Post("/auth/login", s.login)
+				// The second step of a sign-in. The challenge token in
+				// the body is the whole credential and is not a session,
+				// so neither route sits behind requireAuth; presenting one
+				// as a bearer token is unauthorized like any other string.
+				db.Post("/auth/mfa/totp", s.completeTOTP)
+				db.Post("/auth/mfa/recovery", s.completeRecovery)
 				db.Post("/auth/identity/login", s.identityLogin)
 				db.Post("/auth/cli", s.startCLILogin)
 				db.Post("/auth/cli/{id}/poll", s.pollCLILogin)
@@ -187,6 +201,14 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.Get("/account/sessions", s.listSessions)
 						acct.Delete("/account/sessions/{id}", s.revokeSession)
 						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)
+
+						// Two-step verification: what is set up, and the
+						// changes to it.
+						acct.Get("/account/mfa", s.getMFA)
+						acct.Post("/account/mfa/totp", s.beginTOTP)
+						acct.Post("/account/mfa/totp:confirm", s.confirmTOTP)
+						acct.Delete("/account/mfa/totp", s.deleteTOTP)
+						acct.Post("/account/mfa/recovery-codes:regenerate", s.regenerateRecoveryCodes)
 					})
 
 					// Instance privileges: what someone may do on the instance

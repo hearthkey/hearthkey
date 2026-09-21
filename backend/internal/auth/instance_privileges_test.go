@@ -210,7 +210,7 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	// They cannot sign in, so the grant does nothing, and it is still theirs.
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrAccountDisabled) {
+	if _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login: %v", err)
 	}
 	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 1 {

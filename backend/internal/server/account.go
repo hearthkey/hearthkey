@@ -181,7 +181,9 @@ type SessionResponseItem struct {
 	Label       string `json:"label"`
 	UserAgent   string `json:"userAgent"`
 	CreatedFrom string `json:"createdFrom"`
-	// AuthMethods is empty until TB-07 records how each session signed in.
+	// AuthMethods is how this session signed in: "pwd", and whatever second
+	// step went with it. Empty only for a login request nobody has approved
+	// yet, which is not a session.
 	AuthMethods []string `json:"authMethods"`
 	// Current marks the session this request came in on; Pending marks a CLI
 	// login nobody has approved yet, which is denied rather than revoked.
@@ -206,7 +208,7 @@ func newSessionResponseItem(s auth.SessionInfo) SessionResponseItem {
 	return SessionResponseItem{
 		ID: s.ID.String(), Kind: string(s.Kind), Label: s.Label,
 		UserAgent: s.UserAgent, CreatedFrom: s.CreatedFrom,
-		AuthMethods: []string{},
+		AuthMethods: s.AuthMethods.Strings(),
 		Current:     s.Current, Pending: s.Pending,
 		CreatedAt: httpx.NewTime(s.CreatedAt), LastUsedAt: httpx.NewTimePtr(s.LastUsedAt),
 		ExpiresAt: httpx.NewTime(s.ExpiresAt),

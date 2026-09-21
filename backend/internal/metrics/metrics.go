@@ -45,6 +45,7 @@ type Metrics struct {
 	duration     metric.Float64Histogram
 	mailAttempts metric.Int64Counter
 	photoUploads metric.Int64Counter
+	mfaAttempts  metric.Int64Counter
 	log          *slog.Logger
 }
 
@@ -83,6 +84,12 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 
 	m.photoUploads, err = meter.Int64Counter("hearthkey.photo.uploads",
 		metric.WithDescription("Profile photo uploads, by outcome: stored, or the code that refused them."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.mfaAttempts, err = meter.Int64Counter("hearthkey.mfa.attempts",
+		metric.WithDescription("Second-step sign-in attempts, by method and outcome: accepted, or the code that refused them."))
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -236,6 +243,16 @@ func (m *Metrics) RecordMailAttempt(template, outcome string) {
 // both fixed enumerations; never a person.
 func (m *Metrics) RecordPhotoUpload(outcome string) {
 	m.photoUploads.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+// RecordMFAAttempt implements server.MFAMetrics: it counts one second-step
+// sign-in attempt by method ("otp", "recovery") and outcome ("accepted" or
+// the code that refused it), both fixed enumerations; never a person.
+func (m *Metrics) RecordMFAAttempt(method, outcome string) {
+	m.mfaAttempts.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("method", method),
+		attribute.String("outcome", outcome),
+	))
 }
 
 // Shutdown flushes and stops the provider.

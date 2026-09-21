@@ -279,8 +279,9 @@ func TestAccountSessionsListAndRevoke(t *testing.T) {
 	if current.ID == "" || other.ID == "" || current.Kind != "browser" || current.Pending {
 		t.Fatalf("sessions %+v", list.Sessions)
 	}
-	// The user agent and address of the login are what describes a session.
-	if current.CreatedFrom == "" || len(current.AuthMethods) != 0 || current.Label != "" {
+	// The user agent and address of the login are what describes a session,
+	// beside what that login proved: a password and, here, nothing else.
+	if current.CreatedFrom == "" || strings.Join(current.AuthMethods, ",") != "pwd" || current.Label != "" {
 		t.Fatalf("current session %+v", current)
 	}
 

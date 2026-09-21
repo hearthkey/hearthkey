@@ -205,7 +205,10 @@ func (s *Service) GetCLILogin(ctx context.Context, id uuid.UUID) (model.CLILogin
 //
 // The session it creates is a CLI one: it takes its label from the login
 // request the CLI started, and o — the browser doing the approving — as where
-// it came from, which is what the session list shows beside that label.
+// it came from, which is what the session list shows beside that label. It
+// also inherits how the approving session signed in, because the terminal is
+// approved by a browser that already proved whatever this instance asks for,
+// and nothing more is proved here.
 func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, userCode string, o Origin) error {
 	if c.User == nil {
 		return ErrUnauthenticated
@@ -232,6 +235,7 @@ func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, u
 	}
 	sess, err := s.issueFrom(ctx, newToken{
 		Principal: c.Principal, Kind: model.TokenCLI, Label: row.Label, Origin: o,
+		AuthMethods: c.Token.AuthMethods, MFAAt: c.Token.MFAAt,
 	}, createdAt, expires)
 	if err != nil {
 		return err

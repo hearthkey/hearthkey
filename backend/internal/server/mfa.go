@@ -1,0 +1,265 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+)
+
+// The second step of a sign-in, and what a person sets up to have one. The
+// first step is in auth.go: it answers with a challenge and no session at all,
+// and these routes are what turns that challenge into one.
+
+// MFAMetrics counts one second-step attempt by method ("otp", "recovery") and
+// outcome ("accepted", or the code that refused it). internal/metrics
+// implements it; a server built without metrics counts nothing. Neither label
+// carries a person.
+type MFAMetrics interface {
+	RecordMFAAttempt(method, outcome string)
+}
+
+// recordMFAAttempt counts one attempt, naming the code that refused it so a
+// dashboard can tell a wrong code from a burnt challenge. The outcome is a
+// registered error code or "accepted", never anything from a request.
+func (s *Server) recordMFAAttempt(method string, err error) {
+	if s.metrics == nil {
+		return
+	}
+	s.metrics.RecordMFAAttempt(method, attemptOutcome(err))
+}
+
+// attemptOutcome names what happened to one attempt, from the fixed
+// vocabulary of registered codes.
+func attemptOutcome(err error) string {
+	var coded *apierr.Error
+	var limited *auth.RateLimitedError
+	switch {
+	case err == nil:
+		return "accepted"
+	case errors.As(err, &limited):
+		return errRateLimited.Code
+	case errors.As(err, &coded):
+		return coded.Code
+	}
+	return httpx.ErrInternal.Code
+}
+
+// MFAChallengeResponse is the answer to a password step that left a second
+// one to do: no cookie, no token, and nothing the bearer middleware resolves.
+type MFAChallengeResponse struct {
+	MFARequired bool     `json:"mfaRequired"`
+	MFAToken    string   `json:"mfaToken"`
+	Methods     []string `json:"methods"`
+	ExpiresIn   int      `json:"expiresIn"`
+}
+
+// SecondStepResponse is a session issued by the second step. RecoveryCodes
+// Remaining is set only by the recovery route, so a client can warn.
+type SecondStepResponse struct {
+	SessionResponse
+	RecoveryCodesRemaining *int `json:"recoveryCodesRemaining,omitempty"`
+}
+
+type secondStepRequest struct {
+	MFAToken string `json:"mfaToken"`
+	Code     string `json:"code"`
+	// Cookie asks for the session as an http-only cookie instead of a token.
+	Cookie bool `json:"cookie"`
+}
+
+// respondLogin answers a login result: a session, or the challenge the second
+// step needs. It is the one place the three shapes of P2 §6 are written.
+func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, status int, res auth.LoginResult, cookie bool) {
+	if res.MFARequired {
+		httpx.JSON(w, http.StatusOK, MFAChallengeResponse{
+			MFARequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
+		})
+		return
+	}
+	s.respondSession(w, r, status, res.User, res.Session, cookie)
+}
+
+// completeTOTP finishes a sign-in with an authenticator code.
+func (s *Server) completeTOTP(w http.ResponseWriter, r *http.Request) {
+	s.secondStep(w, r, "otp", func(req secondStepRequest) (auth.LoginResult, error) {
+		return s.auth.CompleteTOTP(r.Context(), req.MFAToken, req.Code, s.origin(r))
+	})
+}
+
+// completeRecovery finishes a sign-in with one of the recovery codes and says
+// how many are left.
+func (s *Server) completeRecovery(w http.ResponseWriter, r *http.Request) {
+	s.secondStep(w, r, "recovery", func(req secondStepRequest) (auth.LoginResult, error) {
+		return s.auth.CompleteRecovery(r.Context(), req.MFAToken, req.Code, s.origin(r))
+	})
+}
+
+// secondStep is the body both second-step routes share: decode, run, count
+// the attempt, and answer with the session the first step withheld.
+func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method string, run func(secondStepRequest) (auth.LoginResult, error)) {
+	var req secondStepRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := run(req)
+	s.recordMFAAttempt(method, err)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	out := SecondStepResponse{SessionResponse: newSessionResponse(res.User, res.Session)}
+	if method == "recovery" {
+		left := res.RecoveryCodesRemaining
+		out.RecoveryCodesRemaining = &left
+	}
+	if req.Cookie {
+		setSessionCookie(w, r, res.Session.Token)
+		out.Token = ""
+		if !requestIsTLS(r) {
+			s.log.Warn("session cookie issued without Secure because the request came over plain HTTP; put TLS in front", "remote", r.RemoteAddr)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// MFAStatusResponse is returned by GET /account/mfa.
+type MFAStatusResponse struct {
+	Enabled bool `json:"enabled"`
+	// RequiredByPolicy is false until enforcement exists; PasskeysAvailable
+	// until passkeys do.
+	RequiredByPolicy  bool              `json:"requiredByPolicy"`
+	PasskeysAvailable bool              `json:"passkeysAvailable"`
+	TOTP              *TOTPInfoResponse `json:"totp"`
+	// Passkeys is empty until passkeys exist; the field is always present.
+	Passkeys               []PasskeyResponse `json:"passkeys"`
+	RecoveryCodesRemaining int               `json:"recoveryCodesRemaining"`
+}
+
+// TOTPInfoResponse describes a confirmed authenticator. It is null while
+// there is none, and an unfinished set-up is not one.
+type TOTPInfoResponse struct {
+	ConfirmedAt *httpx.Time `json:"confirmedAt"`
+	LastUsedAt  *httpx.Time `json:"lastUsedAt"`
+}
+
+// PasskeyResponse is the shape passkeys will be listed in (TB-08). Nothing
+// produces one yet; the list is always empty.
+type PasskeyResponse struct {
+	ID         string      `json:"id"`
+	Name       string      `json:"name"`
+	Synced     bool        `json:"synced"`
+	CreatedAt  httpx.Time  `json:"createdAt"`
+	LastUsedAt *httpx.Time `json:"lastUsedAt"`
+}
+
+// TOTPSetupResponse is the secret an authenticator is enrolled with, returned
+// exactly once. The browser draws the QR code from the URI itself.
+type TOTPSetupResponse struct {
+	Secret     string `json:"secret"`
+	OtpauthURI string `json:"otpauthUri"`
+}
+
+// RecoveryCodesResponse carries the ten codes, shown once. It is null on a
+// confirmation that issued none, because the person already holds a set.
+type RecoveryCodesResponse struct {
+	RecoveryCodes []string `json:"recoveryCodes"`
+}
+
+type confirmTOTPRequest struct {
+	Code string `json:"code"`
+}
+
+// getMFA answers with what the caller has set up.
+func (s *Server) getMFA(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	status, err := s.auth.MFAStatus(r.Context(), c)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	res := MFAStatusResponse{
+		Enabled: status.Enabled, RequiredByPolicy: status.RequiredByPolicy,
+		PasskeysAvailable: status.PasskeysAvailable,
+		Passkeys:          []PasskeyResponse{}, RecoveryCodesRemaining: status.RecoveryCodesRemaining,
+	}
+	if status.TOTP != nil {
+		res.TOTP = &TOTPInfoResponse{
+			ConfirmedAt: httpx.NewTimePtr(status.TOTP.ConfirmedAt),
+			LastUsedAt:  httpx.NewTimePtr(status.TOTP.LastUsedAt),
+		}
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// beginTOTP creates an unconfirmed secret and returns it once.
+func (s *Server) beginTOTP(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	setup, err := s.auth.BeginTOTP(r.Context(), c)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, TOTPSetupResponse{Secret: setup.Secret, OtpauthURI: setup.OtpauthURI})
+}
+
+// confirmTOTP turns a pending authenticator on. When it is the person's first
+// factor the ten recovery codes come back with it, shown once.
+func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request) {
+	var req confirmTOTPRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	codes, err := s.auth.ConfirmTOTP(r.Context(), c, req.Code, s.clientAddr(r))
+	if s.mfaError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, RecoveryCodesResponse{RecoveryCodes: codes})
+}
+
+// deleteTOTP removes the authenticator, and with it the recovery codes, which
+// are the way back to a factor rather than a factor of their own. Having none
+// answers the same way, so the control is safe to repeat.
+func (s *Server) deleteTOTP(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	if s.mfaError(w, r, s.auth.DeleteTOTP(r.Context(), c)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// regenerateRecoveryCodes replaces all ten and returns them once.
+func (s *Server) regenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	codes, err := s.auth.RegenerateRecoveryCodes(r.Context(), c)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, RecoveryCodesResponse{RecoveryCodes: codes})
+}
+
+// mfaError writes the response for a second-step or account-factor error and
+// reports whether it did. A nil error writes nothing.
+func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) bool {
+	var limited *auth.RateLimitedError
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, auth.ErrMFATokenInvalid), errors.Is(err, auth.ErrMFACodeInvalid),
+		errors.Is(err, auth.ErrRecoveryCodeInvalid):
+		httpx.Fail(w, http.StatusBadRequest, err)
+	case errors.Is(err, auth.ErrMFAMethodUnavailable), errors.Is(err, auth.ErrTOTPNotPending):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, auth.ErrTOTPAlreadyEnabled):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, auth.ErrForbidden):
+		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.As(err, &limited):
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
+	default:
+		s.internalError(w, r, err)
+	}
+	return true
+}

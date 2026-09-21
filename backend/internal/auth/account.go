@@ -314,6 +314,9 @@ type SessionInfo struct {
 	// issued the session — for a CLI one, at the approval.
 	UserAgent   string
 	CreatedFrom string
+	// AuthMethods is what the login that made this session proved. Empty for
+	// a pending CLI login, which is not a session yet.
+	AuthMethods model.AuthMethods
 	// Current marks the session this request came in on. It is the one
 	// revoke-others keeps.
 	Current bool
@@ -352,14 +355,15 @@ func (u *Users) Sessions(ctx context.Context, c Caller) ([]SessionInfo, error) {
 		list = append(list, SessionInfo{
 			ID: tok.ID, Kind: tok.Kind, Label: tok.Label,
 			UserAgent: tok.UserAgent, CreatedFrom: tok.CreatedFrom,
-			Current:   tok.ID == c.Token.ID,
-			CreatedAt: tok.CreatedAt, LastUsedAt: tok.LastUsedAt, ExpiresAt: tok.ExpiresAt,
+			AuthMethods: tok.AuthMethods,
+			Current:     tok.ID == c.Token.ID,
+			CreatedAt:   tok.CreatedAt, LastUsedAt: tok.LastUsedAt, ExpiresAt: tok.ExpiresAt,
 		})
 	}
 	for _, login := range pending {
 		list = append(list, SessionInfo{
 			ID: login.ID, Kind: model.TokenCLI, Label: login.Label,
-			CreatedFrom: login.StartedFrom, Pending: true,
+			CreatedFrom: login.StartedFrom, AuthMethods: model.AuthMethods{}, Pending: true,
 			CreatedAt: login.CreatedAt, ExpiresAt: login.ExpiresAt,
 		})
 	}

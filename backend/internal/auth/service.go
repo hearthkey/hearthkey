@@ -13,8 +13,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -101,8 +103,15 @@ func clampText(s string, limit int) string {
 type Service struct {
 	st  *store.Store
 	log *slog.Logger
-	// ring seals CLI login sessions; nil disables browser logins.
-	ring   *kms.Ring
+	// ring seals CLI login sessions and authenticator secrets; nil disables
+	// browser logins and two-step verification.
+	ring *kms.Ring
+	// audit records the changes this service makes to a person's credentials,
+	// and mail tells them about the ones they would want to hear about.
+	// Neither is ever formatted here: they are the sink and the mailer the
+	// server was built with.
+	audit  audit.Sink
+	mail   *mail.Mailer
 	params Argon2Params
 	// keyPolicy checks allow patterns the way secret writes are checked.
 	keyPolicy model.KeyPolicy
@@ -124,14 +133,21 @@ type Service struct {
 const hashWait = 5 * time.Second
 
 // NewService builds a service with the production hash parameters. ring may
-// be nil, which disables browser logins from the CLI.
-func NewService(st *store.Store, ring *kms.Ring, log *slog.Logger, policy model.KeyPolicy) *Service {
-	return newService(st, ring, log, DefaultArgon2Params, policy)
+// be nil, which disables browser logins from the CLI and two-step
+// verification; sink and mailer may be nil, which sends both to the log.
+func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, policy model.KeyPolicy) *Service {
+	return newService(st, ring, sink, mailer, log, DefaultArgon2Params, policy)
 }
 
-func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2Params, policy model.KeyPolicy) *Service {
+func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, params Argon2Params, policy model.KeyPolicy) *Service {
 	if policy == nil {
 		policy = model.DefaultKeyPolicy()
+	}
+	if sink == nil {
+		sink = audit.NewLogSink(log)
+	}
+	if mailer == nil {
+		mailer = mail.NewMailer(mail.NewLogSender(log), sink, log)
 	}
 	dummy, err := HashPassword(uuid.NewString(), params)
 	if err != nil {
@@ -141,6 +157,8 @@ func newService(st *store.Store, ring *kms.Ring, log *slog.Logger, params Argon2
 		st:          st,
 		log:         log,
 		ring:        ring,
+		audit:       sink,
+		mail:        mailer,
 		params:      params,
 		keyPolicy:   policy,
 		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
@@ -288,23 +306,29 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 	return user, sess, nil
 }
 
-// Login verifies an email and password and issues a session. Unknown emails
-// and wrong passwords are indistinguishable to the caller, in both the error
-// and the time taken, and so is an account that has no password yet. o.Addr is
-// the client address, for the failure limits: an address over its budget is
-// refused, and a credential past its free failures is slowed down, but a
-// correct password is never refused. The session records o, so the person can
-// recognise it in their own session list.
+// Login verifies an email and password and, for a person with no second
+// factor, issues the session. Unknown emails and wrong passwords are
+// indistinguishable to the caller, in both the error and the time taken, and
+// so is an account that has no password yet. o.Addr is the client address, for
+// the failure limits: an address over its budget is refused, and a credential
+// past its free failures is slowed down, but a correct password is never
+// refused. The session records o, so the person can recognise it in their own
+// session list.
+//
+// A person who has a confirmed factor gets a challenge instead and no session
+// at all: no cookie, no token, nothing the bearer middleware will resolve. The
+// password step has still gone through the limiter, so a wrong password and a
+// right one with a second step pending are alike in timing up to here.
 //
 // A disabled account answers ErrAccountDisabled, and only after the right
 // password, so the code says nothing to anyone who does not already hold the
 // credentials.
-func (s *Service) Login(ctx context.Context, email, password string, o Origin) (model.User, Session, error) {
+func (s *Service) Login(ctx context.Context, email, password string, o Origin) (LoginResult, error) {
 	addr := o.Addr
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		s.addrLimiter.fail(addr, s.now())
-		return model.User{}, Session{}, ErrInvalidCredentials
+		return LoginResult{}, ErrInvalidCredentials
 	}
 
 	var user model.User
@@ -335,41 +359,61 @@ func (s *Service) Login(ctx context.Context, email, password string, o Origin) (
 		return true, nil
 	})
 	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	if user.Status != model.UserActive {
 		s.log.Warn("login refused for a disabled account", "user", user.ID, "addr", addr)
-		return model.User{}, Session{}, ErrAccountDisabled
+		return LoginResult{}, ErrAccountDisabled
+	}
+
+	factors, err := s.factors(ctx, user.ID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if factors.Enabled() {
+		token, _, err := s.issueChallenge(ctx, user.ID, model.ChallengeMFALogin)
+		if err != nil {
+			return LoginResult{}, err
+		}
+		s.log.Info("login awaiting a second step", "user", user.ID, "addr", addr)
+		return challengeResult(user, token, factors.Methods()), nil
 	}
 
 	now := s.now()
 	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
 	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	if err := s.st.TouchUserLogin(ctx, user.ID, now); err != nil {
-		return model.User{}, Session{}, fmt.Errorf("record login: %w", err)
+		return LoginResult{}, fmt.Errorf("record login: %w", err)
 	}
 	user.LastLoginAt = &now
 	s.log.Info("login", "user", user.ID, "email", user.Email, "addr", addr)
-	return user, sess, nil
+	return LoginResult{User: user, Session: sess}, nil
 }
 
 // issue creates a token row for p that lives ttl from now, describing it by
-// the request that asked for it.
+// the request that asked for it. It is the one-step path: a password, or a
+// machine identity's client secret, and nothing else proved.
 func (s *Service) issue(ctx context.Context, p model.Principal, kind model.TokenKind, o Origin, ttl time.Duration) (Session, error) {
 	now := s.now()
-	return s.issueFrom(ctx, newToken{Principal: p, Kind: kind, Origin: o}, now, now.Add(ttl))
+	return s.issueFrom(ctx, newToken{
+		Principal: p, Kind: kind, Origin: o, AuthMethods: model.AuthMethods{model.AuthPassword},
+	}, now, now.Add(ttl))
 }
 
 // newToken is what a login path knows about the session it is issuing: who it
-// is for, how it came about, and where the request came from. Label is set
-// only for a CLI session, from the login request the browser approved.
+// is for, how it came about, where the request came from, and what it proved.
+// Label is set only for a CLI session, from the login request the browser
+// approved, and AuthMethods and MFAAt are inherited from the approving session
+// there rather than proved again.
 type newToken struct {
-	Principal model.Principal
-	Kind      model.TokenKind
-	Label     string
-	Origin    Origin
+	Principal   model.Principal
+	Kind        model.TokenKind
+	Label       string
+	Origin      Origin
+	AuthMethods model.AuthMethods
+	MFAAt       *time.Time
 }
 
 // issueFrom creates a token row whose absolute lifetime is counted from
@@ -384,6 +428,7 @@ func (s *Service) issueFrom(ctx context.Context, in newToken, createdAt, expires
 	row, err := s.st.InsertAccessToken(ctx, store.NewAccessToken{
 		TokenHash: hash, Principal: in.Principal, Kind: in.Kind, Label: in.Label,
 		UserAgent: origin.UserAgent, CreatedFrom: origin.Addr,
+		AuthMethods: in.AuthMethods, MFAAt: in.MFAAt,
 		CreatedAt: createdAt, ExpiresAt: expiresAt,
 	})
 	if err != nil {
@@ -457,6 +502,10 @@ func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error)
 // revokes every other session of the user, keeping the calling one. A wrong
 // current password counts against the same limits as a failed login, under
 // the user's email and the client address addr.
+//
+// It records account.password_changed and tells the address, because a
+// password change nobody asked for is exactly what someone needs to hear
+// about; the notice carries no link, so it cannot itself be a way in.
 func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next, addr string) error {
 	if c.User == nil || c.User.PasswordHash == nil {
 		return ErrUnauthenticated
@@ -488,6 +537,8 @@ func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next, a
 	if err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	s.record(ctx, c.Principal, c.Name(), audit.AccountPasswordChanged)
+	s.mail.Send(ctx, mail.Recipient{Address: c.User.Email, UserID: c.User.ID}, mail.PasswordChangedParams{})
 	s.log.Info("password changed", "user", c.User.ID, "sessions_revoked", revoked)
 	return nil
 }

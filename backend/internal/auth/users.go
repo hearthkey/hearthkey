@@ -107,6 +107,10 @@ type UserDetails struct {
 	// create a project: their instance role, or a grant of theirs that is in
 	// force. It is resolved here so that no client evaluates the rule itself.
 	CanCreateProjects bool
+	// TOTP says whether they have a confirmed authenticator, which is what an
+	// administrator's list shows as their second factor. Passkeys are counted
+	// beside it in TB-08.
+	TOTP bool
 }
 
 func details(row store.UserWithRole) UserDetails {
@@ -129,6 +133,12 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 	if err != nil {
 		return nil, fmt.Errorf("live instance privileges: %w", err)
 	}
+	// The second factors are read for the page in one query too, for the same
+	// reason: a listing must not cost one query per person.
+	totp, err := u.st.ConfirmedTOTPFor(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("confirmed authenticators: %w", err)
+	}
 	list := make([]UserDetails, 0, len(rows))
 	for _, row := range rows {
 		d := details(row)
@@ -137,6 +147,7 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 			return nil, err
 		}
 		d.CanCreateProjects = authz.GrantsProjectCreation(d.InstanceRole, docs)
+		d.TOTP = totp[row.ID]
 		list = append(list, d)
 	}
 	return list, nil
