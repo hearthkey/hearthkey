@@ -317,7 +317,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
-		folders, err := st.ListFolders(ctx, env, model.RootPath, true, "", 100)
+		folders, err := st.ListFolders(ctx, env, UserScope, model.RootPath, true, "", 100)
 		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" {
 			t.Fatalf("folders in %s: %+v %v", env, folders, err)
 		}

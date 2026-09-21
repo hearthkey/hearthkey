@@ -46,18 +46,60 @@ func RuleScope(environment string, filter authz.Filter) Scope {
 	return Scope{Environment: environment, Rules: &filter}
 }
 
+// Allows reports whether the rules behind this scope allow one resource. It is
+// the same verdict the compiled predicate gives for the row that carries it,
+// from the same rules, and it is what a question about one address — may this
+// caller delete this key — is answered with, where there is no query to attach
+// a predicate to. Build the resource with authz.SecretResource or
+// authz.FolderResource, never by hand.
+func (sc Scope) Allows(resource authz.Resource) bool {
+	if sc.Rules == nil {
+		// Milestone 1's form, which no route builds any more: an allow-pattern
+		// scope says nothing about anything but a whole address.
+		return sc.All
+	}
+	return sc.Rules.Matches(resource)
+}
+
 // predicate is the scope as a condition on the joined secret and folder. In
 // the allow-pattern form a pattern is matched against the whole address,
 // folder path included, which is how it was written when a key carried its
 // path.
 func (sc Scope) predicate(args *[]any) string {
+	return sc.predicateAt(queryColumn("f.path"), args)
+}
+
+// predicateAt is predicate with the folder path read from somewhere else: the
+// path each row would have after a move, so that "may they create these where
+// they are going" is asked of the destination rather than of where the rows
+// are now.
+func (sc Scope) predicateAt(path *scopeColumn, args *[]any) string {
 	if sc.Rules != nil {
-		return compileFilter(*sc.Rules, sc.secretColumns(), args)
+		return compileFilter(*sc.Rules, sc.secretColumns(path), args)
 	}
 	if sc.All {
 		return "TRUE"
 	}
-	return keyMatchesAny(addressExpr("f.path", "s.key"), sc.Patterns, args)
+	return keyMatchesAny(addressExpr(path.reference(args), "s.key"), sc.Patterns, args)
+}
+
+// folderPredicate is the scope as a condition on a folder row, and folderAt
+// the same with the path read from somewhere else, as above.
+func (sc Scope) folderPredicate(args *[]any) string {
+	return sc.folderPredicateAt(queryColumn("f.path"), args)
+}
+
+func (sc Scope) folderPredicateAt(path *scopeColumn, args *[]any) string {
+	if sc.Rules != nil {
+		return compileFilter(*sc.Rules, sc.folderColumns(path), args)
+	}
+	if sc.All {
+		return "TRUE"
+	}
+	// Allow patterns were matched against a secret's address and say nothing
+	// about a folder, so the milestone 1 form selects no folder at all. No
+	// route builds one for a folder query; TB-11 removes the form entirely.
+	return "FALSE"
 }
 
 // secretColumns says where a secret query carries each property a rule's
@@ -68,10 +110,21 @@ func (sc Scope) predicate(args *[]any) string {
 // projects.Service.Locate resolved, so the slug is carried as a bind parameter
 // instead of joining environments on every read. A query that spans
 // environments passes e.slug here instead.
-func (sc Scope) secretColumns() scopeColumns {
+func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {
 	return scopeColumns{
 		authz.CondEnvironment: boundValue(sc.Environment),
-		authz.CondSecretPath:  queryColumn("f.path"),
+		authz.CondSecretPath:  path,
 		authz.CondSecretName:  queryColumn("s.key"),
+	}
+}
+
+// folderColumns says the same for a folder query. A folder has no key, so
+// secretName is absent: a rule narrowed by it holds for no folder at all,
+// which is what leaving the key out of the map says, in the query and in
+// authz.FolderResource alike.
+func (sc Scope) folderColumns(path *scopeColumn) scopeColumns {
+	return scopeColumns{
+		authz.CondEnvironment: boundValue(sc.Environment),
+		authz.CondSecretPath:  path,
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -100,8 +101,9 @@ type EnvironmentInput struct {
 	RewriteRules bool
 }
 
-// Create makes a project, its environments and, once memberships exist, an
-// admin membership for the caller, in one transaction.
+// Create makes a project, its environments and an admin membership for the
+// caller, in one transaction: there is no moment at which a project exists
+// that nobody administers.
 func (s *Service) Create(ctx context.Context, c auth.Caller, in CreateInput) (Project, error) {
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
@@ -126,6 +128,7 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in CreateInput) (Pr
 
 	project, created, err := s.st.CreateProject(ctx, store.NewProject{
 		Name: name, Slug: slug, Description: description, CreatedBy: c.Principal.ID, Environments: envs,
+		CreatorRole: string(authz.RoleAdmin),
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -434,21 +437,26 @@ func (s *Service) DeleteEnvironment(ctx context.Context, c auth.Caller, ref, slu
 	return nil
 }
 
-// Locate turns a {project} and {env} pair from a path into the rows behind
-// them, which is what every route below an environment works with.
-func (s *Service) Locate(ctx context.Context, ref, slug string) (model.Project, model.Environment, error) {
-	project, err := s.resolve(ctx, ref)
-	if err != nil {
-		return model.Project{}, model.Environment{}, err
-	}
-	env, err := s.st.GetEnvironment(ctx, project.ID, slug)
+// Project turns a {project} segment from a path into the row behind it. It is
+// the first thing every project-scoped route does, because what the caller may
+// do there is resolved against the project's id.
+func (s *Service) Project(ctx context.Context, ref string) (model.Project, error) {
+	return s.resolve(ctx, ref)
+}
+
+// Environment turns an {env} segment into the row behind it, inside the
+// project already resolved. The pair is the only way rows below an environment
+// are reached, so nothing in one project or environment can be named from
+// another.
+func (s *Service) Environment(ctx context.Context, projectID uuid.UUID, slug string) (model.Environment, error) {
+	env, err := s.st.GetEnvironment(ctx, projectID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Project{}, model.Environment{}, ErrEnvironmentNotFound
+		return model.Environment{}, ErrEnvironmentNotFound
 	case err != nil:
-		return model.Project{}, model.Environment{}, fmt.Errorf("get environment: %w", err)
+		return model.Environment{}, fmt.Errorf("get environment: %w", err)
 	}
-	return project, env, nil
+	return env, nil
 }
 
 // resolve looks up a live project by id or slug. A ref that is neither is

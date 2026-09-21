@@ -172,9 +172,6 @@ func TestInviteAndAccept(t *testing.T) {
 	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", Groups: []string{"platform"}}); !errors.Is(err, ErrFieldNotSupported) {
 		t.Fatalf("groups: %v", err)
 	}
-	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", Projects: []ProjectAssignment{{Project: "homelab"}}}); !errors.Is(err, ErrFieldNotSupported) {
-		t.Fatalf("projects: %v", err)
-	}
 	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", InstanceRole: "superuser"}); !errors.Is(err, authz.ErrRoleNotFound) {
 		t.Fatalf("unknown role: %v", err)
 	}

@@ -476,7 +476,6 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 403 | `cross_site_request` | cross-site request rejected |  |
 | 403 | `user_session_required` | this action requires a user session |  |
 | 403 | `permission_denied` | you do not have permission to do this | `subject` and `action`, what was refused |
-| 403 | `identity_cannot_write` | identities may not write secrets |  |
 | 403 | `step_up_required` | this change needs your password again | `methods`, the list of ways to re-prove the session; `totpRequired`, whether a code goes with the password |
 | 404 | `project_not_found` | no such project |  |
 | 404 | `environment_not_found` | no such environment |  |
@@ -491,6 +490,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `user_not_found` | no such user |  |
 | 404 | `photo_not_found` | no such photo |  |
 | 404 | `role_not_found` | no such role |  |
+| 404 | `membership_not_found` | no such membership |  |
 | 404 | `session_not_found` | no such session |  |
 | 404 | `instance_privilege_not_found` | no such instance privilege |  |
 | 404 | `login_request_not_found` | no such login request |  |
@@ -502,7 +502,8 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `environment_slug_taken` | an environment with that slug already exists in this project |  |
 | 409 | `identity_name_taken` | an identity with that name already exists |  |
 | 409 | `email_taken` | a user with that email address already exists |  |
-| 409 | `last_admin` | the instance must keep one active administrator |  |
+| 409 | `membership_exists` | that principal is already a member of this project |  |
+| 409 | `last_admin` | there must be one active administrator left |  |
 | 409 | `cannot_modify_self` | you cannot do this to your own account |  |
 | 409 | `user_status_invalid` | this action does not apply to a user in that state | `status`, the one they are in |
 | 409 | `setup_complete` | setup has already been completed |  |

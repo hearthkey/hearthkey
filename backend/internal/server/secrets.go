@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
@@ -28,7 +28,7 @@ type SecretResponse struct {
 	Comment string `json:"comment"`
 	Version int    `json:"version"`
 	// SecretValueHidden says the caller may describe the secret but not read
-	// its value. Nothing hides a value yet; roles decide it from TB-10c.
+	// its value: they hold describeSecret on it and not readValue.
 	SecretValueHidden bool            `json:"secretValueHidden"`
 	UpdatedBy         model.Principal `json:"updatedBy"`
 	UpdatedByName     string          `json:"updatedByName"`
@@ -36,9 +36,9 @@ type SecretResponse struct {
 	UpdatedAt         httpx.Time      `json:"updatedAt"`
 }
 
-func newSecretResponse(s store.SecretInfo) SecretResponse {
+func newSecretResponse(s store.SecretInfo, hidden bool) SecretResponse {
 	return SecretResponse{ID: s.ID, Key: s.Key, Path: s.Path, Comment: s.Comment, Version: s.CurrentVersion,
-		UpdatedBy: s.UpdatedBy, UpdatedByName: s.UpdatedByName,
+		SecretValueHidden: hidden, UpdatedBy: s.UpdatedBy, UpdatedByName: s.UpdatedByName,
 		CreatedAt: httpx.NewTime(s.CreatedAt), UpdatedAt: httpx.NewTime(s.UpdatedAt)}
 }
 
@@ -53,12 +53,12 @@ type PutSecretResponse struct {
 	CreatedFolders []string `json:"createdFolders"`
 }
 
-func newPutSecretResponse(res secrets.PutResult) PutSecretResponse {
+func newPutSecretResponse(res secrets.PutResult, hidden bool) PutSecretResponse {
 	created := make([]string, 0, len(res.CreatedFolders))
 	for _, folder := range res.CreatedFolders {
 		created = append(created, folder.Path)
 	}
-	return PutSecretResponse{SecretResponse: newSecretResponse(res.Secret), Warnings: warningBodies(res.Warnings), CreatedFolders: created}
+	return PutSecretResponse{SecretResponse: newSecretResponse(res.Secret, hidden), Warnings: warningBodies(res.Warnings), CreatedFolders: created}
 }
 
 // warningBodies renders warn-level findings the way an error body is
@@ -79,11 +79,14 @@ type SecretListResponse struct {
 
 // SecretValueResponse is a secret with the value of one version.
 type SecretValueResponse struct {
-	ID      uuid.UUID `json:"id"`
-	Key     string    `json:"key"`
-	Path    string    `json:"path"`
-	Value   string    `json:"value"`
-	Comment string    `json:"comment"`
+	ID   uuid.UUID `json:"id"`
+	Key  string    `json:"key"`
+	Path string    `json:"path"`
+	// Value is absent when the caller may describe the secret but not read it,
+	// which is what SecretValueHidden says; it is never an empty string
+	// standing in for one they may not have.
+	Value   *string `json:"value,omitempty"`
+	Comment string  `json:"comment"`
 	// Version is the version whose value this is; CurrentVersion the newest.
 	Version           int             `json:"version"`
 	CurrentVersion    int             `json:"currentVersion"`
@@ -98,9 +101,15 @@ type SecretValueResponse struct {
 }
 
 func newSecretValueResponse(v secrets.Value) SecretValueResponse {
+	var value *string
+	if !v.Hidden {
+		plain := v.Value
+		value = &plain
+	}
 	return SecretValueResponse{
-		ID: v.Secret.ID, Key: v.Secret.Key, Path: v.Secret.Path, Value: v.Value, Comment: v.Secret.Comment,
-		Version: v.Version.Version, CurrentVersion: v.Secret.CurrentVersion,
+		ID: v.Secret.ID, Key: v.Secret.Key, Path: v.Secret.Path, Value: value, Comment: v.Secret.Comment,
+		SecretValueHidden: v.Hidden,
+		Version:           v.Version.Version, CurrentVersion: v.Secret.CurrentVersion,
 		UpdatedBy: v.Secret.UpdatedBy, UpdatedByName: v.Secret.UpdatedByName, CreatedBy: v.Version.CreatedBy,
 		CreatedAt: httpx.NewTime(v.Secret.CreatedAt), UpdatedAt: httpx.NewTime(v.Secret.UpdatedAt), VersionAt: httpx.NewTime(v.Version.CreatedAt),
 	}
@@ -170,24 +179,11 @@ type putSecretRequest struct {
 	CreateFolders bool `json:"createFolders"`
 }
 
-// locate turns the {project} and {env} segments into the rows behind them
-// and notes them for the request log. It writes the response and returns
-// false when either is unknown, so a caller cannot tell an environment it
-// may not see from one that does not exist.
-func (s *Server) locate(w http.ResponseWriter, r *http.Request) (secrets.Location, bool) {
-	project, env, err := s.projects.Locate(r.Context(), chi.URLParam(r, "project"), chi.URLParam(r, "env"))
-	if s.projectError(w, r, err) {
-		return secrets.Location{}, false
-	}
-	noteProject(r.Context(), project.Slug, env.Slug)
-	return secrets.Location{ProjectID: project.ID, EnvironmentID: env.ID, Environment: env.Slug}, true
-}
-
 // queryFlag reads a boolean query parameter, which is spelled "true".
 func queryFlag(r *http.Request, name string) bool { return r.URL.Query().Get(name) == "true" }
 
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -198,7 +194,6 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	c, _ := auth.CallerFrom(r.Context())
 	list, next, err := s.secrets.List(r.Context(), c, loc, path, queryFlag(r, "recursive"), page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
@@ -210,7 +205,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
 	for _, sec := range list {
-		res.Secrets = append(res.Secrets, newSecretResponse(sec))
+		res.Secrets = append(res.Secrets, newSecretResponse(sec, c.Hides(loc, sec.Address())))
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -239,7 +234,7 @@ func secretAddress(r *http.Request) (addr model.Address, versions bool, err erro
 
 // secretByKey dispatches GET …/secrets/* and GET …/secrets/*/versions.
 func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -248,7 +243,6 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	if versions {
 		s.secretVersions(w, r, c, loc, addr)
 		return
@@ -271,7 +265,7 @@ func (s *Server) secretByKey(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.Caller, loc secrets.Location, addr model.Address) {
+func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c secrets.Caller, loc secrets.Location, addr model.Address) {
 	sec, versions, err := s.secrets.Versions(r.Context(), c, loc, addr)
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
@@ -289,7 +283,7 @@ func (s *Server) secretVersions(w http.ResponseWriter, r *http.Request, c auth.C
 }
 
 func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -311,12 +305,11 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errValueRequired)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	res, err := s.secrets.Put(r.Context(), c, loc, addr, secrets.PutInput{
 		Value: *req.Value, Comment: req.Comment, Acknowledge: req.AcknowledgeWarnings, CreateFolders: req.CreateFolders,
 	})
 	switch {
-	case errors.Is(err, secrets.ErrForbidden):
+	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, secrets.ErrFolderNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
@@ -336,12 +329,12 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 		if res.Created {
 			status = http.StatusCreated
 		}
-		httpx.JSON(w, status, newPutSecretResponse(res))
+		httpx.JSON(w, status, newPutSecretResponse(res, c.Hides(loc, addr)))
 	}
 }
 
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -350,10 +343,9 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusNotFound, secrets.ErrNotFound)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	err = s.secrets.Delete(r.Context(), c, loc, addr)
 	switch {
-	case errors.Is(err, secrets.ErrForbidden):
+	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, secrets.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
@@ -365,7 +357,7 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) moveSecrets(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -375,10 +367,9 @@ func (s *Server) moveSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notePath(r.Context(), req.From)
-	c, _ := auth.CallerFrom(r.Context())
 	moved, err := s.secrets.MoveSecrets(r.Context(), c, loc, req.From, req.To, req.Keys)
 	switch {
-	case errors.Is(err, secrets.ErrForbidden):
+	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, secrets.ErrFolderNotFound), errors.Is(err, secrets.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
@@ -394,7 +385,7 @@ func (s *Server) moveSecrets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -414,7 +405,6 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errTooManyPaths)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	values, next, err := s.secrets.Export(r.Context(), c, loc, req.Paths, req.Recursive, page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):

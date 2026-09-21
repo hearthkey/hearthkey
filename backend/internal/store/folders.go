@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 	"unicode/utf8"
 
@@ -48,13 +49,28 @@ func (s *Store) GetFolder(ctx context.Context, environmentID uuid.UUID, path str
 	return resolveFolder(ctx, s.pool, environmentID, path)
 }
 
-// GetFolderByID returns one live folder of an environment by id. An id from
-// another environment is ErrNotFound, so nothing outside the environment in
-// the path is reachable.
-func (s *Store) GetFolderByID(ctx context.Context, environmentID, id uuid.UUID) (FolderInfo, error) {
+// GetFolderByID returns one live folder of an environment by id, within
+// scope. An id from another environment is ErrNotFound, so nothing outside
+// the environment in the path is reachable, and so is a folder the caller's
+// rules do not reach: a folder they may not see is a folder that is not there.
+func (s *Store) GetFolderByID(ctx context.Context, environmentID, id uuid.UUID, scope Scope) (FolderInfo, error) {
+	args := []any{id, environmentID}
+	return s.readFolder(ctx, args, scope.folderPredicate(&args))
+}
+
+// readFolderByID is GetFolderByID without a scope, for reading back a row this
+// package has just written: the caller's permission to make that change was
+// settled before the write, and the new path may well be one they cannot read.
+func (s *Store) readFolderByID(ctx context.Context, environmentID, id uuid.UUID) (FolderInfo, error) {
+	return s.readFolder(ctx, []any{id, environmentID}, "TRUE")
+}
+
+// readFolder is the query both of those run; args must hold the id and the
+// environment, in that order, and whatever the predicate bound.
+func (s *Store) readFolder(ctx context.Context, args []any, predicate string) (FolderInfo, error) {
 	rows, err := s.pool.Query(ctx,
-		"SELECT "+folderColumns+", "+folderCountColumns+" FROM folders f WHERE f.id = $1 AND f.environment_id = $2 AND f.deleted_at IS NULL",
-		id, environmentID)
+		"SELECT "+folderColumns+", "+folderCountColumns+
+			" FROM folders f WHERE f.id = $1 AND f.environment_id = $2 AND f.deleted_at IS NULL AND "+predicate, args...)
 	if err != nil {
 		return FolderInfo{}, wrapErr(err)
 	}
@@ -62,13 +78,13 @@ func (s *Store) GetFolderByID(ctx context.Context, environmentID, id uuid.UUID) 
 	return f, wrapErr(err)
 }
 
-// ListFolders returns the live folders under a path in path order, resuming
-// after the cursor path and at most limit rows: the direct children, or the
-// whole subtree below it when recursive. The folder itself is never in the
-// listing. An unknown path lists nothing; it is not an error, because a read
-// of a folder that has been deleted under the caller is an empty folder, not
-// a failure.
-func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, path string, recursive bool, after string, limit int) ([]FolderInfo, error) {
+// ListFolders returns the live folders under a path that are within scope, in
+// path order, resuming after the cursor path and at most limit rows: the
+// direct children, or the whole subtree below it when recursive. The folder
+// itself is never in the listing. An unknown path lists nothing; it is not an
+// error, because a read of a folder that has been deleted under the caller is
+// an empty folder, not a failure.
+func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, after string, limit int) ([]FolderInfo, error) {
 	args := []any{environmentID}
 	var within string
 	if recursive {
@@ -78,6 +94,7 @@ func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, path s
 	}
 	q := "SELECT " + folderColumns + ", " + folderCountColumns +
 		" FROM folders f WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND " + within +
+		" AND " + scope.folderPredicate(&args) +
 		" AND " + pathAfter("f.path", after, &args) + " ORDER BY f.path LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -85,6 +102,84 @@ func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, path s
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[FolderInfo])
 	return list, wrapErr(err)
+}
+
+// PathRewrite is where a subtree is going: every path at or below From becomes
+// the same path under To. It is what a move asks its permission questions
+// about, since the rows are not there yet.
+type PathRewrite struct{ From, To string }
+
+// pathColumn is where a rule reads the path from: the row's own, or the one it
+// would have after the move. Its values are bound only if the compiled
+// predicate refers to the path at all.
+func (r *PathRewrite) pathColumn() *scopeColumn {
+	if r == nil {
+		return queryColumn("f.path")
+	}
+	return builtExpr(func(args *[]any) string {
+		*args = append(*args, r.To, utf8.RuneCountInString(r.From)+1)
+		return fmt.Sprintf("($%d || substr(f.path, $%d))", len(*args)-1, len(*args))
+	})
+}
+
+// CountSecretsOutsideScope returns how many live secrets at or below path this
+// scope does not select: how many of them the caller may not act on. It is
+// what a change to a whole subtree asks before making it, because a move or a
+// recursive delete is a change to everything underneath.
+//
+// rewrite, when set, matches the rules against the path each row would have
+// after the move rather than the one it has, which is how "may they create
+// these where they are going" is asked.
+func (s *Store) CountSecretsOutsideScope(ctx context.Context, environmentID uuid.UUID, path string, scope Scope, rewrite *PathRewrite) (int, error) {
+	args := []any{environmentID}
+	within := pathUnder("f.path", path, &args)
+	q := "SELECT count(*) FROM secrets s JOIN folders f ON f.id = s.folder_id" +
+		" WHERE f.environment_id = $1 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND " + within +
+		" AND NOT (" + scope.predicateAt(rewrite.pathColumn(), &args) + ")"
+	var n int
+	err := s.pool.QueryRow(ctx, q, args...).Scan(&n)
+	return n, wrapErr(err)
+}
+
+// CountFoldersOutsideScope is the same question about the folders of a
+// subtree, the folder at path included.
+func (s *Store) CountFoldersOutsideScope(ctx context.Context, environmentID uuid.UUID, path string, scope Scope, rewrite *PathRewrite) (int, error) {
+	args := []any{environmentID}
+	within := pathUnder("f.path", path, &args)
+	q := "SELECT count(*) FROM folders f" +
+		" WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND " + within +
+		" AND NOT (" + scope.folderPredicateAt(rewrite.pathColumn(), &args) + ")"
+	var n int
+	err := s.pool.QueryRow(ctx, q, args...).Scan(&n)
+	return n, wrapErr(err)
+}
+
+// MissingFolderLevels returns the levels of path that do not exist yet,
+// outermost first: exactly the folders a write that asks to create them would
+// create, which is what the caller needs permission for.
+func (s *Store) MissingFolderLevels(ctx context.Context, environmentID uuid.UUID, path string) ([]string, error) {
+	ancestors := model.AncestorPaths(path)
+	rows, err := s.pool.Query(ctx,
+		"SELECT f.path FROM folders f WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND f.path = ANY($2)",
+		environmentID, ancestors)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	live := make(map[string]bool, len(found))
+	for _, p := range found {
+		live[p] = true
+	}
+	missing := make([]string, 0, len(ancestors))
+	for _, ancestor := range ancestors {
+		if !live[ancestor] {
+			missing = append(missing, ancestor)
+		}
+	}
+	return missing, nil
 }
 
 // CreateFolder creates the folder at path and any missing level above it, in
@@ -193,7 +288,7 @@ func (s *Store) UpdateFolder(ctx context.Context, environmentID, id uuid.UUID, i
 	if err := tx.Commit(ctx); err != nil {
 		return FolderInfo{}, "", false, wrapErr(err)
 	}
-	info, err := s.GetFolderByID(ctx, environmentID, id)
+	info, err := s.readFolderByID(ctx, environmentID, id)
 	return info, folder.Path, moved, err
 }
 

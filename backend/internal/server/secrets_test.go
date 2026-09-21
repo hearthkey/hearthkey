@@ -1,18 +1,14 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // dev is the path prefix of one environment of one project: every folder and
@@ -22,6 +18,16 @@ const dev = "/api/v1/projects/homelab/environments/dev"
 // write is a PUT body that creates the folders of the address on the way.
 func write(value string) map[string]any {
 	return map[string]any{"value": value, "createFolders": true}
+}
+
+// plain is the value a response carried. The field is absent exactly when the
+// caller may describe the secret and not read it, which is what
+// secretValueHidden says beside it.
+func plain(v SecretValueResponse) string {
+	if v.Value == nil {
+		return ""
+	}
+	return *v.Value
 }
 
 func TestSecretsWithoutKeyRing(t *testing.T) {
@@ -139,12 +145,12 @@ func TestSecretsCRUD(t *testing.T) {
 	// Read current and historical values.
 	var val SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 ||
+	if res.StatusCode != http.StatusOK || plain(val) != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 ||
 		val.Path != "/jellyfin" || val.Key != "DB_PASSWORD" || val.CreatedBy.ID.String() != sess.User.ID || val.Comment != "db" {
 		t.Fatalf("get: %d %+v", res.StatusCode, val)
 	}
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD?version=1", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "hunter2" || val.Version != 1 || val.CurrentVersion != 2 {
+	if res.StatusCode != http.StatusOK || plain(val) != "hunter2" || val.Version != 1 || val.CurrentVersion != 2 {
 		t.Fatalf("get v1: %d %+v", res.StatusCode, val)
 	}
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD?version=7", tok, nil, &bad)
@@ -268,7 +274,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 	} {
 		var val SecretValueResponse
 		res := s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
-		if res.StatusCode != http.StatusOK || val.Value != tc.value || val.Path != tc.path || val.Key != tc.key {
+		if res.StatusCode != http.StatusOK || plain(val) != tc.value || val.Path != tc.path || val.Key != tc.key {
 			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
 		}
 	}
@@ -319,7 +325,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 		t.Fatalf("put in the other project: %d", res.StatusCode)
 	}
 	var val SecretValueResponse
-	if res := s.call(http.MethodGet, dev+"/secrets/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || val.Value != "homelab" {
+	if res := s.call(http.MethodGet, dev+"/secrets/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "homelab" {
 		t.Fatalf("first project: %d %+v", res.StatusCode, val)
 	}
 
@@ -364,7 +370,7 @@ func TestMoveSecrets(t *testing.T) {
 	}
 	var val SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/media/DB_PASSWORD", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/DB_PASSWORD" || val.Path != "/media" {
+	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/DB_PASSWORD" || val.Path != "/media" {
 		t.Fatalf("after the move: %d %+v", res.StatusCode, val)
 	}
 	var bad httpx.ErrorResponse
@@ -391,7 +397,7 @@ func TestMoveSecrets(t *testing.T) {
 		t.Fatalf("a move created a folder: %d %+v", res.StatusCode, list)
 	}
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/TZ", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/TZ" {
+	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/TZ" {
 		t.Fatalf("a refused move took it anyway: %d %+v", res.StatusCode, val)
 	}
 	// Another environment's folders are not reachable from this one.
@@ -449,7 +455,7 @@ func TestSecretKeyNamedVersions(t *testing.T) {
 		}
 		var val SecretValueResponse
 		res = s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
-		if res.StatusCode != http.StatusOK || val.Value != "1.2.3" || val.Path != tc.path {
+		if res.StatusCode != http.StatusOK || plain(val) != "1.2.3" || val.Path != tc.path {
 			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
 		}
 		var hist SecretVersionsResponse
@@ -470,6 +476,9 @@ func TestSecretKeyNamedVersions(t *testing.T) {
 	}
 }
 
+// An identity reaches secrets through a membership like anybody else, and a
+// token it holds carries nothing of its own: the rules are read on every
+// request, so a membership added or removed lands on the next one.
 func TestIdentitySecretsAccess(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -479,50 +488,54 @@ func TestIdentitySecretsAccess(t *testing.T) {
 			t.Fatalf("put %s: %d", address, res.StatusCode)
 		}
 	}
-	ctx := context.Background()
-	var identityID model.Identity
-	if err := s.pool.QueryRow(ctx, "INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ('jellyfin', '$h', '{jellyfin/*,shared/TZ}') RETURNING id").Scan(&identityID.ID); err != nil {
-		t.Fatal(err)
-	}
-	itok, hash, _ := auth.NewToken()
-	if _, err := store.New(s.pool).InsertAccessToken(ctx, store.NewAccessToken{TokenHash: hash,
-		Principal: model.Principal{Type: model.PrincipalIdentity, ID: identityID.ID}, Kind: model.TokenIdentity,
-		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
+	id, itok := s.identity(tok)
+	var bad httpx.ErrorResponse
 
+	// Nothing until it is a member, and nothing about what is there.
+	res := s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
+	res = s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
+
+	s.addMemberOfKind(tok, "homelab", "identity", id, "member")
 	var list SecretListResponse
-	res := s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 ||
-		list.Secrets[0].Path != "/jellyfin" || list.Secrets[1].Key != "TZ" {
+	res = s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Secrets) != 3 {
 		t.Fatalf("identity list: %d %+v", res.StatusCode, list)
 	}
 	var val SecretValueResponse
-	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/DB_PASSWORD" {
+	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/DB_PASSWORD" {
 		t.Fatalf("identity get: %d %+v", res.StatusCode, val)
 	}
-	var bad httpx.ErrorResponse
-	res = s.call(http.MethodGet, dev+"/secrets/homeassistant/TOKEN", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
-	res = s.call(http.MethodGet, dev+"/secrets/homeassistant/TOKEN/versions", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	var exp ExportResponse
-	if res := s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 {
+	if res := s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 {
 		t.Fatalf("identity export: %d %+v", res.StatusCode, exp)
 	}
-	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
+	// A Developer writes, moves and reads the folder tree; none of that is a
+	// user-only route any more.
+	if res := s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("identity write: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodGet, dev+"/folders", itok, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("identity folders: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodPost, dev+"/secrets:move", itok,
+		moveSecretsRequest{From: "/jellyfin", To: "/shared", Keys: []string{"NEW"}}, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("identity move: %d", res.StatusCode)
+	}
+	if res := s.call(http.MethodDelete, dev+"/secrets/shared/NEW", itok, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("identity delete: %d", res.StatusCode)
+	}
+	// The instance routes stay a user session's: an identity holds no
+	// standing on the instance itself.
+	res = s.call(http.MethodPost, "/api/v1/projects", itok, map[string]any{"name": "Theirs"}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	res = s.call(http.MethodDelete, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	// The folder tree stays closed to an identity until roles decide it, and
-	// so does moving anything in it.
-	res = s.call(http.MethodGet, dev+"/folders", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	res = s.call(http.MethodPost, dev+"/secrets:move", itok, moveSecretsRequest{From: "/jellyfin", To: "/shared", Keys: []string{"DB_PASSWORD"}}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	// The project routes themselves stay closed to an identity.
-	res = s.call(http.MethodGet, "/api/v1/projects", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
+	// Listing projects is any caller's, and an identity sees the ones it
+	// belongs to.
+	var mine ProjectListResponse
+	if res := s.call(http.MethodGet, "/api/v1/projects", itok, nil, &mine); res.StatusCode != http.StatusOK || len(mine.Projects) != 1 {
+		t.Fatalf("identity project list: %d %+v", res.StatusCode, mine)
+	}
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK {
 		t.Fatalf("still there for the user: %d", res.StatusCode)
 	}
@@ -597,7 +610,7 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	// relaxed key stays reachable.
 	var val SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/db:h%C3%B6st", tok, nil, &val)
-	if res.StatusCode != http.StatusOK || val.Value != "x" {
+	if res.StatusCode != http.StatusOK || plain(val) != "x" {
 		t.Fatalf("read relaxed key: %d %+v", res.StatusCode, val)
 	}
 	res = s.call(http.MethodDelete, dev+"/secrets/db:h%C3%B6st", tok, nil, nil)

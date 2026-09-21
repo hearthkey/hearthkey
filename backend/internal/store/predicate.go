@@ -136,24 +136,31 @@ func escapeLike(s string) string {
 // authz.Resource built without it.
 type scopeColumns map[authz.ConditionKey]*scopeColumn
 
-// scopeColumn is one such property: a column of the query, or a value bound
-// into the statement.
+// scopeColumn is one such property: a column of the query, a value bound into
+// the statement, or an expression that binds values of its own.
 type scopeColumn struct {
-	// expr is the SQL the property is read from, empty for a value that has
-	// not been bound yet.
+	// expr is the SQL the property is read from, empty until whatever has to
+	// be bound for it has been.
 	expr string
 	// value is bound on first reference when bind is set; expr is then the
 	// placeholder, reused by every later reference.
 	value string
 	bind  bool
+	// build makes the expression on first reference, binding what it needs.
+	build func(args *[]any) string
 }
 
-// column is a property the query already selects.
+// queryColumn is a property the query already selects.
 func queryColumn(expr string) *scopeColumn { return &scopeColumn{expr: expr} }
 
-// bound is a property that is the same for every row of the query, carried as
-// a bind parameter instead of a column.
+// boundValue is a property that is the same for every row of the query,
+// carried as a bind parameter instead of a column.
 func boundValue(value string) *scopeColumn { return &scopeColumn{value: value, bind: true} }
+
+// builtExpr is a property read through an expression with values of its own,
+// such as the path a row would have after a move. Like every other kind, it
+// binds nothing until the compiled predicate refers to it.
+func builtExpr(build func(args *[]any) string) *scopeColumn { return &scopeColumn{build: build} }
 
 // reference returns the SQL to read the property, binding its value the first
 // time it is asked for. Nothing is bound until the compiled predicate really
@@ -161,7 +168,13 @@ func boundValue(value string) *scopeColumn { return &scopeColumn{value: value, b
 // error; the cast is what tells Postgres the type of a parameter that is only
 // ever compared with other parameters.
 func (c *scopeColumn) reference(args *[]any) string {
-	if c.bind && c.expr == "" {
+	if c.expr != "" {
+		return c.expr
+	}
+	switch {
+	case c.build != nil:
+		c.expr = c.build(args)
+	case c.bind:
 		*args = append(*args, c.value)
 		c.expr = "$" + itoa(len(*args)) + "::text"
 	}

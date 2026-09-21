@@ -44,9 +44,10 @@ var (
 	// ErrResetTokenInvalid is ErrInvitationInvalid for a password reset link,
 	// and says as little.
 	ErrResetTokenInvalid = apierr.New("reset_token_invalid", "this password reset link is no longer valid")
-	// ErrLastAdmin refuses a change that would leave the instance with no
-	// active administrator.
-	ErrLastAdmin = apierr.New("last_admin", "the instance must keep one active administrator")
+	// ErrLastAdmin refuses a change that would leave the instance, or a
+	// project, with no active administrator. One code covers both: which is
+	// meant is which route answered.
+	ErrLastAdmin = apierr.New("last_admin", "there must be one active administrator left")
 	// ErrCannotModifySelf refuses disabling or deleting your own account:
 	// someone else has to do it, so nobody locks the instance out by hand.
 	ErrCannotModifySelf = apierr.New("cannot_modify_self", "you cannot do this to your own account")
@@ -176,19 +177,14 @@ type InviteInput struct {
 	Email string
 	// InstanceRole is admin or member; empty means member.
 	InstanceRole string
-	// Groups and Projects are attachments an invitation may carry. Neither
-	// is served yet, and a request naming any is refused rather than
-	// silently dropping the access an administrator asked for.
-	Groups   []string
-	Projects []ProjectAssignment
+	// Groups is an attachment an invitation may carry. It is not served yet,
+	// and a request naming one is refused rather than silently dropping the
+	// access an administrator asked for. The projects an invitation names are
+	// memberships, and are written by whoever owns them once the account
+	// exists; this package does not know what a project is.
+	Groups []string
 	// SendMail nil means yes, which is what a client that omits it expects.
 	SendMail *bool
-}
-
-// ProjectAssignment is a project membership an invitation asks for.
-type ProjectAssignment struct {
-	Project string
-	Roles   []string
 }
 
 // PatchInput changes a user. A nil field is left alone.
@@ -286,9 +282,6 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 	}
 	if len(in.Groups) > 0 {
 		return UserDetails{}, Link{}, fieldNotSupported("groups")
-	}
-	if len(in.Projects) > 0 {
-		return UserDetails{}, Link{}, fieldNotSupported("projects")
 	}
 
 	user, err := u.st.CreateInvitedUser(ctx, email, string(role), c.User.ID)

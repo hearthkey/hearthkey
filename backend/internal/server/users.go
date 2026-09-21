@@ -11,6 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
@@ -127,8 +128,9 @@ func newLinkResponse(l auth.Link) LinkResponse {
 type inviteUserRequest struct {
 	Email        string `json:"email"`
 	InstanceRole string `json:"instanceRole"`
-	// Groups and Projects are part of the shape and not served yet; a
-	// request that names any is refused rather than losing them quietly.
+	// Groups is part of the shape and not served yet; a request that names one
+	// is refused rather than losing it quietly. Projects are memberships and
+	// are served: each names a project and the roles to give in it.
 	Groups   []string                `json:"groups"`
 	Projects []projectAssignmentBody `json:"projects"`
 	SendMail *bool                   `json:"sendMail"`
@@ -181,6 +183,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, res)
 }
 
+// inviteUser creates an invited person and, where the request asks for them,
+// their first memberships. Every project is resolved and every role checked
+// against the inviter's own grant-privileges there before the account is
+// made, so a refusal leaves nothing behind; a project the inviter is not a
+// member of is project_not_found, as it is everywhere else.
 func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	var req inviteUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -190,18 +197,73 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	in := auth.InviteInput{
 		Email: req.Email, InstanceRole: req.InstanceRole, Groups: req.Groups, SendMail: req.SendMail,
 	}
-	for _, p := range req.Projects {
-		in.Projects = append(in.Projects, auth.ProjectAssignment{Project: p.Project, Roles: p.Roles})
-	}
 	c, _ := auth.CallerFrom(r.Context())
+	assignments, ok := s.invitedProjects(w, r, c, req.Projects)
+	if !ok {
+		return
+	}
 	user, link, err := s.users.Invite(r.Context(), c, in)
 	if s.userError(w, r, err) {
 		return
+	}
+	for _, a := range assignments {
+		if _, err := s.projects.AddMembership(r.Context(), c, a.project, projects.MembershipInput{
+			SubjectType: string(model.PrincipalUser), SubjectID: user.ID.String(), Roles: a.roles,
+		}); err != nil {
+			s.membershipError(w, r, err)
+			return
+		}
 	}
 	httpx.JSON(w, http.StatusCreated, InviteResponse{
 		User: newAdminUserResponse(user), Link: link.URL,
 		LinkExpiresAt: httpx.NewTime(link.ExpiresAt), MailSent: link.MailSent,
 	})
+}
+
+// invitedProject is one membership an invitation asks for, resolved and
+// checked before anything is written.
+type invitedProject struct {
+	project uuid.UUID
+	roles   []projects.RoleInput
+}
+
+// invitedProjects resolves the projects an invitation names and refuses the
+// ones the inviter may not grant access to. Being an instance administrator is
+// not enough: administering the instance is not membership of a project, so
+// the inviter has to hold grant-privileges there like anybody else.
+func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []projectAssignmentBody) ([]invitedProject, bool) {
+	out := make([]invitedProject, 0, len(asked))
+	for _, a := range asked {
+		project, err := s.projects.Project(r.Context(), a.Project)
+		if s.projectError(w, r, err) {
+			return nil, false
+		}
+		rules, err := s.projects.Rules(r.Context(), project.ID, c.Principal)
+		if err != nil {
+			s.internalError(w, r, err)
+			return nil, false
+		}
+		if !rules.Member {
+			httpx.Fail(w, http.StatusNotFound, projects.ErrProjectNotFound)
+			return nil, false
+		}
+		for _, action := range []authz.Action{authz.ActionCreate, authz.ActionGrantPrivileges} {
+			if !rules.Allowed(authz.SubjectMember, action, nil) {
+				s.denied(w, r, permission{project: project, caller: c, rules: rules}, authz.SubjectMember, action)
+				return nil, false
+			}
+		}
+		if len(a.Roles) == 0 {
+			httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
+			return nil, false
+		}
+		roles := make([]projects.RoleInput, 0, len(a.Roles))
+		for _, role := range a.Roles {
+			roles = append(roles, projects.RoleInput{Role: role})
+		}
+		out = append(out, invitedProject{project: project.ID, roles: roles})
+	}
+	return out, true
 }
 
 func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
@@ -288,7 +350,31 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, newLinkResponse(link))
 }
 
+// directoryUsers answers "who is this person" for somebody who has to find a
+// colleague to give access to. It is not an administrator's route, but it is
+// not everyone's either: the caller must be able to add a member somewhere, or
+// administer the instance. Anyone else is told they may not, without a listing
+// of who exists.
 func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	admin, err := s.isInstanceAdmin(r, c)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if !admin {
+		allowed, err := s.projects.HoldsAnywhere(r.Context(), c.Principal, authz.SubjectMember, authz.ActionCreate)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if !allowed {
+			s.log.Warn("permission denied", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID,
+				"subject", authz.SubjectMember, "action", authz.ActionCreate)
+			httpx.Fail(w, http.StatusForbidden, authz.Denied(authz.SubjectMember, authz.ActionCreate))
+			return
+		}
+	}
 	list, err := s.users.Directory(r.Context(), r.URL.Query().Get("query"))
 	if s.userError(w, r, err) {
 		return

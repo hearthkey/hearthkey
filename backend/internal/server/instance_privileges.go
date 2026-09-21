@@ -25,7 +25,9 @@ type PersonRefResponse struct {
 }
 
 func newPersonRefResponse(u model.User) PersonRefResponse {
-	return PersonRefResponse{ID: u.ID.String(), Name: u.Name(), Status: string(u.Status)}
+	return PersonRefResponse{
+		ID: u.ID.String(), Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
+	}
 }
 
 // SubjectResponse names who holds something: a user, or a group once groups

@@ -26,7 +26,7 @@ func TestEnvironmentsStartWithARoot(t *testing.T) {
 		if err != nil || !folder.IsRoot() || folder.Name != "" || folder.Path != model.RootPath || folder.EnvironmentID != env.ID {
 			t.Fatalf("root of %s: %+v %v", env.Slug, folder, err)
 		}
-		list, err := st.ListFolders(ctx, env.ID, model.RootPath, true, "", 100)
+		list, err := st.ListFolders(ctx, env.ID, UserScope, model.RootPath, true, "", 100)
 		if err != nil || len(list) != 0 {
 			t.Fatalf("empty tree of %s: %+v %v", env.Slug, list, err)
 		}
@@ -74,28 +74,28 @@ func TestCreateAndListFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	children, err := st.ListFolders(ctx, env, model.RootPath, false, "", 100)
+	children, err := st.ListFolders(ctx, env, UserScope, model.RootPath, false, "", 100)
 	if err != nil || len(children) != 2 || children[0].Path != "/jellyfin" || children[1].Path != "/jellyfin2" {
 		t.Fatalf("children of the root: %+v %v", children, err)
 	}
 	if children[0].FolderCount != 1 || children[0].SecretCount != 0 {
 		t.Fatalf("counts: %+v", children[0])
 	}
-	subtree, err := st.ListFolders(ctx, env, "/jellyfin", true, "", 100)
+	subtree, err := st.ListFolders(ctx, env, UserScope, "/jellyfin", true, "", 100)
 	if err != nil || len(subtree) != 2 || subtree[0].Path != "/jellyfin/db" || subtree[1].Path != "/jellyfin/db/backups" {
 		t.Fatalf("subtree: %+v %v", subtree, err)
 	}
 	// A path that names no folder lists nothing rather than failing.
-	if list, err := st.ListFolders(ctx, env, "/nothing", true, "", 100); err != nil || len(list) != 0 {
+	if list, err := st.ListFolders(ctx, env, UserScope, "/nothing", true, "", 100); err != nil || len(list) != 0 {
 		t.Fatalf("unknown path: %+v %v", list, err)
 	}
 	// Paging is on the path.
-	page, err := st.ListFolders(ctx, env, "/jellyfin", true, "/jellyfin/db", 100)
+	page, err := st.ListFolders(ctx, env, UserScope, "/jellyfin", true, "/jellyfin/db", 100)
 	if err != nil || len(page) != 1 || page[0].Path != "/jellyfin/db/backups" {
 		t.Fatalf("after cursor: %+v %v", page, err)
 	}
 
-	folder, err := st.GetFolderByID(ctx, env, created[1].ID)
+	folder, err := st.GetFolderByID(ctx, env, created[1].ID, UserScope)
 	if err != nil || folder.Path != "/jellyfin/db" || folder.FolderCount != 1 {
 		t.Fatalf("by id: %+v %v", folder, err)
 	}
@@ -109,7 +109,7 @@ func TestCreateAndListFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetFolderByID(ctx, other.ID, created[1].ID); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetFolderByID(ctx, other.ID, created[1].ID, UserScope); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("across environments: %v", err)
 	}
 	if _, _, _, err := st.UpdateFolder(ctx, other.ID, created[1].ID, FolderUpdate{Description: field("x")}); !errors.Is(err, ErrNotFound) {
@@ -226,7 +226,7 @@ func TestUpdateFolderRenamesAndMoves(t *testing.T) {
 	}
 	// A deleted folder keeps the path it was deleted at: it is the location
 	// its secrets' history names.
-	if gone, err := st.GetFolderByID(ctx, dev, deleted[0].ID); !errors.Is(err, ErrNotFound) {
+	if gone, err := st.GetFolderByID(ctx, dev, deleted[0].ID, UserScope); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a deleted folder came back: %+v %v", gone, err)
 	}
 	var path string

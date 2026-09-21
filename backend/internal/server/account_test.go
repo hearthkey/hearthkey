@@ -403,6 +403,13 @@ func TestAccountRoutesRefuseIdentities(t *testing.T) {
 
 // identityToken creates an identity and logs it in, returning its token.
 func (s *dbServer) identityToken(adminToken string) string {
+	_, token := s.identity(adminToken)
+	return token
+}
+
+// identity creates an identity and logs it in, returning its id and its
+// token: the id is what a membership names.
+func (s *dbServer) identity(adminToken string) (string, string) {
 	s.t.Helper()
 	var created struct {
 		ID           string `json:"id"`
@@ -421,5 +428,5 @@ func (s *dbServer) identityToken(adminToken string) string {
 	if res.StatusCode != http.StatusOK || login.AccessToken == "" {
 		s.t.Fatalf("identity login: %d", res.StatusCode)
 	}
-	return login.AccessToken
+	return created.ID, login.AccessToken
 }

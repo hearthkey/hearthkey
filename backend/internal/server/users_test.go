@@ -128,7 +128,10 @@ func TestInviteValidation(t *testing.T) {
 		{"bad address", map[string]any{"email": "nope"}, "email_invalid"},
 		{"unknown role", map[string]any{"email": "a@example.com", "instanceRole": "superuser"}, "role_not_found"},
 		{"groups", map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, "field_not_supported"},
-		{"projects", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}}}, "field_not_supported"},
+		// A project the inviter cannot see is one that does not exist, as it
+		// is on every other route.
+		{"an unknown project", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}}}, "project_not_found"},
+		{"a role that is not one", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"superuser"}}}}, "project_not_found"},
 	} {
 		res := s.call(http.MethodPost, "/api/v1/users", admin, tc.body, &bad)
 		if bad.Error.Code != tc.code {
@@ -313,15 +316,27 @@ func TestInstanceAdminOnlyRoutes(t *testing.T) {
 	}
 }
 
-// The directory answers anyone with a session, with names and the address
-// they were found by, and nothing about their access.
+// The directory answers whoever has somebody to give access to: an instance
+// administrator, or a member who may add one somewhere. It carries names and
+// the address they were found by, and nothing about their access.
 func TestDirectory(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup().Token
-	_, member := s.member(admin)
+	memberID, member := s.member(admin)
+
+	// Somebody who administers no project and no instance has nobody to give
+	// access to, so they are not handed a way to look people up.
+	var refused httpx.ErrorResponse
+	got := s.call(http.MethodGet, "/api/v1/directory/users?query=Dan", member, nil, &refused)
+	errorCode(t, got, &refused, http.StatusForbidden, "permission_denied")
+
+	// An administrator of one project may, which is what the "add a member"
+	// dialog needs.
+	p := s.project(admin, "homelab")
+	s.addMember(admin, p.Slug, memberID, "admin")
 
 	var res DirectoryListResponse
-	got := s.call(http.MethodGet, "/api/v1/directory/users?query=Dan", member, nil, &res)
+	got = s.call(http.MethodGet, "/api/v1/directory/users?query=Dan", member, nil, &res)
 	if got.StatusCode != http.StatusOK || len(res.Users) != 1 || res.Users[0].Email != "dana@example.com" {
 		t.Fatalf("directory: %d %+v", got.StatusCode, res)
 	}

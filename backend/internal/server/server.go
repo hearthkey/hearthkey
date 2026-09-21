@@ -242,45 +242,61 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						ids.Delete("/identities/{id}", s.deleteIdentity)
 					})
 
-					// Projects and environments. Every route here is
-					// user-only for now, exactly as the write routes have
-					// always been; the permission check decides later.
+					// Projects and environments. Every route under
+					// /projects/{project} resolves the caller's memberships
+					// of it and asks internal/authz what they may do, so a
+					// route is no longer user-only unless the thing it does
+					// belongs to a person: creating a project and the three
+					// an instance administrator alone may call.
 					authed.Group(func(pr chi.Router) {
-						pr.Use(requireUser)
 						pr.Get("/projects", s.listProjects)
 						// Creating a project is an instance permission: an
 						// administrator holds it, and so does whoever was
 						// granted it as an instance privilege.
-						pr.With(s.requireProjectCreation).Post("/projects", s.createProject)
+						pr.With(requireUser, s.requireProjectCreation).Post("/projects", s.createProject)
 						pr.Get("/projects/{project}", s.getProject)
 						pr.Patch("/projects/{project}", s.patchProject)
 						pr.Delete("/projects/{project}", s.deleteProject)
-						pr.Post("/projects/{project}:restore", s.restoreProject)
-						pr.Post("/projects/{project}:purge", s.purgeProject)
+						pr.With(requireUser).Post("/projects/{project}:join", s.joinProject)
+						pr.With(requireUser).Post("/projects/{project}:leave", s.leaveProject)
+						pr.With(requireUser).Post("/projects/{project}:restore", s.restoreProject)
+						pr.With(requireUser).Post("/projects/{project}:purge", s.purgeProject)
+						pr.Get("/projects/{project}/permissions", s.projectPermissions)
 						pr.Get("/projects/{project}/environments", s.listEnvironments)
 						pr.Post("/projects/{project}/environments", s.createEnvironment)
 						pr.Patch("/projects/{project}/environments/{env}", s.patchEnvironment)
 						pr.Delete("/projects/{project}/environments/{env}", s.deleteEnvironment)
 					})
 
+					// Who may reach a project. Which permission each route
+					// asks for follows from the kind of principal the
+					// membership is about, and changing the roles on one
+					// needs grant-privileges beside it.
+					authed.Group(func(ms chi.Router) {
+						ms.Get("/projects/{project}/memberships", s.listMemberships)
+						ms.Post("/projects/{project}/memberships", s.addMembership)
+						ms.Patch("/projects/{project}/memberships/{id}", s.patchMembership)
+						ms.Delete("/projects/{project}/memberships/{id}", s.deleteMembership)
+					})
+
 					// Folders and secrets live in an environment of a
-					// project. An identity may read and export in any
-					// project, filtered by its allow patterns, until it can
-					// be a member of one; the folder tree is user-only, so
-					// an identity cannot enumerate what it may not read.
+					// project. An identity reaches them through its own
+					// memberships, like anybody else, so none of these is
+					// user-only: what a caller may see, describe, read and
+					// write is the permission check's answer.
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
 						const env = "/projects/{project}/environments/{env}"
-						sec.With(requireUser).Get(env+"/folders", s.listFolders)
-						sec.With(requireUser).Post(env+"/folders", s.createFolder)
-						sec.With(requireUser).Patch(env+"/folders/{id}", s.patchFolder)
-						sec.With(requireUser).Delete(env+"/folders/{id}", s.deleteFolder)
+						sec.Get(env+"/folders", s.listFolders)
+						sec.Post(env+"/folders", s.createFolder)
+						sec.Patch(env+"/folders/{id}", s.patchFolder)
+						sec.Delete(env+"/folders/{id}", s.deleteFolder)
 						sec.Get(env+"/secrets", s.listSecrets)
 						sec.Post(env+"/secrets:export", s.exportSecrets)
-						sec.With(requireUser).Post(env+"/secrets:move", s.moveSecrets)
+						sec.Post(env+"/secrets:move", s.moveSecrets)
 						sec.Get(env+"/secrets/*", s.secretByKey)
-						sec.With(requireUser).Put(env+"/secrets/*", s.putSecret)
-						sec.With(requireUser).Delete(env+"/secrets/*", s.deleteSecret)
+						sec.Put(env+"/secrets/*", s.putSecret)
+						sec.Delete(env+"/secrets/*", s.deleteSecret)
 					})
 
 					// Profile photos. The upload is the one route whose body

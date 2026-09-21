@@ -29,6 +29,17 @@ const (
 	ProjectDeleted  = "project.deleted"
 	ProjectRestored = "project.restored"
 	ProjectPurged   = "project.purged"
+	// ProjectJoinedByAdmin is an instance administrator giving themselves an
+	// admin membership of a project they were not in. The capability cannot be
+	// removed, so it is recorded instead, and the project's other
+	// administrators see the membership like any other.
+	ProjectJoinedByAdmin = "project.joined_by_admin"
+
+	// Who may reach a project. Each carries the principal whose access changed
+	// as Target and the roles the membership holds afterwards as Role.
+	MembershipCreated      = "membership.created"
+	MembershipRolesUpdated = "membership.roles_updated"
+	MembershipDeleted      = "membership.deleted"
 
 	EnvironmentCreated = "environment.created"
 	EnvironmentUpdated = "environment.updated"
@@ -125,6 +136,10 @@ type Event struct {
 	// revocation can be matched to the grant it undid. Zero for everything
 	// else.
 	PrivilegeID uuid.UUID
+	// Role is what an access change granted: the role slugs a membership
+	// carries after it, comma-separated where there is more than one. Empty
+	// for everything but the membership events.
+	Role string
 }
 
 // Sink receives events. A sink must not fail the operation it records:
@@ -176,6 +191,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.PrivilegeID != uuid.Nil {
 		attrs = append(attrs, "privilege", e.PrivilegeID)
+	}
+	if e.Role != "" {
+		attrs = append(attrs, "role", e.Role)
 	}
 	s.log.InfoContext(ctx, "audit", attrs...)
 }

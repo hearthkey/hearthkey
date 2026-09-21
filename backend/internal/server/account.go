@@ -9,6 +9,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // AccountResponse is returned by GET and PATCH /account: the caller's own
@@ -21,8 +22,9 @@ type AccountResponse struct {
 	// it is, the address in User is still theirs.
 	PendingEmail      *PendingEmailResponse `json:"pendingEmail"`
 	PasswordChangedAt *httpx.Time           `json:"passwordChangedAt"`
-	// Groups and Projects are empty until groups and project memberships
-	// exist; the page they fill is read-only either way.
+	// Groups is empty until groups exist; Projects is every project the caller
+	// belongs to, with the roles they hold there. The page they fill is
+	// read-only either way.
 	Groups   []GroupRefResponse       `json:"groups"`
 	Projects []AccountProjectResponse `json:"projects"`
 }
@@ -73,14 +75,49 @@ type patchAccountRequest struct {
 	Locale      *string `json:"locale"`
 }
 
-// getAccount answers with the caller's own record.
+// getAccount answers with the caller's own record and what they can reach.
 func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
 	account, err := s.users.Account(r.Context(), c)
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newAccountResponse(account))
+	res := newAccountResponse(account)
+	if !s.fillAccountProjects(w, r, c, &res) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// fillAccountProjects lists the projects the caller belongs to with the roles
+// they hold in each, which is the read-only half of the account page. A
+// temporary assignment carries the moment it runs out, so the page can say so.
+func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, res *AccountResponse) bool {
+	mine, _, err := s.projects.List(r.Context(), store.ProjectFilter{MemberOf: &c.Principal}, httpx.Page{Limit: httpx.MaxLimit})
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	ids := make([]uuid.UUID, 0, len(mine))
+	for _, p := range mine {
+		ids = append(ids, p.ID)
+	}
+	roles, err := s.projects.RolesOf(r.Context(), c.Principal, ids)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	for _, p := range mine {
+		entry := AccountProjectResponse{
+			ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
+			ViaGroups: []string{}, Roles: make([]AccountRoleResponse, 0, len(roles[p.ID])),
+		}
+		for _, role := range roles[p.ID] {
+			entry.Roles = append(entry.Roles, AccountRoleResponse{Role: role})
+		}
+		res.Projects = append(res.Projects, entry)
+	}
+	return true
 }
 
 // patchAccount changes the caller's names, display name or language. An
@@ -102,7 +139,11 @@ func (s *Server) patchAccount(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newAccountResponse(account))
+	res := newAccountResponse(account)
+	if !s.fillAccountProjects(w, r, c, &res) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
 }
 
 // PendingEmailChangeResponse is returned by POST /account/email: the address

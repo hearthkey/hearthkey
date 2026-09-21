@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 )
@@ -21,11 +21,14 @@ type environmentRequest struct {
 }
 
 func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
-	list, err := s.projects.ListEnvironments(r.Context(), chi.URLParam(r, "project"))
+	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionRead)
+	if !ok {
+		return
+	}
+	list, err := s.projects.ListEnvironments(r.Context(), perm.project.ID.String())
 	if s.projectError(w, r, err) {
 		return
 	}
-	noteProject(r.Context(), chi.URLParam(r, "project"), "")
 	res := EnvironmentListResponse{Environments: make([]EnvironmentResponse, 0, len(list))}
 	for _, e := range list {
 		res.Environments = append(res.Environments, newEnvironmentResponse(e))
@@ -39,14 +42,17 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
-	env, err := s.projects.CreateEnvironment(r.Context(), c, chi.URLParam(r, "project"), projects.EnvironmentInput{
+	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionCreate)
+	if !ok {
+		return
+	}
+	env, err := s.projects.CreateEnvironment(r.Context(), perm.caller, perm.project.ID.String(), projects.EnvironmentInput{
 		Name: req.Name, Slug: req.Slug, Position: req.Position, RewriteRules: req.RewriteRules,
 	})
 	if s.projectError(w, r, err) {
 		return
 	}
-	noteProject(r.Context(), chi.URLParam(r, "project"), env.Slug)
+	noteProject(r.Context(), perm.project.Slug, env.Slug)
 	httpx.JSON(w, http.StatusCreated, newEnvironmentResponse(env))
 }
 
@@ -60,23 +66,29 @@ func (s *Server) patchEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
-	env, err := s.projects.PatchEnvironment(r.Context(), c, chi.URLParam(r, "project"), chi.URLParam(r, "env"), projects.EnvironmentInput{
+	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionEdit)
+	if !ok {
+		return
+	}
+	env, err := s.projects.PatchEnvironment(r.Context(), perm.caller, perm.project.ID.String(), chi.URLParam(r, "env"), projects.EnvironmentInput{
 		Name: req.Name, Slug: req.Slug, Position: req.Position, RewriteRules: req.RewriteRules,
 	})
 	if s.projectError(w, r, err) {
 		return
 	}
-	noteProject(r.Context(), chi.URLParam(r, "project"), env.Slug)
+	noteProject(r.Context(), perm.project.Slug, env.Slug)
 	httpx.JSON(w, http.StatusOK, newEnvironmentResponse(env))
 }
 
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
-	c, _ := auth.CallerFrom(r.Context())
-	err := s.projects.DeleteEnvironment(r.Context(), c, chi.URLParam(r, "project"), chi.URLParam(r, "env"), r.URL.Query().Get("confirm"))
+	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionDelete)
+	if !ok {
+		return
+	}
+	err := s.projects.DeleteEnvironment(r.Context(), perm.caller, perm.project.ID.String(), chi.URLParam(r, "env"), r.URL.Query().Get("confirm"))
 	if s.projectError(w, r, err) {
 		return
 	}
-	noteProject(r.Context(), chi.URLParam(r, "project"), chi.URLParam(r, "env"))
+	noteProject(r.Context(), perm.project.Slug, chi.URLParam(r, "env"))
 	w.WriteHeader(http.StatusNoContent)
 }

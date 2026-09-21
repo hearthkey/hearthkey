@@ -126,9 +126,10 @@ func TestIdentitiesCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 }
 
-// The milestone's acceptance check: an identity with jellyfin/* cannot read
-// homeassistant/* and cannot write anything.
-func TestIdentityScopeIsEnforced(t *testing.T) {
+// An identity reaches a project through its memberships, like every other
+// principal: what it holds there decides what it sees, and the allow patterns
+// on its record are consulted nowhere.
+func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -138,50 +139,76 @@ func TestIdentityScopeIsEnforced(t *testing.T) {
 		}
 	}
 	var created IdentityCreatedResponse
-	s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*", "shared/TZ"}}, &created)
+	s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*"}}, &created)
 	var login IdentityLoginResponse
 	s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
 	itok := login.AccessToken
 	var bad httpx.ErrorResponse
 
-	// List and export show only the allowed keys.
+	// Before it is a member the project is not there, whatever its patterns
+	// say, and whichever route it asks.
+	for _, path := range []string{dev + "/secrets?recursive=true", dev + "/folders", "/api/v1/projects/homelab"} {
+		res := s.call(http.MethodGet, path, itok, nil, &bad)
+		errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
+	}
+
+	// As a viewer it reads everything in the project, patterns and all: the
+	// column is ignored from here on.
+	s.addMemberOfKind(tok, "homelab", "identity", created.ID, "viewer")
 	var list SecretListResponse
 	s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
 	keys := make([]string, 0, len(list.Secrets))
 	for _, sec := range list.Secrets {
 		keys = append(keys, strings.TrimPrefix(sec.Path+"/"+sec.Key, "/"))
 	}
-	if strings.Join(keys, ",") != "jellyfin/API_KEY,jellyfin/DB_PASSWORD,shared/TZ" {
-		t.Fatalf("list as identity: %v", keys)
+	if strings.Join(keys, ",") != "homeassistant/TOKEN,jellyfin/API_KEY,jellyfin/DB_PASSWORD,shared/TZ" {
+		t.Fatalf("list as a viewer: %v", keys)
 	}
 	var exp ExportResponse
 	s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp)
-	if len(exp.Secrets) != 3 || exp.Secrets[0].Value != "jf-api" || exp.Secrets[2].Key != "TZ" || exp.Secrets[2].Path != "/shared" {
-		t.Fatalf("export as identity: %+v", exp)
+	if len(exp.Secrets) != 4 || exp.Secrets[0].Value != "ha-token" {
+		t.Fatalf("export as a viewer: %+v", exp)
 	}
-	s.call(http.MethodPost, dev+"/secrets:export", itok, ExportRequest{Paths: []string{"/homeassistant"}}, &exp)
-	if len(exp.Secrets) != 0 {
-		t.Fatalf("export outside scope: %+v", exp)
-	}
-
-	// Reads: in scope yes, out of scope indistinguishable from missing.
 	var val SecretValueResponse
-	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || val.Value != "jf-db" {
-		t.Fatalf("get in scope: %d %+v", res.StatusCode, val)
+	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "jf-db" {
+		t.Fatalf("get: %d %+v", res.StatusCode, val)
 	}
-	res := s.call(http.MethodGet, dev+"/secrets/homeassistant/TOKEN", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
-	res = s.call(http.MethodGet, dev+"/secrets/homeassistant/TOKEN/versions", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
-	// Writes: refused even inside the allowed patterns.
-	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", itok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	res = s.call(http.MethodDelete, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || val.Version != 1 {
-		t.Fatalf("secret changed by identity: %+v", val)
+	// A viewer changes nothing, and the refusal says what was refused. A write
+	// to a caller who holds neither create nor edit is refused before the
+	// server looks at whether the key is there, so the action it names is
+	// create; which of the two applies is settled only once that is known.
+	res := s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", itok, map[string]string{"value": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
+	if bad.Error.Params["subject"] != "secrets" || bad.Error.Params["action"] != "create" {
+		t.Fatalf("refusal params: %v", bad.Error.Params)
 	}
+	res = s.call(http.MethodDelete, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
+	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || val.Version != 1 {
+		t.Fatalf("a refused write changed something: %+v", val)
+	}
+
+	// As a Developer it writes, which is what an identity in a deployment
+	// pipeline needs.
+	var membership MembershipResponse
+	var listed MembershipListResponse
+	s.call(http.MethodGet, "/api/v1/projects/homelab/memberships?type=identity", tok, nil, &listed)
+	if len(listed.Memberships) != 1 {
+		t.Fatalf("memberships: %+v", listed)
+	}
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab/memberships/"+listed.Memberships[0].ID, tok,
+		map[string]any{"roles": []map[string]any{{"role": "member"}}}, &membership)
+	if res.StatusCode != http.StatusOK || len(membership.Roles) != 1 || membership.Roles[0].Role != "member" {
+		t.Fatalf("promote the identity: %d %+v", res.StatusCode, membership)
+	}
+	if res := s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("write as a Developer: %d", res.StatusCode)
+	}
+	// Taking the membership away takes effect on the next request.
+	if res := s.call(http.MethodDelete, "/api/v1/projects/homelab/memberships/"+listed.Memberships[0].ID, tok, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("remove the membership: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 }

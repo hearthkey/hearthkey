@@ -190,19 +190,31 @@ func TestLocate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ref := range []string{"homelab", p.ID.String()} {
-		project, env, err := svc.Locate(ctx, ref, "prod")
-		if err != nil || project.ID != p.ID || env.Slug != "prod" {
-			t.Fatalf("locate %s: %+v %+v %v", ref, project, env, err)
+		project, err := svc.Project(ctx, ref)
+		if err != nil || project.ID != p.ID {
+			t.Fatalf("project %s: %+v %v", ref, project, err)
+		}
+		env, err := svc.Environment(ctx, project.ID, "prod")
+		if err != nil || env.Slug != "prod" {
+			t.Fatalf("environment of %s: %+v %v", ref, env, err)
 		}
 	}
-	if _, _, err := svc.Locate(ctx, "homelab", "nope"); !errors.Is(err, ErrEnvironmentNotFound) {
+	if _, err := svc.Environment(ctx, p.ID, "nope"); !errors.Is(err, ErrEnvironmentNotFound) {
 		t.Fatalf("unknown environment: %v", err)
 	}
-	if _, _, err := svc.Locate(ctx, "nope", "prod"); !errors.Is(err, ErrProjectNotFound) {
+	if _, err := svc.Project(ctx, "nope"); !errors.Is(err, ErrProjectNotFound) {
 		t.Fatalf("unknown project: %v", err)
 	}
 	// A reference that is neither an id nor a slug is not found, not an error.
-	if _, _, err := svc.Locate(ctx, "Not A Slug", "prod"); !errors.Is(err, ErrProjectNotFound) {
+	if _, err := svc.Project(ctx, "Not A Slug"); !errors.Is(err, ErrProjectNotFound) {
 		t.Fatalf("malformed reference: %v", err)
+	}
+	// An environment of another project is not this project's.
+	other, err := svc.Create(ctx, c, CreateInput{Name: "Billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Environment(ctx, other.ID, "prod"); err != nil {
+		t.Fatalf("the other project's own: %v", err)
 	}
 }

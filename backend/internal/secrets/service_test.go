@@ -3,6 +3,7 @@ package secrets
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
@@ -33,11 +35,51 @@ type fixture struct {
 	svc      *Service
 	st       *store.Store
 	audit    *audit.Memory
-	admin    auth.Caller
-	jellyfin auth.Caller
+	admin    Caller
+	jellyfin Caller
 	// dev and prod are two environments of one project; other is an
 	// environment of a second project.
 	dev, prod, other Location
+}
+
+// accessFor is what internal/server builds from a resolution: one scope per
+// subject and action, all pinned to one environment. The tests build it from a
+// document directly, which is the same thing with the resolution left out.
+func accessFor(environment string, doc authz.Document) Access {
+	scope := func(subject authz.Subject, action authz.Action) store.Scope {
+		return store.RuleScope(environment, authz.Reduce(doc, subject, action))
+	}
+	return Access{
+		Describe: scope(authz.SubjectSecrets, authz.ActionDescribeSecret),
+		Read:     scope(authz.SubjectSecrets, authz.ActionReadValue),
+		Create:   scope(authz.SubjectSecrets, authz.ActionCreate),
+		Edit:     scope(authz.SubjectSecrets, authz.ActionEdit),
+		Delete:   scope(authz.SubjectSecrets, authz.ActionDelete),
+		Folders: FolderAccess{
+			Read:   scope(authz.SubjectSecretFolders, authz.ActionRead),
+			Create: scope(authz.SubjectSecretFolders, authz.ActionCreate),
+			Edit:   scope(authz.SubjectSecretFolders, authz.ActionEdit),
+			Delete: scope(authz.SubjectSecretFolders, authz.ActionDelete),
+		},
+	}
+}
+
+// adminAccess is everything on everything, which is what an admin membership
+// resolves to. Its rules carry no condition, so the environment never matters
+// and one of these serves every location of the fixture.
+func adminAccess() Access {
+	admin, _ := authz.BuiltInProjectRole(authz.RoleAdmin)
+	return accessFor("", admin.Permissions)
+}
+
+// documentAccess parses a document written the way a role stores one.
+func documentAccess(t *testing.T, environment, doc string) Access {
+	t.Helper()
+	var parsed authz.Document
+	if err := json.Unmarshal([]byte(doc), &parsed); err != nil {
+		t.Fatalf("document: %v", err)
+	}
+	return accessFor(environment, parsed)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -72,17 +114,30 @@ func newFixture(t *testing.T) *fixture {
 	}
 	homelab := locations("homelab")
 	billing := locations("billing")
-	identity := model.Identity{ID: uuid.New(), Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*", "shared/TZ"}}
+	identity := model.Identity{ID: uuid.New(), Name: "jellyfin"}
+	// The identity holds what a membership of its own would give it: one
+	// folder and one key of another, in the development environment.
+	jellyfinRules := documentAccess(t, "dev", `[
+		{"subject":"secrets","action":["describeSecret","readValue"],
+		 "conditions":{"environment":"dev","secretPath":{"$glob":"/jellyfin/**"}}},
+		{"subject":"secrets","action":["describeSecret","readValue"],
+		 "conditions":{"environment":"dev","secretPath":"/shared","secretName":"TZ"}}]`)
 	sink := &audit.Memory{}
 	return &fixture{
-		svc:      NewService(st, ring, sink, nil),
-		st:       st,
-		audit:    sink,
-		admin:    auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: u.ID}, User: &u},
-		jellyfin: auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, Identity: &identity},
-		dev:      homelab[0],
-		prod:     homelab[1],
-		other:    billing[0],
+		svc:   NewService(st, ring, sink, nil),
+		st:    st,
+		audit: sink,
+		admin: Caller{
+			Caller: auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: u.ID}, User: &u},
+			Access: adminAccess(),
+		},
+		jellyfin: Caller{
+			Caller: auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, Identity: &identity},
+			Access: jellyfinRules,
+		},
+		dev:   homelab[0],
+		prod:  homelab[1],
+		other: billing[0],
 	}
 }
 
@@ -343,18 +398,23 @@ func TestPutValidates(t *testing.T) {
 	if _, err := f.svc.Put(ctx, f.admin, f.dev, root("k"), PutInput{Value: ""}); err != nil {
 		t.Errorf("empty value should be allowed: %v", err)
 	}
-	if _, err := f.svc.Put(ctx, f.jellyfin, f.dev, at("/jellyfin", "X"), PutInput{Value: "v"}); !errors.Is(err, ErrForbidden) {
-		t.Errorf("identity write: %v", err)
+	// The identity may read where its rules reach and write nowhere, which is
+	// a permission now rather than a rule about what identities are.
+	if _, err := f.svc.Put(ctx, f.jellyfin, f.dev, at("/jellyfin", "X"), PutInput{Value: "v"}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Errorf("write without create: %v", err)
 	}
-	if err := f.svc.Delete(ctx, f.jellyfin, f.dev, root("k")); !errors.Is(err, ErrForbidden) {
-		t.Errorf("identity delete: %v", err)
+	if err := f.svc.Delete(ctx, f.jellyfin, f.dev, at("/jellyfin", "DB_PASSWORD")); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Errorf("delete without delete: %v", err)
 	}
-	if err := f.svc.DeleteFolder(ctx, f.jellyfin, f.dev, uuid.New(), false); !errors.Is(err, ErrForbidden) {
-		t.Errorf("identity folder delete: %v", err)
+	// A key it may not even describe is one that is not there.
+	if err := f.svc.Delete(ctx, f.jellyfin, f.dev, root("k")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete out of scope: %v", err)
 	}
 }
 
-func TestIdentityScope(t *testing.T) {
+// An identity is scoped by the rules its memberships resolve to, like every
+// other principal: its allow patterns are not consulted anywhere.
+func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, addr := range []model.Address{
@@ -384,13 +444,14 @@ func TestIdentityScope(t *testing.T) {
 	if err != nil || len(exp) != 2 {
 		t.Fatalf("export path: %+v %v", exp, err)
 	}
-	if list, _, _ := f.svc.List(ctx, auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity}}, f.dev, model.RootPath, true, page); len(list) != 0 {
-		t.Fatalf("identity without record sees %d", len(list))
+	if list, _, _ := f.svc.List(ctx, Caller{}, f.dev, model.RootPath, true, page); len(list) != 0 {
+		t.Fatalf("a caller with no rules at all sees %d", len(list))
 	}
-	// An identity's patterns are the same in every environment, and stop at
-	// the environment it is reading.
-	if list, _, _ := f.svc.List(ctx, f.jellyfin, f.prod, model.RootPath, true, page); len(list) != 0 {
-		t.Fatalf("identity sees %d rows in an empty environment", len(list))
+	// The rules name the development environment, and the scope carries the
+	// slug of the environment being read, so they select nothing in another.
+	prod := Caller{Caller: f.jellyfin.Caller, Access: accessFor(f.prod.Environment, nil)}
+	if list, _, _ := f.svc.List(ctx, prod, f.prod, model.RootPath, true, page); len(list) != 0 {
+		t.Fatalf("the identity sees %d rows in another environment", len(list))
 	}
 }
 
@@ -672,8 +733,10 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	if _, err := f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"a/b"}); !errors.Is(err, model.ErrKeySlash) {
 		t.Fatalf("bad key: %v", err)
 	}
-	if _, err := f.svc.MoveSecrets(ctx, f.jellyfin, f.dev, "/jellyfin", "/media", []string{"TZ"}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("identity move: %v", err)
+	// A move is a delete where the key is and a create where it is going, and
+	// the identity holds neither.
+	if _, err := f.svc.MoveSecrets(ctx, f.jellyfin, f.dev, "/jellyfin", "/media", []string{"TZ"}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("move without delete: %v", err)
 	}
 	if len(f.audit.Events) != 0 {
 		t.Fatalf("a refusal was audited: %+v", f.audit.Events)
@@ -722,9 +785,15 @@ func TestFolderMoveRefusals(t *testing.T) {
 	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/media/video", "K"), 0); err != nil || v.Value != "v" {
 		t.Fatalf("a refusal moved something: %+v %v", v, err)
 	}
-	// An identity may not move a folder, as it may not write a secret.
-	if _, err := f.svc.UpdateFolder(ctx, f.jellyfin, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, ErrForbidden) {
-		t.Errorf("identity move: %v", err)
+	// A caller who may not read the folder is told it is not there; one who
+	// may read but not edit it is told they may not.
+	if _, err := f.svc.UpdateFolder(ctx, f.jellyfin, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, ErrFolderNotFound) {
+		t.Errorf("a folder outside the rules: %v", err)
+	}
+	reader := Caller{Caller: f.jellyfin.Caller, Access: documentAccess(t, "dev",
+		`[{"subject":"secret-folders","action":["read"]}]`)}
+	if _, err := f.svc.UpdateFolder(ctx, reader, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Errorf("a folder they may read and not edit: %v", err)
 	}
 }
 

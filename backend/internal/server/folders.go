@@ -7,7 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
@@ -58,7 +58,7 @@ type patchFolderRequest struct {
 }
 
 func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -69,7 +69,6 @@ func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	c, _ := auth.CallerFrom(r.Context())
 	list, next, err := s.secrets.ListFolders(r.Context(), c, loc, path, queryFlag(r, "recursive"), page)
 	if s.folderError(w, r, err) {
 		return
@@ -82,7 +81,7 @@ func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +91,6 @@ func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notePath(r.Context(), req.Path)
-	c, _ := auth.CallerFrom(r.Context())
 	folder, _, err := s.secrets.CreateFolder(r.Context(), c, loc, req.Path, req.Name, req.Description)
 	if s.folderError(w, r, err) {
 		return
@@ -101,7 +99,7 @@ func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -122,7 +120,6 @@ func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
 	if req.ParentPath != nil {
 		notePath(r.Context(), *req.ParentPath)
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	folder, err := s.secrets.UpdateFolder(r.Context(), c, loc, id,
 		store.FolderUpdate{Name: req.Name, ParentPath: req.ParentPath, Description: req.Description})
 	if s.folderError(w, r, err) {
@@ -132,7 +129,7 @@ func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
-	loc, ok := s.locate(w, r)
+	c, loc, ok := s.locate(w, r)
 	if !ok {
 		return
 	}
@@ -141,7 +138,6 @@ func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusNotFound, secrets.ErrFolderNotFound)
 		return
 	}
-	c, _ := auth.CallerFrom(r.Context())
 	if s.folderError(w, r, s.secrets.DeleteFolder(r.Context(), c, loc, id, queryFlag(r, "recursive"))) {
 		return
 	}
@@ -162,7 +158,7 @@ func (s *Server) folderError(w http.ResponseWriter, r *http.Request, err error) 
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, secrets.ErrFolderIsRoot), errors.Is(err, secrets.ErrFolderIntoSelf):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, secrets.ErrForbidden):
+	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep),
 		errors.Is(err, model.ErrDescriptionTooLong):

@@ -82,7 +82,7 @@ func TestFolderCRUD(t *testing.T) {
 	// The secret moved with the folder and still reads.
 	var value SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/media/db/PASSWORD", tok, nil, &value)
-	if res.StatusCode != http.StatusOK || value.Value != "x" || value.Path != "/media/db" {
+	if res.StatusCode != http.StatusOK || plain(value) != "x" || value.Path != "/media/db" {
 		t.Fatalf("the secret under it: %d %+v", res.StatusCode, value)
 	}
 	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/media/db"}, &bad)

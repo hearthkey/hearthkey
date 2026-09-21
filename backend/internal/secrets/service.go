@@ -15,6 +15,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -22,10 +23,10 @@ import (
 )
 
 var (
-	// ErrNotFound is returned for an address that does not exist or that the caller may not read.
+	// ErrNotFound is returned for an address that does not exist or that the
+	// caller may not describe. The two are one answer on purpose: a caller
+	// without describeSecret learns nothing about what exists.
 	ErrNotFound = apierr.New("secret_not_found", "no such secret")
-	// ErrForbidden is returned when an identity attempts a write.
-	ErrForbidden = apierr.New("identity_cannot_write", "identities may not write secrets")
 	// ErrInvalidVersion is returned for a version number below zero.
 	ErrInvalidVersion = apierr.New("version_invalid", "version must be a positive integer")
 	// ErrAcknowledgementRequired is returned for a write whose key fired
@@ -57,8 +58,68 @@ var (
 type Location struct {
 	ProjectID     uuid.UUID
 	EnvironmentID uuid.UUID
-	// Environment is the environment's slug, for the audit event.
+	// Environment is the environment's slug, for the audit event and for the
+	// environment condition of every rule this call is judged by.
 	Environment string
+}
+
+// Caller is who is asking and what they may do here: the authenticated
+// principal, and the permission engine's answers about this project and
+// environment, resolved by the handler before the call. This package applies
+// them and never reads a rule itself, which is what keeps internal/authz the
+// only place a role is inspected.
+type Caller struct {
+	auth.Caller
+	Access
+}
+
+// Access is the engine's answers for one environment. Each field is the
+// caller's rules for one subject and one action: the store compiles it into
+// the predicate of every query that reads rows, and Scope.Allows answers it
+// for a single address, where there is no query to attach a predicate to.
+// The same rules give both answers.
+type Access struct {
+	// Describe selects the secrets the caller may know exist. A secret
+	// outside it is answered for as one that is not there.
+	Describe store.Scope
+	// Read selects the secrets whose value they may have. A secret they may
+	// describe but not read comes back with secretValueHidden and no value.
+	Read store.Scope
+	// Create, Edit and Delete are the writes, judged at the address each one
+	// is about.
+	Create store.Scope
+	Edit   store.Scope
+	Delete store.Scope
+	// Folders are the same answers for the folder tree.
+	Folders FolderAccess
+}
+
+// FolderAccess is the engine's answers about folders: the four actions of the
+// secret-folders subject, each as a scope over the folder path.
+type FolderAccess struct {
+	Read   store.Scope
+	Create store.Scope
+	Edit   store.Scope
+	Delete store.Scope
+}
+
+// Hides reports whether this caller may know the secret at addr exists but
+// not have its value, which is what secretValueHidden says on every shape
+// that carries a secret. It asks the same rules the queries are built from.
+func (a Access) Hides(loc Location, addr model.Address) bool {
+	return !a.Read.Allows(loc.resource(addr))
+}
+
+// resource is one secret of this environment as the rules see it. Every
+// secrets question is built here rather than by hand, so that no question ever
+// leaves out a key a forbid rule is written about.
+func (l Location) resource(addr model.Address) authz.Resource {
+	return authz.SecretResource(l.Environment, addr.Path, addr.Key)
+}
+
+// folder is one folder of this environment as the rules see it.
+func (l Location) folder(path string) authz.Resource {
+	return authz.FolderResource(l.Environment, path)
 }
 
 // Service reads and writes folders and secrets on behalf of a caller.
@@ -81,38 +142,31 @@ func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, policy model.K
 }
 
 // Value is a decrypted secret: the row with its folder path, the version
-// read, and its plaintext.
+// read, and its plaintext. Hidden says the caller may describe the secret but
+// not read its value, in which case Value is empty and no ciphertext was ever
+// opened.
 type Value struct {
 	Secret  store.SecretInfo
 	Version model.SecretVersion
 	Value   string
-}
-
-// scope derives what the caller may read.
-func scope(c auth.Caller) store.Scope {
-	if c.IsUser() {
-		return store.UserScope
-	}
-	if c.Identity == nil {
-		return store.IdentityScope(nil)
-	}
-	return store.IdentityScope(c.Identity.AllowPatterns)
+	Hidden  bool
 }
 
 // cursorKey pages a secret listing on the address, which is unique among the
 // live secrets of one environment and is the order the listing is sorted in.
 func cursorKey(s store.SecretInfo) string { return store.AddressCursorKey(s.Path, s.Key) }
 
-// List returns one page of the secrets the caller may read in a folder, or
+// List returns one page of the secrets the caller may describe in a folder, or
 // anywhere below it when recursive, without values, and the cursor for the
 // page after it. A path that names no folder lists nothing: a folder deleted
-// under the caller reads as an empty one.
-func (s *Service) List(ctx context.Context, c auth.Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.SecretInfo, string, error) {
+// under the caller reads as an empty one, and so does one their rules do not
+// reach.
+func (s *Service) List(ctx context.Context, c Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.SecretInfo, string, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, scope(c), folder, recursive, page.After, page.Rows())
+	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list secrets: %w", err)
 	}
@@ -120,19 +174,34 @@ func (s *Service) List(ctx context.Context, c auth.Caller, loc Location, path st
 	return list, next, nil
 }
 
-// Get returns one version of a secret with its value; version 0 is the current one.
-func (s *Service) Get(ctx context.Context, c auth.Caller, loc Location, addr model.Address, version int) (Value, error) {
+// Get returns one version of a secret with its value; version 0 is the current
+// one. A caller who may describe the secret but not read its value gets the
+// row with Hidden set and no value, which is Infisical's shape for the same
+// case; one who may not describe it is told there is no such secret.
+func (s *Service) Get(ctx context.Context, c Caller, loc Location, addr model.Address, version int) (Value, error) {
 	if version < 0 {
 		return Value{}, ErrInvalidVersion
 	}
-	sv, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, scope(c), addr, version)
+	sv, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, c.Read, addr, version)
+	switch {
+	case err == nil:
+		return s.open(sv)
+	case !errors.Is(err, store.ErrNotFound):
+		return Value{}, fmt.Errorf("get secret: %w", err)
+	}
+	// Out of the reading scope: either the caller may not have the value, or
+	// there is nothing there. The describing scope tells the two apart.
+	sv, err = s.st.GetSecretValue(ctx, loc.EnvironmentID, c.Describe, addr, version)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Value{}, ErrNotFound
 	case err != nil:
 		return Value{}, fmt.Errorf("get secret: %w", err)
 	}
-	return s.open(sv)
+	// Nothing is opened and the ciphertext does not travel: what the caller may
+	// have is that the key exists, its comment and its version.
+	sv.Version.Ciphertext = nil
+	return Value{Secret: sv.Secret, Version: sv.Version, Hidden: true}, nil
 }
 
 func (s *Service) open(sv store.SecretValue) (Value, error) {
@@ -148,8 +217,10 @@ func (s *Service) open(sv store.SecretValue) (Value, error) {
 }
 
 // Versions lists the history of a secret, newest first, without values.
-func (s *Service) Versions(ctx context.Context, c auth.Caller, loc Location, addr model.Address) (store.SecretInfo, []store.SecretVersionInfo, error) {
-	sec, err := s.st.GetSecret(ctx, loc.EnvironmentID, scope(c), addr)
+// Seeing that a version exists is describing the secret; reading what it held
+// is Get, which asks for the value.
+func (s *Service) Versions(ctx context.Context, c Caller, loc Location, addr model.Address) (store.SecretInfo, []store.SecretVersionInfo, error) {
+	sec, err := s.st.GetSecret(ctx, loc.EnvironmentID, c.Describe, addr)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.SecretInfo{}, nil, ErrNotFound
@@ -201,9 +272,13 @@ type PutInput struct {
 // otherwise nothing is written and the result carries the warnings with
 // ErrAcknowledgementRequired, for the caller to show and ask again. A
 // missing folder is ErrFolderNotFound unless the write asks to create it.
-func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr model.Address, in PutInput) (PutResult, error) {
-	if !c.IsUser() {
-		return PutResult{}, ErrForbidden
+func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Address, in PutInput) (PutResult, error) {
+	resource := loc.resource(addr)
+	// Neither writing action is allowed here, so the caller learns nothing
+	// from the refusal about whether the key exists; which of the two applies
+	// is settled below, once that is known.
+	if !c.Create.Allows(resource) && !c.Edit.Allows(resource) {
+		return PutResult{}, authz.Denied(authz.SubjectSecrets, authz.ActionCreate)
 	}
 	warnings, err := s.policy.Validate(addr.Key)
 	if err != nil {
@@ -218,6 +293,9 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr mod
 				return PutResult{}, err
 			}
 		}
+		if err := s.mayCreateFolders(ctx, c, loc, addr.Path); err != nil {
+			return PutResult{}, err
+		}
 	}
 	if len(warnings) > 0 && !in.Acknowledge {
 		return PutResult{Warnings: warnings}, ErrAcknowledgementRequired
@@ -226,9 +304,15 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr mod
 		return PutResult{}, err
 	}
 
+	// The current value is read past the caller's scope so that writing what
+	// is already there stays a no-op for everyone who may write it; the value
+	// is compared here and never returned.
 	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.UserScope, addr, 0)
 	switch {
 	case err == nil:
+		if err := require(c.Edit, resource, authz.ActionEdit); err != nil {
+			return PutResult{}, err
+		}
 		cur, err := s.open(current)
 		if err != nil {
 			return PutResult{}, err
@@ -249,6 +333,9 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr mod
 			return PutResult{Secret: sec, Warnings: warnings}, nil
 		}
 	case errors.Is(err, store.ErrNotFound):
+		if err := require(c.Create, resource, authz.ActionCreate); err != nil {
+			return PutResult{}, err
+		}
 	default:
 		return PutResult{}, fmt.Errorf("get secret: %w", err)
 	}
@@ -283,10 +370,15 @@ func (s *Service) Put(ctx context.Context, c auth.Caller, loc Location, addr mod
 }
 
 // Delete soft-deletes a secret; its history stays readable through Versions
-// until the address is used again.
-func (s *Service) Delete(ctx context.Context, c auth.Caller, loc Location, addr model.Address) error {
-	if !c.IsUser() {
-		return ErrForbidden
+// until the address is used again. A caller who may not describe the key is
+// told there is no such secret, whether or not there is one.
+func (s *Service) Delete(ctx context.Context, c Caller, loc Location, addr model.Address) error {
+	resource := loc.resource(addr)
+	if !c.Describe.Allows(resource) {
+		return ErrNotFound
+	}
+	if err := require(c.Delete, resource, authz.ActionDelete); err != nil {
+		return err
 	}
 	err := s.st.DeleteSecret(ctx, loc.EnvironmentID, addr, s.now())
 	switch {
@@ -305,10 +397,7 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, loc Location, addr 
 // happen, and it creates no folder: the destination must be there already
 // (ErrFolderNotFound names the first level that is not). No value is opened
 // or sealed again; only the folder the secret hangs on changes.
-func (s *Service) MoveSecrets(ctx context.Context, c auth.Caller, loc Location, from, to string, keys []string) (int, error) {
-	if !c.IsUser() {
-		return 0, ErrForbidden
-	}
+func (s *Service) MoveSecrets(ctx context.Context, c Caller, loc Location, from, to string, keys []string) (int, error) {
 	source, err := model.NormalizePath(from)
 	if err != nil {
 		return 0, err
@@ -326,6 +415,21 @@ func (s *Service) MoveSecrets(ctx context.Context, c auth.Caller, loc Location, 
 		if !seen[key] {
 			seen[key] = true
 			unique = append(unique, key)
+		}
+	}
+	// A move is a delete where the key is and a create where it is going, which
+	// is what the design checks it as. Every key is judged before any of them
+	// moves, so a refusal leaves everything where it was.
+	for _, key := range unique {
+		at := loc.resource(model.Address{Path: source, Key: key})
+		if !c.Describe.Allows(at) {
+			return 0, ErrNotFound.With(map[string]any{"key": key})
+		}
+		if err := require(c.Delete, at, authz.ActionDelete); err != nil {
+			return 0, err
+		}
+		if err := require(c.Create, loc.resource(model.Address{Path: destination, Key: key}), authz.ActionCreate); err != nil {
+			return 0, err
 		}
 	}
 	err = s.st.MoveSecrets(ctx, loc.EnvironmentID, source, destination, unique)
@@ -358,8 +462,9 @@ func (s *Service) MoveSecrets(ctx context.Context, c auth.Caller, loc Location, 
 // Export returns one page of the current values of every readable secret in
 // the given folders, or below them when recursive (every readable secret in
 // the environment when paths is empty), with the cursor for the page after
-// it.
-func (s *Service) Export(ctx context.Context, c auth.Caller, loc Location, paths []string, recursive bool, page httpx.Page) ([]Value, string, error) {
+// it. A key the caller may describe but not read is simply absent: an export
+// is values, and there is nothing to hide in place of one.
+func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []string, recursive bool, page httpx.Page) ([]Value, string, error) {
 	folders := make([]string, 0, len(paths))
 	for _, p := range paths {
 		folder, err := model.NormalizePath(p)
@@ -368,7 +473,7 @@ func (s *Service) Export(ctx context.Context, c auth.Caller, loc Location, paths
 		}
 		folders = append(folders, folder)
 	}
-	rows, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, scope(c), folders, recursive, page.After, page.Rows())
+	rows, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, c.Read, folders, recursive, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("export secrets: %w", err)
 	}
@@ -384,14 +489,15 @@ func (s *Service) Export(ctx context.Context, c auth.Caller, loc Location, paths
 	return values, next, nil
 }
 
-// ListFolders returns one page of the folders inside a path: its children, or
-// the whole subtree below it when recursive.
-func (s *Service) ListFolders(ctx context.Context, _ auth.Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.FolderInfo, string, error) {
+// ListFolders returns one page of the folders inside a path that the caller
+// may read: its children, or the whole subtree below it when recursive. The
+// rules are part of the query, so a folder outside them is never fetched.
+func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.FolderInfo, string, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := s.st.ListFolders(ctx, loc.EnvironmentID, folder, recursive, page.After, page.Rows())
+	rows, err := s.st.ListFolders(ctx, loc.EnvironmentID, c.Folders.Read, folder, recursive, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list folders: %w", err)
 	}
@@ -399,9 +505,10 @@ func (s *Service) ListFolders(ctx context.Context, _ auth.Caller, loc Location, 
 	return list, next, nil
 }
 
-// Folder returns one folder of an environment by id, with what it holds.
-func (s *Service) Folder(ctx context.Context, _ auth.Caller, loc Location, id uuid.UUID) (store.FolderInfo, error) {
-	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, id)
+// Folder returns one folder of an environment by id, with what it holds. One
+// the caller may not read is one that is not there.
+func (s *Service) Folder(ctx context.Context, c Caller, loc Location, id uuid.UUID) (store.FolderInfo, error) {
+	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, id, c.Folders.Read)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.FolderInfo{}, ErrFolderNotFound
@@ -411,9 +518,27 @@ func (s *Service) Folder(ctx context.Context, _ auth.Caller, loc Location, id uu
 	return folder, nil
 }
 
+// mayCreateFolders refuses a write that would create a level of path the
+// caller may not create. The levels are the ones that are missing, so holding
+// create on the folder being written into is not required to write into it.
+func (s *Service) mayCreateFolders(ctx context.Context, c Caller, loc Location, path string) error {
+	missing, err := s.st.MissingFolderLevels(ctx, loc.EnvironmentID, path)
+	if err != nil {
+		return fmt.Errorf("missing folder levels: %w", err)
+	}
+	for _, level := range missing {
+		if err := require(c.Folders.Create, loc.folder(level), authz.ActionCreate, authz.SubjectSecretFolders); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CreateFolder creates one folder inside path, with every missing level above
-// it, and returns it with the folders that had to be created on the way.
-func (s *Service) CreateFolder(ctx context.Context, c auth.Caller, loc Location, path, name, description string) (store.FolderInfo, []model.Folder, error) {
+// it, and returns it with the folders that had to be created on the way. The
+// caller needs create on each of them: a folder is a place access is granted
+// on, so making one is not covered by permission to write inside its parent.
+func (s *Service) CreateFolder(ctx context.Context, c Caller, loc Location, path, name, description string) (store.FolderInfo, []model.Folder, error) {
 	parent, err := model.NormalizePath(path)
 	if err != nil {
 		return store.FolderInfo{}, nil, err
@@ -434,6 +559,9 @@ func (s *Service) CreateFolder(ctx context.Context, c auth.Caller, loc Location,
 			return store.FolderInfo{}, nil, err
 		}
 	}
+	if err := s.mayCreateFolders(ctx, c, loc, target); err != nil {
+		return store.FolderInfo{}, nil, err
+	}
 	created, err := s.st.CreateFolder(ctx, loc.EnvironmentID, target, description)
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -444,7 +572,10 @@ func (s *Service) CreateFolder(ctx context.Context, c auth.Caller, loc Location,
 	for _, folder := range created {
 		s.record(ctx, c, loc, audit.FolderCreated, model.Address{Path: folder.Path}, 0)
 	}
-	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, created[len(created)-1].ID)
+	// Read back past the caller's scope: they have just made this folder, and
+	// whether they may also read it is a different question from whether the
+	// answer to their own request is the row they created.
+	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, created[len(created)-1].ID, store.UserScope)
 	if err != nil {
 		return store.FolderInfo{}, nil, fmt.Errorf("get folder: %w", err)
 	}
@@ -460,9 +591,17 @@ func (s *Service) CreateFolder(ctx context.Context, c auth.Caller, loc Location,
 // (ErrFolderIntoSelf) or onto a path that is taken (ErrFolderExists), and a
 // destination that does not exist is ErrFolderNotFound naming the first
 // missing level. The root is neither renamed nor moved (ErrFolderIsRoot).
-func (s *Service) UpdateFolder(ctx context.Context, c auth.Caller, loc Location, id uuid.UUID, in store.FolderUpdate) (store.FolderInfo, error) {
-	if !c.IsUser() {
-		return store.FolderInfo{}, ErrForbidden
+//
+// A move changes which rules apply to everything underneath, so it is checked
+// as what it is: edit on the folder, plus delete on every secret and folder of
+// the subtree where they are and create on all of them where they are going.
+func (s *Service) UpdateFolder(ctx context.Context, c Caller, loc Location, id uuid.UUID, in store.FolderUpdate) (store.FolderInfo, error) {
+	current, err := s.Folder(ctx, c, loc, id)
+	if err != nil {
+		return store.FolderInfo{}, err
+	}
+	if err := require(c.Folders.Edit, loc.folder(current.Path), authz.ActionEdit, authz.SubjectSecretFolders); err != nil {
+		return store.FolderInfo{}, err
 	}
 	if in.Name != nil {
 		if err := s.policy.ValidateFolderName(*in.Name); err != nil {
@@ -482,6 +621,20 @@ func (s *Service) UpdateFolder(ctx context.Context, c auth.Caller, loc Location,
 			return store.FolderInfo{}, err
 		}
 		in.Description = &description
+	}
+	if in.Moves() {
+		name, parent := current.Name, model.ParentPath(current.Path)
+		if in.Name != nil {
+			name = *in.Name
+		}
+		if in.ParentPath != nil {
+			parent = *in.ParentPath
+		}
+		if target := model.JoinPath(parent, name); target != current.Path {
+			if err := s.mayMoveSubtree(ctx, c, loc, current.Path, target); err != nil {
+				return store.FolderInfo{}, err
+			}
+		}
 	}
 	folder, from, moved, err := s.st.UpdateFolder(ctx, loc.EnvironmentID, id, in)
 	switch {
@@ -510,12 +663,69 @@ func (s *Service) UpdateFolder(ctx context.Context, c auth.Caller, loc Location,
 	return folder, nil
 }
 
+// mayMoveSubtree asks the questions a move of a whole subtree raises: may the
+// caller take every secret and folder from where it is, and put every one of
+// them where it is going. Both are counted in SQL, because the rows are what
+// the rules are about, and both are asked before anything moves.
+func (s *Service) mayMoveSubtree(ctx context.Context, c Caller, loc Location, from, to string) error {
+	rewrite := &store.PathRewrite{From: from, To: to}
+	for _, q := range []struct {
+		scope   store.Scope
+		folders store.Scope
+		rewrite *store.PathRewrite
+		action  authz.Action
+	}{
+		{c.Delete, c.Folders.Delete, nil, authz.ActionDelete},
+		{c.Create, c.Folders.Create, rewrite, authz.ActionCreate},
+	} {
+		n, err := s.st.CountSecretsOutsideScope(ctx, loc.EnvironmentID, from, q.scope, q.rewrite)
+		if err != nil {
+			return fmt.Errorf("count secrets outside scope: %w", err)
+		}
+		if n > 0 {
+			return authz.Denied(authz.SubjectSecrets, q.action)
+		}
+		n, err = s.st.CountFoldersOutsideScope(ctx, loc.EnvironmentID, from, q.folders, q.rewrite)
+		if err != nil {
+			return fmt.Errorf("count folders outside scope: %w", err)
+		}
+		if n > 0 {
+			return authz.Denied(authz.SubjectSecretFolders, q.action)
+		}
+	}
+	return nil
+}
+
 // DeleteFolder soft-deletes a folder. It refuses one that still holds
 // anything unless recursive is set, which deletes the subtree and every
 // secret in it in one transaction and records one event for each.
-func (s *Service) DeleteFolder(ctx context.Context, c auth.Caller, loc Location, id uuid.UUID, recursive bool) error {
-	if !c.IsUser() {
-		return ErrForbidden
+//
+// A recursive delete deletes secrets, so it is refused unless the caller may
+// delete every secret and every folder of the subtree: the design gives that
+// rule for a move, and a delete takes the same rows away for good.
+func (s *Service) DeleteFolder(ctx context.Context, c Caller, loc Location, id uuid.UUID, recursive bool) error {
+	current, err := s.Folder(ctx, c, loc, id)
+	if err != nil {
+		return err
+	}
+	if err := require(c.Folders.Delete, loc.folder(current.Path), authz.ActionDelete, authz.SubjectSecretFolders); err != nil {
+		return err
+	}
+	if recursive {
+		n, err := s.st.CountSecretsOutsideScope(ctx, loc.EnvironmentID, current.Path, c.Delete, nil)
+		if err != nil {
+			return fmt.Errorf("count secrets outside scope: %w", err)
+		}
+		if n > 0 {
+			return authz.Denied(authz.SubjectSecrets, authz.ActionDelete)
+		}
+		n, err = s.st.CountFoldersOutsideScope(ctx, loc.EnvironmentID, current.Path, c.Folders.Delete, nil)
+		if err != nil {
+			return fmt.Errorf("count folders outside scope: %w", err)
+		}
+		if n > 0 {
+			return authz.Denied(authz.SubjectSecretFolders, authz.ActionDelete)
+		}
 	}
 	paths, addresses, err := s.st.SoftDeleteFolder(ctx, loc.EnvironmentID, id, recursive, s.now())
 	switch {
@@ -537,6 +747,20 @@ func (s *Service) DeleteFolder(ctx context.Context, c auth.Caller, loc Location,
 	return nil
 }
 
+// require turns one of the engine's answers into a refusal. The subject is
+// secrets unless one is given, since most of the questions here are about a
+// secret; the refusal names it and the action, which is what a client words.
+func require(scope store.Scope, resource authz.Resource, action authz.Action, subject ...authz.Subject) error {
+	on := authz.SubjectSecrets
+	if len(subject) > 0 {
+		on = subject[0]
+	}
+	if scope.Allows(resource) {
+		return nil
+	}
+	return authz.Denied(on, action)
+}
+
 // folderNotFound turns the store's missing-level error into the API failure
 // that names the first level that is not there.
 func folderNotFound(err error) error {
@@ -549,7 +773,7 @@ func folderNotFound(err error) error {
 
 // recordMove reports a rename or a move, the one kind of change that names
 // two places: where the folder or the secret was, and where it now is.
-func (s *Service) recordMove(ctx context.Context, c auth.Caller, loc Location, action, from string, addr model.Address) {
+func (s *Service) recordMove(ctx context.Context, c Caller, loc Location, action, from string, addr model.Address) {
 	s.audit.Record(ctx, audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
 		ProjectID: loc.ProjectID, Environment: loc.Environment,
@@ -559,7 +783,7 @@ func (s *Service) recordMove(ctx context.Context, c auth.Caller, loc Location, a
 
 // record reports one change to the audit sink: who, what, where, which
 // folder and, for a secret, which key.
-func (s *Service) record(ctx context.Context, c auth.Caller, loc Location, action string, addr model.Address, version int) {
+func (s *Service) record(ctx context.Context, c Caller, loc Location, action string, addr model.Address, version int) {
 	s.audit.Record(ctx, audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
 		ProjectID: loc.ProjectID, Environment: loc.Environment,
