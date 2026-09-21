@@ -159,7 +159,7 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, page httpx.Pag
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	counts, err := s.st.CountRoleAssignments(ctx, ids)
+	counts, err := s.st.CountCustomRoleAssignments(ctx, ids)
 	if err != nil {
 		return nil, "", fmt.Errorf("count assignments: %w", err)
 	}
@@ -195,7 +195,7 @@ func (s *Service) Role(ctx context.Context, projectID uuid.UUID, slug string) (R
 	case err != nil:
 		return Role{}, fmt.Errorf("get role: %w", err)
 	}
-	counts, err := s.st.CountRoleAssignments(ctx, []uuid.UUID{row.ID})
+	counts, err := s.st.CountCustomRoleAssignments(ctx, []uuid.UUID{row.ID})
 	if err != nil {
 		return Role{}, fmt.Errorf("count assignments: %w", err)
 	}
@@ -287,7 +287,7 @@ func (s *Service) PatchRole(ctx context.Context, c auth.Caller, projectID uuid.U
 		return Role{}, fmt.Errorf("update role: %w", err)
 	}
 	s.recordRole(ctx, c, audit.RoleUpdated, projectID, row.Slug, before.Permissions, row.Permissions)
-	counts, err := s.st.CountRoleAssignments(ctx, []uuid.UUID{row.ID})
+	counts, err := s.st.CountCustomRoleAssignments(ctx, []uuid.UUID{row.ID})
 	if err != nil {
 		return Role{}, fmt.Errorf("count assignments: %w", err)
 	}
@@ -308,7 +308,7 @@ func (s *Service) DeleteRole(ctx context.Context, c auth.Caller, projectID uuid.
 	case err != nil:
 		return fmt.Errorf("get role: %w", err)
 	}
-	counts, err := s.st.CountRoleAssignments(ctx, []uuid.UUID{row.ID})
+	counts, err := s.st.CountCustomRoleAssignments(ctx, []uuid.UUID{row.ID})
 	if err != nil {
 		return fmt.Errorf("count assignments: %w", err)
 	}

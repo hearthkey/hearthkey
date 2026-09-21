@@ -225,7 +225,7 @@ func (u *Users) InstanceSettings(ctx context.Context, forLevel string) (Instance
 			return InstanceSettings{}, fmt.Errorf("count users without a second factor: %w", err)
 		}
 	}
-	assignments, err := u.st.CountRoleAssignments(ctx, builtInSlugs(), now)
+	assignments, err := u.st.CountBuiltInRoleAssignments(ctx, builtInSlugs(), now)
 	if err != nil {
 		return InstanceSettings{}, fmt.Errorf("count role assignments: %w", err)
 	}

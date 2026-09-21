@@ -77,13 +77,18 @@ func (s *Store) CountUsersWithoutMFA(ctx context.Context, role string, at time.T
 	return n, wrapErr(err)
 }
 
-// CountRoleAssignments counts, in one query, how many project memberships
-// hold each of these role slugs now. A slug nobody holds is absent from the
-// map rather than present with a zero, so the caller sees exactly what is
-// assigned. It is what the confirmation before hiding a built-in role shows.
+// CountBuiltInRoleAssignments counts, in one query, how many project memberships
+// hold each of these built-in role slugs now. A slug nobody holds is absent
+// from the map rather than present with a zero, so the caller sees exactly what
+// is assigned. It is what the confirmation before hiding a built-in role shows.
 //
 // A temporary assignment is filtered by its window here for the reason above.
-func (s *Store) CountRoleAssignments(ctx context.Context, roles []string, at time.Time) (map[string]int, error) {
+//
+// It is the built-in half of the question CountCustomRoleAssignments answers by
+// id: a row naming a custom role carries the 'custom' marker in mr.role and the
+// id beside it, so custom_role_id IS NULL is what keeps the two apart even if a
+// caller were to pass that marker as a slug.
+func (s *Store) CountBuiltInRoleAssignments(ctx context.Context, roles []string, at time.Time) (map[string]int, error) {
 	out := map[string]int{}
 	if len(roles) == 0 {
 		return out, nil
@@ -91,7 +96,8 @@ func (s *Store) CountRoleAssignments(ctx context.Context, roles []string, at tim
 	rows, err := s.pool.Query(ctx,
 		"SELECT mr.role, count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.project_id IS NOT NULL AND mr.role = ANY($1) AND "+liveRole("$2")+" "+
+			"WHERE m.project_id IS NOT NULL AND mr.custom_role_id IS NULL "+
+			"AND mr.role = ANY($1) AND "+liveRole("$2")+" "+
 			"GROUP BY mr.role",
 		roles, at)
 	if err != nil {

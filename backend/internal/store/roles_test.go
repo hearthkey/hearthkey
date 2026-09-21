@@ -131,7 +131,7 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 	if _, err := st.DeleteProjectRole(ctx, p.ID, "operator"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("deleting an assigned role: %v", err)
 	}
-	if counts, err := st.CountRoleAssignments(ctx, []uuid.UUID{operator.ID, deployer.ID}); err != nil ||
+	if counts, err := st.CountCustomRoleAssignments(ctx, []uuid.UUID{operator.ID, deployer.ID}); err != nil ||
 		counts[operator.ID] != 1 || counts[deployer.ID] != 1 {
 		t.Fatalf("counts %+v %v", counts, err)
 	}

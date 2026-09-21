@@ -102,7 +102,7 @@ func TestCountUsersWithoutMFA(t *testing.T) {
 
 // How many memberships hold each built-in slug now: project memberships, the
 // instance's own excluded, and an expired assignment does not count.
-func TestCountRoleAssignments(t *testing.T) {
+func TestCountBuiltInRoleAssignments(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -124,7 +124,7 @@ func TestCountRoleAssignments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	counts, err := st.CountRoleAssignments(ctx, []string{"admin", "member", "viewer", "no-access"}, now)
+	counts, err := st.CountBuiltInRoleAssignments(ctx, []string{"admin", "member", "viewer", "no-access"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestCountRoleAssignments(t *testing.T) {
 	if fmt.Sprint(counts) != "map[admin:1 viewer:1]" {
 		t.Fatalf("counts %v", counts)
 	}
-	if counts, err := st.CountRoleAssignments(ctx, nil, now); err != nil || len(counts) != 0 {
+	if counts, err := st.CountBuiltInRoleAssignments(ctx, nil, now); err != nil || len(counts) != 0 {
 		t.Fatalf("no slugs: %v %v", counts, err)
 	}
 }

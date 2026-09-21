@@ -132,10 +132,12 @@ func (s *Store) DeleteProjectRole(ctx context.Context, projectID uuid.UUID, slug
 	return r, wrapErr(err)
 }
 
-// CountRoleAssignments counts the assignments naming each of these roles,
-// expired ones included: an expired assignment is still a row pointing at the
-// role, so the count is what a delete has to answer with.
-func (s *Store) CountRoleAssignments(ctx context.Context, roleIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+// CountCustomRoleAssignments counts the assignments naming each of these custom
+// roles by id, expired ones included: an expired assignment is still a row
+// pointing at the role, so the count is what a delete has to answer with. The
+// built-in counterpart is CountBuiltInRoleAssignments, which counts live
+// assignments of built-in slugs instead.
+func (s *Store) CountCustomRoleAssignments(ctx context.Context, roleIDs []uuid.UUID) (map[uuid.UUID]int, error) {
 	out := map[uuid.UUID]int{}
 	if len(roleIDs) == 0 {
 		return out, nil
