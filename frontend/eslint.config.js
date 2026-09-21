@@ -67,7 +67,6 @@ export default defineConfig([
             'Hearthkey',
             'jellyfin',
             'jellyfin/DB_PASSWORD',
-            'jellyfin/*\nshared/TZ',
             'credentials',
             'created',
             'delete',

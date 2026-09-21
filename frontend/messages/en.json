@@ -884,7 +884,6 @@
   "secret_field_shown_while_editing": "Shown while you are editing it.",
   "secrets_column_actions": "Actions",
   "secrets_column_comment": "Comment",
-  "secrets_column_key": "Key",
   "secrets_column_name": "Name",
   "secrets_column_updated": "Updated",
   "secrets_column_value": "Value",
@@ -899,7 +898,6 @@
       }
     }
   ],
-  "secrets_count_filtered": "{shown} of {total} keys",
   "secrets_count_folders": [
     {
       "declarations": ["input count", "local n = count: plural"],
