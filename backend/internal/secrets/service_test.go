@@ -99,13 +99,18 @@ func errParams(t *testing.T, err error) map[string]any {
 // field is one field of a folder update; a nil one is left alone.
 func field(s string) *string { return &s }
 
-// blobs reads the stored ciphertext of every version of an address, which is
-// what a rename or a move must leave untouched.
-func (f *fixture) blobs(t *testing.T, loc Location, addr model.Address, versions int) [][]byte {
+// blobs reads the stored ciphertext of every version of an address in dev,
+// which is what a rename or a move must leave untouched.
+func (f *fixture) blobs(t *testing.T, addr model.Address) [][]byte {
 	t.Helper()
-	out := make([][]byte, 0, versions)
-	for version := 1; version <= versions; version++ {
-		sv, err := f.st.GetSecretValue(context.Background(), loc.EnvironmentID, store.UserScope, addr, version)
+	ctx := context.Background()
+	sec, err := f.st.GetSecret(ctx, f.dev.EnvironmentID, store.UserScope, addr)
+	if err != nil {
+		t.Fatalf("read %s: %v", addr, err)
+	}
+	out := make([][]byte, 0, sec.CurrentVersion)
+	for version := 1; version <= sec.CurrentVersion; version++ {
+		sv, err := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, addr, version)
 		if err != nil {
 			t.Fatalf("read %s v%d: %v", addr, version, err)
 		}
@@ -532,7 +537,7 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, model.RootPath, "media", ""); err != nil {
 		t.Fatal(err)
 	}
-	before := f.blobs(t, f.dev, deep, 2)
+	before := f.blobs(t, deep)
 	jellyfin, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin")
 	if err != nil {
 		t.Fatal(err)
@@ -561,7 +566,10 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	}
 
 	// Not one byte of ciphertext changed, and both versions still open.
-	after := f.blobs(t, f.dev, at("/media/video/db", "PASSWORD"), 2)
+	after := f.blobs(t, at("/media/video/db", "PASSWORD"))
+	if len(before) != 2 || len(after) != len(before) {
+		t.Fatalf("versions: %d before, %d after", len(before), len(after))
+	}
 	for i := range before {
 		if !bytes.Equal(before[i], after[i]) {
 			t.Fatalf("version %d was rewritten", i+1)
@@ -602,7 +610,7 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	f.put(t, f.dev, addr, "two")
 	f.put(t, f.dev, at("/jellyfin", "TZ"), "Europe/Berlin")
 	f.put(t, f.dev, at("/media", "TZ"), "UTC")
-	before := f.blobs(t, f.dev, addr, 2)
+	before := f.blobs(t, addr)
 
 	f.audit.Events = nil
 	moved, err := f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"API_KEY", "API_KEY"})
@@ -616,7 +624,10 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 		e.Key != "API_KEY" || e.Environment != "dev" || e.ProjectID != f.dev.ProjectID {
 		t.Fatalf("move event: %+v", e)
 	}
-	after := f.blobs(t, f.dev, at("/media", "API_KEY"), 2)
+	after := f.blobs(t, at("/media", "API_KEY"))
+	if len(before) != 2 || len(after) != len(before) {
+		t.Fatalf("versions: %d before, %d after", len(before), len(after))
+	}
 	for i := range before {
 		if !bytes.Equal(before[i], after[i]) {
 			t.Fatalf("version %d was rewritten", i+1)
