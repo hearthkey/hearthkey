@@ -240,6 +240,61 @@ func (s *Server) regenerateRecoveryCodes(w http.ResponseWriter, r *http.Request)
 	httpx.JSON(w, http.StatusOK, RecoveryCodesResponse{RecoveryCodes: codes})
 }
 
+// SteppedUpResponse is returned by POST /auth/step-up.
+type SteppedUpResponse struct {
+	SteppedUpUntil httpx.Time `json:"steppedUpUntil"`
+}
+
+type stepUpRequest struct {
+	Password string `json:"password"`
+	// Code is an authenticator code, required when one is enrolled.
+	Code string `json:"code"`
+}
+
+// stepUp re-proves the session for the next ten minutes.
+func (s *Server) stepUp(w http.ResponseWriter, r *http.Request) {
+	var req stepUpRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	until, err := s.auth.DoStepUp(r.Context(), c, req.Password, req.Code, s.clientAddr(r))
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		httpx.Fail(w, http.StatusUnauthorized, errCurrentPasswordWrong)
+	case err != nil:
+		s.mfaError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusOK, SteppedUpResponse{SteppedUpUntil: httpx.NewTime(until)})
+	}
+}
+
+// requireStepUp guards the changes that must not be possible on a borrowed
+// unlocked laptop: a factor added or removed, recovery codes regenerated, the
+// password or the address changed. A person with no factor passes straight
+// through, because the current password those routes already take is the most
+// they could be asked for.
+func (s *Server) requireStepUp(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, ok := auth.CallerFrom(r.Context())
+		if !ok || c.User == nil {
+			httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
+			return
+		}
+		state, err := s.auth.StepUp(r.Context(), c)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if !state.Satisfied {
+			httpx.Fail(w, http.StatusForbidden, state.Refusal())
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // mfaError writes the response for a second-step or account-factor error and
 // reports whether it did. A nil error writes nothing.
 func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) bool {
@@ -254,6 +309,8 @@ func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) boo
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrTOTPAlreadyEnabled):
 		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, auth.ErrStepUpRequired):
+		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, auth.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.As(err, &limited):

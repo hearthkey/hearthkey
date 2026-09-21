@@ -169,7 +169,12 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.Use(s.requireAuth)
 					authed.Post("/auth/logout", s.logout)
 					authed.Get("/auth/me", s.me)
-					authed.With(requireUser).Put("/auth/password", s.changePassword)
+					// Changing the password needs the session to have
+					// re-proved itself, for anyone who has a factor: the
+					// current password in the body is not proof that the
+					// person who set it is at the keyboard now.
+					authed.With(requireUser, s.requireStepUp).Put("/auth/password", s.changePassword)
+					authed.With(requireUser).Post("/auth/step-up", s.stepUp)
 					authed.With(requireUser).Get("/auth/cli/{id}", s.getCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/approve", s.approveCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/deny", s.denyCLILogin)
@@ -196,19 +201,21 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.Use(requireUser)
 						acct.Get("/account", s.getAccount)
 						acct.Patch("/account", s.patchAccount)
-						acct.Post("/account/email", s.startEmailChange)
+						acct.With(s.requireStepUp).Post("/account/email", s.startEmailChange)
 						acct.Delete("/account/email", s.cancelEmailChange)
 						acct.Get("/account/sessions", s.listSessions)
 						acct.Delete("/account/sessions/{id}", s.revokeSession)
 						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)
 
-						// Two-step verification: what is set up, and the
-						// changes to it.
+						// Two-step verification. Reading what is set up needs
+						// only a session; every change to it needs the session
+						// to have re-proved itself, which is what stops a
+						// borrowed unlocked laptop from quietly adding a factor.
 						acct.Get("/account/mfa", s.getMFA)
-						acct.Post("/account/mfa/totp", s.beginTOTP)
-						acct.Post("/account/mfa/totp:confirm", s.confirmTOTP)
-						acct.Delete("/account/mfa/totp", s.deleteTOTP)
-						acct.Post("/account/mfa/recovery-codes:regenerate", s.regenerateRecoveryCodes)
+						acct.With(s.requireStepUp).Post("/account/mfa/totp", s.beginTOTP)
+						acct.With(s.requireStepUp).Post("/account/mfa/totp:confirm", s.confirmTOTP)
+						acct.With(s.requireStepUp).Delete("/account/mfa/totp", s.deleteTOTP)
+						acct.With(s.requireStepUp).Post("/account/mfa/recovery-codes:regenerate", s.regenerateRecoveryCodes)
 					})
 
 					// Instance privileges: what someone may do on the instance

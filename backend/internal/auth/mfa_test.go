@@ -509,6 +509,78 @@ func TestCLILoginLabelIsCutOnACharacterBoundary(t *testing.T) {
 
 func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "\x00") == s }
 
+// A session that has just signed in has not stepped up: signing in is not
+// the same act as re-proving in front of a change.
+func TestStepUpGuards(t *testing.T) {
+	f := newTestUsersWithKeys(t, "log")
+	ctx := context.Background()
+	f.accept(t, "dana@example.com", memberPassword)
+	c := f.memberCaller(t)
+	secret, _ := f.enrol(t, c)
+
+	// Without a factor there is nothing more to prove than the current
+	// password those routes already take.
+	if st, err := f.auth.StepUp(ctx, f.admin); err != nil || !st.Satisfied {
+		t.Fatalf("an admin with no factor: %+v %v", st, err)
+	}
+
+	res, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := f.auth.CompleteTOTP(ctx, res.MFAToken, f.code(secret), testOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedIn, err := f.auth.Authenticate(ctx, done.Session.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.auth.StepUp(ctx, signedIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Satisfied || !st.TOTPRequired || strings.Join(st.Methods, ",") != "password" {
+		t.Fatalf("step-up state %+v", st)
+	}
+	var coded *apierr.Error
+	if !errors.As(st.Refusal(), &coded) || coded.Code != "step_up_required" {
+		t.Fatalf("refusal %v", st.Refusal())
+	}
+
+	// The password alone is not enough once an authenticator is enrolled.
+	if _, err := f.auth.DoStepUp(ctx, signedIn, memberPassword, "", testAddr); !errors.Is(err, ErrMFACodeInvalid) {
+		t.Fatalf("no code: %v", err)
+	}
+	if _, err := f.auth.DoStepUp(ctx, signedIn, "wrong", f.code(secret), testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	until, err := f.auth.DoStepUp(ctx, signedIn, memberPassword, f.code(secret), testAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := until.Sub(f.at); d != StepUpWindow {
+		t.Fatalf("window %s", d)
+	}
+	if !slicesContain(f.actions(), audit.AccountSteppedUp) {
+		t.Fatalf("audit %v", f.actions())
+	}
+
+	// The window is on the session row, so the caller has to be read again.
+	stepped, err := f.auth.Authenticate(ctx, done.Session.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.auth.StepUp(ctx, stepped); err != nil || !st.Satisfied {
+		t.Fatalf("after stepping up: %+v %v", st, err)
+	}
+	// And it runs out.
+	f.at = f.at.Add(StepUpWindow + time.Minute)
+	if st, err := f.auth.StepUp(ctx, stepped); err != nil || st.Satisfied {
+		t.Fatalf("after the window: %+v %v", st, err)
+	}
+}
+
 // Changing a password records it and tells the address, because a change
 // nobody asked for is exactly what someone needs to hear about.
 func TestChangePasswordRecordsAndNotifies(t *testing.T) {
