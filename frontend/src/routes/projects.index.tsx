@@ -345,15 +345,17 @@ function NewProjectDialog({
     if (!invalid) create.mutate()
   }
 
+  // Shared by the backdrop, Escape, and the Cancel button (a plain button,
+  // not Base UI's own close trigger, so it would otherwise skip this and
+  // leave stale text in the fields for whoever opens the dialog next).
+  function handleOpenChange(open: boolean) {
+    if (!open && create.isPending) return
+    if (!open) reset()
+    onOpenChange(open)
+  }
+
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open && create.isPending) return
-        if (!open) reset()
-        onOpenChange(open)
-      }}
-    >
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg">
         <form onSubmit={submit} className="flex min-h-0 flex-col gap-5">
           <DialogHeader>
@@ -514,7 +516,7 @@ function NewProjectDialog({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               isDisabled={create.isPending}
             >
               {m.common_cancel()}

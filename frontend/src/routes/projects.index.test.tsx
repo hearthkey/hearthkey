@@ -100,6 +100,18 @@ describe('the new project dialog', () => {
     expect(slug).toHaveValue('library')
   })
 
+  it('drops what was typed when Cancel is clicked', async () => {
+    const { user } = await openDialog()
+    let dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'Media library')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: 'New project' }))
+    dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('')
+  })
+
   it('creates a project with the default environments and navigates into it', async () => {
     const { api, app, user, dialog } = await openDialog()
     await user.type(within(dialog).getByLabelText('Name'), 'Media library')

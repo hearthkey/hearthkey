@@ -80,6 +80,20 @@ describe('project settings: environments', () => {
     expect(downs[downs.length - 1]).toBeDisabled()
   })
 
+  it('drops what was typed in Add when Cancel is clicked', async () => {
+    openPage(fakeApi({ signedIn: true }))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    let dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Name'), 'QA')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('')
+  })
+
   it('adds an environment', async () => {
     const api = fakeApi({ signedIn: true })
     openPage(api)

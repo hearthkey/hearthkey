@@ -384,8 +384,20 @@ function AddEnvironmentDialog({
     if (name.trim() && slug.trim()) create.mutate()
   }
 
+  // Shared by the backdrop, Escape, and the Cancel button (a plain button,
+  // not Base UI's own close trigger, so it needs its own path to this).
+  function handleOpenChange(open: boolean) {
+    if (!open && create.isPending) return
+    if (!open) {
+      setName('')
+      setSlug('')
+      create.reset()
+    }
+    onOpenChange(open)
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !create.isPending && onOpenChange(open)}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent>
         <form onSubmit={submit} className="flex flex-col gap-5">
           <DialogHeader>
@@ -421,7 +433,7 @@ function AddEnvironmentDialog({
             <FieldError>{create.isError ? describeError(create.error) : null}</FieldError>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               {m.common_cancel()}
             </Button>
             <Button type="submit" variant="primary" isPending={create.isPending}>
