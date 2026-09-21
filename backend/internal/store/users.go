@@ -14,7 +14,15 @@ import (
 )
 
 const userColumns = "u.id, u.email, u.password_hash, u.first_name, u.last_name, u.display_name, " +
-	"u.status, u.locale, u.password_changed_at, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at"
+	"u.status, u.locale, u.password_changed_at, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at, " +
+	photoVersionExpr + " AS photo_version"
+
+// photoVersionExpr is the version string in a user's photoUrl: the first four
+// bytes of their photo's SHA-256 in hex, or NULL when they have no photo. It
+// is a correlated subquery, so a user row can never be doubled by it, and it
+// must produce exactly what model.PhotoVersion does (a store test runs both).
+const photoVersionExpr = `(SELECT encode(substring(ph.sha256 FROM 1 FOR 4), 'hex')
+    FROM user_photos ph WHERE ph.user_id = u.id)`
 
 // instanceRoleExpr is the role a user's instance membership carries, or the
 // empty string when they hold none. It is a correlated subquery rather than a
@@ -323,8 +331,8 @@ func (s *Store) EnableUser(ctx context.Context, id uuid.UUID) (model.User, error
 // AnonymiseUser is what deleting a person does: the row stays, because secret
 // versions and audit lines point at it, but everything identifying goes. The
 // address is replaced with an unroutable placeholder, the names and the hash
-// are cleared, memberships and single-use links are removed and every token
-// is revoked, all in one transaction.
+// are cleared, memberships, single-use links and the profile photo are
+// removed and every token is revoked, all in one transaction.
 func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmail string, at time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -346,6 +354,11 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 		return wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM user_action_tokens WHERE user_id = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	// The row itself stays, so the cascade on user_photos never fires; a
+	// picture of the person is exactly what anonymising has to remove.
+	if _, err := tx.Exec(ctx, "DELETE FROM user_photos WHERE user_id = $1", id); err != nil {
 		return wrapErr(err)
 	}
 	if err := revokeUserSessions(ctx, tx, id, at); err != nil {

@@ -92,8 +92,13 @@ type User struct {
 	// and for anyone whose inviter has since been deleted.
 	InvitedBy  *uuid.UUID `json:"-"`
 	DisabledAt *time.Time `json:"-"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
+	// PhotoVersion is read from user_photos beside the row, not stored on it:
+	// the version string in this person's photoUrl, or nil when they have no
+	// photo. Every user shape carries a photoUrl, so every query that reads a
+	// user reads it (store.photoVersionExpr).
+	PhotoVersion *string   `json:"-"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // CanSignIn reports whether this row could authenticate at all: active, with

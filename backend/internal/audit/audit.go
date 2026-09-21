@@ -53,6 +53,8 @@ const (
 
 	AccountProfileUpdated       = "account.profile_updated"
 	AccountPasswordReset        = "account.password_reset"
+	AccountPhotoUpdated         = "account.photo_updated"
+	AccountPhotoRemoved         = "account.photo_removed"
 	AccountSessionRevoked       = "account.session_revoked"
 	AccountEmailChangeRequested = "account.email_change_requested"
 	AccountEmailChanged         = "account.email_changed"
