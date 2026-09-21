@@ -77,7 +77,16 @@
   "access_grant_role_label": "Role",
   "access_grant_submit": "Grant",
   "access_grant_title": "Grant a role temporarily",
-  "access_group_members": "{count} members",
+  "access_group_members": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} member",
+        "n=other": "{count} members"
+      }
+    }
+  ],
   "access_hidden_role_note": "A hidden role is no longer offered in this project. It can be kept or removed, not added.",
   "access_intro": "Who can reach this project, and as what.",
   "access_last_admin_note": "A project keeps at least one administrator. Give someone else the Admin role first.",
