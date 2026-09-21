@@ -11,30 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// Scope is what a caller may read. Users read everything; an identity reads
-// the addresses matching its allow patterns. It becomes a WHERE predicate on
-// every read so no more rows than the caller may see are ever fetched.
-type Scope struct {
-	All      bool
-	Patterns model.AllowPatterns
-}
-
-// UserScope reads every secret.
-var UserScope = Scope{All: true}
-
-// IdentityScope reads the secrets whose address matches patterns.
-func IdentityScope(patterns model.AllowPatterns) Scope { return Scope{Patterns: patterns} }
-
-// predicate is the scope as a condition on the joined secret and folder. A
-// pattern is matched against the whole address, folder path included, which
-// is how it was written when a key carried its path.
-func (sc Scope) predicate(args *[]any) string {
-	if sc.All {
-		return "TRUE"
-	}
-	return keyMatchesAny(addressExpr("f.path", "s.key"), sc.Patterns, args)
-}
-
 // actorName is the writer's current name where the writer still exists: the
 // display name when set, else the first and last name, else an identity's
 // name. Never the email, which identities can read here and is the login
