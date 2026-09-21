@@ -75,6 +75,9 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /users/{id}:resend-invite` | instance admin | A fresh invitation link, which voids the one it replaces. Only for someone who has not accepted |
 | `POST /users/{id}:reset-password` | instance admin | Revoke the person's sessions and issue a one-hour reset link. An administrator never types a password for someone else |
 | `GET /directory/users` | user | `?query=`: a name prefix or an exact address, at most ten matches, so someone can be found without the whole list |
+| `GET /account/sessions` | user | Every live session of the caller, with how it came about (`browser`, `cli`), its label, user agent, address and times, and which one is `current`. Never a token or a hash. CLI login requests nobody has approved yet are listed too, with `pending: true`; they are denied through `POST /auth/cli/{id}/deny` |
+| `DELETE /account/sessions/{id}` | user | Sign one session out, the calling one included. Anything that is not a live session of the caller's own is `session_not_found` |
+| `POST /account/sessions:revoke-others` | user | Sign out everywhere else → `{"revoked": 2}`. The calling session is always kept |
 | `GET /invitations/{token}` | the link | Who invited whom, and until when |
 | `POST /invitations/{token}:accept` | the link | `firstName`, `lastName`, `password` → a session, as a cookie with `cookie: true` |
 | `POST /auth/password/forgot` | anyone | `{email}` → always 202 with an empty body. A link goes out only to an active account on an install with mail configured |
@@ -432,6 +435,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `identity_not_found` | no such identity |  |
 | 404 | `user_not_found` | no such user |  |
 | 404 | `role_not_found` | no such role |  |
+| 404 | `session_not_found` | no such session |  |
 | 404 | `login_request_not_found` | no such login request |  |
 | 404 | `login_request_expired` | the login request has expired |  |
 | 404 | `route_not_found` | no such route |  |

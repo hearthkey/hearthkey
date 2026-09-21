@@ -161,6 +161,16 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						us.Get("/directory/users", s.directoryUsers)
 					})
 
+					// The account: what a person does to themselves.
+					// Every route is a user session's own, so none of
+					// them takes an id saying whose account it is.
+					authed.Group(func(acct chi.Router) {
+						acct.Use(requireUser)
+						acct.Get("/account/sessions", s.listSessions)
+						acct.Delete("/account/sessions/{id}", s.revokeSession)
+						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)
+					})
+
 					authed.Group(func(ids chi.Router) {
 						ids.Use(requireUser)
 						ids.Get("/identities", s.listIdentities)

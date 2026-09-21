@@ -324,7 +324,8 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, authz.ErrRoleNotFound):
+	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, authz.ErrRoleNotFound),
+		errors.Is(err, auth.ErrSessionNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLastAdmin),
 		errors.Is(err, auth.ErrCannotModifySelf), errors.Is(err, auth.ErrUserStatusInvalid):

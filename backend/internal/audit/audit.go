@@ -53,6 +53,7 @@ const (
 
 	AccountProfileUpdated = "account.profile_updated"
 	AccountPasswordReset  = "account.password_reset"
+	AccountSessionRevoked = "account.session_revoked"
 
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
