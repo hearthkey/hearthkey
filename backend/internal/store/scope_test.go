@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
@@ -285,5 +286,150 @@ func TestRuleScopeAppliesToEveryRead(t *testing.T) {
 	exported, err := st.ExportSecrets(ctx, dev.ID, scope, nil, true, "", 100)
 	if err != nil || len(exported) != 4 {
 		t.Errorf("export: %d rows, %v", len(exported), err)
+	}
+}
+
+// folderScope is the caller's rules for one action on folders, in the
+// environment named.
+func folderScope(t *testing.T, environment, doc string, action authz.Action) Scope {
+	t.Helper()
+	var parsed authz.Document
+	if err := json.Unmarshal([]byte(doc), &parsed); err != nil {
+		t.Fatalf("document: %v", err)
+	}
+	return RuleScope(environment, authz.Reduce(parsed, authz.SubjectSecretFolders, action))
+}
+
+// A folder query carries the same rules as a secret query, read from the
+// folder's own path. A folder has no key, so a rule narrowed by secretName
+// holds for no folder at all.
+func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
+	st, envs, _ := scopeFixture(t)
+	ctx := context.Background()
+	dev := envs[0]
+
+	paths := func(list []FolderInfo) string {
+		out := make([]string, 0, len(list))
+		for _, f := range list {
+			out = append(out, f.Path)
+		}
+		slices.Sort(out)
+		return join(out, " ")
+	}
+	all, err := st.ListFolders(ctx, dev.ID, UserScope, model.RootPath, true, "", 100)
+	if err != nil || paths(all) != "/café /jellyfin /jellyfin/db /jellyfin2 /shared" {
+		t.Fatalf("every folder: %q %v", paths(all), err)
+	}
+	for _, tc := range []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"one subtree", `[{"subject":"secret-folders","action":["read"],
+			"conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`, "/jellyfin /jellyfin/db"},
+		{"one folder", `[{"subject":"secret-folders","action":["read"],
+			"conditions":{"secretPath":"/shared"}}]`, "/shared"},
+		{"another environment", `[{"subject":"secret-folders","action":["read"],
+			"conditions":{"environment":"prod"}}]`, ""},
+		{"this environment", `[{"subject":"secret-folders","action":["read"],
+			"conditions":{"environment":"dev"}}]`, "/café /jellyfin /jellyfin/db /jellyfin2 /shared"},
+		{"a key that folders do not have", `[{"subject":"secret-folders","action":["read"]},
+			{"subject":"secrets","action":["describeSecret"],"conditions":{"secretName":"TZ"}}]`,
+			"/café /jellyfin /jellyfin/db /jellyfin2 /shared"},
+		{"forbidding a subtree", `[{"subject":"secret-folders","action":["read"]},
+			{"subject":"secret-folders","inverted":true,"action":["read"],
+			 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`, "/café /jellyfin2 /shared"},
+		{"nothing at all", `[]`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scope := folderScope(t, dev.Slug, tc.doc, authz.ActionRead)
+			list, err := st.ListFolders(ctx, dev.ID, scope, model.RootPath, true, "", 100)
+			if err != nil || paths(list) != tc.want {
+				t.Errorf("listed %q, want %q (%v)", paths(list), tc.want, err)
+			}
+			// A folder outside the rules is a folder that is not there.
+			jellyfin, err := st.GetFolder(ctx, dev.ID, "/jellyfin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = st.GetFolderByID(ctx, dev.ID, jellyfin.ID, scope)
+			if want := strings.Contains(tc.want, "/jellyfin "); (err == nil) != want {
+				t.Errorf("reading /jellyfin by id: %v, want found = %v", err, want)
+			}
+		})
+	}
+}
+
+// A change to a whole subtree asks whether the caller may act on every row in
+// it, where they are and, for a move, where they are going.
+func TestCountingWhatASubtreeMoveWouldTouch(t *testing.T) {
+	st, envs, _ := scopeFixture(t)
+	ctx := context.Background()
+	dev := envs[0]
+
+	// The caller may do anything in /jellyfin and nothing outside it.
+	const inJellyfin = `[{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"],
+		"conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
+		{"subject":"secret-folders","action":["read","create","edit","delete"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`
+	var doc authz.Document
+	if err := json.Unmarshal([]byte(inJellyfin), &doc); err != nil {
+		t.Fatal(err)
+	}
+	secrets := RuleScope(dev.Slug, authz.Reduce(doc, authz.SubjectSecrets, authz.ActionDelete))
+	folders := RuleScope(dev.Slug, authz.Reduce(doc, authz.SubjectSecretFolders, authz.ActionDelete))
+
+	// Inside the subtree they hold, nothing is out of reach.
+	if n, err := st.CountSecretsOutsideScope(ctx, dev.ID, "/jellyfin", secrets, nil); err != nil || n != 0 {
+		t.Errorf("secrets of /jellyfin: %d %v", n, err)
+	}
+	if n, err := st.CountFoldersOutsideScope(ctx, dev.ID, "/jellyfin", folders, nil); err != nil || n != 0 {
+		t.Errorf("folders of /jellyfin: %d %v", n, err)
+	}
+	// Outside it, everything is: /shared holds six keys.
+	if n, err := st.CountSecretsOutsideScope(ctx, dev.ID, "/shared", secrets, nil); err != nil || n != 6 {
+		t.Errorf("secrets of /shared: %d %v", n, err)
+	}
+	if n, err := st.CountFoldersOutsideScope(ctx, dev.ID, "/shared", folders, nil); err != nil || n != 1 {
+		t.Errorf("folders of /shared: %d %v", n, err)
+	}
+
+	// A move is judged at the destination: taking /jellyfin/db out of the
+	// subtree puts every row in it somewhere the caller may not create.
+	creates := RuleScope(dev.Slug, authz.Reduce(doc, authz.SubjectSecrets, authz.ActionCreate))
+	createsFolders := RuleScope(dev.Slug, authz.Reduce(doc, authz.SubjectSecretFolders, authz.ActionCreate))
+	out := &PathRewrite{From: "/jellyfin/db", To: "/shared/db"}
+	if n, err := st.CountSecretsOutsideScope(ctx, dev.ID, "/jellyfin/db", creates, out); err != nil || n != 1 {
+		t.Errorf("moving a secret out: %d %v", n, err)
+	}
+	if n, err := st.CountFoldersOutsideScope(ctx, dev.ID, "/jellyfin/db", createsFolders, out); err != nil || n != 1 {
+		t.Errorf("moving a folder out: %d %v", n, err)
+	}
+	// And a move inside it is allowed at both ends.
+	within := &PathRewrite{From: "/jellyfin/db", To: "/jellyfin/database"}
+	if n, err := st.CountSecretsOutsideScope(ctx, dev.ID, "/jellyfin/db", creates, within); err != nil || n != 0 {
+		t.Errorf("moving inside the subtree: %d %v", n, err)
+	}
+	if n, err := st.CountFoldersOutsideScope(ctx, dev.ID, "/jellyfin/db", createsFolders, within); err != nil || n != 0 {
+		t.Errorf("moving a folder inside the subtree: %d %v", n, err)
+	}
+}
+
+// The levels a write would create are the ones that are missing, which is
+// what the caller needs permission for.
+func TestMissingFolderLevels(t *testing.T) {
+	st, envs, _ := scopeFixture(t)
+	ctx := context.Background()
+	dev := envs[0]
+
+	missing, err := st.MissingFolderLevels(ctx, dev.ID, "/jellyfin/db/host/eu")
+	if err != nil || !slices.Equal(missing, []string{"/jellyfin/db/host", "/jellyfin/db/host/eu"}) {
+		t.Fatalf("missing levels: %v %v", missing, err)
+	}
+	if missing, err := st.MissingFolderLevels(ctx, dev.ID, "/jellyfin/db"); err != nil || len(missing) != 0 {
+		t.Fatalf("a path that is all there: %v %v", missing, err)
+	}
+	if missing, err := st.MissingFolderLevels(ctx, dev.ID, model.RootPath); err != nil || len(missing) != 0 {
+		t.Fatalf("the root: %v %v", missing, err)
 	}
 }
