@@ -873,3 +873,143 @@ func TestPutAcknowledgesWarnings(t *testing.T) {
 		t.Fatalf("error-level folder name: %v", err)
 	}
 }
+
+// everythingBut is a document granting every action on secrets and folders,
+// with one forbid rule on top of it: the shape a project has when one key is
+// taken out of somebody's reach.
+func everythingBut(t *testing.T, environment string, forbidden []string, glob string) Caller {
+	t.Helper()
+	actions, _ := json.Marshal(forbidden)
+	doc := `[{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"]},
+		 {"subject":"secret-folders","action":["read","create","edit","delete"]},
+		 {"subject":"secrets","inverted":true,"action":` + string(actions) +
+		`,"conditions":{"secretName":{"$glob":"` + glob + `"}}}]`
+	return Caller{Caller: auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: uuid.New()}},
+		Access: documentAccess(t, environment, doc)}
+}
+
+// A forbid rule about a key's name bites on every route that reaches a
+// secret, not only the listing: a rule whose condition names secretName is
+// evaluated because every question is built with SecretResource, which
+// carries one.
+func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for _, addr := range []model.Address{
+		at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "DB_ROOT_PASSWORD"),
+		at("/jellyfin", "MOVABLE"), at("/media", "TZ"),
+	} {
+		f.put(t, f.dev, addr, "v:"+addr.Name())
+	}
+	root := at("/jellyfin", "DB_ROOT_PASSWORD")
+	ordinary := at("/jellyfin", "DB_PASSWORD")
+
+	// Forbidding every action: the key is one that does not exist.
+	blind := everythingBut(t, "dev", []string{"describeSecret", "readValue", "create", "edit", "delete"}, "*_ROOT_*")
+	list, _, err := f.svc.List(ctx, blind, f.dev, model.RootPath, true, page)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list: %d rows %v", len(list), err)
+	}
+	for _, sec := range list {
+		if sec.Key == root.Key {
+			t.Fatalf("a forbidden key was listed: %+v", list)
+		}
+	}
+	if _, err := f.svc.Get(ctx, blind, f.dev, root, 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("get: %v", err)
+	}
+	if _, _, err := f.svc.Versions(ctx, blind, f.dev, root); !errors.Is(err, ErrNotFound) {
+		t.Errorf("versions: %v", err)
+	}
+	if err := f.svc.Delete(ctx, blind, f.dev, root); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete: %v", err)
+	}
+	if _, err := f.svc.Put(ctx, blind, f.dev, root, PutInput{Value: "x"}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Errorf("write to a forbidden key: %v", err)
+	}
+	if _, err := f.svc.Put(ctx, blind, f.dev, at("/jellyfin", "NEW_ROOT_KEY"), PutInput{Value: "x"}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Errorf("create a forbidden key: %v", err)
+	}
+	if _, err := f.svc.MoveSecrets(ctx, blind, f.dev, "/jellyfin", "/media", []string{root.Key}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("move a forbidden key: %v", err)
+	}
+	if _, err := f.svc.MoveSecrets(ctx, blind, f.dev, "/jellyfin", "/media", []string{"MOVABLE"}); err != nil {
+		t.Errorf("move an ordinary key: %v", err)
+	}
+	exported, _, err := f.svc.Export(ctx, blind, f.dev, nil, true, page)
+	if err != nil || len(exported) != 3 {
+		t.Fatalf("export: %d rows %v", len(exported), err)
+	}
+	for _, v := range exported {
+		if v.Secret.Key == root.Key {
+			t.Fatalf("a forbidden key was exported: %+v", exported)
+		}
+	}
+
+	// Forbidding only the value: the key is seen and its value is not, which
+	// is what secretValueHidden says.
+	seen := everythingBut(t, "dev", []string{"readValue"}, "*_ROOT_*")
+	list, _, err = f.svc.List(ctx, seen, f.dev, model.RootPath, true, page)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("list with only the value forbidden: %d rows %v", len(list), err)
+	}
+	for _, sec := range list {
+		if hidden := seen.Hides(f.dev, sec.Address()); hidden != (sec.Key == root.Key) {
+			t.Errorf("%s hidden = %v", sec.Address(), hidden)
+		}
+	}
+	v, err := f.svc.Get(ctx, seen, f.dev, root, 0)
+	if err != nil || !v.Hidden || v.Value != "" || v.Secret.Key != root.Key {
+		t.Fatalf("get a describable key whose value is forbidden: %+v %v", v, err)
+	}
+	if len(v.Version.Ciphertext) != 0 {
+		t.Errorf("the ciphertext of a hidden value travelled: %v", v.Version.Ciphertext)
+	}
+	if v, err := f.svc.Get(ctx, seen, f.dev, ordinary, 0); err != nil || v.Hidden || v.Value == "" {
+		t.Fatalf("get an ordinary key: %+v %v", v, err)
+	}
+	if _, _, err := f.svc.Versions(ctx, seen, f.dev, root); err != nil {
+		t.Errorf("history of a describable key: %v", err)
+	}
+	exported, _, err = f.svc.Export(ctx, seen, f.dev, nil, true, page)
+	if err != nil || len(exported) != 3 {
+		t.Fatalf("export leaves out what it may not read: %d rows %v", len(exported), err)
+	}
+}
+
+// Every scope is built with the slug of the environment the request resolved
+// to. The slug is not a column of the queries, so a scope built without one
+// would compare a rule against the empty string: a $neq rule would then match
+// everywhere, which is the opposite of what it says.
+func TestAScopeCarriesTheEnvironmentItWasResolvedIn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.put(t, f.dev, at("/jellyfin", "DB_PASSWORD"), "dev value")
+	f.put(t, f.prod, at("/jellyfin", "DB_PASSWORD"), "prod value")
+
+	const everywhereBut = `[{"subject":"secrets","action":["describeSecret","readValue"],
+		"conditions":{"environment":{"$neq":"prod"}}}]`
+	inDev := Caller{Access: documentAccess(t, f.dev.Environment, everywhereBut)}
+	inProd := Caller{Access: documentAccess(t, f.prod.Environment, everywhereBut)}
+
+	if list, _, err := f.svc.List(ctx, inDev, f.dev, model.RootPath, true, page); err != nil || len(list) != 1 {
+		t.Fatalf("development: %d rows %v", len(list), err)
+	}
+	if list, _, err := f.svc.List(ctx, inProd, f.prod, model.RootPath, true, page); err != nil || len(list) != 0 {
+		t.Fatalf("production: %d rows %v", len(list), err)
+	}
+	// The mistake the slug prevents, named so that it stays prevented: with no
+	// environment the rule holds, and production reads as one more environment
+	// that is not production.
+	blank := Caller{Access: documentAccess(t, "", everywhereBut)}
+	if list, _, err := f.svc.List(ctx, blank, f.prod, model.RootPath, true, page); err != nil || len(list) != 1 {
+		t.Fatalf("an empty slug must make the $neq rule match: %d rows %v", len(list), err)
+	}
+	// A question about one address does not go through the scope's slug at
+	// all: the resource carries the environment it is in, and Location builds
+	// every one of them, so the Go side is right either way.
+	if !blank.Read.Allows(f.dev.resource(at("/jellyfin", "DB_PASSWORD"))) ||
+		inProd.Read.Allows(f.prod.resource(at("/jellyfin", "DB_PASSWORD"))) {
+		t.Error("a single-address question reads the environment from the resource")
+	}
+}
