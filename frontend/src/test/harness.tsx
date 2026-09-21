@@ -17,6 +17,7 @@ import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
 import { clearLinkTokens } from '@/lib/linkToken'
+import { clearSignInNotice } from '@/lib/signInNotice'
 import { can, matchGlob, type Rule } from '@/lib/can'
 import type { AccountSession } from '@/lib/api'
 
@@ -2845,6 +2846,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
 export function renderApp(api: FakeApi, path: string) {
   forgetSession()
   clearLinkTokens()
+  clearSignInNotice()
   vi.stubGlobal('fetch', api.fetch)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
@@ -2905,6 +2907,7 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
   lastBrowserHistory = null
   forgetSession()
   clearLinkTokens()
+  clearSignInNotice()
   vi.stubGlobal('fetch', api.fetch)
   // Where the browser is before the app boots, as opening the link would be.
   window.history.pushState(null, '', path)

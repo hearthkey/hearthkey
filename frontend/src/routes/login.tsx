@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { KeyRoundIcon } from 'lucide-react'
 import {
   Button,
   Field,
@@ -10,10 +11,30 @@ import {
   Input,
   Spinner,
 } from '@/components/primitive'
-import { AuthPanel } from '@/components/platform'
-import { describeError, isSession, login, statusQueryOptions } from '@/lib/api'
+import {
+  AuthPanel,
+  EnrolmentPanel,
+  OrDivider,
+  SecondStepPanel,
+  type SecondStepDone,
+} from '@/components/platform'
+import {
+  describeError,
+  isMfaRequired,
+  isSession,
+  login,
+  passkeyLogin,
+  passkeyLoginOptions,
+  serverFactsQueryOptions,
+  statusQueryOptions,
+  type LoginResult,
+  type MfaEnrollmentRequired,
+  type MfaRequired,
+} from '@/lib/api'
 import { safeRedirect, restoreSession } from '@/lib/guard'
-import { getSession, setSession } from '@/lib/session'
+import { getSession, setSession, type Session } from '@/lib/session'
+import { holdRecoveryNotice } from '@/lib/signInNotice'
+import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/login')({
@@ -28,7 +49,9 @@ export const Route = createFileRoute('/login')({
     if (getSession()) {
       throw redirect({ to: search.redirect ?? '/', replace: true })
     }
-    // A fresh server has nobody to sign in; it wants an admin first.
+    // A fresh server has nobody to sign in; it wants an admin first. The same
+    // answer says whether this server can send mail and verify a passkey,
+    // which is what the panel below leaves out when it cannot.
     const status = await context.queryClient.ensureQueryData(statusQueryOptions)
     if (status.setupRequired) {
       throw redirect({ to: '/setup', search, replace: true })
@@ -38,29 +61,157 @@ export const Route = createFileRoute('/login')({
   component: LoginPage,
 })
 
+/**
+ * Where a sign-in has got to. The `mfaToken` of a challenge lives here, in
+ * this component's state, and nowhere else: not in the URL, not in a history
+ * entry or its state, not in storage and not in a query cache (D06). Leaving
+ * the page loses it, which is correct — the password step is a cheap thing to
+ * repeat and the challenge is worth five minutes at most.
+ */
+type Step =
+  | { at: 'credentials' }
+  | { at: 'second'; challenge: MfaRequired; email: string }
+  | { at: 'enrol'; challenge: MfaEnrollmentRequired }
+
 function LoginPage() {
   const { redirect } = Route.useSearch()
   const navigate = useNavigate()
+  const { data: facts } = useSuspenseQuery(serverFactsQueryOptions)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const signIn = useMutation({
-    mutationFn: login,
-    onSuccess: (result) => {
-      // The other two shapes are the second step and the required set-up,
-      // which the next commit of this task gives this page.
-      if (!isSession(result)) return
-      setSession(result)
+  const [step, setStep] = useState<Step>({ at: 'credentials' })
+  // Why the person is back at the first step, when they did not ask to be.
+  const [restarted, setRestarted] = useState<string | null>(null)
+
+  const finish = useCallback(
+    (session: Session) => {
+      setSession(session)
       void navigate({ to: redirect ?? '/', replace: true })
     },
+    [navigate, redirect],
+  )
+
+  const arrive = useCallback(
+    (result: LoginResult) => {
+      if (isSession(result)) return finish(result)
+      // The password is done with either way; nothing keeps it about.
+      setPassword('')
+      setRestarted(null)
+      setStep(
+        isMfaRequired(result)
+          ? { at: 'second', challenge: result, email }
+          : { at: 'enrol', challenge: result },
+      )
+    },
+    [email, finish],
+  )
+
+  const signIn = useMutation({ mutationFn: login, onSuccess: arrive })
+
+  const withPasskey = useMutation({
+    mutationFn: async () => {
+      const { challengeId, publicKey } = await passkeyLoginOptions()
+      return passkeyLogin({ challengeId, credential: await getCredential(publicKey) })
+    },
+    onSuccess: finish,
   })
+
+  const passkeysOffered = facts.passkeysAvailable && webauthnAvailable()
+
+  /**
+   * Passkey autofill (D06, M7.1): the browser offers a saved passkey in the
+   * autofill list of the email field, which is why that field is marked
+   * `autocomplete="username webauthn"`. The call sits waiting for the person
+   * to pick one and is abandoned when this form goes away; a browser without
+   * conditional mediation simply never starts one, and the button is still
+   * there.
+   */
+  // Through a ref, so that a re-render — every keystroke in the email field
+  // is one — cannot abort and restart the offer while it is on screen.
+  const finishRef = useRef(finish)
+  useEffect(() => {
+    finishRef.current = finish
+  }, [finish])
+
+  useEffect(() => {
+    // getSession() rather than a dependency: signing in re-renders the root,
+    // which mounts this page again for the moment before the navigation
+    // lands, and nobody already signed in should be offered a passkey.
+    if (step.at !== 'credentials' || !passkeysOffered || getSession()) return
+    const abort = new AbortController()
+    void (async () => {
+      if (!(await conditionalMediationAvailable()) || abort.signal.aborted) return
+      try {
+        const { challengeId, publicKey } = await passkeyLoginOptions()
+        const credential = await getCredential(publicKey, {
+          mediation: 'conditional',
+          signal: abort.signal,
+        })
+        if (!abort.signal.aborted)
+          finishRef.current(await passkeyLogin({ challengeId, credential }))
+      } catch {
+        // Dismissed, abandoned, or the person typed a password instead:
+        // there is nothing to report about an offer that was not taken.
+      }
+    })()
+    return () => abort.abort()
+  }, [step.at, passkeysOffered])
 
   function submit(e: FormEvent) {
     e.preventDefault()
     signIn.mutate({ email, password })
   }
 
+  /** Back to the password, with the sentence saying why (M7.1). */
+  function restart(message?: string) {
+    setStep({ at: 'credentials' })
+    setRestarted(message ?? null)
+  }
+
+  /**
+   * A recovery code lands on Account › Security instead of wherever the
+   * person was going: they have just spent one of ten single-use codes, and
+   * the thing to do about it is set a factor up again (M7.1).
+   */
+  function afterSecondStep(done: SecondStepDone) {
+    if (done.method !== 'recovery') return finish(done.session)
+    holdRecoveryNotice(done.recoveryCodesRemaining ?? 0)
+    setSession(done.session)
+    void navigate({ to: '/account', hash: 'security', replace: true })
+  }
+
+  if (step.at === 'second') {
+    return (
+      <SecondStepPanel
+        challenge={step.challenge}
+        email={step.email}
+        onRestart={restart}
+        onSignedIn={afterSecondStep}
+      />
+    )
+  }
+
+  if (step.at === 'enrol') {
+    return <EnrolmentPanel challenge={step.challenge} onRestart={restart} onSignedIn={finish} />
+  }
+
   return (
     <AuthPanel title={m.login_title()}>
+      {passkeysOffered ? (
+        <div className="mb-5 space-y-5">
+          <Button
+            variant="outline"
+            size="lg"
+            isFullWidth
+            isPending={withPasskey.isPending}
+            onClick={() => withPasskey.mutate()}
+          >
+            <KeyRoundIcon />
+            {m.login_passkey()}
+          </Button>
+          <OrDivider label={m.common_or()} />
+        </div>
+      ) : null}
       <form onSubmit={submit}>
         <FieldGroup>
           <Field>
@@ -70,7 +221,9 @@ function LoginPage() {
               type="email"
               name="email"
               size="lg"
-              autoComplete="username"
+              // "webauthn" is what puts a saved passkey in the autofill list
+              // beside the saved addresses.
+              autoComplete={passkeysOffered ? 'username webauthn' : 'username'}
               autoFocus
               required
               value={email}
@@ -78,7 +231,23 @@ function LoginPage() {
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="password">{m.login_password()}</FieldLabel>
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <FieldLabel htmlFor="password" className="flex-1">
+                {m.login_password()}
+              </FieldLabel>
+              {facts.mailConfigured ? (
+                <Link
+                  to="/forgot-password"
+                  className="text-xs text-accent underline underline-offset-2 hover:text-foreground"
+                >
+                  {m.login_forgot()}
+                </Link>
+              ) : (
+                // No SMTP, so there is no link to send: the way back in is an
+                // administrator with a fresh one (D04).
+                <span className="text-xs text-accent">{m.login_forgot_unavailable()}</span>
+              )}
+            </div>
             <Input
               id="password"
               type="password"
@@ -90,7 +259,13 @@ function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </Field>
-          <FieldError>{signIn.isError ? describeError(signIn.error) : null}</FieldError>
+          <FieldError>
+            {signIn.isError
+              ? describeError(signIn.error)
+              : withPasskey.isError
+                ? describeError(withPasskey.error)
+                : restarted}
+          </FieldError>
           <Button
             type="submit"
             variant="primary"

@@ -266,6 +266,43 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
   })
 
+  it("renders /login's second step from the catalogue", async () => {
+    const api = fakeApi({
+      mfa: {
+        totp: { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: null },
+        recoveryCodesRemaining: 10,
+        passkeysAvailable: false,
+      },
+      serverFacts: { passkeysAvailable: false },
+    })
+    const user = userEvent.setup()
+    await open(api, '/login', anyTitle)
+    await user.type(screen.getByLabelText(m.login_email()), 'admin@example.com')
+    await user.type(screen.getByLabelText(m.login_password()), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: m.login_submit() }))
+    await screen.findByRole('heading', { name: m.sign_in_second_step_title() })
+    expectNoEnglish()
+    // The recovery-code way in, which has a field and a hint of its own.
+    await user.click(screen.getByRole('button', { name: m.sign_in_use_recovery() }))
+    expectNoEnglish()
+  })
+
+  it("renders /login's required set-up from the catalogue", async () => {
+    const api = fakeApi({ requireMfa: 'everyone', serverFacts: { passkeysAvailable: false } })
+    const user = userEvent.setup()
+    await open(api, '/login', anyTitle)
+    await user.type(screen.getByLabelText(m.login_email()), 'admin@example.com')
+    await user.type(screen.getByLabelText(m.login_password()), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: m.login_submit() }))
+    await screen.findByRole('heading', { name: m.sign_in_enrol_title() })
+    expectNoEnglish()
+    await user.click(
+      screen.getByRole('button', { name: (name) => name.includes(m.sign_in_enrol_totp()) }),
+    )
+    await screen.findByRole('heading', { name: m.totp_setup_title() })
+    expectNoEnglish()
+  })
+
   it('renders /setup from the catalogue', async () => {
     await open(fakeApi({ setupRequired: true }), '/setup', anyTitle)
     expectNoEnglish()

@@ -96,6 +96,7 @@ import { Rich } from '@/lib/i18n'
 import { localeNames, pickableLocales } from '@/lib/locale'
 import { isBuiltInRole, roleName } from '@/lib/roles'
 import { getSession, setSession, useSession, userLabel, type SessionUser } from '@/lib/session'
+import { useRecoveryNotice } from '@/lib/signInNotice'
 import { parseUserAgent } from '@/lib/userAgent'
 import {
   createCredential,
@@ -740,6 +741,9 @@ function SecurityCard() {
   const [makingCodes, setMakingCodes] = useState(false)
   // Shown once, then gone: never written to storage, a URL or the cache.
   const [codes, setCodes] = useState<string[] | null>(null)
+  // Set by a sign-in with a recovery code, which lands here (M7.1). It is
+  // held in memory for the one page load that follows that sign-in.
+  const recoveryCodesLeft = useRecoveryNotice()
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: accountMfaKey })
   const canUsePasskeys = mfa.passkeysAvailable && webauthnAvailable()
@@ -780,6 +784,12 @@ function SecurityCard() {
       title={m.account_page_security_title()}
       badge={mfa.enabled ? <Badge variant="success">{m.account_security_on_badge()}</Badge> : null}
     >
+      {recoveryCodesLeft === null ? null : (
+        <p className="rounded-md border border-info/20 bg-info/10 p-3 text-sm">
+          {m.account_security_recovery_used_banner({ count: recoveryCodesLeft })}
+        </p>
+      )}
+
       <SecurityRow
         icon={SmartphoneIcon}
         title={m.account_security_authenticator()}
