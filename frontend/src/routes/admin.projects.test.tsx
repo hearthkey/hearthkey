@@ -95,7 +95,7 @@ describe('admin.projects: who can create projects', () => {
     const api = fakeApi({
       signedIn: true,
       groups: [{ id: 'g1', slug: 'platform', name: 'Platform', memberCount: 5 }],
-      directoryUsers: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }],
+      access: { people: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }] },
       instancePrivileges: [
         { id: 'priv-1', subject: { type: 'group', id: 'g1' } },
         {
@@ -119,7 +119,7 @@ describe('admin.projects: who can create projects', () => {
   it('adds a person and posts the project: create document', async () => {
     const api = fakeApi({
       signedIn: true,
-      directoryUsers: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }],
+      access: { people: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }] },
     })
     await openPage(api)
     const user = userEvent.setup()
@@ -139,7 +139,7 @@ describe('admin.projects: who can create projects', () => {
   it('grants a duration when one is chosen', async () => {
     const api = fakeApi({
       signedIn: true,
-      directoryUsers: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }],
+      access: { people: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }] },
     })
     await openPage(api)
     const user = userEvent.setup()
