@@ -7,7 +7,7 @@ import {
   overwriteSetLocale,
   setLocale as realSetLocale,
 } from '@/paraglide/runtime'
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import { fakeApi, renderApp, storedText, type FakeApi } from '@/test/harness'
 
 async function openPage(api: FakeApi) {
   const app = renderApp(api, '/account')
@@ -400,9 +400,12 @@ describe('account page', () => {
       expect(cached).not.toContain('JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E')
       expect(cached).not.toContain('c0k2-m9qx-c4vd-8rt0')
       // Nor in storage, the address bar or what the router remembers of it.
-      expect(JSON.stringify(window.localStorage)).not.toContain('c0k2-')
-      expect(JSON.stringify(window.sessionStorage)).not.toContain('c0k2-')
+      // The secret and the codes are held to the same rule: everything this
+      // browser put away, as one string, holds neither of them.
+      expect(storedText()).not.toContain('JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E')
+      expect(storedText()).not.toContain('c0k2-')
       expect(app.location().href).toBe('/account')
+      expect(JSON.stringify(app.location().state)).not.toContain('JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E')
       expect(JSON.stringify(app.location().state)).not.toContain('c0k2-')
       expect(screen.getByText('10 of 10 left')).toBeInTheDocument()
     })
