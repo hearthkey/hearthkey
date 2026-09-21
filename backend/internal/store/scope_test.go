@@ -65,7 +65,7 @@ func scopeFixture(t *testing.T) (*Store, []model.Environment, []scopeRow) {
 	var rows []scopeRow
 	for _, env := range envs {
 		for _, addr := range scopeAddresses {
-			if _, _, _, _, err := st.PutSecret(ctx, env.ID, addr, true, nil, []byte("c"), 1, by); err != nil {
+			if _, _, _, _, err := st.PutSecret(ctx, env.ID, addr, true, nil, by, sealing("c", 1)); err != nil {
 				t.Fatalf("put %s in %s: %v", addr, env.Slug, err)
 			}
 			rows = append(rows, scopeRow{Environment: env.Slug, Path: addr.Path, Key: addr.Key})
