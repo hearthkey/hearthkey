@@ -162,6 +162,49 @@ export interface FakeAccountSession {
   expiresAt: string
 }
 
+/** One registered passkey, as `GET /account/mfa` lists it (`TF-12`). */
+export interface FakePasskey {
+  id: string
+  name: string
+  /** The credential's backup state: true for one that follows its owner
+   * between devices, false for one that stays on the one it was made on. */
+  synced?: boolean
+  createdAt?: string
+  lastUsedAt?: string | null
+}
+
+/**
+ * Two-step verification (D06, P2 §6): what the Security card on `/account`
+ * reads, and what the routes that add or remove a factor change. Its defaults
+ * come from `account.mfa`, so a fixture that only wants the two-step badge
+ * keeps working and gets a card that agrees with it.
+ */
+export interface FakeMfaState {
+  totp: { confirmedAt: string; lastUsedAt: string | null } | null
+  passkeys: FakePasskey[]
+  recoveryCodesRemaining: number
+  /** False makes the page grey the passkeys row with the server's reason. */
+  passkeysAvailable: boolean
+  requiredByPolicy: boolean
+  /** The one code `…/totp:confirm` and `/auth/step-up` accept. */
+  code: string
+  /** What `mfa_code_invalid` reports, counted down by each wrong code. */
+  attemptsLeft: number
+  /** An unconfirmed secret, from `POST /account/mfa/totp`. */
+  pendingSecret: string | null
+  /**
+   * True makes every route that changes a factor, the password or the email
+   * answer 403 `step_up_required` until `POST /auth/step-up` has gone
+   * through, the way the server does outside the ten-minute window.
+   */
+  stepUpRequired: boolean
+  steppedUp: boolean
+}
+
+export interface FakeMfaOptions extends Partial<Omit<FakeMfaState, 'passkeys'>> {
+  passkeys?: FakePasskey[]
+}
+
 export interface FakeAccountGroup {
   id: string
   slug: string
@@ -351,6 +394,8 @@ export interface FakeApi {
   invitations: FakeInvitation[]
   passwordResets: FakePasswordReset[]
   account: FakeAccountState
+  /** Two-step verification, its own area since `TF-12` (D06, P2 §6). */
+  mfa: FakeMfaState
   access: FakeAccess
   /** The folders every environment of every project has, for the role editor's glob fields. */
   folderPaths: string[]
@@ -514,6 +559,28 @@ const defaultAccountSessions = (): FakeAccountSession[] => [
   },
 ]
 
+const passkeyRow = (p: FakePasskey) => ({
+  id: p.id,
+  name: p.name,
+  synced: p.synced ?? false,
+  createdAt: p.createdAt ?? now,
+  lastUsedAt: p.lastUsedAt ?? null,
+})
+
+/** The ten codes the server makes, shown once. Fixed so a test can read them
+ * back off the screen and assert where they did, and did not, end up. */
+export const fakeRecoveryCodes = () =>
+  Array.from({ length: 10 }, (_, i) => `c${i}k2-m9qx-c4vd-8rt${i}`)
+
+/**
+ * `GET /account` carries a two-step summary of its own (the `mfa` field of
+ * P2 §3's user shape) and `GET /account/mfa` carries the detail. They are the
+ * same fact, so the summary is kept from the one store rather than set twice.
+ */
+function syncMfaSummary(state: FakeApi) {
+  state.account.mfa = { totp: state.mfa.totp !== null, passkeys: state.mfa.passkeys.length }
+}
+
 /**
  * What a test may set up, one field per area of the API, so a later page adds
  * its own area rather than changing what other tests rely on. Everything has a
@@ -534,6 +601,8 @@ export interface FakeApiOptions {
   invitations?: FakeInvitation[]
   passwordResets?: FakePasswordReset[]
   account?: FakeAccountOptions
+  /** Two-step verification; left out, it follows `account.mfa`. */
+  mfa?: FakeMfaOptions
   /** The directory, the groups, the project's roles and its memberships. */
   access?: Partial<FakeAccess>
   /** The project's roles, the same list as `access.roles`. Left out, the four built-ins. */
@@ -633,6 +702,28 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       sessions: opts.account?.sessions ?? defaultAccountSessions(),
       photoUploadError: opts.account?.photoUploadError ?? null,
     },
+    mfa: {
+      totp:
+        opts.mfa?.totp !== undefined
+          ? opts.mfa.totp
+          : opts.account?.mfa?.totp
+            ? { confirmedAt: now, lastUsedAt: now }
+            : null,
+      passkeys:
+        opts.mfa?.passkeys ??
+        Array.from({ length: opts.account?.mfa?.passkeys ?? 0 }, (_, i) => ({
+          id: `pk-${i + 1}`,
+          name: `Passkey ${i + 1}`,
+        })),
+      recoveryCodesRemaining: opts.mfa?.recoveryCodesRemaining ?? 0,
+      passkeysAvailable: opts.mfa?.passkeysAvailable ?? opts.serverFacts?.passkeysAvailable ?? true,
+      requiredByPolicy: opts.mfa?.requiredByPolicy ?? false,
+      code: opts.mfa?.code ?? '492031',
+      attemptsLeft: opts.mfa?.attemptsLeft ?? 5,
+      pendingSecret: opts.mfa?.pendingSecret ?? null,
+      stepUpRequired: opts.mfa?.stepUpRequired ?? false,
+      steppedUp: opts.mfa?.steppedUp ?? false,
+    },
     access: {
       ...defaultAccess(),
       ...opts.access,
@@ -669,6 +760,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
   }
   seedAssignees(state)
   seedFolderPaths(state)
+  syncMfaSummary(state)
   return state
 }
 
@@ -1239,6 +1331,19 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           'unauthorized',
           'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
         )
+  /**
+   * Step-up (D06, P2 §6): adding or removing a factor, making new recovery
+   * codes and changing the password or the email are refused until the
+   * session has re-proved itself. `mfa.stepUpRequired` is what puts a test
+   * outside that window; signing in never counts, as on the server.
+   */
+  const needStepUp = () =>
+    state.mfa.stepUpRequired && !state.mfa.steppedUp
+      ? fail(403, 'step_up_required', 'confirm it is you first', {
+          methods: ['password'],
+          totpRequired: state.mfa.totp !== null,
+        })
+      : null
 
   if (p === '/status') {
     return json(200, {
@@ -1300,6 +1405,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
   if (p === '/auth/password' && method === 'PUT') {
     if (!state.session) return fail(401, 'unauthorized', 'a session cookie is required')
+    const stalled = needStepUp()
+    if (stalled) return stalled
     if (body.currentPassword !== state.password) {
       return fail(401, 'current_password_incorrect', 'current password is incorrect')
     }
@@ -1428,6 +1535,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204)
     }
     if (p === '/account/email' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
       if (!state.account.mailConfigured) {
         return fail(409, 'mail_not_configured', 'this server cannot send mail')
       }
@@ -1481,6 +1590,164 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
       return json(204)
     }
+
+    // Two-step verification: the Security card and everything that changes a
+    // factor (D06, P2 §6). The ten recovery codes are handed out when the
+    // first factor lands and never again, so a test can prove they came from
+    // the one response the dialog holds.
+    const hasFactor = () => state.mfa.totp !== null || state.mfa.passkeys.length > 0
+    const firstFactorCodes = () => {
+      if (hasFactor()) return null
+      state.mfa.recoveryCodesRemaining = 10
+      return fakeRecoveryCodes()
+    }
+
+    if (p === '/account/mfa' && method === 'GET') {
+      return json(200, {
+        enabled: hasFactor(),
+        requiredByPolicy: state.mfa.requiredByPolicy,
+        passkeysAvailable: state.mfa.passkeysAvailable,
+        totp: state.mfa.totp,
+        passkeys: state.mfa.passkeys.map(passkeyRow),
+        recoveryCodesRemaining: state.mfa.recoveryCodesRemaining,
+      })
+    }
+    if (p === '/account/mfa/totp' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (state.mfa.totp) {
+        return fail(409, 'totp_already_enabled', 'an authenticator is already set up')
+      }
+      // Starting twice replaces the pending secret rather than adding a second.
+      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E'
+      return json(200, {
+        secret: state.mfa.pendingSecret,
+        otpauthUri: `otpauth://totp/Hearthkey:${encodeURIComponent(me.email)}?secret=${state.mfa.pendingSecret}&issuer=Hearthkey`,
+      })
+    }
+    if (p === '/account/mfa/totp:confirm' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (!state.mfa.pendingSecret) {
+        return fail(400, 'totp_not_pending', 'no set-up is in progress')
+      }
+      if (String(body?.code ?? '') !== state.mfa.code) {
+        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
+        return fail(400, 'mfa_code_invalid', 'that code is not right', {
+          attemptsLeft: state.mfa.attemptsLeft,
+        })
+      }
+      const recoveryCodes = firstFactorCodes()
+      state.mfa.pendingSecret = null
+      state.mfa.totp = { confirmedAt: now, lastUsedAt: null }
+      syncMfaSummary(state)
+      return json(200, { recoveryCodes })
+    }
+    if (p === '/account/mfa/totp' && method === 'DELETE') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (state.mfa.requiredByPolicy && state.mfa.passkeys.length === 0) {
+        return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification')
+      }
+      // 204 whether or not there was one, and it takes the recovery codes
+      // with it when it removes the last factor.
+      state.mfa.totp = null
+      state.mfa.pendingSecret = null
+      if (state.mfa.passkeys.length === 0) state.mfa.recoveryCodesRemaining = 0
+      syncMfaSummary(state)
+      return json(204)
+    }
+    if (p === '/account/mfa/recovery-codes:regenerate' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (!hasFactor()) {
+        return fail(409, 'mfa_method_unavailable', 'there is no factor to recover')
+      }
+      state.mfa.recoveryCodesRemaining = 10
+      return json(200, { recoveryCodes: fakeRecoveryCodes() })
+    }
+    if (p === '/account/passkeys' && method === 'GET') {
+      return json(200, { passkeys: state.mfa.passkeys.map(passkeyRow) })
+    }
+    if (p === '/account/passkeys/options' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (!state.mfa.passkeysAvailable) {
+        return fail(409, 'passkeys_unavailable', 'passkeys are off on this server')
+      }
+      return json(200, {
+        publicKey: {
+          challenge: 'Y2hhbGxlbmdl',
+          rp: { id: 'hearthkey.example', name: 'Hearthkey' },
+          user: { id: 'dTE', name: me.email, displayName: me.firstName },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          excludeCredentials: state.mfa.passkeys.map((k) => ({ type: 'public-key', id: k.id })),
+        },
+      })
+    }
+    if (p === '/account/passkeys' && method === 'POST') {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      if (!body?.credential) {
+        return fail(400, 'passkey_registration_failed', 'that passkey could not be added')
+      }
+      const recoveryCodes = firstFactorCodes()
+      const created: FakePasskey = {
+        id: `pk-${nextId++}`,
+        name: String(body.name ?? ''),
+        synced: false,
+      }
+      state.mfa.passkeys.push(created)
+      syncMfaSummary(state)
+      return json(201, { passkey: passkeyRow(created), recoveryCodes })
+    }
+    const passkey = /^\/account\/passkeys\/([^/]+)$/.exec(p)
+    if (passkey) {
+      const stalled = needStepUp()
+      if (stalled) return stalled
+      const id = decodeURIComponent(passkey[1])
+      const found = state.mfa.passkeys.find((k) => k.id === id)
+      if (!found) return fail(404, 'passkey_not_found', 'no such passkey')
+      if (method === 'PATCH') {
+        if (!String(body?.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required')
+        found.name = String(body.name)
+        return json(200, passkeyRow(found))
+      }
+      if (method === 'DELETE') {
+        if (
+          state.mfa.requiredByPolicy &&
+          state.mfa.totp === null &&
+          state.mfa.passkeys.length === 1
+        )
+          return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification')
+        state.mfa.passkeys = state.mfa.passkeys.filter((k) => k !== found)
+        if (!hasFactor()) state.mfa.recoveryCodesRemaining = 0
+        syncMfaSummary(state)
+        return json(204)
+      }
+    }
+  }
+
+  // Step-up itself: the password, plus a code where an authenticator is
+  // enrolled. Signing in does not set it; only this route does.
+  if (p === '/auth/step-up' && method === 'POST') {
+    if (String(body?.password ?? '') !== state.password) {
+      return fail(401, 'current_password_incorrect', 'current password is incorrect')
+    }
+    if (state.mfa.totp !== null) {
+      const code = String(body?.code ?? '')
+      // No code where one is enrolled has no challenge to count against, so
+      // it answers with no params at all.
+      if (code === '') return fail(400, 'mfa_code_invalid', 'a code is required')
+      if (code !== state.mfa.code) {
+        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
+        return fail(400, 'mfa_code_invalid', 'that code is not right', {
+          attemptsLeft: state.mfa.attemptsLeft,
+        })
+      }
+    }
+    state.mfa.steppedUp = true
+    return json(200, { steppedUpUntil: '2026-09-12T10:10:00.000Z' })
   }
 
   // Behind the session check, as on the server: a logout with no session is a 401.
