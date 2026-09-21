@@ -395,7 +395,8 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 		return false
 	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, projects.ErrEnvironmentNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
-	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken):
+	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken),
+		errors.Is(err, projects.ErrEnvironmentSlugInUse):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, model.ErrConfirmationMismatch), errors.Is(err, projects.ErrTooManyEnvironments),
 		errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong),

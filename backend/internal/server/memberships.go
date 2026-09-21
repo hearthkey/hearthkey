@@ -30,8 +30,8 @@ type MembershipResponse struct {
 	Identity *IdentityRefResponse     `json:"identity"`
 	Group    *GroupSubjectResponse    `json:"group"`
 	Roles    []RoleAssignmentResponse `json:"roles"`
-	// PrivilegeCount is how many additional privileges the membership carries;
-	// zero until TB-12 serves them.
+	// PrivilegeCount is how many additional privileges the membership carries,
+	// expired ones included.
 	PrivilegeCount int `json:"privilegeCount"`
 	// ViaGroups is what this principal also holds through a group they are in.
 	// It is empty on a group's own row: a group reaches a project directly or
@@ -57,7 +57,8 @@ type ViaGroupResponse struct {
 type RoleAssignmentResponse struct {
 	ID   string `json:"id"`
 	Role string `json:"role"`
-	// CustomRoleID and CustomRoleSlug are null until custom roles exist.
+	// CustomRoleID and CustomRoleSlug name the custom role this assignment
+	// points at; both are null when Role is a built-in slug.
 	CustomRoleID             *string     `json:"customRoleId"`
 	CustomRoleSlug           *string     `json:"customRoleSlug"`
 	IsTemporary              bool        `json:"isTemporary"`
@@ -94,7 +95,8 @@ type patchMembershipRequest struct {
 func newMembershipResponse(m projects.Membership) MembershipResponse {
 	res := MembershipResponse{
 		ID: m.ID.String(), Subject: SubjectResponse{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
-		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), ViaGroups: []ViaGroupResponse{},
+		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), PrivilegeCount: m.Privileges,
+		ViaGroups: []ViaGroupResponse{},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
 	if m.User != nil {
@@ -113,13 +115,19 @@ func newMembershipResponse(m projects.Membership) MembershipResponse {
 		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: g.Roles})
 	}
 	for _, role := range m.Roles {
-		res.Roles = append(res.Roles, RoleAssignmentResponse{
+		assignment := RoleAssignmentResponse{
 			ID: role.ID.String(), Role: role.Role,
 			IsTemporary: role.IsTemporary, TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
 			TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
 			TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
 			Expired:                  role.Expired,
-		})
+		}
+		if role.CustomRoleID != nil {
+			id := role.CustomRoleID.String()
+			assignment.CustomRoleID = &id
+		}
+		assignment.CustomRoleSlug = role.CustomRoleSlug
+		res.Roles = append(res.Roles, assignment)
 	}
 	return res
 }
