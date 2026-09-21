@@ -186,11 +186,13 @@ export interface FakePerson {
   status?: 'invited' | 'active' | 'disabled'
 }
 
+/** A group, for the `/admin/groups` page (`TF-08`) and for picking one on
+ * another admin page (invitations). Membership is not modelled here yet. */
 export interface FakeGroup {
   id: string
   slug: string
   name: string
-  memberCount: number
+  memberCount?: number
 }
 
 /** A role assignable in the project. Built-ins carry their documents too. */
@@ -256,6 +258,25 @@ export interface FakeRoleAssignee {
   expired?: boolean
 }
 
+/** Someone besides the signed-in session, as `/admin/users` (`TF-07`) lists
+ * them. The signed-in user is always in the list too, synthesised from
+ * `session`, the way a real instance always includes the caller. */
+export interface FakeUser {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  displayName?: string
+  status: 'invited' | 'active' | 'disabled'
+  instanceRole: 'admin' | 'member'
+  photoUrl?: string | null
+  mfa?: { totp?: boolean; passkeys?: number }
+  /** Group ids, resolved against `groups` when the row is shaped. */
+  groups?: string[]
+  inviteExpiresAt?: string | null
+  lastLoginAt?: string | null
+}
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
@@ -276,6 +297,11 @@ export interface FakeApi {
   access: FakeAccess
   /** The folders every environment of every project has, for the role editor's glob fields. */
   folderPaths: string[]
+  /** Administration: users beyond the signed-in one, and the instance's own
+   * two-step policy and hidden built-in project roles (`TF-07`). */
+  users: FakeUser[]
+  requireMfa: 'off' | 'admins' | 'everyone'
+  hiddenBuiltInRoles: string[]
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -440,6 +466,14 @@ export interface FakeApiOptions {
   roles?: FakeRole[]
   /** The folders a glob field in the role editor is checked against. */
   folderPaths?: string[]
+  /** Administration: everyone but the signed-in user, and the instance's own settings. */
+  users?: FakeUser[]
+  /** The instance's groups, the same list as `access.groups`. */
+  groups?: FakeGroup[]
+  /** Whether the server can send mail, which `/status` and the account page also read. */
+  mailConfigured?: boolean
+  requireMfa?: 'off' | 'admins' | 'everyone'
+  hiddenBuiltInRoles?: string[]
 }
 
 /**
@@ -506,7 +540,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     passwordResets: opts.passwordResets ?? [],
     account: {
       locale: opts.account?.locale ?? null,
-      mailConfigured: opts.account?.mailConfigured ?? true,
+      mailConfigured: opts.mailConfigured ?? opts.account?.mailConfigured ?? true,
       passwordChangedAt: opts.account?.passwordChangedAt ?? now,
       mfa: { totp: opts.account?.mfa?.totp ?? false, passkeys: opts.account?.mfa?.passkeys ?? 0 },
       pendingEmail: opts.account?.pendingEmail ?? null,
@@ -515,8 +549,16 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       projects: opts.account?.projects ?? [],
       sessions: opts.account?.sessions ?? defaultAccountSessions(),
     },
-    access: { ...defaultAccess(), ...opts.access, ...(opts.roles ? { roles: opts.roles } : {}) },
+    access: {
+      ...defaultAccess(),
+      ...opts.access,
+      ...(opts.roles ? { roles: opts.roles } : {}),
+      ...(opts.groups ? { groups: opts.groups } : {}),
+    },
     folderPaths: opts.folderPaths ?? [],
+    users: opts.users ?? [],
+    requireMfa: opts.requireMfa ?? 'off',
+    hiddenBuiltInRoles: opts.hiddenBuiltInRoles ?? [],
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -603,6 +645,81 @@ function folderRow(state: FakeApi, folder: FakeFolder, envId: string) {
 }
 
 const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now })
+
+const groupRef = (id: string, groups: FakeGroup[]) => {
+  const g = groups.find((x) => x.id === id)
+  return g ? { id: g.id, slug: g.slug, name: g.name } : null
+}
+
+const groupRow = (g: FakeGroup) => ({
+  ...g,
+  description: '',
+  instanceRole: null,
+  canCreateProjects: false,
+  source: 'local',
+  memberCount: g.memberCount ?? 0,
+  createdAt: now,
+  updatedAt: now,
+})
+
+const userRow = (u: FakeUser, groups: FakeGroup[]) => ({
+  id: u.id,
+  email: u.email,
+  firstName: u.firstName,
+  lastName: u.lastName,
+  displayName: u.displayName ?? '',
+  name: u.displayName || `${u.firstName} ${u.lastName}`.trim(),
+  photoUrl: u.photoUrl ?? null,
+  status: u.status,
+  instanceRole: u.instanceRole,
+  canCreateProjects: u.instanceRole === 'admin',
+  mfa: { totp: u.mfa?.totp ?? false, passkeys: u.mfa?.passkeys ?? 0 },
+  groups: (u.groups ?? []).map((id) => groupRef(id, groups)).filter((g) => g !== null),
+  inviteExpiresAt: u.inviteExpiresAt ?? null,
+  lastLoginAt: u.lastLoginAt ?? null,
+  createdAt: now,
+  updatedAt: now,
+})
+
+/** The signed-in user, shaped as their own row: a real instance always lists
+ * the caller too, and this is the only way this fake ever gets to be one. */
+const selfUserRow = (session: FakeSession) => ({
+  id: session.id,
+  email: session.email,
+  firstName: session.firstName,
+  lastName: session.lastName,
+  displayName: session.displayName,
+  name: session.displayName || `${session.firstName} ${session.lastName}`.trim(),
+  photoUrl: session.photoUrl,
+  status: 'active' as const,
+  instanceRole: session.instanceRole,
+  canCreateProjects: session.canCreateProjects,
+  mfa: { totp: false, passkeys: 0 },
+  groups: [] as ReturnType<typeof groupRef>[],
+  inviteExpiresAt: null,
+  lastLoginAt: now,
+  createdAt: now,
+  updatedAt: now,
+})
+
+/** Whether `role` on `id` would leave the instance with no admin at all,
+ * counting the synthesised session row alongside `state.users`. */
+function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: 'admin' | 'member'): boolean {
+  if (currentRole !== 'admin') return false
+  const isSessionAdmin = state.session?.instanceRole === 'admin'
+  const otherAdmins = state.users.filter(
+    (u) => u.id !== id && u.instanceRole === 'admin' && u.status !== 'disabled',
+  ).length
+  const admins = otherAdmins + (isSessionAdmin && state.session?.id !== id ? 1 : 0)
+  return admins === 0
+}
+
+let linkTokenSeq = 1
+const linkResult = (state: FakeApi, prefix: string, body: { sendMail?: boolean }) => ({
+  link: `${prefix}${linkTokenSeq++}`,
+  linkExpiresAt: '2026-09-23T10:00:00.000Z',
+  mailSent: state.account.mailConfigured && body.sendMail !== false,
+})
 
 const environmentRow = (e: FakeEnvironment, index: number) => ({
   id: e.id,
@@ -1753,18 +1870,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     })
   }
   if (p === '/groups' && method === 'GET') {
-    return json(200, {
-      groups: state.access.groups.map((g) => ({
-        ...g,
-        description: '',
-        instanceRole: null,
-        canCreateProjects: false,
-        source: 'local',
-        createdAt: now,
-        updatedAt: now,
-      })),
-      nextCursor: null,
-    })
+    return json(200, { groups: state.access.groups.map(groupRow), nextCursor: null })
   }
 
   if (p === '/identities' && method === 'GET') {
@@ -1799,6 +1905,106 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204)
     }
   }
+
+  // Administration: users, invitations by another name, groups (read) and
+  // the instance's two-step policy and hidden built-in roles (TF-07).
+  if (p === '/instance/settings' && method === 'GET') {
+    return json(200, {
+      requireMfa: state.requireMfa,
+      hiddenBuiltInRoles: state.hiddenBuiltInRoles,
+      usersWithoutMfa: 0,
+      hiddenRoleAssignments: {},
+    })
+  }
+  if (p === '/users' && method === 'GET') {
+    const rows = state.session
+      ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
+      : []
+    return json(200, { users: rows, nextCursor: null })
+  }
+  if (p === '/users' && method === 'POST') {
+    const email = String(body.email ?? '').trim()
+    if (!email) return fail(400, 'email_invalid', 'that is not a valid email address')
+    if (email === state.session?.email || state.users.some((u) => u.email === email)) {
+      return fail(409, 'email_taken', 'that email already has an account')
+    }
+    const created: FakeUser = {
+      id: `u-${nextId++}`,
+      email,
+      firstName: '',
+      lastName: '',
+      status: 'invited',
+      instanceRole: body.instanceRole === 'admin' ? 'admin' : 'member',
+      mfa: { totp: false, passkeys: 0 },
+      groups: Array.isArray(body.groups) ? body.groups : [],
+      inviteExpiresAt: '2026-09-23T10:00:00.000Z',
+      lastLoginAt: null,
+    }
+    state.users.push(created)
+    return json(201, {
+      user: userRow(created, state.access.groups),
+      ...linkResult(state, 'hki_', body),
+    })
+  }
+  // The id excludes ':' so the greedy [^/]+ cannot swallow the action suffix.
+  const userMatch = /^\/users\/([^/:]+)(:resend-invite|:reset-password|:reset-mfa|\/photo)?$/.exec(
+    p,
+  )
+  if (userMatch) {
+    const id = decodeURIComponent(userMatch[1]!)
+    const suffix = userMatch[2] ?? ''
+    const isSelf = state.session?.id === id
+    const existing = state.users.find((u) => u.id === id)
+
+    if (suffix === '' && method === 'PATCH') {
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
+      const currentRole = isSelf ? state.session!.instanceRole : existing!.instanceRole
+      if (body.status !== undefined) {
+        if (isSelf) return fail(403, 'cannot_modify_self', 'you cannot do that to your own account')
+        existing!.status = body.status
+      }
+      if (body.instanceRole !== undefined && body.instanceRole !== currentRole) {
+        if (wouldLeaveNoAdmin(state, id, currentRole)) {
+          return fail(409, 'last_admin', 'the instance needs at least one admin')
+        }
+        if (isSelf) state.session!.instanceRole = body.instanceRole
+        else existing!.instanceRole = body.instanceRole
+      }
+      return json(
+        200,
+        isSelf ? selfUserRow(state.session!) : userRow(existing!, state.access.groups),
+      )
+    }
+    if (suffix === '' && method === 'DELETE') {
+      if (isSelf) return fail(403, 'cannot_modify_self', 'you cannot do that to your own account')
+      if (!existing) return fail(404, 'user_not_found', 'no such user')
+      if (wouldLeaveNoAdmin(state, id, existing.instanceRole)) {
+        return fail(409, 'last_admin', 'the instance needs at least one admin')
+      }
+      if (q.get('confirm') !== existing.email) {
+        return fail(400, 'confirmation_mismatch', 'that did not match')
+      }
+      state.users = state.users.filter((u) => u !== existing)
+      return json(204)
+    }
+    if ((suffix === ':resend-invite' || suffix === ':reset-password') && method === 'POST') {
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
+      const prefix = suffix === ':resend-invite' ? 'hki_' : 'hkr_'
+      return json(200, linkResult(state, prefix, body ?? {}))
+    }
+    if (suffix === ':reset-mfa' && method === 'POST') {
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
+      if (existing) existing.mfa = { totp: false, passkeys: 0 }
+      return json(204)
+    }
+    if (suffix === '/photo' && method === 'DELETE') {
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
+      if (existing) existing.photoUrl = null
+      else if (state.session) state.session.photoUrl = null
+      return json(204)
+    }
+  }
+
   return fail(404, 'route_not_found', 'no such route')
 }
 
@@ -1824,7 +2030,9 @@ export function renderApp(api: FakeApi, path: string) {
       </QueryClientProvider>
     ) as ReactElement,
   )
-  return { ...result, router, location: () => router.state.location }
+  // queryClient is exposed so a test can assert on the cache itself — for
+  // instance, that a one-time secret never lingers in it after its dialog closes.
+  return { ...result, router, queryClient, location: () => router.state.location }
 }
 
 /**
