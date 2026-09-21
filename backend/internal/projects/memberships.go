@@ -135,6 +135,43 @@ func (s *Service) RolesOf(ctx context.Context, p model.Principal, ids []uuid.UUI
 	return roles, nil
 }
 
+// AdminsOf returns, for each of the projects named, the users holding a
+// live, non-temporary admin membership there directly, named as a listing
+// shows a person to a non-administrator. It is for GET /projects?all=true's
+// "admins", an instance administrator's listing; a project with no such
+// holder yet (mid-creation, or never joined) is simply absent from the map.
+// Until TB-13 a group cannot hold a role directly, so the store query gains
+// one clause once it can.
+func (s *Service) AdminsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]model.User, error) {
+	byProject, err := s.st.ProjectRoleHoldersOf(ctx, ids, string(authz.RoleAdmin))
+	if err != nil {
+		return nil, fmt.Errorf("project admins: %w", err)
+	}
+	userIDs := make([]uuid.UUID, 0, len(byProject))
+	for _, holders := range byProject {
+		userIDs = append(userIDs, holders...)
+	}
+	users, err := s.st.GetUsersByID(ctx, userIDs)
+	if err != nil {
+		return nil, fmt.Errorf("get users: %w", err)
+	}
+	byUser := make(map[uuid.UUID]model.User, len(users))
+	for _, u := range users {
+		byUser[u.ID] = u
+	}
+	out := make(map[uuid.UUID][]model.User, len(byProject))
+	for project, holders := range byProject {
+		list := make([]model.User, 0, len(holders))
+		for _, id := range holders {
+			if u, ok := byUser[id]; ok {
+				list = append(list, u)
+			}
+		}
+		out[project] = list
+	}
+	return out, nil
+}
+
 // HoldsAnywhere reports whether the caller holds this permission in any
 // project at all. It is what a route that is not about one project asks —
 // finding someone in the directory to give access to — and it is one query,

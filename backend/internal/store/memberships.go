@@ -543,6 +543,40 @@ func (s *Store) FindProjectMembership(ctx context.Context, projectID uuid.UUID, 
 	return list[0], nil
 }
 
+// ProjectRoleHoldersOf returns, for each of the projects named, the users
+// holding role there directly through a live, non-temporary assignment, for
+// GET /projects?all=true's "admins". A project with no such holder is left
+// out of the map rather than mapped to an empty list. Until TB-13 a group
+// cannot hold a role directly, so joining group_members in beside m.user_id
+// is the one clause this query gains.
+func (s *Store) ProjectRoleHoldersOf(ctx context.Context, projectIDs []uuid.UUID, role string) (map[uuid.UUID][]uuid.UUID, error) {
+	out := map[uuid.UUID][]uuid.UUID{}
+	if len(projectIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		"SELECT m.project_id, m.user_id FROM memberships m "+
+			"JOIN membership_roles mr ON mr.membership_id = m.id "+
+			"WHERE m.project_id = ANY($1) AND m.user_id IS NOT NULL AND mr.role = $2 AND NOT mr.is_temporary "+
+			"ORDER BY m.project_id, m.created_at",
+		projectIDs, role)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	type row struct {
+		ProjectID uuid.UUID
+		UserID    uuid.UUID
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	for _, r := range list {
+		out[r.ProjectID] = append(out[r.ProjectID], r.UserID)
+	}
+	return out, nil
+}
+
 // CountProjectRoleHolders counts the memberships of a project that carry role
 // permanently and belong to an active person, leaving out the one named by
 // excluding. It is the guard that keeps a project administered: a temporary

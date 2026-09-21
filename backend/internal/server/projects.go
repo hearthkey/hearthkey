@@ -55,8 +55,12 @@ type ProjectResponse struct {
 	ViaGroups []string    `json:"viaGroups"`
 	IsMember  bool        `json:"isMember"`
 	DeletedAt *httpx.Time `json:"deletedAt"`
-	CreatedAt httpx.Time  `json:"createdAt"`
-	UpdatedAt httpx.Time  `json:"updatedAt"`
+	// Admins is who holds the admin role here, directly or (once TB-13 lands)
+	// through a group: set only on an instance administrator's ?all=true
+	// listing, and omitted everywhere else, which is what a nil pointer says.
+	Admins    *[]PersonRefResponse `json:"admins,omitempty"`
+	CreatedAt httpx.Time           `json:"createdAt"`
+	UpdatedAt httpx.Time           `json:"updatedAt"`
 }
 
 // newProjectResponse renders a project with what the caller holds in it.
@@ -142,8 +146,9 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	wantAdmins := admin && r.URL.Query().Get("all") == "true"
 	filter := store.ProjectFilter{MemberOf: &c.Principal}
-	if admin && r.URL.Query().Get("all") == "true" {
+	if wantAdmins {
 		filter = store.ProjectFilter{IncludeDeleted: true}
 	}
 	list, next, err := s.projects.List(r.Context(), filter, page)
@@ -162,10 +167,27 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	// Who administers each project, the same way: one query for the page
+	// rather than one per project, and only for the listing that shows it.
+	var admins map[uuid.UUID][]model.User
+	if wantAdmins {
+		if admins, err = s.projects.AdminsOf(r.Context(), ids); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
 	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
 	for _, p := range list {
 		held, member := roles[p.ID]
-		res.Projects = append(res.Projects, newProjectResponse(p, held, member, c))
+		out := newProjectResponse(p, held, member, c)
+		if wantAdmins {
+			refs := make([]PersonRefResponse, 0, len(admins[p.ID]))
+			for _, u := range admins[p.ID] {
+				refs = append(refs, newPersonRefResponse(u))
+			}
+			out.Admins = &refs
+		}
+		res.Projects = append(res.Projects, out)
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
