@@ -227,7 +227,10 @@ func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page htt
 	return list, next, nil
 }
 
-// Patch changes a project's name, slug and/or description.
+// Patch changes a project's name, slug, description and/or second-step
+// requirement. It is judged against the project as it stands, so whoever may
+// edit it may turn the requirement on even from a session that the requirement
+// will then refuse.
 func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in PatchInput) (Project, error) {
 	project, err := s.resolve(ctx, ref)
 	if err != nil {
