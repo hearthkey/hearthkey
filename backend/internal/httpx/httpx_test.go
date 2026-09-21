@@ -75,6 +75,41 @@ func TestDecodeFailures(t *testing.T) {
 	}
 }
 
+// selfParsing is a field that judges its own JSON and answers a coded error,
+// as a permissions document does.
+type selfParsing struct{ ok bool }
+
+func (s *selfParsing) UnmarshalJSON(b []byte) error {
+	if string(b) != `"fine"` {
+		return errTest.With(map[string]any{"index": 2})
+	}
+	s.ok = true
+	return nil
+}
+
+// A field that parses itself keeps its own code: wrapping it in
+// body_malformed would throw away the only useful thing in the answer.
+func TestDecodeKeepsAFieldsOwnCode(t *testing.T) {
+	var v struct {
+		Field selfParsing `json:"field"`
+	}
+	err := Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"field": "nope"}`)), &v)
+	var coded *apierr.Error
+	if !errors.As(err, &coded) || coded.Code != "httpx_test_failure" || coded.Params["index"] != 2 {
+		t.Fatalf("err %v", err)
+	}
+	if errors.Is(err, ErrBodyMalformed) {
+		t.Fatalf("the field's error was wrapped: %v", err)
+	}
+	// A body that is not JSON at all is still body_malformed.
+	if err := Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"field":`)), &v); !errors.Is(err, ErrBodyMalformed) {
+		t.Fatalf("malformed: %v", err)
+	}
+	if err := Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"field": "fine"}`)), &v); err != nil || !v.Field.ok {
+		t.Fatalf("good body: %v %+v", err, v)
+	}
+}
+
 // The size limit travels in params so a client can say what it is.
 func TestBodyTooLargeCarriesTheLimit(t *testing.T) {
 	if ErrBodyTooLarge.Params["max"] != MaxBodyBytes {

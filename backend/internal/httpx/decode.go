@@ -32,11 +32,18 @@ func Decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(body)
 	if err := dec.Decode(v); err != nil {
 		var maxErr *http.MaxBytesError
+		var coded *apierr.Error
 		switch {
 		case errors.As(err, &maxErr):
 			return ErrBodyTooLarge
 		case errors.Is(err, io.EOF):
 			return ErrBodyEmpty
+		// A field that parses itself says what is wrong with it far better
+		// than "the body is not valid JSON" can: a permissions document
+		// names the rule at fault and why. Its own code is returned as it
+		// stands rather than wrapped, so the client reads the real reason.
+		case errors.As(err, &coded):
+			return coded
 		}
 		return fmt.Errorf("%w: %v", ErrBodyMalformed, err)
 	}
