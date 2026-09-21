@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
-import { api, base, send } from './client'
+import { photoTypes, photoUploadType } from '../photo'
+import { api, base, send, sendBytes } from './client'
 
 // The signed-in person's own page (D05): profile, sign-in, sessions,
 // preferences and their own read-only access. Security (two-step
@@ -78,16 +79,18 @@ export function updateAccount(input: {
 
 /**
  * The one route in this file that does not send JSON: the image bytes
- * themselves, with the content type the file reports. `api()` still parses
- * the JSON result and words a non-2xx response the same way as everywhere
- * else, since only the request body is different.
+ * themselves (`sendBytes`), normally the square the cropper drew rather than
+ * the file as it was picked. The server crops and re-encodes whatever it
+ * receives, and decides the format by sniffing the bytes, so a blob with no
+ * type of its own is still sent as one of the three the route takes.
+ *
+ * The answer carries the new `photoUrl`, whose query string is the photo's
+ * hash: a changed photo is a changed URL, which is how an immutably cached
+ * image is replaced (D05).
  */
-export function uploadAccountPhoto(file: File) {
-  return api<{ photoUrl: string }>(`${base}/account/photo`, {
-    method: 'PUT',
-    body: file,
-    headers: { 'Content-Type': file.type },
-  })
+export function uploadAccountPhoto(photo: Blob) {
+  const type = (photoTypes as readonly string[]).includes(photo.type) ? photo.type : photoUploadType
+  return sendBytes<{ photoUrl: string }>('PUT', `${base}/account/photo`, photo, type)
 }
 
 export function deleteAccountPhoto() {

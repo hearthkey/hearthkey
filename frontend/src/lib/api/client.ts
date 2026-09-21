@@ -69,6 +69,23 @@ export function send<T>(method: string, path: string, body?: unknown): Promise<T
 
 export const post = <T>(path: string, body?: unknown) => send<T>('POST', path, body)
 
+/**
+ * The one shape of request that is not JSON: bytes, with the type they are.
+ * `PUT /account/photo` takes the image itself as the body (D05), and the
+ * server decides the format by sniffing those bytes rather than believing
+ * this header. Everything else — the session cookie, the same-origin
+ * credentials, the coded error envelope — is `api()`'s, so a raw body differs
+ * from every other call in exactly one way.
+ */
+export function sendBytes<T>(
+  method: string,
+  path: string,
+  body: Blob,
+  contentType: string,
+): Promise<T> {
+  return api<T>(path, { method, body, headers: { 'Content-Type': contentType } })
+}
+
 /** Base path of every route in this client. */
 export const base = '/api/v1'
 
