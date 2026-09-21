@@ -119,6 +119,32 @@ func TestMailAttemptsCounter(t *testing.T) {
 	}
 }
 
+// The permission instruments: a decision by subject, action and outcome, and
+// how long resolving a caller's rules took. Neither carries a project, a role
+// or a person.
+func TestPermissionInstruments(t *testing.T) {
+	m, err := New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+
+	m.RecordPermissionDecision("secrets", "readValue", "allowed")
+	m.RecordPermissionDecision("member", "grant-privileges", "denied")
+	m.RecordPermissionResolution(0.002)
+
+	out := scrape(t, m)
+	for _, want := range []string{
+		`hearthkey_permission_decisions_total{action="readValue",outcome="allowed",subject="secrets"} 1`,
+		`hearthkey_permission_decisions_total{action="grant-privileges",outcome="denied",subject="member"} 1`,
+		`hearthkey_permission_resolution_duration_seconds_count 1`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestPoolGauges(t *testing.T) {
 	pool := testdb.Open(t)
 	m, err := New(pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))

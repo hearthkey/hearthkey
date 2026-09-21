@@ -395,3 +395,79 @@ func TestRenamingAnEnvironmentThroughTheRoutes(t *testing.T) {
 		t.Fatalf("the rewritten condition: %+v", cond)
 	}
 }
+
+// A forbid rule in one of somebody's roles hides those values even though
+// another of their roles allows them, in the query that lists the rows as well
+// as in the answer to one address.
+func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	danaID, dana := s.member(admin)
+	for _, key := range []string{"DB_ROOT_PASSWORD", "DB_PASSWORD"} {
+		if res := s.call(http.MethodPut, dev+"/secrets/jellyfin/"+key, admin, write("v:"+key), nil); res.StatusCode != http.StatusCreated {
+			t.Fatalf("seed %s: %d", key, res.StatusCode)
+		}
+	}
+	s.role(admin, map[string]any{
+		"slug": "no-roots", "name": "No roots",
+		"permissions": []map[string]any{{"subject": "secrets", "inverted": true, "action": []string{"readValue"},
+			"conditions": map[string]any{"secretName": map[string]any{"$glob": "*_ROOT_*"}}}},
+	})
+	if res := s.call(http.MethodPost, homelab+"/memberships", admin, map[string]any{
+		"subject": map[string]any{"type": "user", "id": danaID},
+		"roles":   []map[string]any{{"role": "member"}, {"role": "no-roots"}},
+	}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("membership: %d", res.StatusCode)
+	}
+
+	// Both keys are listed — describing them is not forbidden — and the root
+	// one carries no value.
+	var list SecretListResponse
+	if res := s.call(http.MethodGet, dev+"/secrets?recursive=true", dana, nil, &list); res.StatusCode != http.StatusOK || len(list.Secrets) != 2 {
+		t.Fatalf("listing: %d %+v", res.StatusCode, list)
+	}
+	for _, sec := range list.Secrets {
+		if sec.SecretValueHidden != (sec.Key == "DB_ROOT_PASSWORD") {
+			t.Errorf("%s secretValueHidden=%v", sec.Key, sec.SecretValueHidden)
+		}
+	}
+	var val SecretValueResponse
+	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_ROOT_PASSWORD", dana, nil, &val); res.StatusCode != http.StatusOK ||
+		!val.SecretValueHidden || val.Value != nil {
+		t.Fatalf("the forbidden value: %d %+v", res.StatusCode, val)
+	}
+	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", dana, nil, &val); res.StatusCode != http.StatusOK ||
+		plain(val) != "v:DB_PASSWORD" {
+		t.Fatalf("the value beside it: %d %+v", res.StatusCode, val)
+	}
+	// An export leaves the forbidden key out entirely.
+	var export ExportResponse
+	if res := s.call(http.MethodPost, dev+"/secrets:export", dana, map[string]any{"recursive": true}, &export); res.StatusCode != http.StatusOK ||
+		len(export.Secrets) != 1 || export.Secrets[0].Key != "DB_PASSWORD" {
+		t.Fatalf("export: %d %+v", res.StatusCode, export)
+	}
+}
+
+// A temporary assignment is what the account page shows beside the role: the
+// moment it runs out, so somebody can see how long they have.
+func TestTheAccountShowsWhenATemporaryRoleEnds(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	danaID, dana := s.member(admin)
+	if res := s.call(http.MethodPost, homelab+"/memberships", admin, map[string]any{
+		"subject": map[string]any{"type": "user", "id": danaID},
+		"roles":   []map[string]any{{"role": "viewer", "temporaryRange": "4h"}},
+	}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("membership: %d", res.StatusCode)
+	}
+	var account AccountResponse
+	if res := s.call(http.MethodGet, "/api/v1/account", dana, nil, &account); res.StatusCode != http.StatusOK ||
+		len(account.Projects) != 1 || len(account.Projects[0].Roles) != 1 {
+		t.Fatalf("account: %d %+v", res.StatusCode, account.Projects)
+	}
+	if account.Projects[0].Roles[0].TemporaryAccessEndTime == nil {
+		t.Fatalf("no end time on a temporary role: %+v", account.Projects[0].Roles[0])
+	}
+}

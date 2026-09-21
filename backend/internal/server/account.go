@@ -3,11 +3,13 @@ package server
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -115,11 +117,32 @@ func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c a
 		standing := roles[p.ID]
 		entry.ViaGroups = groupSlugs(standing.Groups)
 		for _, role := range standing.Roles {
-			entry.Roles = append(entry.Roles, AccountRoleResponse{Role: string(role)})
+			entry.Roles = append(entry.Roles, AccountRoleResponse{
+				Role: string(role), TemporaryAccessEndTime: httpx.NewTimePtr(endsAt(standing, role)),
+			})
 		}
 		res.Projects = append(res.Projects, entry)
 	}
 	return true
+}
+
+// endsAt is when a role somebody holds runs out, nil when it does not. A role
+// held twice — their own and a group's — runs until the last of them ends, and
+// one that does not expire ends never.
+func endsAt(standing authz.Standing, role authz.RoleSlug) *time.Time {
+	var latest *time.Time
+	for _, g := range standing.RoleGrants {
+		if g.Slug != role {
+			continue
+		}
+		if g.EndsAt == nil {
+			return nil
+		}
+		if latest == nil || g.EndsAt.After(*latest) {
+			latest = g.EndsAt
+		}
+	}
+	return latest
 }
 
 // patchAccount changes the caller's names, display name or language. An
