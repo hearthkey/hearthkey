@@ -109,6 +109,7 @@ type UserResponse struct {
 	FirstName   string     `json:"firstName"`
 	LastName    string     `json:"lastName"`
 	DisplayName string     `json:"displayName"`
+	PhotoURL    *string    `json:"photoUrl"`
 	CreatedAt   httpx.Time `json:"createdAt"`
 	UpdatedAt   httpx.Time `json:"updatedAt"`
 }
@@ -120,6 +121,7 @@ func newUserResponse(u model.User) UserResponse {
 		FirstName:   u.FirstName,
 		LastName:    u.LastName,
 		DisplayName: u.DisplayName,
+		PhotoURL:    photoURL(u.ID, u.PhotoVersion),
 		CreatedAt:   httpx.NewTime(u.CreatedAt),
 		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
 	}
@@ -167,7 +169,8 @@ type MeResponse struct {
 	InstanceRole string `json:"instanceRole,omitempty"`
 	// Locale is the language a user chose, null when they chose none.
 	Locale *string `json:"locale"`
-	// PhotoURL is null until photos exist.
+	// PhotoURL is a user's photo, null when they have none and for an
+	// identity, which has no profile.
 	PhotoURL *string `json:"photoUrl"`
 	// ClientID and AllowPatterns are set for identities.
 	ClientID       string              `json:"clientId,omitempty"`
@@ -292,6 +295,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	case c.User != nil:
 		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
 		res.Locale = c.User.Locale
+		res.PhotoURL = photoURL(c.User.ID, c.User.PhotoVersion)
 		// The instance role answers "may I see the administration at all",
 		// which every client asks straight after signing in.
 		role, err := s.users.InstanceRole(r.Context(), c.User.ID)

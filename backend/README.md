@@ -51,7 +51,7 @@ make run      # migrates, then listens on :8080
 
 ## API
 
-Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as RFC 3339 in UTC with millisecond precision. Every API response carries `Cache-Control: no-store`, so values and tokens never sit in a browser or proxy cache. `GET /healthz` (liveness) and `GET /readyz` (database reachable) sit outside the prefix. Every other path serves the web UI.
+Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as RFC 3339 in UTC with millisecond precision. Every API response carries `Cache-Control: no-store`, so values and tokens never sit in a browser or proxy cache; the one exception is a profile photo, whose URL carries the version of the image it serves (see Photos). `GET /healthz` (liveness) and `GET /readyz` (database reachable) sit outside the prefix. Every other path serves the web UI.
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
@@ -83,6 +83,10 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /account/sessions` | user | Every live session of the caller, with how it came about (`browser`, `cli`), its label, user agent, address and times, and which one is `current`. Never a token or a hash. CLI login requests nobody has approved yet are listed too, with `pending: true`; they are denied through `POST /auth/cli/{id}/deny` |
 | `DELETE /account/sessions/{id}` | user | Sign one session out, the calling one included. Anything that is not a live session of the caller's own is `session_not_found` |
 | `POST /account/sessions:revoke-others` | user | Sign out everywhere else → `{"revoked": 2}`. The calling session is always kept |
+| `PUT /account/photo` | user | Your profile photo: the image itself as the body, `image/jpeg`, `image/png` or `image/webp`, at most 5 MiB. The one route that does not take JSON → `photoUrl` |
+| `DELETE /account/photo` | user | Remove your own photo |
+| `GET /users/{id}/photo` | any token | The stored 256 by 256 JPEG, or 404 `photo_not_found`. The one cacheable API response |
+| `DELETE /users/{id}/photo` | instance admin | Remove someone else's photo |
 | `GET /invitations/{token}` | the link | Who invited whom, and until when |
 | `POST /invitations/{token}:accept` | the link | `firstName`, `lastName`, `password` → a session, as a cookie with `cookie: true` |
 | `POST /auth/password/forgot` | anyone | `{email}` → always 202 with an empty body. A link goes out only to an active account on an install with mail configured |
@@ -159,6 +163,14 @@ Machine identities log in with a client id (a UUID) and a client secret, shown o
 
 Authenticated requests send `Authorization: Bearer <token>`, or, for the web UI, carry the same token in the session cookie. The cookie is http-only and `SameSite=Strict`; behind TLS it is `__Host-hearthkey_session`, which pins it to the host, and over plain HTTP it is `hearthkey_session` without `Secure`, with a warning in the log. A state-changing request authenticated by the cookie must come from this site: `Sec-Fetch-Site: same-origin`, or, when a browser sends no fetch metadata, an `Origin` matching the origin the browser used (`X-Forwarded-Host` and `X-Forwarded-Proto` from a proxy, else the request's own host and scheme); anything else is a 403. The CLI, machine identities and scripts keep using bearer tokens, and one `access_tokens` row backs both forms, so revocation, expiry on use and sign-out-everywhere are the same. Tokens are opaque 32-byte random values; only their SHA-256 is stored, so revocation is immediate and a database leak yields nothing usable. User sessions last 12 hours from last use, up to 30 days from login. Passwords are Argon2id with the parameters embedded in the hash. Failed logins are limited on two axes, and neither can lock the real operator out. Per client address, 50 failures on any credentials within 15 minutes answer 429 with `Retry-After` before the password is looked at; only that address is affected. Per email or client id, five failures within 15 minutes are free, and after that every attempt on that credential waits, one second doubling per failure up to 30 seconds, one attempt at a time, before the password is checked: a wrong password then answers 429 naming the next wait, and a right one gets in after the wait. Argon2 work is bounded process-wide as well, so a flood spread over many addresses and credentials queues briefly and then answers 429 rather than exhausting the server. An unknown email costs the same time as a wrong password, and a wrong current password on a password change counts like a failed login, so a hijacked session guesses no faster than an anonymous one. The address comes from `X-Forwarded-For` only when the connection peer is in `HEARTHKEY_TRUSTED_PROXIES` (see Reverse proxies); otherwise it is the peer itself.
 
+### Photos
+
+A person may have one profile photo, and it lives in Postgres, inside the backup that already matters, rather than on a volume or in an object store: a few tens of kilobytes each, with no second service to run.
+
+**What is stored is not what was uploaded.** `PUT /account/photo` takes the image as the request body, caps it at 5 MiB, decides the format by sniffing the first bytes rather than by believing `Content-Type`, refuses anything but JPEG, PNG and WebP (SVG and GIF included), reads the header alone to refuse more than 8,192 pixels on a side before a decoder allocates anything, and then decodes, crops the largest centred square, scales it to 256 by 256, flattens transparency onto white and writes a JPEG at quality 85. Only that result is kept. Re-encoding is the security control rather than a nicety: it drops EXIF, including the GPS position a phone embeds, it guarantees that what is served is bytes this server produced, and it bounds what one person can put in the database. Decoding is the standard library plus `golang.org/x/image/webp`, both pure Go, so the static build is unaffected; the upload is also the one API route whose body is not JSON, so it sits outside the content-type check with its own, and, like every other write, behind the same-site check when the session is a cookie.
+
+`GET /users/{id}/photo` serves it to anyone with a token, as `image/jpeg` with `X-Content-Type-Options: nosniff` and `Content-Disposition: inline`. Every user shape carries `photoUrl`, which is `/api/v1/users/<id>/photo?v=<first eight hex characters of the hash>` or null, and because a changed photo is a changed URL the response is the one exception to `no-store`: `private, max-age=31536000, immutable`. A person with no photo has a null `photoUrl` and a client draws their initials instead. `DELETE /account/photo` removes your own, an instance administrator can remove anyone's, which is the whole of moderation, and deleting a person takes their photo with the rest of what identifies them.
+
 ### Permissions
 
 A role is a named list of rules, and a rule says that on one *subject* these *actions* are allowed — or forbidden, when the rule is `inverted` — optionally only where its *conditions* hold. This is Infisical's permission document, which in turn is the rule format of the CASL library; the same JSON is stored and served:
@@ -230,6 +242,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_environments` | | Environments that are not deleted, across every live project |
 | `hearthkey_folders` | | Folders that are not deleted, across every live environment; each environment's root is one of them |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
+| `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
@@ -421,6 +434,9 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `too_many_paths` | at most 32 paths per export | `max` |
 | 400 | `path_too_long` | a path must be at most 1024 characters | `max` |
 | 400 | `folder_too_deep` | a folder must be at most 32 levels below the root | `max` |
+| 400 | `photo_type_unsupported` | a photo must be a JPEG, PNG or WebP image |  |
+| 400 | `photo_dimensions_too_large` | a photo must be at most 8192 pixels on a side | `max` |
+| 400 | `photo_unreadable` | the image could not be decoded |  |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |
@@ -440,6 +456,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `folder_move_into_self` | a folder cannot be moved into itself or into a folder inside it |  |
 | 404 | `identity_not_found` | no such identity |  |
 | 404 | `user_not_found` | no such user |  |
+| 404 | `photo_not_found` | no such photo |  |
 | 404 | `role_not_found` | no such role |  |
 | 404 | `session_not_found` | no such session |  |
 | 404 | `login_request_not_found` | no such login request |  |
@@ -457,6 +474,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `setup_complete` | setup has already been completed |  |
 | 409 | `already_decided` | this login request has already been decided |  |
 | 409 | `mail_not_configured` | this server cannot send mail, so an address cannot be confirmed |  |
+| 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
 | 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |
 | 500 | `internal_error` | internal server error |  |

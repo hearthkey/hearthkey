@@ -23,6 +23,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/photos"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -38,7 +39,9 @@ type Server struct {
 	users     *auth.Users
 	projects  *projects.Service
 	secrets   *secrets.Service
+	photos    *photos.Service
 	mail      *mail.Mailer
+	metrics   PhotoMetrics // what the middleware cannot count; nil when off
 	log       *slog.Logger
 	started   time.Time
 	uiVersion string
@@ -68,6 +71,11 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		opts.Mail = mail.NewMailer(mail.NewLogSender(log), opts.Audit, log)
 	}
 	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
+	// Guarded rather than assigned straight across: a nil *metrics.Metrics in
+	// an interface field is not a nil interface.
+	if opts.Metrics != nil {
+		s.metrics = opts.Metrics
+	}
 	if pool != nil {
 		st := store.New(pool)
 		s.auth = auth.NewService(st, ring, log, cfg.KeyPolicy)
@@ -75,6 +83,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
 		s.projects = projects.NewService(st, opts.Audit)
+		s.photos = photos.NewService(st, opts.Audit, log)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)
 		}
@@ -110,7 +119,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(noStore)
-		api.Use(middleware.AllowContentType("application/json"))
+		// Every route here takes JSON but the photo upload; see allowJSONBody.
+		api.Use(allowJSONBody)
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			httpx.Fail(w, http.StatusNotFound, errRouteNotFound)
 		})
@@ -228,6 +238,23 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						sec.Get(env+"/secrets/*", s.secretByKey)
 						sec.With(requireUser).Put(env+"/secrets/*", s.putSecret)
 						sec.With(requireUser).Delete(env+"/secrets/*", s.deleteSecret)
+					})
+
+					// Profile photos. The upload is the one route whose body
+					// is not JSON, so it is exempt from the content-type
+					// check and decides the type by sniffing the bytes; the
+					// same-site check that guards cookie-authenticated writes
+					// applies to it as to every other write, in requireAuth.
+					// Anyone signed in may fetch a photo, an identity
+					// included, because it is drawn beside a name wherever
+					// one appears; only an administrator may remove someone
+					// else's.
+					authed.Group(func(ph chi.Router) {
+						ph.With(requireUser).Put("/account/photo", s.putAccountPhoto)
+						ph.With(requireUser).Delete("/account/photo", s.deleteAccountPhoto)
+						ph.Get("/users/{id}/photo", s.getUserPhoto)
+						ph.With(requireUser, s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).
+							Delete("/users/{id}/photo", s.deleteUserPhoto)
 					})
 				})
 			})

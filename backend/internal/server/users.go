@@ -25,7 +25,8 @@ type AdminUserResponse struct {
 	DisplayName string `json:"displayName"`
 	// Name is what to show, by the one rule model.User.Name holds.
 	Name string `json:"name"`
-	// PhotoURL is null until photos exist.
+	// PhotoURL is the versioned address of their photo, null when they have
+	// none and a client draws initials instead.
 	PhotoURL     *string `json:"photoUrl"`
 	Status       string  `json:"status"`
 	InstanceRole string  `json:"instanceRole"`
@@ -99,6 +100,7 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		ID: d.ID.String(), Email: d.Email,
 		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
 		Name:              d.Name(),
+		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
 		Status:            string(d.Status),
 		InstanceRole:      string(d.InstanceRole),
 		CanCreateProjects: d.CanCreateProjects(),
@@ -110,7 +112,10 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 }
 
 func newDirectoryUserResponse(d auth.UserDetails) DirectoryUserResponse {
-	return DirectoryUserResponse{ID: d.ID.String(), Name: d.Name(), Status: string(d.Status), Email: d.Email}
+	return DirectoryUserResponse{
+		ID: d.ID.String(), Name: d.Name(), PhotoURL: photoURL(d.ID, d.PhotoVersion),
+		Status: string(d.Status), Email: d.Email,
+	}
 }
 
 func newLinkResponse(l auth.Link) LinkResponse {
