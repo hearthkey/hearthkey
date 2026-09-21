@@ -57,6 +57,9 @@ export const Route = createFileRoute('/login')({
       throw redirect({ to: '/setup', search, replace: true })
     }
   },
+  // The same `['status']` entry `beforeLoad` already filled, read here as the
+  // three facts this page needs, the way every other page loads its data.
+  loader: ({ context }) => context.queryClient.ensureQueryData(serverFactsQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: LoginPage,
 })
