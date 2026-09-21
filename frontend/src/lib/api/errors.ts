@@ -56,11 +56,11 @@ const byCode: Record<string, (p: Params) => string> = {
   name_too_long: (p) => m.error_name_too_long({ max: num(p.max, 0) }),
   name_invalid: () => m.error_name_invalid(),
   description_too_long: (p) => m.error_description_too_long({ max: num(p.max, 0) }),
-  // The rule the server refused and its reason code: the design names no fixed
-  // set of reasons, so the code itself is shown rather than a sentence that
-  // might be wrong.
+  // The rule the server refused, counted from one for the person reading it,
+  // and its reason code: the design names no fixed set of reasons, so the code
+  // itself is shown rather than a sentence that might be wrong.
   permissions_invalid: (p) =>
-    m.error_permissions_invalid({ index: num(p.index, 0), reason: str(p.reason) }),
+    m.error_permissions_invalid({ rule: num(p.index, 0) + 1, reason: str(p.reason) }),
   role_cannot_be_hidden: () => m.error_role_cannot_be_hidden(),
   nothing_to_change: () => m.error_nothing_to_change(),
   temporary_range_invalid: () => m.error_temporary_range_invalid(),

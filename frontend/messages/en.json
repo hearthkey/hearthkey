@@ -334,7 +334,7 @@
   "error_password_weak": "A password is {min} to {max} characters.",
   "error_path_invalid": "That address is not valid.",
   "error_permission_denied": "You are not allowed to do that.",
-  "error_permissions_invalid": "Rule {index} is not valid: {reason}.",
+  "error_permissions_invalid": "Rule {rule} is not valid ({reason}).",
   "error_photo_dimensions_too_large": "That image is too large. Try a smaller one.",
   "error_photo_not_found": "There is no photo to show.",
   "error_photo_too_large": "That image is larger than 5 MB.",

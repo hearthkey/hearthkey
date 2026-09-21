@@ -1469,7 +1469,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           .filter((f) => {
             const path = whereOf(state, f).path
             if (path === '/') return false
-            return recursive ? under(parent, path) : parentOf(path) === parent
+            return recursive ? parent === '/' || under(parent, path) : parentOf(path) === parent
           })
           .filter((f) => row(f).name.toLowerCase().includes(search))
         return json(200, { folders: rows.map(row), nextCursor: null })
