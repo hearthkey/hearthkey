@@ -165,6 +165,21 @@ func (s *Store) GetUser(ctx context.Context, id uuid.UUID) (model.User, error) {
 	return u, wrapErr(err)
 }
 
+// GetUsersByID returns the users with these ids, in email order. It is how a
+// listing of something else names the people its rows point at — who holds a
+// grant, who made it — without asking once per row.
+func (s *Store) GetUsersByID(ctx context.Context, ids []uuid.UUID) ([]model.User, error) {
+	if len(ids) == 0 {
+		return []model.User{}, nil
+	}
+	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users u WHERE u.id = ANY($1) ORDER BY u.email", ids)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.User])
+	return list, wrapErr(err)
+}
+
 // GetUserWithRole is GetUser plus the instance role and invitation expiry the
 // administrative views show.
 func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID) (UserWithRole, error) {
@@ -351,6 +366,11 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 		return ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM memberships WHERE user_id = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	// The row stays, so the cascade on the holder never fires: what the person
+	// was granted on the instance goes here, with their memberships.
+	if _, err := tx.Exec(ctx, "DELETE FROM instance_privileges WHERE user_id = $1", id); err != nil {
 		return wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM user_action_tokens WHERE user_id = $1", id); err != nil {

@@ -420,6 +420,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `pattern_invalid` | pattern may contain what a key may contain, plus * as the wildcard | `pattern`, the one rejected; `reason`, the `key_*` code of the check that refused it |
 | 400 | `permissions_invalid` | the permissions document is not valid | `index`, the rule at fault, absent when the document itself is not a list of rules; `reason`, what is wrong with it |
 | 400 | `nothing_to_change` | the request names no field to change |  |
+| 400 | `temporary_range_invalid` | a temporary range is a whole number followed by s, m, h, d or w, such as 4h or 7d |  |
 | 400 | `field_not_supported` | this field is not supported by this server yet | `field`, the one that was named |
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `invitation_invalid` | this invitation link is no longer valid |  |
