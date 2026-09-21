@@ -20,6 +20,8 @@ export interface DirectoryResult {
   id: string
   name: string
   email: string
+  /** Their photo, when they have one; the directory answers a `PersonRef`. */
+  photoUrl?: string | null
 }
 
 export interface AddGroupMemberDialogProps {
@@ -130,7 +132,7 @@ function AddGroupMemberDialog({
                 ) : (
                   results.map((u) => (
                     <li key={u.id} className="flex items-center gap-2 px-2.5 py-1.5">
-                      <Avatar name={u.name} size="sm" />
+                      <Avatar name={u.name} photoUrl={u.photoUrl} size="sm" />
                       <span className="min-w-0 flex-1">
                         <bdi className="block truncate text-sm">{u.name}</bdi>
                         <span dir="ltr" className="block truncate text-xs text-accent">

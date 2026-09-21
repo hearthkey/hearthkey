@@ -7,6 +7,8 @@ import { m } from '@/paraglide/messages'
 type PrincipalLabelProps = {
   kind: 'user' | 'identity' | 'group'
   name: string
+  /** Users only: their photo, when they have one. Initials otherwise. */
+  photoUrl?: string | null
   /** Users only: a disabled or invited person is marked, and greyed. */
   status?: 'invited' | 'active' | 'disabled'
   /** Groups only: the slug and how many principals it holds. */
@@ -35,6 +37,7 @@ function SquareMark({ kind }: { kind: 'identity' | 'group' }) {
 function PrincipalLabel({
   kind,
   name,
+  photoUrl,
   status = 'active',
   slug,
   memberCount,
@@ -46,7 +49,7 @@ function PrincipalLabel({
       data-slot="principal-label"
       className={cn('inline-flex min-w-0 items-center gap-2', className)}
     >
-      {kind === 'user' ? <Avatar name={name} /> : <SquareMark kind={kind} />}
+      {kind === 'user' ? <Avatar name={name} photoUrl={photoUrl} /> : <SquareMark kind={kind} />}
       <span className="min-w-0">
         <span className="flex min-w-0 items-center gap-2">
           <bdi className={cn('truncate font-medium', dimmed && 'text-muted')}>{name}</bdi>

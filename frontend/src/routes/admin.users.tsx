@@ -416,7 +416,7 @@ function UserRow({
     <TableRow onClick={() => onOpenDetail(user)}>
       <TableCell className="font-medium">
         <span className="inline-flex min-w-0 items-center gap-2">
-          <Avatar name={user.name || user.email} size="sm" />
+          <Avatar name={user.name || user.email} photoUrl={user.photoUrl} size="sm" />
           {user.name ? (
             <bdi className="truncate">{user.name}</bdi>
           ) : (
@@ -1079,7 +1079,7 @@ function UserDetailSheet({
           <>
             <SheetHeader>
               <div className="flex items-center gap-3">
-                <Avatar name={user.name || user.email} size="lg" />
+                <Avatar name={user.name || user.email} photoUrl={user.photoUrl} size="lg" />
                 <div className="min-w-0">
                   <SheetTitle className="flex items-center gap-2">
                     {user.name ? (

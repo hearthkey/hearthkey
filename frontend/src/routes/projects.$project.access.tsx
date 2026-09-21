@@ -392,6 +392,7 @@ function MemberRow({
         <PrincipalLabel
           kind={kind.kind}
           name={name}
+          photoUrl={membership.user?.photoUrl}
           status={membership.user?.status}
           slug={membership.group?.slug}
           memberCount={membership.group?.memberCount}
@@ -1246,6 +1247,7 @@ function EffectiveAccessSheet({
             <PrincipalLabel
               kind={membership.subject.type}
               name={memberName(membership)}
+              photoUrl={membership.user?.photoUrl}
               status={membership.user?.status}
             />
           </SheetTitle>

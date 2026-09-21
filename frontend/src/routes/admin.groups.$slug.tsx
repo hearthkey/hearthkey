@@ -323,7 +323,7 @@ function MemberRow({
 function UserPrincipal({ person }: { person: PersonRef }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <Avatar name={person.name} size="sm" />
+      <Avatar name={person.name} photoUrl={person.photoUrl} size="sm" />
       <bdi>{person.name}</bdi>
       {person.status === 'invited' ? (
         <Badge variant="info">{m.groups_member_status_invited()}</Badge>
