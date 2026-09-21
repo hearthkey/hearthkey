@@ -793,7 +793,10 @@ function SecurityCard() {
         title={m.account_security_authenticator()}
         action={
           mfa.totp ? (
-            <Button variant="ghost" size="sm" onClick={() => setRemovingTotp(true)}>
+            // M5.2 draws this one "danger ghost"; the library has no such
+            // variant and every other destructive button in the app is
+            // `danger`, so it is that rather than a second look for one row.
+            <Button variant="danger" size="sm" onClick={() => setRemovingTotp(true)}>
               {m.common_remove()}
             </Button>
           ) : (
