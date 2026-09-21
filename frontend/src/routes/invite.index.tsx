@@ -10,12 +10,27 @@ import {
   Input,
   Spinner,
 } from '@/components/primitive'
-import { AuthPanel, DeadLinkPanel, PasswordStrengthMeter } from '@/components/platform'
-import { ApiError, describeError, isSession } from '@/lib/api'
+import {
+  AuthPanel,
+  DeadLinkPanel,
+  EnrolmentPanel,
+  PasswordStrengthMeter,
+  SecondStepPanel,
+  type SecondStepDone,
+} from '@/components/platform'
+import {
+  ApiError,
+  describeError,
+  isMfaRequired,
+  isSession,
+  type MfaEnrollmentRequired,
+  type MfaRequired,
+} from '@/lib/api'
 import { acceptInvitation, getInvitation, type Invitation } from '@/lib/api/invitations'
 import { peekLinkToken, useLinkToken } from '@/lib/linkToken'
 import { Rich } from '@/lib/i18n'
-import { setSession } from '@/lib/session'
+import { setSession, type Session } from '@/lib/session'
+import { recoverySignIn } from '@/lib/signInNotice'
 import { m } from '@/paraglide/messages'
 
 /**
@@ -48,6 +63,12 @@ function SignInLink() {
 
 const strong = (s: string) => <span className="font-medium text-foreground">{s}</span>
 
+/** What the accepted invitation asked for next, if anything. */
+type After =
+  | { at: 'second'; challenge: MfaRequired }
+  | { at: 'enrol'; challenge: MfaEnrollmentRequired }
+  | { at: 'sign-in'; message?: string }
+
 function InvitePage() {
   const token = useLinkToken('invitation')
   const invitation = Route.useLoaderData()
@@ -61,29 +82,70 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
   const [lastName, setLastName] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [createdWithoutSession, setCreatedWithoutSession] = useState(false)
+  // Where accepting has got to. Accepting answers a login result exactly as
+  // signing in does (P2 §3), so the step it may ask for next is the very
+  // panel `/login` uses, with the challenge in this component's state.
+  const [after, setAfter] = useState<After | null>(null)
 
   const accept = useMutation({
     mutationFn: () => acceptInvitation(token, { firstName, lastName, password }),
     onSuccess: (result) => {
-      if (isSession(result)) {
-        setSession(result)
-        void navigate({ to: '/secrets', replace: true })
-      } else {
-        // A brand-new account with a policy still to satisfy: TF-13 gives
-        // /login the steps for this once it shares handling with this page.
-        setCreatedWithoutSession(true)
-      }
+      if (isSession(result)) return finish(result)
+      setAfter(
+        isMfaRequired(result)
+          ? { at: 'second', challenge: result }
+          : { at: 'enrol', challenge: result },
+      )
     },
   })
+
+  function finish(session: Session) {
+    setSession(session)
+    void navigate({ to: '/secrets', replace: true })
+  }
+
+  /** A second step that went through. A recovery code cannot be what a new
+   * account signs in with, but the panel is shared and so is this. */
+  function afterSecondStep(done: SecondStepDone) {
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session)
+    setSession(done.session)
+    void navigate({ to: '/account', hash: 'security', replace: true })
+  }
+
+  /** The invitation is spent by now, so there is no first step to go back to:
+   * the account exists and the way on is the ordinary sign-in page. */
+  const restart = (message?: string) => setAfter({ at: 'sign-in', message })
   const tokenDead = accept.error instanceof ApiError && accept.error.code === 'invitation_invalid'
   const mismatch = confirm !== '' && confirm !== password
 
   if (tokenDead) return <SignInLink />
 
-  if (createdWithoutSession) {
+  if (after?.at === 'second') {
     return (
-      <AuthPanel title={m.invite_created_title()} intro={m.invite_created_intro()}>
+      <SecondStepPanel
+        challenge={after.challenge}
+        email={invitation.email}
+        onRestart={restart}
+        onSignedIn={afterSecondStep}
+      />
+    )
+  }
+
+  if (after?.at === 'enrol') {
+    return <EnrolmentPanel challenge={after.challenge} onRestart={restart} onSignedIn={finish} />
+  }
+
+  if (after?.at === 'sign-in') {
+    return (
+      <AuthPanel
+        title={m.invite_created_title()}
+        intro={
+          <>
+            {after.message ? <p>{after.message}</p> : null}
+            <p>{m.invite_created_intro()}</p>
+          </>
+        }
+      >
         <Button render={<Link to="/login" />} variant="primary" size="lg" isFullWidth>
           {m.invite_created_button()}
         </Button>

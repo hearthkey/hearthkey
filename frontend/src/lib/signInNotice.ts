@@ -14,9 +14,16 @@ import { useEffect, useState } from 'react'
  */
 let recoveryCodesRemaining: number | null = null
 
-/** For the sign-in page, just before it navigates. */
-export function holdRecoveryNotice(remaining: number): void {
+/**
+ * Whether a finished second step should land on Account › Security rather
+ * than where the person was going, holding the banner for it when it should
+ * (M7.1). Signing in with one of ten single-use codes is the one case: the
+ * thing to do next is set a factor up again.
+ */
+export function recoverySignIn(method: string, remaining = 0): boolean {
+  if (method !== 'recovery') return false
   recoveryCodesRemaining = remaining
+  return true
 }
 
 /** The notice, if this page load carries one. */

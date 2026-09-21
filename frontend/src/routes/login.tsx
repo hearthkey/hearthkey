@@ -33,7 +33,7 @@ import {
 } from '@/lib/api'
 import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession, type Session } from '@/lib/session'
-import { holdRecoveryNotice } from '@/lib/signInNotice'
+import { recoverySignIn } from '@/lib/signInNotice'
 import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn'
 import { m } from '@/paraglide/messages'
 
@@ -174,8 +174,7 @@ function LoginPage() {
    * the thing to do about it is set a factor up again (M7.1).
    */
   function afterSecondStep(done: SecondStepDone) {
-    if (done.method !== 'recovery') return finish(done.session)
-    holdRecoveryNotice(done.recoveryCodesRemaining ?? 0)
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session)
     setSession(done.session)
     void navigate({ to: '/account', hash: 'security', replace: true })
   }
