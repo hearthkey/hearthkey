@@ -113,9 +113,10 @@ func (s *Server) locate(w http.ResponseWriter, r *http.Request) (secrets.Caller,
 // caller's rules for one subject and action at a time, each pinned to the
 // environment the path resolved to.
 //
-// The slug is the one Locate found and never anything from the request: a
-// scope built with an empty slug would make an environment rule written as
-// $neq match every row, which is the opposite of what it says.
+// The slug is the one Service.Environment resolved and never anything from
+// the request: a scope built with an empty slug would make an environment
+// rule written as $neq match every row, which is the opposite of what it
+// says.
 func access(rules authz.Resolution, environment string) secrets.Access {
 	scope := func(subject authz.Subject, action authz.Action) store.Scope {
 		return store.RuleScope(environment, rules.Filter(subject, action))
@@ -139,7 +140,7 @@ func access(rules authz.Resolution, environment string) secrets.Access {
 // subject and action secrets:overview asks about, compiled to compare a
 // rule's environment condition against a column rather than one bound value:
 // the query behind it spans every environment of the project, not the one
-// Locate would have pinned.
+// Service.Environment would have pinned.
 func overviewScope(rules authz.Resolution) store.Scope {
 	return store.RuleScopeAcrossEnvironments("e.slug", rules.Filter(authz.SubjectSecrets, authz.ActionDescribeSecret))
 }

@@ -559,7 +559,8 @@ type OverviewKey struct {
 // column comes back nil throughout rather than as a row-by-row difference the
 // caller cannot tell from "not asked yet". scope must be built with
 // store.RuleScopeAcrossEnvironments, because the query behind each store call
-// spans every environment named rather than the one Locate would have pinned.
+// spans every environment named rather than the one Service.Environment would
+// have pinned.
 func (s *Service) Overview(ctx context.Context, environments []model.Environment, scope store.Scope, path string) (Overview, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
