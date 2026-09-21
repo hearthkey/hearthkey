@@ -286,11 +286,17 @@ func (s *Service) AdminsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 // HoldsAnywhere reports whether the caller holds this permission in any
 // project at all. It is what a route that is not about one project asks —
 // finding someone in the directory to give access to — and it is one query,
-// because the roles are expanded here rather than in SQL.
+// because the grants are expanded here rather than in SQL.
+//
+// An additional privilege counts exactly as a role does, because it is access
+// held in a project like any other: a one-off grant of member: create opens
+// the directory as the member role does. A privilege's rules are its own
+// document, never looked up among the built-in roles, for the reason
+// authz.Resolve keeps the two apart.
 func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject authz.Subject, action authz.Action) (bool, error) {
-	roles, err := s.st.ProjectRolesOfPrincipal(ctx, p, s.now())
+	roles, privileges, err := s.st.ProjectGrantsOfPrincipal(ctx, p, s.now())
 	if err != nil {
-		return false, fmt.Errorf("project roles: %w", err)
+		return false, fmt.Errorf("project grants: %w", err)
 	}
 	for _, held := range roles {
 		grant, err := resolvedGrant(held)
@@ -302,6 +308,15 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 			document = role.Permissions
 		}
 		if authz.Allowed(document, subject, action, nil) {
+			return true, nil
+		}
+	}
+	for _, held := range privileges {
+		grant, err := resolvedGrant(held)
+		if err != nil {
+			return false, err
+		}
+		if authz.Allowed(grant.Permissions, subject, action, nil) {
 			return true, nil
 		}
 	}

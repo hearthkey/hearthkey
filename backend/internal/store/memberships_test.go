@@ -322,14 +322,14 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 
 	// The roles a caller holds anywhere answer the questions that are not
 	// about one project, and a deleted project stops carrying any.
-	anywhere, err := st.ProjectRolesOfPrincipal(ctx, me, time.Now())
+	anywhere, _, err := st.ProjectGrantsOfPrincipal(ctx, me, time.Now())
 	if err != nil || !slices.Equal(grantSlugs(anywhere), []string{"admin"}) {
 		t.Fatalf("anywhere: %v %v", anywhere, err)
 	}
 	if err := st.SoftDeleteProject(ctx, homelab.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if anywhere, _ := st.ProjectRolesOfPrincipal(ctx, me, time.Now()); len(anywhere) != 0 {
+	if anywhere, _, _ := st.ProjectGrantsOfPrincipal(ctx, me, time.Now()); len(anywhere) != 0 {
 		t.Fatalf("after the delete: %v", anywhere)
 	}
 }

@@ -164,7 +164,7 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 	if err != nil || !slices.Contains(byProject[p.ID].Roles, "operator") {
 		t.Fatalf("by project: %+v %v", byProject, err)
 	}
-	anywhere, err := st.ProjectRolesOfPrincipal(ctx, user(dana.ID), time.Now())
+	anywhere, _, err := st.ProjectGrantsOfPrincipal(ctx, user(dana.ID), time.Now())
 	if err != nil || !slices.Contains(grantSlugs(anywhere), "operator") {
 		t.Fatalf("anywhere: %+v %v", anywhere, err)
 	}

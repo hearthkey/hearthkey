@@ -549,37 +549,60 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 	return out, nil
 }
 
-// ProjectRolesOfPrincipal returns the roles a principal holds at at in any
-// live project, through a group or directly, each named once with the document
-// of a custom one. It answers the questions that are about a caller rather than
-// about one project, such as whether they may look someone up in the directory.
-func (s *Store) ProjectRolesOfPrincipal(ctx context.Context, p model.Principal, at time.Time) ([]Grant, error) {
+// ProjectGrantsOfPrincipal returns what a principal holds at at across every
+// live project, through a group or directly: the roles in force, each named
+// once with the document of a custom one, and the additional privileges in
+// force, each with its own document. It answers the questions that are about
+// a caller rather than about one project, such as whether they may look
+// someone up in the directory, and it is one query.
+//
+// The two are returned apart for the reason authz.Resolution keeps them apart:
+// a role slug is looked up among the built-in roles and a privilege's slug is
+// not a role slug at all, so a privilege called "admin" must never be read as
+// the admin role.
+//
+// A temporary assignment and a temporary privilege are filtered by their
+// windows here, never by a job: the planned cleanup is housekeeping for
+// long-expired rows and these filters stay as the enforcement.
+func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal, at time.Time) (roles, privileges []Grant, err error) {
 	held, ok := heldBy(p, "$1")
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT DISTINCT COALESCE(cr.slug, mr.role) AS slug, cr.permissions AS permissions FROM memberships m "+
-			"JOIN membership_roles mr ON mr.membership_id = m.id"+joinCustomRole("m.project_id")+" "+
-			"JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL "+
-			"WHERE "+held+" AND "+liveRole("$2")+" ORDER BY slug",
+		"WITH held AS (SELECT m.id AS id, m.project_id AS project_id FROM memberships m "+
+			"JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL WHERE "+held+") "+
+			"SELECT DISTINCT COALESCE(cr.slug, mr.role) AS slug, cr.permissions AS permissions, false AS privilege "+
+			"FROM held JOIN membership_roles mr ON mr.membership_id = held.id"+joinCustomRole("held.project_id")+" "+
+			"WHERE "+liveRole("$2")+" "+
+			"UNION ALL "+
+			"SELECT DISTINCT ap.slug AS slug, ap.permissions AS permissions, true AS privilege "+
+			"FROM held JOIN additional_privileges ap ON ap.membership_id = held.id "+
+			"WHERE "+livePrivilege("$2")+" "+
+			"ORDER BY privilege, slug",
 		p.ID, at)
 	if err != nil {
-		return nil, wrapErr(err)
+		return nil, nil, wrapErr(err)
 	}
 	type row struct {
 		Slug        string
 		Permissions []byte
+		Privilege   bool
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
 	if err != nil {
-		return nil, wrapErr(err)
+		return nil, nil, wrapErr(err)
 	}
-	out := make([]Grant, 0, len(list))
+	roles, privileges = make([]Grant, 0, len(list)), make([]Grant, 0, len(list))
 	for _, r := range list {
-		out = append(out, Grant{Slug: r.Slug, Permissions: r.Permissions})
+		g := Grant{Slug: r.Slug, Permissions: r.Permissions}
+		if r.Privilege {
+			privileges = append(privileges, g)
+			continue
+		}
+		roles = append(roles, g)
 	}
-	return out, nil
+	return roles, privileges, nil
 }
 
 // ListProjectMemberships returns the memberships of one project, oldest first,

@@ -154,9 +154,9 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	if err != nil || len(byProject[p.ID].Roles) != 3 || len(byProject[p.ID].Groups) != 2 {
 		t.Fatalf("roles by project: %+v %v", byProject, err)
 	}
-	anywhere, err := st.ProjectRolesOfPrincipal(ctx, user(dana.ID), time.Now())
-	if err != nil || !slices.Equal(grantSlugs(anywhere), []string{"member", "no-access", "viewer"}) {
-		t.Fatalf("anywhere: %v %v", anywhere, err)
+	anywhere, privileges, err := st.ProjectGrantsOfPrincipal(ctx, user(dana.ID), time.Now())
+	if err != nil || !slices.Equal(grantSlugs(anywhere), []string{"member", "no-access", "viewer"}) || len(privileges) != 0 {
+		t.Fatalf("anywhere: %v %v %v", anywhere, privileges, err)
 	}
 
 	// What she also holds through a group is what a membership listing shows

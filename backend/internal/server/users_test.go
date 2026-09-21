@@ -348,6 +348,54 @@ func TestDirectory(t *testing.T) {
 	}
 }
 
+// member: create opens the directory whether it is held through a role or
+// through an additional privilege, directly or through a group: a privilege is
+// access in a project like any other, and the door it opens is the same one.
+func TestTheDirectoryOpensForAPrivilegeToo(t *testing.T) {
+	const create = `[{"subject": "member", "action": ["create"]}]`
+	s := newDBServer(t)
+	admin := s.setup().Token
+	p := s.project(admin, "homelab")
+
+	// A no-access member holds nothing, so the directory is refused.
+	danaID, dana := s.member(admin)
+	own := s.addMember(admin, p.Slug, danaID, "no-access")
+	var refused httpx.ErrorResponse
+	got := s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", dana, nil, &refused)
+	errorCode(t, got, &refused, http.StatusForbidden, "permission_denied")
+
+	// One privilege on that membership is enough, with no role behind it.
+	s.grantPrivilege(own.ID, "add-people", create, nil)
+	var res DirectoryListResponse
+	if got := s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", dana, nil, &res); got.StatusCode != http.StatusOK || len(res.Users) != 1 {
+		t.Fatalf("through a privilege of their own: %d %+v", got.StatusCode, res)
+	}
+
+	// And so is one on a group's membership, which is somebody else's row:
+	// the privilege reaches them because the group's membership does.
+	erikID, erik := s.invited(admin, "erik@example.com", "Erik", "Steinke")
+	if got := s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", erik, nil, &refused); got.StatusCode != http.StatusForbidden {
+		t.Fatalf("before the group: %d", got.StatusCode)
+	}
+	g := s.group(admin, map[string]any{"name": "Platform"})
+	s.addToGroup(admin, g.ID, "user", erikID)
+	viaGroup := s.addMemberOfKind(admin, p.Slug, "group", g.ID, "no-access")
+	s.grantPrivilege(viaGroup.ID, "add-people", create, nil)
+	if got := s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", erik, nil, &res); got.StatusCode != http.StatusOK || len(res.Users) != 1 {
+		t.Fatalf("through a group's privilege: %d %+v", got.StatusCode, res)
+	}
+
+	// The window is judged against the service clock like every other grant:
+	// a privilege that has run out opens nothing.
+	samID, sam := s.invited(admin, "sam@example.com", "Sam", "Reyes")
+	samMembership := s.addMember(admin, p.Slug, samID, "no-access")
+	past := time.Now().Add(-2 * time.Hour)
+	s.grantPrivilege(samMembership.ID, "expired", create, &store.TemporaryWindow{
+		Mode: "relative", Range: "1h", Start: past, End: past.Add(time.Hour)})
+	got = s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", sam, nil, &refused)
+	errorCode(t, got, &refused, http.StatusForbidden, "permission_denied")
+}
+
 // Resetting a password from a link: the sessions go, the new password works,
 // and the link is spent.
 func TestPasswordResetOverHTTP(t *testing.T) {
