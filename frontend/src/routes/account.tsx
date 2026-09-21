@@ -29,7 +29,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/primitive'
-import { AccountCard, ConfirmDialog, ProjectChip } from '@/components/platform'
+import { AccountCard, ConfirmDialog, PhotoCropper, ProjectChip } from '@/components/platform'
 import {
   accountKey,
   accountQueryOptions,
@@ -40,6 +40,7 @@ import {
   changePassword,
   deleteAccountPhoto,
   denyCliLogin,
+  describeCode,
   describeError,
   revokeOtherSessions,
   revokeSession,
@@ -50,9 +51,11 @@ import {
   type AccountSession,
   type ServerStatus,
 } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import { requireSession } from '@/lib/guard'
 import { useHeader, type Crumb } from '@/lib/header'
 import { fullTime, timeAgo } from '@/lib/format'
+import { photoAccept, photoFileProblem } from '@/lib/photo'
 import { Rich } from '@/lib/i18n'
 import { localeNames, pickableLocales } from '@/lib/locale'
 import { isBuiltInRole, roleName } from '@/lib/roles'
@@ -139,6 +142,12 @@ function ProfileCard({ account }: { account: Account }) {
   const [lastName, setLastName] = useState(account.user.lastName)
   const [displayName, setDisplayName] = useState(account.user.displayName)
   const fileInput = useRef<HTMLInputElement>(null)
+  // The picture waiting in the cropper, and the refusal this browser made on
+  // its own (too big, or a type the server does not decode) before anything
+  // was sent. A server refusal shows inside the cropper instead (M5.3).
+  const [cropping, setCropping] = useState<File | null>(null)
+  const [refusedCode, setRefusedCode] = useState<string | null>(null)
+  const [isDropTarget, setIsDropTarget] = useState(false)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: accountKey })
 
   const save = useMutation({
@@ -160,12 +169,26 @@ function ProfileCard({ account }: { account: Account }) {
   })
 
   const upload = useMutation({
-    mutationFn: (file: File) => uploadAccountPhoto(file),
+    mutationFn: (photo: Blob) => uploadAccountPhoto(photo),
     onSuccess: async ({ photoUrl }) => {
       patchSessionUser({ photoUrl })
+      setCropping(null)
       await invalidate()
     },
   })
+
+  /**
+   * A file the person picked or dropped. The size and the type are checked
+   * here so a 6 MiB photo never travels; everything else the server decides,
+   * and the cropper shows its answer without closing.
+   */
+  function accept(file: File | undefined) {
+    if (!file) return
+    upload.reset()
+    const problem = photoFileProblem(file)
+    setRefusedCode(problem)
+    setCropping(problem ? null : file)
+  }
 
   const removePhoto = useMutation({
     mutationFn: deleteAccountPhoto,
@@ -186,8 +209,8 @@ function ProfileCard({ account }: { account: Account }) {
     if (canSave) save.mutate()
   }
 
-  const photoProblem = upload.isError
-    ? describeError(upload.error)
+  const photoProblem = refusedCode
+    ? describeCode(refusedCode)
     : removePhoto.isError
       ? describeError(removePhoto.error)
       : null
@@ -195,15 +218,31 @@ function ProfileCard({ account }: { account: Account }) {
   return (
     <AccountCard id="profile" title={m.account_page_profile_title()}>
       <div className="flex flex-wrap items-start gap-4">
-        <Avatar name={userLabel(account.user)} photoUrl={account.user.photoUrl} size="lg" />
+        {/* Dropping a file on the picture opens the cropper too (M5.3). The
+            buttons beside it are what a keyboard uses, so the drop area needs
+            no focus of its own. */}
+        <div
+          data-slot="account-photo-drop"
+          onDragOver={(e) => {
+            e.preventDefault()
+            setIsDropTarget(true)
+          }}
+          onDragLeave={() => setIsDropTarget(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setIsDropTarget(false)
+            accept(e.dataTransfer.files[0])
+          }}
+          className={cn(
+            'rounded-full ring-offset-2 ring-offset-container',
+            isDropTarget && 'ring-2 ring-primary',
+          )}
+        >
+          <Avatar name={userLabel(account.user)} photoUrl={account.user.photoUrl} size="lg" />
+        </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              isPending={upload.isPending}
-              onClick={() => fileInput.current?.click()}
-            >
+            <Button type="button" size="sm" onClick={() => fileInput.current?.click()}>
               {m.account_page_profile_upload_photo()}
             </Button>
             {account.user.photoUrl ? (
@@ -220,12 +259,12 @@ function ProfileCard({ account }: { account: Account }) {
             <input
               ref={fileInput}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept={photoAccept}
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0]
                 e.target.value = ''
-                if (file) upload.mutate(file)
+                accept(file)
               }}
             />
           </div>
@@ -233,6 +272,19 @@ function ProfileCard({ account }: { account: Account }) {
           <FieldError>{photoProblem}</FieldError>
         </div>
       </div>
+      {cropping ? (
+        <PhotoCropper
+          // A fresh file is a fresh crop: remounting drops the old window.
+          key={`${cropping.name}:${cropping.size}:${cropping.lastModified}`}
+          file={cropping}
+          isOpen
+          onOpenChange={(open) => !open && setCropping(null)}
+          isPending={upload.isPending}
+          error={upload.isError ? upload.error : undefined}
+          onSave={(photo) => upload.mutate(photo)}
+          onChooseAnother={() => fileInput.current?.click()}
+        />
+      ) : null}
       <form onSubmit={submit} className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
