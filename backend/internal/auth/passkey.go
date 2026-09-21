@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -267,24 +268,139 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, c Caller) (*prot
 	if s.wa == nil {
 		return nil, ErrPasskeysUnavailable
 	}
-	rows, err := s.st.ListPasskeys(ctx, c.User.ID)
+	creation, session, err := s.beginRegistration(ctx, *c.User)
 	if err != nil {
-		return nil, fmt.Errorf("list passkeys: %w", err)
-	}
-	u := newPasskeyUser(*c.User, rows)
-	creation, session, err := s.wa.BeginRegistration(u,
-		webauthn.WithConveyancePreference(protocol.PreferNoAttestation),
-		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
-		webauthn.WithExclusions(webauthn.Credentials(u.credentials).CredentialDescriptors()),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("begin passkey registration: %w", err)
+		return nil, err
 	}
 	if _, err := s.storeCeremony(ctx, &c.User.ID, model.ChallengePasskeyRegister, session); err != nil {
 		return nil, err
 	}
 	s.log.Info("passkey registration started", "user", c.User.ID)
 	return creation, nil
+}
+
+// beginRegistration is the ceremony both registration paths start: attestation
+// asked for as "none", a discoverable credential with user verification
+// required, and the credentials already registered excluded so one
+// authenticator cannot hold two. Where the state is kept is the caller's:
+// its own challenge on the account page, the sign-in's own during enrolment.
+func (s *Service) beginRegistration(ctx context.Context, user model.User) (*protocol.CredentialCreation, *webauthn.SessionData, error) {
+	rows, err := s.st.ListPasskeys(ctx, user.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list passkeys: %w", err)
+	}
+	u := newPasskeyUser(user, rows)
+	creation, session, err := s.wa.BeginRegistration(u,
+		webauthn.WithConveyancePreference(protocol.PreferNoAttestation),
+		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
+		webauthn.WithExclusions(webauthn.Credentials(u.credentials).CredentialDescriptors()),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("begin passkey registration: %w", err)
+	}
+	return creation, session, nil
+}
+
+// BeginEnrolPasskey returns the creation options for setting a passkey up
+// inside the login flow. The ceremony hangs off the mfa_enroll challenge the
+// password step left behind rather than a challenge of its own, so the attempt
+// budget and the expiry are that step's, and asking again replaces the
+// ceremony rather than adding one.
+func (s *Service) BeginEnrolPasskey(ctx context.Context, mfaToken string) (*protocol.CredentialCreation, error) {
+	if s.wa == nil {
+		return nil, ErrPasskeysUnavailable
+	}
+	ch, user, err := s.liveChallenge(ctx, mfaToken, model.ChallengeMFAEnroll)
+	if err != nil {
+		return nil, err
+	}
+	creation, session, err := s.beginRegistration(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(session)
+	if err != nil {
+		return nil, fmt.Errorf("store webauthn session: %w", err)
+	}
+	if err := s.st.SetAuthChallengeWebauthnSession(ctx, ch.ID, raw); err != nil {
+		return nil, ErrMFATokenInvalid
+	}
+	s.log.Info("passkey enrolment started", "user", user.ID)
+	return creation, nil
+}
+
+// CompleteEnrolPasskey finishes that enrolment: the attestation is verified
+// against the sign-in's own ceremony, the credential is stored, the challenge
+// is spent and the session the password step withheld is issued with the ten
+// recovery codes the first factor earns. An attestation that will not verify
+// costs one of the challenge's five attempts, as a wrong code does.
+func (s *Service) CompleteEnrolPasskey(ctx context.Context, mfaToken string, credential []byte, name string, o Origin) (LoginResult, []string, error) {
+	if s.wa == nil {
+		return LoginResult{}, nil, ErrPasskeysUnavailable
+	}
+	name, err := passkeyName(name)
+	if err != nil {
+		return LoginResult{}, nil, err
+	}
+	res, err := s.complete(ctx, mfaToken, model.ChallengeMFAEnroll, secondStep{
+		method: model.AuthPasskey, invalid: ErrPasskeyRegistrationFailed,
+		verify: func(ctx context.Context, ch model.AuthChallenge, user model.User, _ time.Time) (bool, error) {
+			return s.registerPasskey(ctx, ch, user, credential, name)
+		},
+	}, o)
+	if err != nil {
+		return LoginResult{}, nil, err
+	}
+	c := userCaller(res.User)
+	s.record(ctx, c.Principal, c.Name(), audit.AccountPasskeyAdded)
+	s.log.Info("passkey registered", "user", res.User.ID, "during", "login")
+	codes, err := s.firstRecoveryCodes(ctx, c)
+	if err != nil {
+		return LoginResult{}, nil, err
+	}
+	return res, codes, nil
+}
+
+// registerPasskey verifies one attestation against a ceremony and stores the
+// credential. It reports false for everything that will not verify — a
+// malformed response, a refused attestation, a credential already registered —
+// so the caller counts an attempt and answers passkey_registration_failed
+// without saying which.
+func (s *Service) registerPasskey(ctx context.Context, ch model.AuthChallenge, user model.User, credential []byte, name string) (bool, error) {
+	session, err := passkeySession(ch)
+	if err != nil {
+		return false, err
+	}
+	rows, err := s.st.ListPasskeys(ctx, user.ID)
+	if err != nil {
+		return false, fmt.Errorf("list passkeys: %w", err)
+	}
+	parsed, err := protocol.ParseCredentialCreationResponseBytes(credential)
+	if err != nil {
+		s.log.Warn("passkey registration response unreadable", "user", user.ID, "err", err)
+		return false, nil
+	}
+	cred, err := s.wa.CreateCredential(newPasskeyUser(user, rows), *session, parsed)
+	if err != nil {
+		s.log.Warn("passkey attestation refused", "user", user.ID, "err", err)
+		return false, nil
+	}
+	switch _, err := s.st.CreatePasskey(ctx, store.NewPasskey{
+		UserID: user.ID, CredentialID: cred.ID, PublicKey: cred.PublicKey,
+		SignCount: int64(cred.Authenticator.SignCount), AAGUID: cred.Authenticator.AAGUID,
+		Transports:     transportStrings(cred.Transport),
+		BackupEligible: cred.Flags.BackupEligible, BackupState: cred.Flags.BackupState,
+		Name: name,
+	}); {
+	case errors.Is(err, store.ErrConflict):
+		// excludeCredentials is what should have stopped this; an
+		// authenticator that ignored it is refused rather than moved.
+		s.log.Warn("passkey already registered", "user", user.ID)
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("store passkey: %w", err)
+	}
+	return true, nil
 }
 
 // FinishPasskeyRegistration verifies the attestation and stores the
@@ -397,13 +513,32 @@ func (s *Service) RenamePasskey(ctx context.Context, c Caller, id uuid.UUID, nam
 
 // DeletePasskey removes one of the caller's own passkeys. Removing the last
 // factor turns two-step verification off, which takes the recovery codes with
-// it: they are the way back to a factor, not a factor of their own.
+// it: they are the way back to a factor, not a factor of their own, and it is
+// refused while the instance policy applies to this person.
 func (s *Service) DeletePasskey(ctx context.Context, c Caller, id uuid.UUID) error {
 	if c.User == nil {
 		return ErrForbidden
 	}
 	if !s.rp.Available() {
 		return ErrPasskeysUnavailable
+	}
+	// What the policy says is asked only about a credential that is really
+	// there, so somebody else's id and an unknown one still answer
+	// passkey_not_found rather than naming a factor this person holds.
+	f, err := s.factors(ctx, c.User.ID)
+	if err != nil {
+		return err
+	}
+	rows, err := s.st.ListPasskeys(ctx, c.User.ID)
+	if err != nil {
+		return fmt.Errorf("list passkeys: %w", err)
+	}
+	if !slices.ContainsFunc(rows, func(row model.UserPasskey) bool { return row.ID == id }) {
+		return ErrPasskeyNotFound
+	}
+	keeps := f.Passkeys > 1 || (f.TOTP != nil && f.TOTP.Confirmed())
+	if err := s.refuseLastFactorRemoval(ctx, c.User.ID, keeps); err != nil {
+		return err
 	}
 	switch err := s.st.DeletePasskey(ctx, c.User.ID, id); {
 	case errors.Is(err, store.ErrNotFound):
@@ -460,7 +595,7 @@ func (s *Service) CompletePasskeyMFA(ctx context.Context, mfaToken string, crede
 	if s.wa == nil {
 		return LoginResult{}, ErrPasskeysUnavailable
 	}
-	return s.complete(ctx, mfaToken, secondStep{
+	return s.complete(ctx, mfaToken, model.ChallengeMFALogin, secondStep{
 		method: model.AuthPasskey, invalid: ErrPasskeyAssertionFailed,
 		verify: func(ctx context.Context, ch model.AuthChallenge, user model.User, now time.Time) (bool, error) {
 			return s.verifyAssertion(ctx, ch, user, credential, now)

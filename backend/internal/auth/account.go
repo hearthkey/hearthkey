@@ -237,7 +237,9 @@ func (u *Users) ConfirmEmailChange(ctx context.Context, token string) error {
 		return fmt.Errorf("update address: %w", err)
 	}
 	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}
-	revoked, err := u.st.RevokePrincipalTokens(ctx, principal, uuid.Nil, now)
+	// The name they sign in with has changed, so every session goes, and the
+	// half-finished sign-ins that were started under the old one with them.
+	revoked, err := u.st.RevokeUserSessions(ctx, user.ID, now)
 	if err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}

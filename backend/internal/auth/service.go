@@ -337,6 +337,11 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 // password step has still gone through the limiter, so a wrong password and a
 // right one with a second step pending are alike in timing up to here.
 //
+// A person with no factor at all whom the instance policy applies to gets a
+// challenge too, of purpose mfa_enroll: they set a factor up inside the
+// sign-in and receive the session at the end of it, so turning enforcement on
+// locks nobody out.
+//
 // A disabled account answers ErrAccountDisabled, and only after the right
 // password, so the code says nothing to anyone who does not already hold the
 // credentials.
@@ -388,12 +393,21 @@ func (s *Service) Login(ctx context.Context, email, password string, o Origin) (
 		return LoginResult{}, err
 	}
 	if factors.Enabled() {
-		token, _, err := s.issueChallenge(ctx, user.ID, model.ChallengeMFALogin)
+		token, err := s.issueChallenge(ctx, user.ID, model.ChallengeMFALogin)
 		if err != nil {
 			return LoginResult{}, err
 		}
 		s.log.Info("login awaiting a second step", "user", user.ID, "addr", addr)
 		return challengeResult(user, token, factors.Methods()), nil
+	}
+	// No factor at all: the instance policy decides whether this person signs
+	// in now or sets one up first. Either way no session exists yet.
+	required, err := s.mfaRequiredFor(ctx, user.ID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if required {
+		return s.enrolment(ctx, user, addr)
 	}
 
 	now := s.now()

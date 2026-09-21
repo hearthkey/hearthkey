@@ -108,8 +108,13 @@ type LoginResult struct {
 	// MFARequired means this person has a confirmed second factor. No cookie
 	// and no token exist yet: MFAToken is what the second step carries.
 	MFARequired bool
-	MFAToken    string
-	Methods     []string
+	// MFAEnrollmentRequired means the instance policy applies to this person
+	// and they have no factor at all, so they set one up before there is a
+	// session. MFAToken is the mfa_enroll challenge the four enrolment routes
+	// accept and nothing else does.
+	MFAEnrollmentRequired bool
+	MFAToken              string
+	Methods               []string
 	// ExpiresIn is how long the challenge lasts, in seconds.
 	ExpiresIn int
 	// RecoveryCodesRemaining is set by a sign-in that spent a recovery code,
@@ -123,6 +128,41 @@ func challengeResult(user model.User, token string, methods []string) LoginResul
 		User: user, MFARequired: true, MFAToken: token, Methods: methods,
 		ExpiresIn: int(MFAChallengeTTL / time.Second),
 	}
+}
+
+// enrolment is the answer to a correct password from somebody the instance
+// policy applies to who has no factor: a challenge of purpose mfa_enroll, and
+// no session at all. Turning enforcement on therefore locks nobody out — they
+// set a factor up inside the sign-in and receive the session at the end of it.
+func (s *Service) enrolment(ctx context.Context, user model.User, addr string) (LoginResult, error) {
+	token, err := s.issueChallenge(ctx, user.ID, model.ChallengeMFAEnroll)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	s.log.Info("login awaiting enrolment", "user", user.ID, "addr", addr)
+	return LoginResult{
+		User: user, MFAEnrollmentRequired: true, MFAToken: token, Methods: s.enrolmentMethods(),
+		ExpiresIn: int(MFAChallengeTTL / time.Second),
+	}, nil
+}
+
+// enrolmentMethods is what a factor may be set up as here and now, in the
+// order the design offers them. Recovery codes are never among them: they are
+// the way back to a factor rather than one.
+func (s *Service) enrolmentMethods() []string {
+	methods := make([]string, 0, 2)
+	if s.rp.Available() {
+		methods = append(methods, "passkey")
+	}
+	return append(methods, "totp")
+}
+
+// userCaller is a person as the helpers that record and issue for them take
+// one, on the paths where no session exists yet. Enrolment inside the login
+// flow is the whole of it: the challenge is the credential, and the session
+// is what the enrolment produces.
+func userCaller(user model.User) Caller {
+	return Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, User: &user}
 }
 
 // secondStep is what one of the routes that finish a sign-in has to do: check
@@ -140,12 +180,14 @@ type secondStep struct {
 	verify func(ctx context.Context, ch model.AuthChallenge, user model.User, now time.Time) (bool, error)
 }
 
-// complete runs a second step against a challenge token and, when it passes,
-// spends the challenge and issues the session the first step withheld. Every
-// failure counts against the challenge and against the credential limiter's
-// backoff, so guessing a code is slowed exactly as guessing a password is.
-func (s *Service) complete(ctx context.Context, mfaToken string, step secondStep, o Origin) (LoginResult, error) {
-	ch, user, err := s.liveChallenge(ctx, mfaToken, model.ChallengeMFALogin)
+// complete runs a second step against a challenge token of one purpose and,
+// when it passes, spends the challenge and issues the session the first step
+// withheld. Every failure counts against the challenge and against the
+// credential limiter's backoff, so guessing a code is slowed exactly as
+// guessing a password is. The purpose is what keeps the two kinds of token
+// apart: an mfa_enroll token resolves on no mfa_login route, and the reverse.
+func (s *Service) complete(ctx context.Context, mfaToken string, purpose model.ChallengePurpose, step secondStep, o Origin) (LoginResult, error) {
+	ch, user, err := s.liveChallenge(ctx, mfaToken, purpose)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -196,7 +238,7 @@ func (s *Service) issueSecondStep(ctx context.Context, user model.User, method m
 // step is recorded in the same statement that checks it, so a code accepted
 // once is refused for the rest of its own window.
 func (s *Service) CompleteTOTP(ctx context.Context, mfaToken, code string, o Origin) (LoginResult, error) {
-	return s.complete(ctx, mfaToken, secondStep{
+	return s.complete(ctx, mfaToken, model.ChallengeMFALogin, secondStep{
 		method: model.AuthTOTP, invalid: ErrMFACodeInvalid,
 		verify: func(ctx context.Context, _ model.AuthChallenge, user model.User, now time.Time) (bool, error) {
 			return s.checkTOTP(ctx, user.ID, code, now)
@@ -257,7 +299,7 @@ func (s *Service) openTOTP(ctx context.Context, userID uuid.UUID) ([]byte, model
 // is spent in the statement that checks it, so it works exactly once, and the
 // answer says how many are left.
 func (s *Service) CompleteRecovery(ctx context.Context, mfaToken, code string, o Origin) (LoginResult, error) {
-	res, err := s.complete(ctx, mfaToken, secondStep{
+	res, err := s.complete(ctx, mfaToken, model.ChallengeMFALogin, secondStep{
 		method: model.AuthRecovery, invalid: ErrRecoveryCodeInvalid,
 		verify: func(ctx context.Context, _ model.AuthChallenge, user model.User, now time.Time) (bool, error) {
 			n, err := s.st.CountRecoveryCodes(ctx, user.ID)
@@ -292,7 +334,9 @@ func (s *Service) CompleteRecovery(ctx context.Context, mfaToken, code string, o
 // MFAStatus is what the account page shows about two-step verification.
 type MFAStatus struct {
 	Enabled bool
-	// RequiredByPolicy is false until enforcement exists (TB-09).
+	// RequiredByPolicy says the instance policy applies to this person, so
+	// the last factor cannot be removed and one is asked for at the next
+	// sign-in without one.
 	RequiredByPolicy bool
 	// PasskeysAvailable says whether this server can register and verify a
 	// passkey at all, which is what the page hides the controls on.
@@ -316,8 +360,12 @@ func (s *Service) MFAStatus(ctx context.Context, c Caller) (MFAStatus, error) {
 	if err != nil {
 		return MFAStatus{}, err
 	}
+	required, err := s.mfaRequiredFor(ctx, c.User.ID)
+	if err != nil {
+		return MFAStatus{}, err
+	}
 	out := MFAStatus{
-		Enabled: f.Enabled(), PasskeysAvailable: f.PasskeysAvailable,
+		Enabled: f.Enabled(), RequiredByPolicy: required, PasskeysAvailable: f.PasskeysAvailable,
 		RecoveryCodesRemaining: f.RecoveryCodesRemaining,
 		Passkeys:               []model.UserPasskey{},
 	}
@@ -349,6 +397,24 @@ func (s *Service) BeginTOTP(ctx context.Context, c Caller) (TOTPSetup, error) {
 	if c.User == nil {
 		return TOTPSetup{}, ErrForbidden
 	}
+	return s.startTOTP(ctx, *c.User)
+}
+
+// BeginEnrolTOTP is BeginTOTP inside the login flow, for somebody the policy
+// applies to who has no factor yet. The mfa_enroll challenge is the whole
+// credential and there is no session to read the person from; the challenge is
+// not spent here, so a client that loses the secret may ask again.
+func (s *Service) BeginEnrolTOTP(ctx context.Context, mfaToken string) (TOTPSetup, error) {
+	_, user, err := s.liveChallenge(ctx, mfaToken, model.ChallengeMFAEnroll)
+	if err != nil {
+		return TOTPSetup{}, err
+	}
+	return s.startTOTP(ctx, user)
+}
+
+// startTOTP creates the unconfirmed secret and returns it once. Nothing about
+// the account changes until a correct code confirms it.
+func (s *Service) startTOTP(ctx context.Context, user model.User) (TOTPSetup, error) {
 	if s.ring == nil {
 		return TOTPSetup{}, ErrMFAMethodUnavailable
 	}
@@ -356,20 +422,20 @@ func (s *Service) BeginTOTP(ctx context.Context, c Caller) (TOTPSetup, error) {
 	if err != nil {
 		return TOTPSetup{}, err
 	}
-	sealed, keyVersion, err := s.ring.Seal(totpAD(c.User.ID), secret)
+	sealed, keyVersion, err := s.ring.Seal(totpAD(user.ID), secret)
 	if err != nil {
 		return TOTPSetup{}, fmt.Errorf("seal authenticator secret: %w", err)
 	}
 	switch _, err := s.st.StartUserTOTP(ctx, store.NewUserTOTP{
-		UserID: c.User.ID, SealedSecret: sealed, KMSKeyVersion: keyVersion,
+		UserID: user.ID, SealedSecret: sealed, KMSKeyVersion: keyVersion,
 	}); {
 	case errors.Is(err, store.ErrConflict):
 		return TOTPSetup{}, ErrTOTPAlreadyEnabled
 	case err != nil:
 		return TOTPSetup{}, fmt.Errorf("store authenticator: %w", err)
 	}
-	s.log.Info("authenticator set-up started", "user", c.User.ID)
-	return TOTPSetup{Secret: encodeTOTPSecret(secret), OtpauthURI: otpauthURI(secret, c.User.Email)}, nil
+	s.log.Info("authenticator set-up started", "user", user.ID)
+	return TOTPSetup{Secret: encodeTOTPSecret(secret), OtpauthURI: otpauthURI(secret, user.Email)}, nil
 }
 
 // ConfirmTOTP turns a pending authenticator on with a current code. When it is
@@ -390,25 +456,11 @@ func (s *Service) ConfirmTOTP(ctx context.Context, c Caller, code string, addr s
 	case s.ring == nil:
 		return nil, ErrMFAMethodUnavailable
 	}
-	secret, err := s.ring.Open(totpAD(c.User.ID), row.KMSKeyVersion, row.SealedSecret)
-	if err != nil {
-		return nil, fmt.Errorf("open authenticator secret: %w", err)
-	}
 	now := s.now()
 	// A wrong code here counts against the same limits a wrong password does,
 	// so confirming is not a way around them.
-	err = s.checkCredential(ctx, c.User.Email, addr, func(context.Context) (bool, error) {
-		step, ok := verifyTOTP(secret, code, now, 0)
-		if !ok {
-			return false, nil
-		}
-		switch err := s.st.ConfirmUserTOTP(ctx, c.User.ID, step, now); {
-		case errors.Is(err, store.ErrNotFound):
-			return false, ErrTOTPNotPending
-		case err != nil:
-			return false, fmt.Errorf("confirm authenticator: %w", err)
-		}
-		return true, nil
+	err = s.checkCredential(ctx, c.User.Email, addr, func(ctx context.Context) (bool, error) {
+		return s.confirmTOTPCode(ctx, c.User.ID, code, now)
 	})
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
@@ -421,6 +473,71 @@ func (s *Service) ConfirmTOTP(ctx context.Context, c Caller, code string, addr s
 
 	// Recovery codes are issued when the first factor of any kind is
 	// confirmed, and only then: a person who already holds a set keeps it.
+	return s.firstRecoveryCodes(ctx, c)
+}
+
+// confirmTOTPCode checks one code against a pending authenticator and, when it
+// is right, turns the authenticator on with the step that code belonged to, so
+// the confirming code cannot be replayed either. It reports false for a wrong
+// code and an error only for something the caller must be told about.
+func (s *Service) confirmTOTPCode(ctx context.Context, userID uuid.UUID, code string, now time.Time) (bool, error) {
+	row, err := s.st.GetUserTOTP(ctx, userID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false, ErrTOTPNotPending
+	case err != nil:
+		return false, fmt.Errorf("get authenticator: %w", err)
+	case row.Confirmed():
+		return false, ErrTOTPAlreadyEnabled
+	case s.ring == nil:
+		return false, ErrMFAMethodUnavailable
+	}
+	secret, err := s.ring.Open(totpAD(userID), row.KMSKeyVersion, row.SealedSecret)
+	if err != nil {
+		return false, fmt.Errorf("open authenticator secret: %w", err)
+	}
+	step, ok := verifyTOTP(secret, code, now, 0)
+	if !ok {
+		return false, nil
+	}
+	switch err := s.st.ConfirmUserTOTP(ctx, userID, step, now); {
+	case errors.Is(err, store.ErrNotFound):
+		return false, ErrTOTPNotPending
+	case err != nil:
+		return false, fmt.Errorf("confirm authenticator: %w", err)
+	}
+	return true, nil
+}
+
+// CompleteEnrolTOTP finishes enrolment inside the login flow: the code
+// confirms the authenticator, the challenge is spent, and the session the
+// password step withheld is issued with the ten recovery codes the first
+// factor earns. A wrong code costs one of the challenge's five attempts and
+// goes through the credential limiter, exactly as it does at the second step.
+func (s *Service) CompleteEnrolTOTP(ctx context.Context, mfaToken, code string, o Origin) (LoginResult, []string, error) {
+	res, err := s.complete(ctx, mfaToken, model.ChallengeMFAEnroll, secondStep{
+		method: model.AuthTOTP, invalid: ErrMFACodeInvalid,
+		verify: func(ctx context.Context, _ model.AuthChallenge, user model.User, now time.Time) (bool, error) {
+			return s.confirmTOTPCode(ctx, user.ID, code, now)
+		},
+	}, o)
+	if err != nil {
+		return LoginResult{}, nil, err
+	}
+	c := userCaller(res.User)
+	s.record(ctx, c.Principal, c.Name(), audit.AccountTOTPEnabled)
+	s.log.Info("authenticator enabled", "user", res.User.ID, "during", "login")
+	codes, err := s.firstRecoveryCodes(ctx, c)
+	if err != nil {
+		return LoginResult{}, nil, err
+	}
+	return res, codes, nil
+}
+
+// firstRecoveryCodes issues the ten codes a first factor earns, and none for
+// somebody who already holds a set, which is the rule everywhere a factor is
+// added.
+func (s *Service) firstRecoveryCodes(ctx context.Context, c Caller) ([]string, error) {
 	n, err := s.st.CountRecoveryCodes(ctx, c.User.ID)
 	if err != nil {
 		return nil, fmt.Errorf("count recovery codes: %w", err)
@@ -434,10 +551,22 @@ func (s *Service) ConfirmTOTP(ctx context.Context, c Caller, code string, addr s
 // DeleteTOTP removes the authenticator. Removing the last factor turns
 // two-step verification off, which takes the recovery codes with it: they are
 // the way back to an account that has one, not a factor of their own. Having
-// none is not an error, so the control is always safe to offer.
+// none is not an error, so the control is always safe to offer, and removing
+// the last one is refused while the instance policy applies to this person.
 func (s *Service) DeleteTOTP(ctx context.Context, c Caller) error {
 	if c.User == nil {
 		return ErrForbidden
+	}
+	f, err := s.factors(ctx, c.User.ID)
+	if err != nil {
+		return err
+	}
+	// Only a confirmed authenticator is a factor, so an unfinished set-up can
+	// always be removed; a passkey left behind keeps the policy satisfied.
+	if f.TOTP != nil && f.TOTP.Confirmed() {
+		if err := s.refuseLastFactorRemoval(ctx, c.User.ID, f.Passkeys > 0); err != nil {
+			return err
+		}
 	}
 	had, err := s.st.DeleteUserTOTP(ctx, c.User.ID)
 	if err != nil {

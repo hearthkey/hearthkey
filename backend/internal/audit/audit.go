@@ -77,6 +77,9 @@ const (
 	UserEnabled             = "user.enabled"
 	UserPasswordResetIssued = "user.password_reset_issued"
 	UserDeleted             = "user.deleted"
+	// UserMFAReset is an administrator, or the server binary's own flag,
+	// taking every second factor away from somebody who lost them all.
+	UserMFAReset = "user.mfa_reset"
 
 	AccountProfileUpdated       = "account.profile_updated"
 	AccountPasswordChanged      = "account.password_changed"
@@ -103,6 +106,11 @@ const (
 	// the grant as PrivilegeID.
 	InstancePrivilegeGranted = "instance.privilege_granted"
 	InstancePrivilegeRevoked = "instance.privilege_revoked"
+
+	// InstanceSettingUpdated is one instance-wide setting an administrator
+	// changed. Event.Key names which one; the value it was given is in the
+	// log line, because what an audit reader wants first is what changed.
+	InstanceSettingUpdated = "instance.setting_updated"
 
 	// Groups: a named set of principals that joins a project as one. Each
 	// carries the group as GroupID, and the two member events carry the

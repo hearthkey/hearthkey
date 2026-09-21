@@ -192,19 +192,19 @@ func TestInviteAndAccept(t *testing.T) {
 	}
 
 	// Accepting sets the names and the password and lands them signed in.
-	accepted, sess, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin)
+	res, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accepted.Status != model.UserActive || accepted.Name() != "Dana Okafor" || sess.Token == "" {
-		t.Fatalf("accepted %+v", accepted)
+	if res.User.Status != model.UserActive || res.User.Name() != "Dana Okafor" || res.Session.Token == "" {
+		t.Fatalf("accepted %+v", res)
 	}
 	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login after accepting: %v", err)
 	}
 
 	// The same link a second time is invalid, and so is describing it.
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); !errors.Is(err, ErrInvitationInvalid) {
+	if _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); !errors.Is(err, ErrInvitationInvalid) {
 		t.Fatalf("second accept: %v", err)
 	}
 	if _, err := f.users.Invitation(ctx, token); !errors.Is(err, ErrInvitationInvalid) {
@@ -238,13 +238,13 @@ func TestAcceptKeepsTheLinkOnAFailedAttempt(t *testing.T) {
 	}
 	token := strings.TrimPrefix(link.URL, "https://hearthkey.example/invite/")
 
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "short", testOrigin); !errors.Is(err, ErrWeakPassword) {
+	if _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "short", testOrigin); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("weak password: %v", err)
 	}
-	if _, _, err := f.users.Accept(ctx, token, "", "Okafor", "password2", testOrigin); !errors.Is(err, model.ErrFirstNameEmpty) {
+	if _, err := f.users.Accept(ctx, token, "", "Okafor", "password2", testOrigin); !errors.Is(err, model.ErrFirstNameEmpty) {
 		t.Fatalf("missing name: %v", err)
 	}
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); err != nil {
+	if _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); err != nil {
 		t.Fatalf("accept after a failed attempt: %v", err)
 	}
 }
@@ -294,7 +294,7 @@ func TestResendInvite(t *testing.T) {
 	}
 
 	secondToken := strings.TrimPrefix(second.URL, "https://hearthkey.example/invite/")
-	if _, _, err := f.users.Accept(ctx, secondToken, "Dana", "Okafor", "password2", testOrigin); err != nil {
+	if _, err := f.users.Accept(ctx, secondToken, "Dana", "Okafor", "password2", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.users.ResendInvite(ctx, f.admin, user.ID, nil); !errors.Is(err, ErrUserStatusInvalid) {
@@ -671,11 +671,11 @@ func (f *usersFixture) accept(t *testing.T, email, password string) model.User {
 		t.Fatal(err)
 	}
 	i := strings.LastIndex(link.URL, "/")
-	user, _, err := f.users.Accept(ctx, link.URL[i+1:], "Dana", "Okafor", password, testOrigin)
+	res, err := f.users.Accept(ctx, link.URL[i+1:], "Dana", "Okafor", password, testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return user
+	return res.User
 }
 
 func slicesContain(list []string, want string) bool {

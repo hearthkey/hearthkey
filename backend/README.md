@@ -523,6 +523,8 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `too_many_paths` | at most 32 paths per export | `max` |
 | 400 | `path_too_long` | a path must be at most 1024 characters | `max` |
 | 400 | `folder_too_deep` | a folder must be at most 32 levels below the root | `max` |
+| 400 | `role_cannot_be_hidden` | this role cannot be hidden |  |
+| 400 | `setting_invalid` | that is not a valid value for this setting | `setting`, which one the value was for |
 | 400 | `photo_type_unsupported` | a photo must be a JPEG, PNG or WebP image |  |
 | 400 | `photo_dimensions_too_large` | a photo must be at most 8192 pixels on a side | `max` |
 | 400 | `photo_unreadable` | the image could not be decoded |  |
@@ -582,6 +584,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `totp_already_enabled` | an authenticator app is already set up |  |
 | 409 | `totp_not_pending` | no authenticator app is waiting to be confirmed |  |
 | 409 | `mfa_method_unavailable` | that second step is not available on this account |  |
+| 409 | `mfa_required_by_policy` | this instance requires two-step verification, so the last factor cannot be removed |  |
 | 409 | `passkeys_unavailable` | this server cannot use passkeys; it needs a public URL over HTTPS |  |
 | 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |

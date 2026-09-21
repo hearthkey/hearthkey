@@ -161,6 +161,16 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Post("/auth/mfa/recovery", s.completeRecovery)
 				db.Post("/auth/mfa/passkey/options", s.beginPasskeyMFA)
 				db.Post("/auth/mfa/passkey", s.completePasskeyMFA)
+				// Setting a factor up inside the sign-in, for somebody the
+				// instance policy applies to who has none. These four sit
+				// behind nothing for the same reason as the pair above: the
+				// mfa_enroll challenge in the body is the whole protection,
+				// it resolves on no other route, and no session exists until
+				// one of the two finishing routes issues it.
+				db.Post("/auth/mfa/enroll/totp", s.beginEnrolTOTP)
+				db.Post("/auth/mfa/enroll/totp:confirm", s.confirmEnrolTOTP)
+				db.Post("/auth/mfa/enroll/passkey/options", s.beginEnrolPasskey)
+				db.Post("/auth/mfa/enroll/passkey", s.completeEnrolPasskey)
 				// A passkey may also be the whole sign-in: a discoverable
 				// credential with user verification is possession plus a
 				// biometric or a PIN. These two sit behind nothing for the
@@ -214,6 +224,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionDelete)).Delete("/users/{id}", s.deleteUser)
 						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Post("/users/{id}:resend-invite", s.resendInvite)
 						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Post("/users/{id}:reset-password", s.resetUserPassword)
+						// Taking every factor away from somebody who lost them
+						// all. It is not a password reset: they sign in with the
+						// password they already have.
+						us.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionEdit)).Post("/users/{id}:reset-mfa", s.resetUserMFA)
 						us.Get("/directory/users", s.directoryUsers)
 					})
 
@@ -248,6 +262,17 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.With(s.requireStepUp).Post("/account/passkeys", s.finishPasskeyRegistration)
 						acct.Patch("/account/passkeys/{id}", s.renamePasskey)
 						acct.With(s.requireStepUp).Delete("/account/passkeys/{id}", s.deletePasskey)
+					})
+
+					// What an administrator decided about the instance itself:
+					// whether a second factor is required of anybody, and which
+					// built-in project roles are offered.
+					authed.Group(func(is chi.Router) {
+						is.Use(requireUser)
+						is.With(s.requireInstanceAdmin(subjectSettings, authz.ActionRead)).
+							Get("/instance/settings", s.getInstanceSettings)
+						is.With(s.requireInstanceAdmin(subjectSettings, authz.ActionEdit)).
+							Patch("/instance/settings", s.patchInstanceSettings)
 					})
 
 					// Instance privileges: what someone may do on the instance

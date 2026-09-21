@@ -58,6 +58,24 @@ type MFAChallengeResponse struct {
 	ExpiresIn   int      `json:"expiresIn"`
 }
 
+// MFAEnrollmentResponse is the answer to a password step by somebody the
+// instance policy applies to who has no factor: the same shape, with the token
+// that only the four enrolment routes accept. There is no session until they
+// have set one up.
+type MFAEnrollmentResponse struct {
+	MFAEnrollmentRequired bool     `json:"mfaEnrollmentRequired"`
+	MFAToken              string   `json:"mfaToken"`
+	Methods               []string `json:"methods"`
+	ExpiresIn             int      `json:"expiresIn"`
+}
+
+// EnrolledResponse is a session issued by finishing enrolment, with the ten
+// recovery codes the first factor earns, shown once.
+type EnrolledResponse struct {
+	SessionResponse
+	RecoveryCodes []string `json:"recoveryCodes"`
+}
+
 // SecondStepResponse is a session issued by the second step. RecoveryCodes
 // Remaining is set only by the recovery route, so a client can warn.
 type SecondStepResponse struct {
@@ -75,16 +93,22 @@ type secondStepRequest struct {
 	Cookie bool `json:"cookie"`
 }
 
-// respondLogin answers a login result: a session, or the challenge the second
-// step needs. It is the one place the three shapes of P2 §6 are written.
+// respondLogin answers a login result: a session, the challenge the second
+// step needs, or the one enrolment needs. It is the one place the three shapes
+// of P2 §6 are written.
 func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, res auth.LoginResult, cookie bool) {
-	if res.MFARequired {
+	switch {
+	case res.MFARequired:
 		httpx.JSON(w, http.StatusOK, MFAChallengeResponse{
 			MFARequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
 		})
-		return
+	case res.MFAEnrollmentRequired:
+		httpx.JSON(w, http.StatusOK, MFAEnrollmentResponse{
+			MFAEnrollmentRequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
+		})
+	default:
+		s.respondSession(w, r, http.StatusOK, res.User, res.Session, cookie)
 	}
-	s.respondSession(w, r, http.StatusOK, res.User, res.Session, cookie)
 }
 
 // completeTOTP finishes a sign-in with an authenticator code.
@@ -130,11 +154,103 @@ func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method strin
 	httpx.JSON(w, http.StatusOK, out)
 }
 
+// The four enrolment routes. They are unauthenticated by design, exactly as
+// the second-step routes are: the mfa_enroll challenge in the body is the
+// whole credential, it resolves on no other route, it is single use, it
+// expires and it counts its attempts, and no session exists until one of the
+// two finishing routes issues it.
+
+// beginEnrolTOTP returns the secret somebody sets an authenticator up with
+// inside the login flow.
+func (s *Server) beginEnrolTOTP(w http.ResponseWriter, r *http.Request) {
+	var req secondStepRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	setup, err := s.auth.BeginEnrolTOTP(r.Context(), req.MFAToken)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, TOTPSetupResponse{Secret: setup.Secret, OtpauthURI: setup.OtpauthURI})
+}
+
+// confirmEnrolTOTP turns that authenticator on and answers with the session
+// the password step withheld, and the recovery codes.
+func (s *Server) confirmEnrolTOTP(w http.ResponseWriter, r *http.Request) {
+	s.enrolment(w, r, "otp", func(req secondStepRequest) (auth.LoginResult, []string, error) {
+		return s.auth.CompleteEnrolTOTP(r.Context(), req.MFAToken, req.Code, s.origin(r))
+	})
+}
+
+// beginEnrolPasskey returns the creation options for registering a passkey
+// inside the login flow.
+func (s *Server) beginEnrolPasskey(w http.ResponseWriter, r *http.Request) {
+	var req passkeyCredentialRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	creation, err := s.auth.BeginEnrolPasskey(r.Context(), req.MFAToken)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	// The library's own type already serialises as {"publicKey": {…}}.
+	httpx.JSON(w, http.StatusOK, creation)
+}
+
+// completeEnrolPasskey stores that credential and answers with the session
+// and the recovery codes.
+func (s *Server) completeEnrolPasskey(w http.ResponseWriter, r *http.Request) {
+	var req passkeyCredentialRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	res, codes, err := s.auth.CompleteEnrolPasskey(r.Context(), req.MFAToken, req.Credential, req.Name, s.origin(r))
+	s.recordMFAAttempt("passkey", err)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	s.respondEnrolled(w, r, res, codes, req.Cookie)
+}
+
+// enrolment is the body the two finishing routes share: decode, run, count the
+// attempt, and answer with the session and the codes.
+func (s *Server) enrolment(w http.ResponseWriter, r *http.Request, method string, run func(secondStepRequest) (auth.LoginResult, []string, error)) {
+	var req secondStepRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	res, codes, err := run(req)
+	s.recordMFAAttempt(method, err)
+	if s.mfaError(w, r, err) {
+		return
+	}
+	s.respondEnrolled(w, r, res, codes, req.Cookie)
+}
+
+// respondEnrolled answers a finished enrolment: the session, as a cookie where
+// the client asked for one, and the codes shown exactly once.
+func (s *Server) respondEnrolled(w http.ResponseWriter, r *http.Request, res auth.LoginResult, codes []string, cookie bool) {
+	out := EnrolledResponse{SessionResponse: newSessionResponse(res.User, res.Session), RecoveryCodes: codes}
+	if cookie {
+		setSessionCookie(w, r, res.Session.Token)
+		out.Token = ""
+		if !requestIsTLS(r) {
+			s.log.Warn("session cookie issued without Secure because the request came over plain HTTP; put TLS in front", "remote", r.RemoteAddr)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
 // MFAStatusResponse is returned by GET /account/mfa.
 type MFAStatusResponse struct {
 	Enabled bool `json:"enabled"`
-	// RequiredByPolicy is false until enforcement exists. PasskeysAvailable
-	// says whether this server can register and verify one at all.
+	// RequiredByPolicy says the instance requires a second step of this
+	// person, so the last factor cannot be removed. PasskeysAvailable says
+	// whether this server can register and verify one at all.
 	RequiredByPolicy  bool              `json:"requiredByPolicy"`
 	PasskeysAvailable bool              `json:"passkeysAvailable"`
 	TOTP              *TOTPInfoResponse `json:"totp"`
@@ -337,7 +453,8 @@ func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) boo
 	case errors.Is(err, auth.ErrPasskeyNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrMFAMethodUnavailable), errors.Is(err, auth.ErrTOTPNotPending),
-		errors.Is(err, auth.ErrTOTPAlreadyEnabled), errors.Is(err, auth.ErrPasskeysUnavailable):
+		errors.Is(err, auth.ErrTOTPAlreadyEnabled), errors.Is(err, auth.ErrPasskeysUnavailable),
+		errors.Is(err, auth.ErrMFARequiredByPolicy):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrStepUpRequired):
 		httpx.Fail(w, http.StatusForbidden, err)

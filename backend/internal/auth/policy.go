@@ -1,0 +1,382 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
+)
+
+// What an instance decided about itself: whether a second factor is required,
+// and which built-in project roles are offered. Both live in instance_settings
+// as one row each, under the name the API calls them by, because more than one
+// package reads them and a name that is the same everywhere is one fewer thing
+// to get wrong.
+//
+// Enforcement never locks anybody out, the administrator who turns it on
+// included: a person it applies to who has no factor is not refused, they are
+// asked to set one up inside the login flow (D06, decision 26).
+
+// RequireMFA is the instance-wide policy: nobody, the administrators, or
+// everybody signs in in two steps.
+type RequireMFA string
+
+const (
+	// MFAOff asks nobody for a second step. It is what an instance that has
+	// never set the policy has.
+	MFAOff RequireMFA = "off"
+	// MFAAdmins applies to whoever holds the admin instance role, their own or
+	// through a group, which is exactly who the policy protects.
+	MFAAdmins RequireMFA = "admins"
+	// MFAEveryone applies to every person. Machine identities are never
+	// affected: their credential is already a generated secret.
+	MFAEveryone RequireMFA = "everyone"
+)
+
+// Valid reports whether r is one of the three levels.
+func (r RequireMFA) Valid() bool {
+	switch r {
+	case MFAOff, MFAAdmins, MFAEveryone:
+		return true
+	}
+	return false
+}
+
+// The instance_settings keys. They are the field names of the API, because
+// internal/authz's callers read hiddenBuiltInRoles under exactly this name to
+// decide whether a role may still be assigned.
+const (
+	settingRequireMFA         = "requireMfa"
+	settingHiddenBuiltInRoles = "hiddenBuiltInRoles"
+)
+
+var (
+	// ErrMFARequiredByPolicy refuses taking the last factor away from somebody
+	// the instance policy applies to. The way out is an administrator's reset,
+	// not a removal.
+	ErrMFARequiredByPolicy = apierr.New("mfa_required_by_policy",
+		"this instance requires two-step verification, so the last factor cannot be removed")
+	// ErrSettingInvalid answers a setting value this server does not have. Its
+	// params name the setting, so a client can say which field was at fault.
+	ErrSettingInvalid = apierr.New("setting_invalid", "that is not a valid value for this setting")
+	// ErrRoleCannotBeHidden refuses hiding admin: project creation, joining a
+	// project and the guard that keeps one administrator all depend on it.
+	ErrRoleCannotBeHidden = apierr.New("role_cannot_be_hidden", "this role cannot be hidden")
+)
+
+// settingInvalid returns ErrSettingInvalid naming the setting.
+func settingInvalid(setting string) error {
+	return ErrSettingInvalid.With(map[string]any{"setting": setting})
+}
+
+// requireMFA reads the instance policy. A setting nobody has written is off,
+// which is what a new instance has. A value this server cannot read is an
+// error rather than off: a policy that is silently not applied is worse than a
+// refusal somebody will notice, and nothing but a hand-edited row can produce
+// one.
+func requireMFA(ctx context.Context, st *store.Store) (RequireMFA, error) {
+	raw, err := st.GetInstanceSetting(ctx, settingRequireMFA)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return MFAOff, nil
+	case err != nil:
+		return "", fmt.Errorf("read %s: %w", settingRequireMFA, err)
+	}
+	var level RequireMFA
+	if err := json.Unmarshal(raw, &level); err != nil {
+		return "", fmt.Errorf("read %s: %w", settingRequireMFA, err)
+	}
+	if !level.Valid() {
+		return "", fmt.Errorf("read %s: %q is not a level", settingRequireMFA, level)
+	}
+	return level, nil
+}
+
+// hiddenBuiltInRoles reads the built-in roles this instance takes out of every
+// picker. An absent setting hides nothing. What is stored is served back as it
+// is: this server only ever writes hideable slugs, and one that somehow says
+// otherwise hides a role that does not exist, which takes nothing away from
+// anybody.
+func hiddenBuiltInRoles(ctx context.Context, st *store.Store) ([]string, error) {
+	raw, err := st.GetInstanceSetting(ctx, settingHiddenBuiltInRoles)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return []string{}, nil
+	case err != nil:
+		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
+	}
+	slugs := []string{}
+	if err := json.Unmarshal(raw, &slugs); err != nil {
+		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
+	}
+	return slugs, nil
+}
+
+// mfaRequiredFor reports whether the instance policy applies to this person.
+// It is asked at the password step, when the last factor is about to go, and
+// by the account page; nothing caches it, so turning the policy on or off
+// lands on the next request.
+func (s *Service) mfaRequiredFor(ctx context.Context, userID uuid.UUID) (bool, error) {
+	level, err := requireMFA(ctx, s.st)
+	if err != nil {
+		return false, err
+	}
+	switch level {
+	case MFAEveryone:
+		return true, nil
+	case MFAAdmins:
+		// The role in force, their own or the wider one a group hands them:
+		// the policy protects whoever can administer the instance now.
+		role, err := s.st.InstanceRole(ctx, userID, s.now())
+		if err != nil {
+			return false, fmt.Errorf("instance role: %w", err)
+		}
+		return authz.InstanceRole(role) == authz.InstanceAdmin, nil
+	case MFAOff:
+	}
+	return false, nil
+}
+
+// refuseLastFactorRemoval answers mfa_required_by_policy when what is about to
+// be removed is the last factor of somebody the policy applies to. keepsFactor
+// says whether another factor would remain; with one, nothing is refused.
+func (s *Service) refuseLastFactorRemoval(ctx context.Context, userID uuid.UUID, keepsFactor bool) error {
+	if keepsFactor {
+		return nil
+	}
+	required, err := s.mfaRequiredFor(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if required {
+		return ErrMFARequiredByPolicy
+	}
+	return nil
+}
+
+// InstanceSettings is what an administrator reads and changes about the
+// instance itself, with the two read-only counts a client shows before it
+// changes anything.
+type InstanceSettings struct {
+	// ID is the instance's own id, stable for the life of the database.
+	ID         uuid.UUID
+	RequireMFA RequireMFA
+	// HiddenBuiltInRoles are the built-in project roles no project offers.
+	HiddenBuiltInRoles []string
+	// UsersWithoutMFA is how many active people have no second factor, scoped
+	// to the population a level of the policy would apply to.
+	UsersWithoutMFA int
+	// HiddenRoleAssignments is how many memberships hold each built-in slug
+	// now, so the confirmation before hiding one can say who keeps it. A slug
+	// nobody holds is absent.
+	HiddenRoleAssignments map[string]int
+}
+
+// SettingsPatch changes the instance settings. A nil field is left alone; an
+// empty HiddenBuiltInRoles clears the list, which is how "none" is asked for.
+type SettingsPatch struct {
+	RequireMFA         *string
+	HiddenBuiltInRoles *[]string
+}
+
+// InstanceSettings reads the settings. forLevel scopes usersWithoutMfa to the
+// population that level of the policy would apply to — every active person for
+// everyone, the administrators for admins, nobody for off — and an empty
+// forLevel counts every active person.
+func (u *Users) InstanceSettings(ctx context.Context, forLevel string) (InstanceSettings, error) {
+	level := RequireMFA(forLevel)
+	if forLevel != "" && !level.Valid() {
+		return InstanceSettings{}, settingInvalid("for")
+	}
+	id, err := u.st.InstanceID(ctx)
+	if err != nil {
+		return InstanceSettings{}, fmt.Errorf("instance id: %w", err)
+	}
+	require, err := requireMFA(ctx, u.st)
+	if err != nil {
+		return InstanceSettings{}, err
+	}
+	hidden, err := hiddenBuiltInRoles(ctx, u.st)
+	if err != nil {
+		return InstanceSettings{}, err
+	}
+	now := u.now()
+	var without int
+	if level != MFAOff {
+		role := ""
+		if level == MFAAdmins {
+			role = string(authz.InstanceAdmin)
+		}
+		if without, err = u.st.CountUsersWithoutMFA(ctx, role, now); err != nil {
+			return InstanceSettings{}, fmt.Errorf("count users without a second factor: %w", err)
+		}
+	}
+	assignments, err := u.st.CountRoleAssignments(ctx, builtInSlugs(), now)
+	if err != nil {
+		return InstanceSettings{}, fmt.Errorf("count role assignments: %w", err)
+	}
+	return InstanceSettings{
+		ID: id, RequireMFA: require, HiddenBuiltInRoles: hidden,
+		UsersWithoutMFA: without, HiddenRoleAssignments: assignments,
+	}, nil
+}
+
+// UpdateInstanceSettings writes what the patch names and answers with the
+// settings as they now stand. Everything is checked before anything is
+// written, so a refusal changes nothing, and each setting the request named
+// records its own instance.setting_updated.
+func (u *Users) UpdateInstanceSettings(ctx context.Context, c Caller, in SettingsPatch) (InstanceSettings, error) {
+	if c.User == nil {
+		return InstanceSettings{}, ErrForbidden
+	}
+	var level RequireMFA
+	if in.RequireMFA != nil {
+		if level = RequireMFA(*in.RequireMFA); !level.Valid() {
+			return InstanceSettings{}, settingInvalid(settingRequireMFA)
+		}
+	}
+	var hidden []string
+	if in.HiddenBuiltInRoles != nil {
+		var err error
+		if hidden, err = hideableSlugs(*in.HiddenBuiltInRoles); err != nil {
+			return InstanceSettings{}, err
+		}
+	}
+
+	if in.RequireMFA != nil {
+		value, err := json.Marshal(level)
+		if err != nil {
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingRequireMFA, err)
+		}
+		if err := u.st.SetInstanceSetting(ctx, settingRequireMFA, value); err != nil {
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingRequireMFA, err)
+		}
+		u.recordSetting(ctx, c, settingRequireMFA)
+		u.log.Info("instance setting updated", "setting", settingRequireMFA, "value", level, "by", c.Principal.ID)
+	}
+	if in.HiddenBuiltInRoles != nil {
+		value, err := json.Marshal(hidden)
+		if err != nil {
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingHiddenBuiltInRoles, err)
+		}
+		if err := u.st.SetInstanceSetting(ctx, settingHiddenBuiltInRoles, value); err != nil {
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingHiddenBuiltInRoles, err)
+		}
+		u.recordSetting(ctx, c, settingHiddenBuiltInRoles)
+		u.log.Info("instance setting updated", "setting", settingHiddenBuiltInRoles, "value", hidden, "by", c.Principal.ID)
+	}
+	return u.InstanceSettings(ctx, "")
+}
+
+// recordSetting reports one setting an administrator changed, by name. The
+// value is in the log line, not in the event: what changed is the setting.
+func (u *Users) recordSetting(ctx context.Context, c Caller, setting string) {
+	u.audit.Record(ctx, audit.Event{
+		Action: audit.InstanceSettingUpdated, Actor: c.Principal, ActorName: c.Name(),
+		Key: setting, At: u.now(),
+	})
+}
+
+// hideableSlugs checks what a request asked to hide and returns it once each,
+// in the order a picker lists the roles. admin is refused by name, because a
+// client can say so; anything else that is not a hideable built-in role is a
+// value this setting does not have.
+func hideableSlugs(asked []string) ([]string, error) {
+	for _, slug := range asked {
+		if authz.Hideable(authz.RoleSlug(slug)) {
+			continue
+		}
+		if authz.ReservedRoleSlug(authz.RoleSlug(slug)) {
+			return nil, ErrRoleCannotBeHidden
+		}
+		return nil, settingInvalid(settingHiddenBuiltInRoles)
+	}
+	out := make([]string, 0, len(asked))
+	for _, r := range authz.BuiltInProjectRoles() {
+		if slices.Contains(asked, string(r.Slug)) {
+			out = append(out, string(r.Slug))
+		}
+	}
+	return out, nil
+}
+
+// builtInSlugs is every built-in role slug, for the assignment counts. The
+// slugs come from internal/authz, which is the only place they are named.
+func builtInSlugs() []string {
+	reserved := authz.ReservedRoleSlugs()
+	out := make([]string, 0, len(reserved))
+	for _, slug := range reserved {
+		out = append(out, string(slug))
+	}
+	return out
+}
+
+// ResetMFA is an administrator taking every factor away from somebody who has
+// lost them all: the authenticator, every passkey and the recovery codes go,
+// every session and half-finished sign-in with them, and the person is told.
+// It is refused for your own account, as disabling and deleting are: somebody
+// else does it, and the administrator is expected to have checked who asked.
+// Under enforcement the person enrols again at their next sign-in.
+func (u *Users) ResetMFA(ctx context.Context, c Caller, id uuid.UUID) error {
+	if c.User == nil {
+		return ErrForbidden
+	}
+	if id == c.Principal.ID {
+		return ErrCannotModifySelf
+	}
+	user, err := u.user(ctx, id)
+	if err != nil {
+		return err
+	}
+	return u.resetMFA(ctx, user, c.Principal, c.Name())
+}
+
+// ResetMFAFor is the server binary's own reset path, for the only
+// administrator, who cannot sign in to ask for it. It has no caller and
+// records the server itself as the actor, exactly as the reset link does.
+func (u *Users) ResetMFAFor(ctx context.Context, email string) (model.User, error) {
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return model.User{}, err
+	}
+	user, err := u.st.GetUserByEmail(ctx, email)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return model.User{}, ErrUserNotFound
+	case err != nil:
+		return model.User{}, fmt.Errorf("get user: %w", err)
+	}
+	actor := model.Principal{Type: audit.ActorServerCLI}
+	if err := u.resetMFA(ctx, user, actor, string(audit.ActorServerCLI)); err != nil {
+		return model.User{}, err
+	}
+	return user, nil
+}
+
+// resetMFA is the work both paths do: the factors and everything they held
+// open go in one transaction, the event names who it was about by id, and the
+// notice tells the address that it happened. The notice carries no link, so it
+// cannot itself be a way in.
+func (u *Users) resetMFA(ctx context.Context, user model.User, actor model.Principal, actorName string) error {
+	now := u.now()
+	if err := u.st.ResetUserMFA(ctx, user.ID, now); err != nil {
+		return fmt.Errorf("reset two-step verification: %w", err)
+	}
+	target := model.Principal{Type: model.PrincipalUser, ID: user.ID}
+	u.audit.Record(ctx, audit.Event{
+		Action: audit.UserMFAReset, Actor: actor, ActorName: actorName, Target: &target, At: now,
+	})
+	u.mail.Send(ctx, mail.Recipient{Address: user.Email, UserID: user.ID}, mail.MFAResetParams{})
+	u.log.Info("two-step verification reset", "user", user.ID, "by", actor.ID)
+	return nil
+}

@@ -398,49 +398,49 @@ func (u *Users) Invitation(ctx context.Context, token string) (Invitation, error
 // under the usual policy, and a session. The address was fixed by the
 // invitation, so it is verified by the fact that the link arrived. The
 // session records o, as every login path does.
-func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password string, o Origin) (model.User, Session, error) {
+//
+// It answers a login result, because the instance policy applies to the new
+// account like any other: somebody it covers is asked to set a factor up
+// before there is a session, exactly as at the password step.
+func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password string, o Origin) (LoginResult, error) {
 	firstName, err := model.NormalizeFirstName(firstName)
 	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	lastName, err = model.NormalizeLastName(lastName)
 	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	if err := ValidatePassword(password); err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	// A link that will not resolve is refused before any hashing, so guessing
 	// tokens cannot spend the server's Argon2 budget; the link is spent after
 	// it, so a request that fails on the way leaves the invitation usable.
 	if _, err := u.liveToken(ctx, token, model.PurposeInvite, ErrInvitationInvalid); err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 	hash, err := u.auth.hashPassword(ctx, password)
 	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, err
 	}
 
 	now := u.now()
 	row, err := u.st.ConsumeActionToken(ctx, HashToken(token), model.PurposeInvite, now)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.User{}, Session{}, ErrInvitationInvalid
+		return LoginResult{}, ErrInvitationInvalid
 	case err != nil:
-		return model.User{}, Session{}, fmt.Errorf("consume invitation: %w", err)
+		return LoginResult{}, fmt.Errorf("consume invitation: %w", err)
 	}
 	user, err := u.st.ActivateUser(ctx, row.UserID, firstName, lastName, hash, now)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		// The row is no longer invited: disabled, deleted or already
 		// accepted. The link says nothing about which.
-		return model.User{}, Session{}, ErrInvitationInvalid
+		return LoginResult{}, ErrInvitationInvalid
 	case err != nil:
-		return model.User{}, Session{}, fmt.Errorf("activate user: %w", err)
-	}
-	sess, err := u.auth.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
-	if err != nil {
-		return model.User{}, Session{}, err
+		return LoginResult{}, fmt.Errorf("activate user: %w", err)
 	}
 	u.audit.Record(ctx, audit.Event{
 		Action: audit.UserInvitationAccepted,
@@ -448,7 +448,19 @@ func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password
 		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, At: now,
 	})
 	u.log.Info("invitation accepted", "user", user.ID)
-	return user, sess, nil
+
+	required, err := u.auth.mfaRequiredFor(ctx, user.ID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if required {
+		return u.auth.enrolment(ctx, user, o.Addr)
+	}
+	sess, err := u.auth.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return LoginResult{User: user, Session: sess}, nil
 }
 
 // IssueResetLink is an administrator asking for a password reset on someone
@@ -509,8 +521,9 @@ func (u *Users) ResetLinkFor(ctx context.Context, email string) (model.User, Lin
 // resetLink revokes the user's sessions, issues a reset token and, unless
 // the caller asked otherwise, mails it.
 func (u *Users) resetLink(ctx context.Context, user model.User, by *uuid.UUID, sendMail *bool) (Link, error) {
-	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}
-	if _, err := u.st.RevokePrincipalTokens(ctx, principal, uuid.Nil, u.now()); err != nil {
+	// Their half-finished sign-ins go with the sessions: whoever needs the
+	// reset cannot be relied on to still control the account.
+	if _, err := u.st.RevokeUserSessions(ctx, user.ID, u.now()); err != nil {
 		return Link{}, fmt.Errorf("revoke sessions: %w", err)
 	}
 	token, expires, err := u.issueToken(ctx, user.ID, model.PurposePasswordReset, PasswordResetTTL, by)
@@ -598,7 +611,7 @@ func (u *Users) ResetPassword(ctx context.Context, token, password string) error
 		return fmt.Errorf("update password: %w", err)
 	}
 	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}
-	revoked, err := u.st.RevokePrincipalTokens(ctx, principal, uuid.Nil, now)
+	revoked, err := u.st.RevokeUserSessions(ctx, user.ID, now)
 	if err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}

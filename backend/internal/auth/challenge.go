@@ -66,19 +66,19 @@ func NewChallengeToken() (token string, hash []byte, err error) {
 }
 
 // issueChallenge stores a challenge for a person and a purpose, voiding
-// whatever one they held for the same purpose.
-func (s *Service) issueChallenge(ctx context.Context, userID uuid.UUID, purpose model.ChallengePurpose) (string, time.Time, error) {
+// whatever one they held for the same purpose. How long it lasts is
+// MFAChallengeTTL, which is what the answer reports as expiresIn.
+func (s *Service) issueChallenge(ctx context.Context, userID uuid.UUID, purpose model.ChallengePurpose) (string, error) {
 	token, hash, err := NewChallengeToken()
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("generate challenge token: %w", err)
+		return "", fmt.Errorf("generate challenge token: %w", err)
 	}
-	expires := s.now().Add(MFAChallengeTTL)
 	if _, err := s.st.CreateAuthChallenge(ctx, store.NewAuthChallenge{
-		UserID: &userID, Purpose: purpose, SecretHash: hash, ExpiresAt: expires,
+		UserID: &userID, Purpose: purpose, SecretHash: hash, ExpiresAt: s.now().Add(MFAChallengeTTL),
 	}); err != nil {
-		return "", time.Time{}, fmt.Errorf("store challenge: %w", err)
+		return "", fmt.Errorf("store challenge: %w", err)
 	}
-	return token, expires, nil
+	return token, nil
 }
 
 // liveChallenge resolves a presented token without spending it, and loads the

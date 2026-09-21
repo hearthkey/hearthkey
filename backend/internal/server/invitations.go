@@ -38,16 +38,18 @@ func (s *Server) getInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 // acceptInvitation spends a link: names, a first password, and a session, so
-// the person lands signed in rather than at the login page.
+// the person lands signed in rather than at the login page. It answers a login
+// result, because an instance that requires a second step asks this account
+// for one too, before there is a session.
 func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 	var req acceptInvitationRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.users.Accept(r.Context(), chi.URLParam(r, "token"), req.FirstName, req.LastName, req.Password, s.origin(r))
+	res, err := s.users.Accept(r.Context(), chi.URLParam(r, "token"), req.FirstName, req.LastName, req.Password, s.origin(r))
 	if s.userError(w, r, err) {
 		return
 	}
-	s.respondSession(w, r, http.StatusOK, user, sess, req.Cookie)
+	s.respondLogin(w, r, res, req.Cookie)
 }
