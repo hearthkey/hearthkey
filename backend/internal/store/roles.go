@@ -235,24 +235,47 @@ const (
 	RuleDocumentPrivilege = "privilege"
 )
 
-// ProjectRuleDocuments returns every permission document of one project: its
+// RewriteFunc is handed every permission document of the project, inside the
+// transaction that is renaming an environment, and returns the ones to write
+// back. Returning an error aborts the rename, which is how the refusal that
+// names the counts is raised: the scan, the decision and the rewrite are one
+// transaction, so nothing can be edited out from under it.
+type RewriteFunc func(docs []RuleDocument) ([]RuleDocument, error)
+
+// projectRuleDocuments reads every permission document of one project: its
 // custom roles, and the additional privileges on its memberships. It is the
 // only read that goes anywhere near the inside of a document, and it does not
 // go inside: the rename check reads them in Go, where the rule format lives.
-func (s *Store) ProjectRuleDocuments(ctx context.Context, projectID uuid.UUID) ([]RuleDocument, error) {
-	rows, err := s.pool.Query(ctx,
+// The rows are locked, because the caller is about to rewrite them.
+func projectRuleDocuments(ctx context.Context, q querier, projectID uuid.UUID) ([]RuleDocument, error) {
+	roles, err := q.Query(ctx,
 		"SELECT '"+RuleDocumentRole+"'::text AS kind, r.id AS id, r.permissions AS permissions "+
-			"FROM project_roles r WHERE r.project_id = $1 "+
-			"UNION ALL "+
-			"SELECT '"+RuleDocumentPrivilege+"'::text AS kind, ap.id AS id, ap.permissions AS permissions "+
-			"FROM additional_privileges ap JOIN memberships m ON m.id = ap.membership_id "+
-			"WHERE m.project_id = $1",
-		projectID)
+			"FROM project_roles r WHERE r.project_id = $1 FOR UPDATE", projectID)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[RuleDocument])
-	return list, wrapErr(err)
+	list, err := pgx.CollectRows(roles, pgx.RowToStructByName[RuleDocument])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	privileges, err := q.Query(ctx,
+		"SELECT '"+RuleDocumentPrivilege+"'::text AS kind, ap.id AS id, ap.permissions AS permissions "+
+			"FROM additional_privileges ap JOIN memberships m ON m.id = ap.membership_id "+
+			"WHERE m.project_id = $1 FOR UPDATE OF ap", projectID)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	rest, err := pgx.CollectRows(privileges, pgx.RowToStructByName[RuleDocument])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	return append(list, rest...), nil
+}
+
+// ProjectRuleDocuments is the same read outside a transaction, for a caller
+// that only wants to look.
+func (s *Store) ProjectRuleDocuments(ctx context.Context, projectID uuid.UUID) ([]RuleDocument, error) {
+	return projectRuleDocuments(ctx, s.pool, projectID)
 }
 
 // rewriteRuleDocuments writes rewritten documents back inside a transaction,

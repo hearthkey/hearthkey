@@ -105,10 +105,11 @@ func (s *Store) CreateEnvironment(ctx context.Context, projectID uuid.UUID, name
 // ErrNotFound when the environment is gone, ErrConflict when the new slug is
 // taken by another live environment of the project.
 //
-// rewrites are the permission documents that named the old slug, rewritten by
-// the caller with the new one. They are written in the same transaction as the
-// rename, so the rules and the environment they name never disagree.
-func (s *Store) UpdateEnvironment(ctx context.Context, projectID uuid.UUID, slug string, name, newSlug *string, position *int, rewrites []RuleDocument) (model.Environment, error) {
+// rewrite, when the slug is changing, is handed every permission document of
+// the project inside this transaction and returns the ones to write back, so
+// that the rules and the environment they name change together or not at all;
+// the error it returns aborts the rename.
+func (s *Store) UpdateEnvironment(ctx context.Context, projectID uuid.UUID, slug string, name, newSlug *string, position *int, rewrite RewriteFunc) (model.Environment, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return model.Environment{}, wrapErr(err)
@@ -145,8 +146,18 @@ func (s *Store) UpdateEnvironment(ctx context.Context, projectID uuid.UUID, slug
 			return model.Environment{}, wrapErr(err)
 		}
 	}
-	if err := rewriteRuleDocuments(ctx, tx, rewrites); err != nil {
-		return model.Environment{}, err
+	if rewrite != nil && newSlug != nil && *newSlug != slug {
+		docs, err := projectRuleDocuments(ctx, tx, projectID)
+		if err != nil {
+			return model.Environment{}, err
+		}
+		rewritten, err := rewrite(docs)
+		if err != nil {
+			return model.Environment{}, err
+		}
+		if err := rewriteRuleDocuments(ctx, tx, rewritten); err != nil {
+			return model.Environment{}, err
+		}
 	}
 	rows, err := tx.Query(ctx, "SELECT "+environmentColumns+" FROM environments e WHERE e.id = $1", env.ID)
 	if err != nil {

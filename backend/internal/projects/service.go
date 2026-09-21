@@ -417,11 +417,7 @@ func (s *Service) PatchEnvironment(ctx context.Context, c auth.Caller, ref, slug
 			return model.Environment{}, err
 		}
 	}
-	rewrites, err := s.rulesNaming(ctx, project.ID, slug, in)
-	if err != nil {
-		return model.Environment{}, err
-	}
-	env, err := s.st.UpdateEnvironment(ctx, project.ID, slug, in.Name, in.Slug, in.Position, rewrites)
+	env, err := s.st.UpdateEnvironment(ctx, project.ID, slug, in.Name, in.Slug, in.Position, s.rulesNaming(slug, in))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return model.Environment{}, ErrEnvironmentNotFound
@@ -434,47 +430,45 @@ func (s *Service) PatchEnvironment(ctx context.Context, c auth.Caller, ref, slug
 	return env, nil
 }
 
-// rulesNaming is the check a re-slug runs first: which of the project's roles
-// and privileges name the old slug. Without rewriteRules it refuses, with the
-// two counts, because renaming would silently change what those rules match;
-// with it, the rewritten documents come back to be written in the same
-// transaction as the rename. It is the one place a stored document is opened
-// outside a permission decision, and it opens it through internal/authz.
-func (s *Service) rulesNaming(ctx context.Context, projectID uuid.UUID, slug string, in EnvironmentInput) ([]store.RuleDocument, error) {
+// rulesNaming is the check a re-slug runs, as the store's transaction runs it:
+// which of the project's roles and privileges name the old slug. Without
+// rewriteRules it refuses, with the two counts, because renaming would silently
+// change what those rules match; with it, the rewritten documents go back in
+// the same transaction as the rename. It is the one place a stored document is
+// opened outside a permission decision, and it opens it through internal/authz.
+func (s *Service) rulesNaming(slug string, in EnvironmentInput) store.RewriteFunc {
 	if in.Slug == nil || *in.Slug == slug {
-		return nil, nil
+		return nil
 	}
-	docs, err := s.st.ProjectRuleDocuments(ctx, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("project rule documents: %w", err)
-	}
-	counts := map[string]int{}
-	rewrites := make([]store.RuleDocument, 0, len(docs))
-	for _, d := range docs {
-		var document authz.Document
-		if err := json.Unmarshal(d.Permissions, &document); err != nil {
-			return nil, fmt.Errorf("read permissions: %w", err)
+	return func(docs []store.RuleDocument) ([]store.RuleDocument, error) {
+		counts := map[string]int{}
+		rewrites := make([]store.RuleDocument, 0, len(docs))
+		for _, d := range docs {
+			var document authz.Document
+			if err := json.Unmarshal(d.Permissions, &document); err != nil {
+				return nil, fmt.Errorf("read permissions: %w", err)
+			}
+			rewritten, changed := authz.RewriteEnvironment(document, slug, *in.Slug)
+			if !changed {
+				continue
+			}
+			counts[d.Kind]++
+			raw, err := json.Marshal(rewritten)
+			if err != nil {
+				return nil, fmt.Errorf("write permissions: %w", err)
+			}
+			rewrites = append(rewrites, store.RuleDocument{Kind: d.Kind, ID: d.ID, Permissions: raw})
 		}
-		rewritten, changed := authz.RewriteEnvironment(document, slug, *in.Slug)
-		if !changed {
-			continue
+		if len(rewrites) == 0 {
+			return nil, nil
 		}
-		counts[d.Kind]++
-		raw, err := json.Marshal(rewritten)
-		if err != nil {
-			return nil, fmt.Errorf("write permissions: %w", err)
+		if !in.RewriteRules {
+			return nil, ErrEnvironmentSlugInUse.With(map[string]any{
+				"roles": counts[store.RuleDocumentRole], "privileges": counts[store.RuleDocumentPrivilege],
+			})
 		}
-		rewrites = append(rewrites, store.RuleDocument{Kind: d.Kind, ID: d.ID, Permissions: raw})
+		return rewrites, nil
 	}
-	if len(rewrites) == 0 {
-		return nil, nil
-	}
-	if !in.RewriteRules {
-		return nil, ErrEnvironmentSlugInUse.With(map[string]any{
-			"roles": counts[store.RuleDocumentRole], "privileges": counts[store.RuleDocumentPrivilege],
-		})
-	}
-	return rewrites, nil
 }
 
 // DeleteEnvironment soft-deletes an environment once confirm repeats its
