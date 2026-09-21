@@ -79,4 +79,30 @@ var Cases = []Case{
 	{"/a/**", "/a/", true},
 	{"/a", "/a/", false},
 	{"/a/*", "/a/", true},
+
+	// Everything that is not a wildcard is literal, whatever it means to a
+	// regular expression or to LIKE. A rule that says A.B is about the key
+	// A.B, and one about a folder called 100% is about that folder.
+	{"A.B", "A.B", true},
+	{"A.B", "AxB", false},
+	{"A+B", "A+B", true},
+	{"A+B", "AAB", false},
+	{"C(D)", "C(D)", true},
+	{"a|b", "a|b", true},
+	{"a|b", "a", false},
+	{"[ab]", "[ab]", true},
+	{"[ab]", "a", false},
+	{"^a$", "^a$", true},
+	{"^a$", "a", false},
+	{`a\b`, `a\b`, true},
+	{`a\b`, "ab", false},
+	{"a{2}", "a{2}", true},
+	{"a{2}", "aa", false},
+	{"/100%/**", "/100%/db", true},
+	{"/100%/**", "/100x/db", false},
+	{"/a_b/**", "/a_b/c", true},
+	{"/a_b/**", "/axb/c", false},
+	{`/a\b/**`, `/a\b/c`, true},
+	{"A*.B", "AxY.B", true},
+	{"A*.B", "AxYxB", false},
 }
