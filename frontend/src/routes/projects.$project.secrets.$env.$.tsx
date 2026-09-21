@@ -83,6 +83,7 @@ import {
   keyWildcard,
   maxKeyLength,
   moveSecrets,
+  overviewKey,
   parentPath,
   pathSplat,
   permissionsQueryOptions,
@@ -368,10 +369,12 @@ function SecretsPage() {
 function useInvalidate(project: string) {
   const queryClient = useQueryClient()
   return useCallback(async () => {
-    // A folder carries its keys with it, so both listings are stale after one.
+    // A folder carries its keys with it, so both listings are stale after one,
+    // and so is the overview grid, which shows the same presence by folder.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: foldersKey(project) }),
       queryClient.invalidateQueries({ queryKey: secretsKey(project) }),
+      queryClient.invalidateQueries({ queryKey: overviewKey(project) }),
     ])
   }, [queryClient, project])
 }

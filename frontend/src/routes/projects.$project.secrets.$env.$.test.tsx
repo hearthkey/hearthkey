@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
+import { overviewKey, overviewQueryOptions } from '@/lib/api'
 
 const listPath = '/api/v1/projects/homelab/environments/dev/secrets'
 const foldersPath = '/api/v1/projects/homelab/environments/dev/folders'
@@ -230,6 +231,39 @@ describe('secrets', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('API_KEY')).not.toBeInTheDocument())
     expect(api.find('DELETE', `${listPath}/API_KEY`)).toHaveLength(1)
+  })
+
+  it('invalidates the overview grid on save and on delete', async () => {
+    const api = seeded()
+    const app = await openPage(api)
+    const user = userEvent.setup()
+
+    // As if the overview grid had already been fetched (another tab, or an
+    // earlier visit): a write here should leave that cache stale. Priming
+    // and reading it back need the query's own exact key; invalidating (as
+    // the page's mutations do) matches on the shared prefix, `overviewKey`.
+    const overview = overviewQueryOptions('homelab')
+    await app.queryClient.ensureQueryData(overview)
+    expect(app.queryClient.getQueryState(overview.queryKey)?.isInvalidated).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'API_KEY' }))
+    const editSheet = await screen.findByRole('dialog')
+    await user.type(within(editSheet).getByLabelText(/^Comment/), 'looked up')
+    await user.click(within(editSheet).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(app.queryClient.getQueryState(overview.queryKey)?.isInvalidated).toBe(true)
+
+    // Prime it again, then check a delete invalidates it too.
+    await app.queryClient.refetchQueries({ queryKey: overviewKey('homelab') })
+    expect(app.queryClient.getQueryState(overview.queryKey)?.isInvalidated).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: 'TOKEN' }))
+    const deleteSheet = await screen.findByRole('dialog')
+    await user.click(within(deleteSheet).getByRole('button', { name: 'Delete' }))
+    const confirm = await screen.findByRole('alertdialog')
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument())
+    expect(app.queryClient.getQueryState(overview.queryKey)?.isInvalidated).toBe(true)
   })
 
   it('creates a folder in the folder being looked at', async () => {

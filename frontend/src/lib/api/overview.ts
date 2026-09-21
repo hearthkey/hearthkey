@@ -37,6 +37,9 @@ export interface Overview {
 
 const rootPath = '/'
 
+/** Every overview query of one project, at any folder: a write anywhere in it can change one. */
+export const overviewKey = (project: string) => projectKey(project, 'overview')
+
 export const overviewQueryOptions = (project: string, path: string = rootPath) =>
   queryOptions({
     queryKey: projectKey(project, 'overview', path),
