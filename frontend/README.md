@@ -34,10 +34,11 @@ src/routes/account_.email.confirm.$token.tsx  where an email-change link lands; 
 src/routes/invite.$token.tsx           accept an invitation: name, password, then signed in
 src/routes/forgot-password.tsx         request a reset link; one confirmation for any address
 src/routes/reset-password.$token.tsx   choose a new password from a mailed link
+src/routes/admin.users.tsx             instance admins: the user list, invitations, resets, disable/delete
 src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
 src/test/                 the fake API and render harness those tests share, and the jsdom setup
 src/lib/api/              the API client, one file per area (client, errors, auth, account, projects, folders,
-                          secrets, identities, invitations, roles, status, overview, access); everything is re-exported from '@/lib/api'
+                          secrets, identities, invitations, roles, users, status, overview, access); everything is re-exported from '@/lib/api'
 src/lib/can.ts            the permission document and its evaluator, for hiding controls
 src/lib/permissions.ts    the document's vocabulary: subjects, their actions and conditions, for editing one
 src/lib/project.ts        which project the app is in, and which one it opens next time
@@ -115,6 +116,8 @@ The roles page lists the four built-in roles, each expandable into its rules and
 `src/lib/can.ts` evaluates the caller's permission document with the same forbid-wins rule and the same glob semantics as the server (`*` within one path segment, `**` as a whole segment across any number of them). It is used only to leave out controls and pages the caller cannot use; the server remains the authority and refuses the request either way.
 
 `/invite/$token`, `/forgot-password` and `/reset-password/$token` are the other unauthenticated pages, reachable whoever, if anyone, is signed in on the browser. Each reads its token from the path and immediately drops it from the address bar with `forgetLinkToken` (`replaceState`, bypassing the router on purpose, so the already-loaded page is untouched and Back never returns to a URL that still has the token). Every reason a link stops working (used, superseded, expired, never valid) answers the one code for its kind — `invitation_invalid` for an invitation, `reset_token_invalid` for a password reset — and both show the same `DeadLinkPanel`, never which reason and never whether the account exists; `/forgot-password` answers with the same confirmation regardless of the address. Accepting an invitation is a login result exactly like `/login`'s; only the plain-session case is handled so far; a step-up or enrolment result shows a generic "sign in to continue" until `/login` (`TF-13`) has that handling to share.
+
+`/admin/users`, reached only by an instance admin, lists everyone with their instance role, status, two-step factors and groups; a search field and a status filter narrow the already-loaded list, the same way the secrets page narrows one already-loaded folder. Inviting, resending an invitation, copying a fresh link and sending a password reset link all end at the same result panel: the link is a mutation's result, never a query's, so nothing keeps it once the panel closes, and the panel cannot be dismissed except by its own button while a link is showing, the pattern the identity client secret and the authenticator setup dialog already use. The invite dialog leaves out projects the inviter cannot grant access in and project roles the instance currently hides. The two-step column highlights "None" only while `requireMfa` (from `GET /instance/settings`) currently asks it of that person. Deleting needs the address typed and offers "Disable instead" beside it; disabling, enabling, resetting two-step verification and removing a photo each ask first. A row's own menu (yours) drops Disable, Delete and Reset two-step verification.
 
 ## Sessions and the CLI
 
