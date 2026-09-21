@@ -2,7 +2,14 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, secretsPath, settle, type FakeApi } from '@/test/harness'
+import {
+  fakeApi,
+  renderApp,
+  renderAppInBrowser,
+  secretsPath,
+  settle,
+  type FakeApi,
+} from '@/test/harness'
 import { overviewKey, overviewQueryOptions } from '@/lib/api'
 
 const listPath = '/api/v1/projects/homelab/environments/dev/secrets'
@@ -475,6 +482,66 @@ describe('secrets', () => {
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY')
     expect(within(sheet).getByRole('button', { name: 'Create' })).toBeInTheDocument()
+  })
+
+  // The address follows the panel, so a reload or a Back never reopens a key
+  // that was closed, or the one that was open before this one.
+  it('writes the open key into the address and takes it out again', async () => {
+    const api = seeded()
+    const app = await openPage(api)
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'DB_PASSWORD' }))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(app.location().search).toEqual({ key: 'DB_PASSWORD' }))
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(app.location().search).toEqual({}))
+
+    // The next key names itself rather than leaving the first one behind.
+    await user.click(screen.getByRole('button', { name: 'API_KEY' }))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(app.location().search).toEqual({ key: 'API_KEY' }))
+  })
+
+  it('takes the key out of the address when the new-secret panel is opened instead', async () => {
+    const api = seeded()
+    const app = renderApp(api, `${secretsPath()}?key=DB_PASSWORD`)
+    await screen.findByRole('dialog')
+    const user = userEvent.setup()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: 'Add secret' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('')
+    expect(app.location().search).toEqual({})
+  })
+
+  // This route reads and rewrites the URL, so it needs a browser history as
+  // well as the memory one: only there does the router re-match what the
+  // rewrite did, exactly as a browser does.
+  it('rewrites the real address through the router, not around it', async () => {
+    const api = seeded()
+    const app = renderAppInBrowser(api, `${secretsPath()}?key=API_KEY`)
+    await screen.findByRole('dialog')
+    expect(window.location.search).toBe('?key=API_KEY')
+
+    const user = userEvent.setup()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // The address is clean and the router still matches this page: a raw
+    // history rewrite would have sent it off to sign in instead.
+    await waitFor(() => expect(window.location.search).toBe(''))
+    expect(window.location.pathname).toBe(secretsPath())
+    expect(app.location().pathname).toBe(secretsPath())
+    expect(screen.getByText('API_KEY')).toBeInTheDocument()
+
+    // And opening one again puts it back, with the panel on that key.
+    await user.click(screen.getByRole('button', { name: 'DB_PASSWORD' }))
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(window.location.search).toBe('?key=DB_PASSWORD'))
   })
 
   // A render, effect or focus loop in the page or in the sheet would leave the

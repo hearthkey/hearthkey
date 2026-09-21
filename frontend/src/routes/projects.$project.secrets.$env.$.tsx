@@ -194,14 +194,35 @@ function SecretsPage() {
   const folderRows = (filtering ? (folders.data ?? allFolders) : allFolders).folders
   const secretRows = (filtering ? (secrets.data ?? allSecrets) : allSecrets).secrets
 
-  const [panel, setPanel] = useState<PanelState>(() =>
-    openKey
-      ? allSecrets.secrets.some((s) => s.key === openKey)
-        ? { mode: 'edit', key: openKey }
-        : { mode: 'new', key: openKey }
-      : null,
+  // The panel is the address. `?key=` names the key it is showing, so a
+  // reload, a shared link or the Back button all land on what is on screen,
+  // and closing the panel takes it back out rather than leaving a key that
+  // reopens itself. Every change goes through the router (`replace`, so
+  // opening and closing a panel does not fill the history), never around it.
+  const navigate = Route.useNavigate()
+  const setOpenKey = useCallback(
+    (key: string | undefined) => void navigate({ search: { key }, replace: true }),
+    [navigate],
   )
-  const closePanel = useCallback(() => setPanel(null), [])
+  const [newPanelOpen, setNewPanelOpen] = useState(false)
+  const panel: PanelState = openKey
+    ? allSecrets.secrets.some((s) => s.key === openKey)
+      ? { mode: 'edit', key: openKey }
+      : // A key the overview grid found missing here: the new-secret panel,
+        // prefilled with it, and the address still names it.
+        { mode: 'new', key: openKey }
+    : newPanelOpen
+      ? { mode: 'new' }
+      : null
+  const openPanel = useCallback((key: string) => setOpenKey(key), [setOpenKey])
+  const openNewPanel = useCallback(() => {
+    setNewPanelOpen(true)
+    setOpenKey(undefined)
+  }, [setOpenKey])
+  const closePanel = useCallback(() => {
+    setNewPanelOpen(false)
+    setOpenKey(undefined)
+  }, [setOpenKey])
   const [dialog, setDialog] = useState<DialogState>(null)
   const closeDialog = useCallback(() => setDialog(null), [])
 
@@ -269,7 +290,7 @@ function SecretsPage() {
           </Button>
         ) : null}
         {mayCreateSecret ? (
-          <Button variant="primary" onClick={() => setPanel({ mode: 'new' })}>
+          <Button variant="primary" onClick={openNewPanel}>
             <PlusIcon />
             {m.secrets_new()}
           </Button>
@@ -323,7 +344,7 @@ function SecretsPage() {
               secret={secret}
               where={where}
               rules={rules}
-              onOpen={() => setPanel({ mode: 'edit', key: secret.key })}
+              onOpen={() => openPanel(secret.key)}
               onMove={() => setDialog({ kind: 'move-secret', secret })}
               onDelete={() => setDialog({ kind: 'delete-secret', secret })}
             />
