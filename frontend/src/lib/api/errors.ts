@@ -120,6 +120,8 @@ const byCode: Record<string, (p: Params) => string> = {
   environment_slug_taken: () => m.error_environment_slug_taken(),
   environment_slug_in_use: (p) =>
     m.error_environment_slug_in_use({ roles: num(p.roles, 0), privileges: num(p.privileges, 0) }),
+  group_slug_taken: () => m.error_group_slug_taken(),
+  group_read_only: () => m.error_group_read_only(),
   photo_too_large: () => m.error_photo_too_large(),
   rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
   unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),

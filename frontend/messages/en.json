@@ -368,6 +368,8 @@
   "error_folder_too_deep": "Folders go at most {max} levels deep.",
   "error_generic": "Something went wrong.",
   "error_group_not_found": "That group no longer exists.",
+  "error_group_read_only": "This group is synced from a directory and cannot be changed here.",
+  "error_group_slug_taken": "A group with that slug already exists.",
   "error_identity_cannot_write": "Machine identities may not write secrets.",
   "error_identity_name_empty": "A name is required.",
   "error_identity_name_invalid": "A name must be printable text.",

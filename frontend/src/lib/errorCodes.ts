@@ -109,6 +109,8 @@ export const errorCodes = [
   'environment_slug_in_use',
   'folder_exists',
   'folder_not_empty',
+  'group_slug_taken',
+  'group_read_only',
   // 413
   'photo_too_large',
   // 429
