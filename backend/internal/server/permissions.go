@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -31,7 +32,25 @@ type permission struct {
 	project model.Project
 	caller  auth.Caller
 	rules   authz.Resolution
+	// metrics counts the decisions asked of this resolution; nil when the
+	// server was built without them.
+	metrics Metrics
 }
+
+// PermissionMetrics counts the decisions the permission check makes and times
+// how long resolving a caller's rules takes. Its labels are the subject, the
+// action and the outcome, all fixed enumerations; never a project, a role or a
+// person.
+type PermissionMetrics interface {
+	RecordPermissionDecision(subject, action, outcome string)
+	RecordPermissionResolution(seconds float64)
+}
+
+// What a decision came to, which is the outcome label.
+const (
+	decisionAllowed = "allowed"
+	decisionDenied  = "denied"
+)
 
 // authorize resolves the {project} segment and the caller's rules in it,
 // writing the answer itself when the caller may not be told it exists. An
@@ -43,10 +62,16 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 	}
 	noteProject(r.Context(), project.Slug, "")
 	c, _ := auth.CallerFrom(r.Context())
+	started := time.Now()
 	rules, err := s.projects.Rules(r.Context(), project.ID, c.Principal)
 	if err != nil {
 		s.internalError(w, r, err)
 		return permission{}, false
+	}
+	if s.metrics != nil {
+		// How long resolving one caller's rules takes, which is what would say
+		// whether the cache this design leaves out is ever needed.
+		s.metrics.RecordPermissionResolution(time.Since(started).Seconds())
 	}
 	if !rules.Member {
 		httpx.Fail(w, http.StatusNotFound, projects.ErrProjectNotFound)
@@ -60,7 +85,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 		httpx.Fail(w, http.StatusForbidden, authz.ErrMfaRequiredForProject)
 		return permission{}, false
 	}
-	return permission{project: project, caller: c, rules: rules}, true
+	return permission{project: project, caller: c, rules: rules, metrics: s.metrics}, true
 }
 
 // require is authorize plus one question with no resource behind it, which is
@@ -78,9 +103,19 @@ func (s *Server) require(w http.ResponseWriter, r *http.Request, subject authz.S
 	return p, true
 }
 
-// may answers a question about the project itself, which takes no resource.
+// may answers a question about the project itself, which takes no resource,
+// and counts the decision. The two labels are the subject and the action a
+// route asked about, both from the fixed table in internal/authz.
 func (p permission) may(subject authz.Subject, action authz.Action) bool {
-	return p.rules.Allowed(subject, action, nil)
+	allowed := p.rules.Allowed(subject, action, nil)
+	if p.metrics != nil {
+		outcome := decisionDenied
+		if allowed {
+			outcome = decisionAllowed
+		}
+		p.metrics.RecordPermissionDecision(string(subject), string(action), outcome)
+	}
+	return allowed
 }
 
 // denied writes the refusal and logs what was refused. The log line names the
@@ -163,6 +198,74 @@ func (s *Server) projectPermissions(w http.ResponseWriter, r *http.Request) {
 	res := PermissionsResponse{Permissions: p.rules.Rules, Roles: roleSlugs(p.rules.Roles)}
 	if res.Permissions == nil {
 		res.Permissions = authz.Document{}
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+// CheckRequest is the question POST …/permissions:check asks: may this
+// principal do this to that, here.
+type checkRequest struct {
+	Subject     subjectBody `json:"subject"`
+	On          string      `json:"on"`
+	Action      string      `json:"action"`
+	Environment string      `json:"environment"`
+	SecretPath  string      `json:"secretPath"`
+	SecretName  string      `json:"secretName"`
+}
+
+// CheckResponse is the verdict and the rules behind it: every rule that
+// matched, which role or privilege it came from, how that was held, and where
+// the rule sits in that document.
+type CheckResponse struct {
+	Allowed bool                  `json:"allowed"`
+	Reason  string                `json:"reason"`
+	Matched []MatchedRuleResponse `json:"matched"`
+}
+
+// MatchedRuleResponse is one rule that applied to the question.
+type MatchedRuleResponse struct {
+	Effect string `json:"effect"`
+	Source string `json:"source"`
+	Slug   string `json:"slug"`
+	Via    string `json:"via"`
+	// RuleIndex is where the rule sits in its own document, so that a client
+	// can point at the rule somebody wrote.
+	RuleIndex int        `json:"ruleIndex"`
+	Rule      authz.Rule `json:"rule"`
+}
+
+// checkPermissions answers why a principal can or cannot do something here. It
+// is a read about somebody else, so it needs member: read; the answer names
+// the rules that decided and never changes anything.
+func (s *Server) checkPermissions(w http.ResponseWriter, r *http.Request) {
+	var req checkRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	perm, ok := s.require(w, r, authz.SubjectMember, authz.ActionRead)
+	if !ok {
+		return
+	}
+	decision, rules, err := s.projects.Check(r.Context(), perm.project.ID, projects.CheckInput{
+		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID,
+		On: req.On, Action: req.Action,
+		Environment: req.Environment, SecretPath: req.SecretPath, SecretName: req.SecretName,
+	})
+	if err != nil {
+		s.membershipError(w, r, err)
+		return
+	}
+	res := CheckResponse{
+		Allowed: decision.Allowed, Reason: string(decision.Reason),
+		Matched: make([]MatchedRuleResponse, 0, len(decision.Matched)),
+	}
+	for _, m := range decision.Matched {
+		matched := MatchedRuleResponse{Effect: string(m.Effect), Rule: m.Rule}
+		if origin, index, ok := rules.Explain(m.Index); ok {
+			matched.Source, matched.Slug, matched.Via, matched.RuleIndex = origin.Source, origin.Slug, origin.Via, index
+		}
+		res.Matched = append(res.Matched, matched)
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }

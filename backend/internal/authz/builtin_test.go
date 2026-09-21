@@ -3,6 +3,7 @@ package authz
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -48,8 +49,13 @@ func TestBuiltInRolesAreTheDesignsFour(t *testing.T) {
 			t.Errorf("Hideable(%q) = %v", w.slug, !w.hideable)
 		}
 	}
-	if len(ReservedRoleSlugs()) != 4 {
+	// The four built-in slugs and the marker a membership names a custom role
+	// with: a custom role called "custom" could never be addressed.
+	if len(ReservedRoleSlugs()) != 5 || !slices.Contains(ReservedRoleSlugs(), RoleCustom) {
 		t.Errorf("reserved slugs: %v", ReservedRoleSlugs())
+	}
+	if !ReservedRoleSlug(RoleCustom) || BuiltInRoleSlug(RoleCustom) {
+		t.Error("custom is reserved and is not a built-in role")
 	}
 	// Admin cannot be hidden, and a custom role is not hideable at all.
 	if Hideable(RoleAdmin) || Hideable("jellyfin-operator") || ReservedRoleSlug("jellyfin-operator") {

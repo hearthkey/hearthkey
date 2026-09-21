@@ -82,16 +82,125 @@ func (s *Store) CreateAdditionalPrivilege(ctx context.Context, in NewAdditionalP
 	return p, wrapErr(err)
 }
 
+// AdditionalPrivilegeCursorKey is the sort key a privilege listing pages on:
+// the moment it was granted and the id, because a script hands out several in
+// one instant and the id is what makes the listing advance past them.
+func AdditionalPrivilegeCursorKey(p AdditionalPrivilege) string {
+	return timeCursorKey(p.CreatedAt, p.ID)
+}
+
 // ListAdditionalPrivileges returns the privileges one membership carries,
-// oldest first. Expired ones are included: they are what answers "who could do
-// this last Tuesday" until somebody removes them.
-func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID) ([]AdditionalPrivilege, error) {
+// oldest first, at most limit rows, resuming after the cursor key. Expired ones
+// are included: they are what answers "who could do this last Tuesday" until
+// somebody removes them.
+func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, after string, limit int) ([]AdditionalPrivilege, error) {
+	at, id := splitTimeCursor(after)
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+additionalPrivilegeColumns+" FROM additional_privileges ap "+
-			"WHERE ap.membership_id = $1 ORDER BY ap.created_at, ap.id", membershipID)
+			"WHERE ap.membership_id = $1 AND (ap.created_at, ap.id) > ($2, $3) "+
+			"ORDER BY ap.created_at, ap.id LIMIT $4", membershipID, at, id, limit)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[AdditionalPrivilege])
 	return list, wrapErr(err)
+}
+
+// GetAdditionalPrivilege reads one privilege of one membership by slug.
+// ErrNotFound when that membership carries no such slug.
+func (s *Store) GetAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (AdditionalPrivilege, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+additionalPrivilegeColumns+" FROM additional_privileges ap "+
+			"WHERE ap.membership_id = $1 AND ap.slug = $2", membershipID, slug)
+	if err != nil {
+		return AdditionalPrivilege{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	return p, wrapErr(err)
+}
+
+// PrivilegePatch changes a privilege; a nil field is left alone. Window says
+// what to do with the temporary fields, because clearing them and leaving them
+// alone are different requests.
+type PrivilegePatch struct {
+	Slug        *string
+	Permissions []byte
+	// Window replaces the five temporary fields when set; ClearWindow empties
+	// them, which is what asking for no temporary range means.
+	Window      *TemporaryWindow
+	ClearWindow bool
+}
+
+// UpdateAdditionalPrivilege changes one privilege of one membership.
+// ErrNotFound when there is no such slug, ErrConflict when the new slug is one
+// the membership already carries.
+func (s *Store) UpdateAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string, in PrivilegePatch) (AdditionalPrivilege, error) {
+	var (
+		mode, rng  *string
+		start, end *time.Time
+	)
+	if in.Window != nil {
+		mode, rng = &in.Window.Mode, &in.Window.Range
+		start, end = &in.Window.Start, &in.Window.End
+	}
+	// A window that is not being touched leaves all five fields where they are;
+	// one that is arrives whole or empty, which is what the CHECK constraint
+	// requires of the row either way.
+	window := in.Window != nil || in.ClearWindow
+	rows, err := s.pool.Query(ctx,
+		"UPDATE additional_privileges AS ap SET slug = COALESCE($3, ap.slug), "+
+			"permissions = COALESCE($4, ap.permissions), "+
+			"is_temporary = CASE WHEN $5 THEN $6 ELSE ap.is_temporary END, "+
+			"temporary_mode = CASE WHEN $5 THEN $7 ELSE ap.temporary_mode END, "+
+			"temporary_range = CASE WHEN $5 THEN $8 ELSE ap.temporary_range END, "+
+			"temporary_access_start_time = CASE WHEN $5 THEN $9 ELSE ap.temporary_access_start_time END, "+
+			"temporary_access_end_time = CASE WHEN $5 THEN $10 ELSE ap.temporary_access_end_time END "+
+			"WHERE ap.membership_id = $1 AND ap.slug = $2 RETURNING "+additionalPrivilegeColumns,
+		membershipID, slug, in.Slug, in.Permissions, window, in.Window != nil, mode, rng, start, end)
+	if err != nil {
+		return AdditionalPrivilege{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	return p, wrapErr(err)
+}
+
+// DeleteAdditionalPrivilege removes one and returns what it removed, so the
+// caller can record whose access ended. ErrNotFound when there is no such slug.
+func (s *Store) DeleteAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (AdditionalPrivilege, error) {
+	rows, err := s.pool.Query(ctx,
+		"DELETE FROM additional_privileges AS ap WHERE ap.membership_id = $1 AND ap.slug = $2 "+
+			"RETURNING "+additionalPrivilegeColumns, membershipID, slug)
+	if err != nil {
+		return AdditionalPrivilege{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	return p, wrapErr(err)
+}
+
+// CountAdditionalPrivileges counts the privileges each of these memberships
+// carries, expired ones included, for the privilegeCount a membership listing
+// shows. A membership with none is left out of the map.
+func (s *Store) CountAdditionalPrivileges(ctx context.Context, membershipIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := map[uuid.UUID]int{}
+	if len(membershipIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		"SELECT ap.membership_id AS membership_id, count(*) AS n FROM additional_privileges ap "+
+			"WHERE ap.membership_id = ANY($1) GROUP BY ap.membership_id", membershipIDs)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	type row struct {
+		MembershipID uuid.UUID
+		N            int
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	for _, r := range list {
+		out[r.MembershipID] = r.N
+	}
+	return out, nil
 }

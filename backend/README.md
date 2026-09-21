@@ -488,6 +488,8 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `name_invalid` | name must be printable text |  |
 | 400 | `description_too_long` | description must be at most 256 characters | `max` |
 | 400 | `permissions_invalid` | the permissions document is not valid | `index`, the rule at fault, absent when the document itself is not a list of rules; `reason`, what is wrong with it |
+| 400 | `role_slug_reserved` | that role slug is reserved |  |
+| 400 | `role_cannot_be_hidden` | the admin role cannot be hidden |  |
 | 400 | `nothing_to_change` | the request names no field to change |  |
 | 400 | `temporary_range_invalid` | a temporary range is a whole number followed by s, m, h, d or w, such as 4h or 7d |  |
 | 400 | `field_not_supported` | this field is not supported by this server yet | `field`, the one that was named |
@@ -535,6 +537,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `photo_not_found` | no such photo |  |
 | 404 | `role_not_found` | no such role |  |
 | 404 | `membership_not_found` | no such membership |  |
+| 404 | `privilege_not_found` | no such privilege |  |
 | 404 | `group_not_found` | no such group |  |
 | 404 | `group_member_not_found` | no such group member |  |
 | 404 | `session_not_found` | no such session |  |
@@ -547,6 +550,11 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 405 | `versions_read_only` | versions are read-only |  |
 | 409 | `project_slug_taken` | a project with that slug already exists |  |
 | 409 | `environment_slug_taken` | an environment with that slug already exists in this project |  |
+| 409 | `environment_slug_in_use` | roles or privileges in this project name that environment slug | `roles` and `privileges`, how many of each would change meaning |
+| 409 | `role_slug_taken` | a role with that slug already exists in this project |  |
+| 409 | `role_in_use` | that role is still assigned | `count`, how many assignments name it |
+| 409 | `role_hidden` | that role is hidden | `role`, the slug |
+| 409 | `privilege_exists` | that membership already has a privilege with that slug |  |
 | 409 | `identity_name_taken` | an identity with that name already exists |  |
 | 409 | `email_taken` | a user with that email address already exists |  |
 | 409 | `membership_exists` | that principal is already a member of this project |  |

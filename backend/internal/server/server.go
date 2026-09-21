@@ -53,6 +53,7 @@ type Server struct {
 type Metrics interface {
 	PhotoMetrics
 	MFAMetrics
+	PermissionMetrics
 }
 
 // Options are the seams main wires from configuration. A nil field takes
@@ -335,6 +336,26 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						ms.Get("/projects/{project}/memberships/{id}", s.getMembership)
 						ms.Patch("/projects/{project}/memberships/{id}", s.patchMembership)
 						ms.Delete("/projects/{project}/memberships/{id}", s.deleteMembership)
+						// An additional privilege is a rule list on one
+						// membership. Reading it is part of reading that
+						// membership; granting one changes what somebody else
+						// may do, so it asks for grant-privileges.
+						const priv = "/projects/{project}/memberships/{id}/privileges"
+						ms.Get(priv, s.listPrivileges)
+						ms.Post(priv, s.addPrivilege)
+						ms.Patch(priv+"/{slug}", s.patchPrivilege)
+						ms.Delete(priv+"/{slug}", s.deletePrivilege)
+					})
+
+					// A project's own roles, and the explainer that says why
+					// somebody can or cannot do something here.
+					authed.Group(func(ro chi.Router) {
+						ro.Get("/projects/{project}/roles", s.listRoles)
+						ro.Post("/projects/{project}/roles", s.createRole)
+						ro.Get("/projects/{project}/roles/{slug}", s.getRole)
+						ro.Patch("/projects/{project}/roles/{slug}", s.patchRole)
+						ro.Delete("/projects/{project}/roles/{slug}", s.deleteRole)
+						ro.Post("/projects/{project}/permissions:check", s.checkPermissions)
 					})
 
 					// Folders and secrets live in an environment of a

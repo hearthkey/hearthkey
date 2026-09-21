@@ -77,7 +77,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	}
 
 	// The listing shows both, expired included, oldest first.
-	list, err := st.ListAdditionalPrivileges(ctx, m.ID)
+	list, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100)
 	if err != nil || len(list) != 2 || list[0].Slug != "shared-tz" || list[1].Slug != "lapsed" {
 		t.Fatalf("list: %+v %v", list, err)
 	}
@@ -86,7 +86,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	if _, err := st.DeleteProjectMembership(ctx, p.ID, m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if list, err := st.ListAdditionalPrivileges(ctx, m.ID); err != nil || len(list) != 0 {
+	if list, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100); err != nil || len(list) != 0 {
 		t.Fatalf("after the membership went: %+v %v", list, err)
 	}
 }
@@ -140,9 +140,12 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	}
 	got := make([]string, 0, len(docs))
 	for _, d := range docs {
-		got = append(got, string(d))
-		if strings.Contains(string(d), "delete") {
-			t.Errorf("an expired privilege resolved: %s", d)
+		got = append(got, string(d.Permissions))
+		if d.Slug == "" {
+			t.Errorf("a privilege resolved without its slug: %+v", d)
+		}
+		if strings.Contains(string(d.Permissions), "delete") {
+			t.Errorf("an expired privilege resolved: %s", d.Permissions)
 		}
 	}
 	slices.Sort(got)
@@ -159,7 +162,7 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	if err != nil || len(then) != 2 {
 		t.Fatalf("earlier: %d %v", len(then), err)
 	}
-	if !slices.ContainsFunc(then, func(d []byte) bool { return strings.Contains(string(d), "delete") }) {
+	if !slices.ContainsFunc(then, func(d Grant) bool { return strings.Contains(string(d.Permissions), "delete") }) {
 		t.Errorf("the window that was open then did not resolve: %s", then)
 	}
 	// Once every window has closed the permanent one is all that is left.
@@ -167,7 +170,7 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 		t.Fatalf("later: %d %v", len(later.Privileges), err)
 	}
 	// And the row it stopped returning is still stored, for the listing.
-	if list, err := st.ListAdditionalPrivileges(ctx, m.ID); err != nil || len(list) != 3 {
+	if list, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100); err != nil || len(list) != 3 {
 		t.Fatalf("stored: %d %v", len(list), err)
 	}
 	// A stranger's standing carries nothing at all: the privileges are read

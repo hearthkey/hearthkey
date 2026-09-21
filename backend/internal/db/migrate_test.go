@@ -75,6 +75,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
 		{"projects", "enforce_mfa"},
 		{"memberships", "group_id"}, {"instance_privileges", "group_id"},
+		{"membership_roles", "custom_role_id"}, {"projects", "hidden_roles"},
 	} {
 		table, column := col[0], col[1]
 		var n int
@@ -83,7 +84,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members", "project_roles"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -260,6 +261,9 @@ func TestSchemaConstraints(t *testing.T) {
 		wantViolation(t, "membership_roles_membership_role_unique", roles, "member")
 		wantViolation(t, "membership_roles_temporary_window",
 			"INSERT INTO membership_roles (membership_id, role, is_temporary) SELECT id, 'viewer', true FROM memberships WHERE identity_id IS NOT NULL")
+		// The marker and the id go together: 'custom' means nothing without a
+		// role behind it, and a role behind anything else would be ignored.
+		wantViolation(t, "membership_roles_custom_role", roles, "custom")
 
 		// Deleting the identity takes its membership and its roles with it,
 		// leaving the user's.
@@ -449,6 +453,66 @@ func TestSchemaConstraints(t *testing.T) {
 		// Soft delete frees the slug and keeps the row.
 		mustExec(t, "INSERT INTO projects (name, slug, created_by, deleted_at) SELECT 'Old', 'old', id, now() FROM users")
 		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'New', 'old', id FROM users")
+		// A new project hides no role: hiding is a choice removed, and the
+		// column starts empty rather than null.
+		var hidden string
+		mustQuery(t, sqlDB, "SELECT hidden_roles::text FROM projects WHERE slug = 'homelab'", &hidden)
+		if hidden != "{}" {
+			t.Errorf("hidden_roles %q on a new project", hidden)
+		}
+	})
+
+	// A custom role belongs to one project, and an assignment that names one
+	// keeps it: the foreign key is RESTRICT, so a role that is assigned cannot
+	// be deleted out from under it.
+	t.Run("project roles", func(t *testing.T) {
+		const project = "(SELECT id FROM projects WHERE slug = 'homelab')"
+		const role = "INSERT INTO project_roles (project_id, name, slug, permissions) VALUES (" + project + ", $1, $2, '[]'::jsonb)"
+		mustExec(t, role, "Operator", "operator")
+		wantViolation(t, "project_roles_project_slug_unique", role, "Again", "operator")
+		for _, bad := range []string{"", "-lead", "Upper", "has space", strings.Repeat("s", 65),
+			"3f2504e0-4f89-11d3-9a0c-0305e82c3301"} {
+			wantViolation(t, "project_roles_slug_format", role, "X", bad)
+		}
+		wantViolation(t, "project_roles_name_length", role, "", "empty-name")
+		wantViolation(t, "project_roles_description_length",
+			"INSERT INTO project_roles (project_id, name, slug, description, permissions) VALUES ("+project+", 'X', 'long-desc', $1, '[]'::jsonb)",
+			strings.Repeat("d", 257))
+		mustExec(t, role, "Deployer", "deployer")
+
+		mustExec(t, "INSERT INTO memberships (project_id, user_id) SELECT "+project+", id FROM users WHERE email = 'admin@example.com'")
+		const holder = "(SELECT id FROM memberships WHERE project_id = " + project + ")"
+		const assign = "INSERT INTO membership_roles (membership_id, role, custom_role_id) SELECT " + holder +
+			", 'custom', id FROM project_roles WHERE slug = $1"
+		// Two custom roles on one membership are two rows; the same one twice
+		// is not, which is what widening the unique key with the role keeps.
+		mustExec(t, assign, "operator")
+		mustExec(t, assign, "deployer")
+		wantViolation(t, "membership_roles_membership_role_unique", assign, "operator")
+		wantViolation(t, "membership_roles_custom_role",
+			"INSERT INTO membership_roles (membership_id, role, custom_role_id) SELECT "+holder+
+				", 'member', id FROM project_roles WHERE slug = 'operator'")
+		wantViolation(t, "membership_roles_custom_role_id_fkey", "DELETE FROM project_roles WHERE slug = 'operator'")
+
+		// Deleting the project takes its roles and the assignments with it in
+		// one cascade, so the RESTRICT never stands in the way of a purge.
+		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Rolesy', 'rolesy', id FROM users WHERE email = 'admin@example.com'")
+		const other = "(SELECT id FROM projects WHERE slug = 'rolesy')"
+		mustExec(t, "INSERT INTO project_roles (project_id, name, slug, permissions) VALUES ("+other+", 'Operator', 'operator', '[]'::jsonb)")
+		mustExec(t, "INSERT INTO memberships (project_id, user_id) SELECT "+other+", id FROM users WHERE email = 'admin@example.com'")
+		mustExec(t, "INSERT INTO membership_roles (membership_id, role, custom_role_id) SELECT m.id, 'custom', r.id"+
+			" FROM memberships m, project_roles r WHERE m.project_id = "+other+" AND r.project_id = "+other)
+		mustExec(t, "DELETE FROM projects WHERE slug = 'rolesy'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM project_roles WHERE slug = 'operator'", &n)
+		if n != 1 {
+			t.Errorf("%d roles named operator after the cascade, want the one homelab holds", n)
+		}
+
+		// Tidy up: the later subtests work in homelab and a purge must not be
+		// held up by an assignment this one made.
+		mustExec(t, "DELETE FROM memberships WHERE project_id = "+project)
+		mustExec(t, "DELETE FROM project_roles WHERE project_id = "+project)
 	})
 
 	t.Run("environments", func(t *testing.T) {

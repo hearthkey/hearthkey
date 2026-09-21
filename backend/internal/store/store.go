@@ -48,7 +48,9 @@ func wrapErr(err error) error {
 		return ErrNotFound
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	// 23505 is a unique constraint; 23001 is a RESTRICT that stopped a delete,
+	// which is the same answer to a caller: something already there says no.
+	if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23001") {
 		return ErrConflict
 	}
 	return err

@@ -27,7 +27,16 @@ func (f *fakeGrants) ProjectStanding(_ context.Context, project uuid.UUID, p mod
 	return f.standing[project.String()+"/"+p.ID.String()], nil
 }
 
+// standings is one principal's standing in one project. A test that does not
+// care where a role came from gives the slugs alone and gets a direct
+// assignment for each, which is what storage reports for a membership of the
+// caller's own.
 func standings(project uuid.UUID, p model.Principal, s Standing) *fakeGrants {
+	if s.RoleGrants == nil {
+		for _, slug := range s.Roles {
+			s.RoleGrants = append(s.RoleGrants, Grant{Slug: slug})
+		}
+	}
 	return &fakeGrants{standing: map[string]Standing{project.String() + "/" + p.ID.String(): s}}
 }
 
@@ -96,7 +105,7 @@ func TestResolveAddsAdditionalPrivileges(t *testing.T) {
 	noRoots := parse(t, `[{"subject":"secrets","inverted":true,"action":["readValue"],
 		"conditions":{"secretName":{"$glob":"*_ROOT_*"}}}]`)
 	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleNoAccess},
-		Privileges: []Document{jellyfin, noRoots}})
+		Privileges: []Grant{{Slug: "jellyfin", Permissions: jellyfin}, {Slug: "no-roots", Permissions: noRoots}}})
 
 	res, err := Resolve(context.Background(), g, project, caller)
 	if err != nil || !res.Member {

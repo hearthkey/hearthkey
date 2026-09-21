@@ -155,7 +155,7 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 		t.Fatalf("roles by project: %+v %v", byProject, err)
 	}
 	anywhere, err := st.ProjectRolesOfPrincipal(ctx, user(dana.ID), time.Now())
-	if err != nil || !slices.Equal(anywhere, []string{"member", "no-access", "viewer"}) {
+	if err != nil || !slices.Equal(grantSlugs(anywhere), []string{"member", "no-access", "viewer"}) {
 		t.Fatalf("anywhere: %v %v", anywhere, err)
 	}
 

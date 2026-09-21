@@ -37,6 +37,7 @@ type Counter interface {
 	CountEnvironments(ctx context.Context) (int, error)
 	CountFolders(ctx context.Context) (int, error)
 	CountGroups(ctx context.Context) (int, error)
+	CountCustomRoles(ctx context.Context) (int, error)
 }
 
 // Metrics owns the meter provider and the registry the handler serves.
@@ -47,6 +48,8 @@ type Metrics struct {
 	mailAttempts metric.Int64Counter
 	photoUploads metric.Int64Counter
 	mfaAttempts  metric.Int64Counter
+	decisions    metric.Int64Counter
+	resolution   metric.Float64Histogram
 	log          *slog.Logger
 }
 
@@ -91,6 +94,20 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 
 	m.mfaAttempts, err = meter.Int64Counter("hearthkey.mfa.attempts",
 		metric.WithDescription("Second-step sign-in attempts, by method and outcome: accepted, or the code that refused them."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.decisions, err = meter.Int64Counter("hearthkey.permission.decisions",
+		metric.WithDescription("Permission decisions, by subject, action and outcome (allowed, denied)."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.resolution, err = meter.Float64Histogram("hearthkey.permission.resolution.duration",
+		metric.WithUnit("s"),
+		metric.WithDescription("Time to resolve one caller's rules in one project."),
+		metric.WithExplicitBucketBoundaries(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1))
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -168,6 +185,10 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
+	customRoles, err := meter.Int64ObservableGauge("hearthkey.custom_roles", metric.WithDescription("Roles projects wrote themselves, across every live project; the built-in ones are code and are not counted."))
+	if err != nil {
+		return err
+	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 		defer cancel()
@@ -205,8 +226,13 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			return nil
 		}
 		o.ObserveInt64(groups, int64(n))
+		if n, err = counts.CountCustomRoles(ctx); err != nil {
+			m.log.Warn("metrics: count custom roles", "err", err)
+			return nil
+		}
+		o.ObserveInt64(customRoles, int64(n))
 		return nil
-	}, identities, tokens, projects, environments, folders, groups)
+	}, identities, tokens, projects, environments, folders, groups, customRoles)
 	return err
 }
 
@@ -263,6 +289,25 @@ func (m *Metrics) RecordMFAAttempt(method, outcome string) {
 		attribute.String("method", method),
 		attribute.String("outcome", outcome),
 	))
+}
+
+// RecordPermissionDecision implements server.PermissionMetrics: it counts one
+// permission decision by subject, action and outcome, all three fixed
+// enumerations from internal/authz's table; never a project, a role or a
+// person.
+func (m *Metrics) RecordPermissionDecision(subject, action, outcome string) {
+	m.decisions.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("subject", subject),
+		attribute.String("action", action),
+		attribute.String("outcome", outcome),
+	))
+}
+
+// RecordPermissionResolution implements server.PermissionMetrics: it times one
+// resolution of a caller's rules in a project. It carries no labels at all,
+// because the interesting question is the shape of the distribution.
+func (m *Metrics) RecordPermissionResolution(seconds float64) {
+	m.resolution.Record(context.Background(), seconds)
 }
 
 // Shutdown flushes and stops the provider.

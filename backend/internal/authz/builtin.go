@@ -149,17 +149,26 @@ func BuiltInProjectRole(slug RoleSlug) (BuiltInRole, bool) {
 	return BuiltInRole{}, false
 }
 
-// ReservedRoleSlugs are the slugs a custom role may not take.
+// ReservedRoleSlugs are the slugs a custom role may not take: the four
+// built-in ones and the marker a membership names a custom role with. A custom
+// role called "custom" would be unaddressable, since every route and every
+// body reads that slug as the marker.
 func ReservedRoleSlugs() []RoleSlug {
-	out := make([]RoleSlug, 0, len(builtInProjectRoles))
+	out := make([]RoleSlug, 0, len(builtInProjectRoles)+1)
 	for _, r := range builtInProjectRoles {
 		out = append(out, r.Slug)
 	}
-	return out
+	return append(out, RoleCustom)
 }
 
-// ReservedRoleSlug reports whether slug belongs to a built-in role.
+// ReservedRoleSlug reports whether slug is one of those.
 func ReservedRoleSlug(slug RoleSlug) bool {
+	return slug == RoleCustom || BuiltInRoleSlug(slug)
+}
+
+// BuiltInRoleSlug reports whether slug belongs to a built-in role. It is the
+// narrower question: "custom" is reserved and is not a role.
+func BuiltInRoleSlug(slug RoleSlug) bool {
 	_, ok := BuiltInProjectRole(slug)
 	return ok
 }

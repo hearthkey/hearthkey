@@ -293,20 +293,16 @@ func TestMembershipRoutes(t *testing.T) {
 			"roles": []map[string]any{{"role": "viewer"}}}, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "group_not_found")
 
-	// The bodies TB-12 will serve are refused, not quietly dropped.
-	for _, tc := range []struct {
-		body  map[string]any
-		field string
-	}{
-		{map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()}, "roles": []map[string]any{{"role": "viewer", "temporaryRange": "4h"}}}, "temporaryRange"},
-		{map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()}, "roles": []map[string]any{{"role": "custom", "customRoleId": uuid.New().String()}}}, "customRoleId"},
-	} {
-		res := s.call(http.MethodPost, homelab+"/memberships", admin, tc.body, &bad)
-		errorCode(t, res, &bad, http.StatusBadRequest, "field_not_supported")
-		if bad.Error.Params["field"] != tc.field {
-			t.Errorf("field: %v, want %q", bad.Error.Params, tc.field)
-		}
-	}
+	// A custom role that is not there is no role, whichever way it is named,
+	// and a range outside the grammar is refused rather than rounded.
+	res = s.call(http.MethodPost, homelab+"/memberships", admin,
+		map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()},
+			"roles": []map[string]any{{"role": "custom", "customRoleId": uuid.New().String()}}}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "role_not_found")
+	res = s.call(http.MethodPost, homelab+"/memberships", admin,
+		map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()},
+			"roles": []map[string]any{{"role": "viewer", "temporaryRange": "soon"}}}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "temporary_range_invalid")
 	// A role slug this server has no role for is not found, and a body with
 	// no role at all names nothing to do.
 	erikID, _ := s.invited(admin, "erik@example.com", "Erik", "Steinke")

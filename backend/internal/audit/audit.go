@@ -41,6 +41,22 @@ const (
 	MembershipRolesUpdated = "membership.roles_updated"
 	MembershipDeleted      = "membership.deleted"
 
+	// A project's own roles. Each carries the slug as Role; the three that
+	// change a document carry a hash of it before and after, never the rules.
+	RoleCreated = "role.created"
+	RoleUpdated = "role.updated"
+	RoleDeleted = "role.deleted"
+	// RoleHidden and RoleShown are a built-in role taken out of this project's
+	// pickers and put back. Neither changes what anybody may do.
+	RoleHidden = "role.hidden"
+	RoleShown  = "role.shown"
+
+	// Additional privileges: a rule list on one membership rather than on a
+	// role. Both carry the principal whose access changed as Target, the
+	// privilege as PrivilegeID and its slug as Role.
+	PrivilegeGranted = "privilege.granted"
+	PrivilegeRevoked = "privilege.revoked"
+
 	EnvironmentCreated = "environment.created"
 	EnvironmentUpdated = "environment.updated"
 	EnvironmentDeleted = "environment.deleted"
@@ -154,9 +170,16 @@ type Event struct {
 	// for everything else.
 	GroupID uuid.UUID
 	// Role is what an access change granted: the role slugs a membership
-	// carries after it, comma-separated where there is more than one. Empty
-	// for everything but the membership events.
+	// carries after it, comma-separated where there is more than one, the slug
+	// of the role that changed on a role event, or a privilege's slug. Empty
+	// for everything else.
 	Role string
+	// DocumentBefore and DocumentAfter are short hashes of a permission
+	// document before and after a change, so that two versions can be told
+	// apart in a log that must not carry the rules themselves. Empty where
+	// there was no document, and on every event that has none.
+	DocumentBefore string
+	DocumentAfter  string
 }
 
 // Sink receives events. A sink must not fail the operation it records:
@@ -214,6 +237,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.Role != "" {
 		attrs = append(attrs, "role", e.Role)
+	}
+	if e.DocumentBefore != "" || e.DocumentAfter != "" {
+		attrs = append(attrs, "doc_before", e.DocumentBefore, "doc_after", e.DocumentAfter)
 	}
 	s.log.InfoContext(ctx, "audit", attrs...)
 }

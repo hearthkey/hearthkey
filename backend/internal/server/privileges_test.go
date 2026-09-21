@@ -180,7 +180,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	}
 
 	// The row is still stored, expired, for whoever comes to look at it.
-	list, err := store.New(s.pool).ListAdditionalPrivileges(context.Background(), uuid.MustParse(m.ID))
+	list, err := store.New(s.pool).ListAdditionalPrivileges(context.Background(), uuid.MustParse(m.ID), "", 100)
 	if err != nil || len(list) != 1 || list[0].Slug != "lapsed" || !list[0].IsTemporary {
 		t.Fatalf("stored: %+v %v", list, err)
 	}

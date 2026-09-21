@@ -367,6 +367,8 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	default:
-		s.internalError(w, r, err)
+		// A role or a temporary range the body named is answered where those
+		// codes live, which is also where a validation failure ends up.
+		s.roleError(w, r, err)
 	}
 }

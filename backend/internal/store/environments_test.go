@@ -59,7 +59,7 @@ func TestEnvironmentCreateAndReorder(t *testing.T) {
 
 	// Moving one to the front renumbers the rest in the same transaction.
 	front := 1
-	if _, err := st.UpdateEnvironment(ctx, p.ID, "prod", nil, nil, &front); err != nil {
+	if _, err := st.UpdateEnvironment(ctx, p.ID, "prod", nil, nil, &front, nil); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = st.ListEnvironments(ctx, p.ID)
@@ -68,7 +68,7 @@ func TestEnvironmentCreateAndReorder(t *testing.T) {
 	}
 	// And to the end, however far past it the request asks.
 	far := 99
-	if _, err := st.UpdateEnvironment(ctx, p.ID, "prod", nil, nil, &far); err != nil {
+	if _, err := st.UpdateEnvironment(ctx, p.ID, "prod", nil, nil, &far, nil); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = st.ListEnvironments(ctx, p.ID)
@@ -83,7 +83,7 @@ func TestEnvironmentRenameAndDelete(t *testing.T) {
 	p, _ := newProject(t, st, by, "homelab", "dev", "staging", "prod")
 
 	name, slug := "Production", "production"
-	env, err := st.UpdateEnvironment(ctx, p.ID, "prod", &name, &slug, nil)
+	env, err := st.UpdateEnvironment(ctx, p.ID, "prod", &name, &slug, nil, nil)
 	if err != nil || env.Name != "Production" || env.Slug != "production" || env.Position != 3 {
 		t.Fatalf("rename: %+v %v", env, err)
 	}
@@ -94,10 +94,10 @@ func TestEnvironmentRenameAndDelete(t *testing.T) {
 		t.Fatalf("new slug: %+v %v", got, err)
 	}
 	taken := "dev"
-	if _, err := st.UpdateEnvironment(ctx, p.ID, "production", nil, &taken, nil); !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdateEnvironment(ctx, p.ID, "production", nil, &taken, nil, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("re-slug onto a taken one: %v", err)
 	}
-	if _, err := st.UpdateEnvironment(ctx, p.ID, "nope", &name, nil, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateEnvironment(ctx, p.ID, "nope", &name, nil, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown environment: %v", err)
 	}
 
