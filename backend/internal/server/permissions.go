@@ -52,6 +52,14 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 		httpx.Fail(w, http.StatusNotFound, projects.ErrProjectNotFound)
 		return permission{}, false
 	}
+	// A project that requires a second step refuses a password-only session
+	// here: after the membership, so a stranger is still told there is no such
+	// project, and before the rules are used for anything, so the refusal says
+	// why without saying what is inside. Identities are exempt.
+	if authz.MfaRequired(project.EnforceMFA, c.Token) {
+		httpx.Fail(w, http.StatusForbidden, authz.ErrMfaRequiredForProject)
+		return permission{}, false
+	}
 	return permission{project: project, caller: c, rules: rules}, true
 }
 

@@ -40,8 +40,11 @@ type ProjectResponse struct {
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
 	// EnforceMFA is the project's own setting: whoever opens it must have
-	// signed in with a second step.
+	// signed in with a second step. MFARequired is what that means for the
+	// caller reading this — true only when they are the one it refuses, which
+	// is why a listing can still name a project they may not open and say why.
 	EnforceMFA   bool                  `json:"enforceMfa"`
+	MFARequired  bool                  `json:"mfaRequired"`
 	Environments []EnvironmentResponse `json:"environments"`
 	// Roles are the caller's role slugs in this project, ViaGroups the groups
 	// the access comes through and IsMember whether they are a member at all.
@@ -58,14 +61,17 @@ type ProjectResponse struct {
 
 // newProjectResponse renders a project with what the caller holds in it.
 // roles is nil for somebody who is not a member, and an empty list for a
-// member whose membership carries nothing.
-func newProjectResponse(p projects.Project, roles []string, member bool) ProjectResponse {
+// member whose membership carries nothing. The caller is here for one more
+// answer: whether this project is one their session may not open for want of
+// a second step.
+func newProjectResponse(p projects.Project, roles []string, member bool, c auth.Caller) ProjectResponse {
 	if roles == nil {
 		roles = []string{}
 	}
 	res := ProjectResponse{
 		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
 		EnforceMFA:   p.EnforceMFA,
+		MFARequired:  authz.MfaRequired(p.EnforceMFA, c.Token),
 		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
 		Roles:        roles, ViaGroups: []string{}, IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
@@ -159,7 +165,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
 	for _, p := range list {
 		held, member := roles[p.ID]
-		res.Projects = append(res.Projects, newProjectResponse(p, held, member))
+		res.Projects = append(res.Projects, newProjectResponse(p, held, member, c))
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -207,7 +213,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	noteProject(r.Context(), p.Slug, "")
 	// The creator is the project's first administrator, written with it.
-	httpx.JSON(w, http.StatusCreated, newProjectResponse(p, []string{string(authz.RoleAdmin)}, true))
+	httpx.JSON(w, http.StatusCreated, newProjectResponse(p, []string{string(authz.RoleAdmin)}, true, c))
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +225,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	if s.projectError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true))
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true, perm.caller))
 }
 
 func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
@@ -245,7 +251,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteProject(r.Context(), p.Slug, "")
-	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true))
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true, perm.caller))
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +291,7 @@ func (s *Server) restoreProject(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roles, member))
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roles, member, c))
 }
 
 func (s *Server) purgeProject(w http.ResponseWriter, r *http.Request) {
