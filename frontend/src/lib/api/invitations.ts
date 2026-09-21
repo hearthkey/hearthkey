@@ -1,4 +1,3 @@
-import { queryOptions } from '@tanstack/react-query'
 import type { Session } from '../session'
 import { api, base, post } from './client'
 
@@ -14,12 +13,15 @@ export interface Invitation {
   expiresAt: string
 }
 
-export const invitationQueryOptions = (token: string) =>
-  queryOptions({
-    queryKey: ['invitation', token],
-    queryFn: () => api<Invitation>(`${base}/invitations/${encodeURIComponent(token)}`),
-    retry: false,
-  })
+/**
+ * Read once, in the invitation route's loader, and deliberately not through
+ * React Query: the token would have to be part of the query key, and a query
+ * cache outlives the page it was filled for. The loader's answer carries no
+ * token and dies with the route match.
+ */
+export function getInvitation(token: string) {
+  return api<Invitation>(`${base}/invitations/${encodeURIComponent(token)}`)
+}
 
 /**
  * A login result, as `/auth/login` returns one (§6): a session when the

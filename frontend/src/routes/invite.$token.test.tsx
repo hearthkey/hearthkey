@@ -2,10 +2,17 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, secretsPath, type FakeInvitation } from '@/test/harness'
+import {
+  fakeApi,
+  renderApp,
+  renderAppInBrowser,
+  secretsPath,
+  storedText,
+  type FakeInvitation,
+} from '@/test/harness'
 
-function pendingInvite(overrides: Partial<FakeInvitation> = {}) {
-  const api = fakeApi()
+function pendingInvite(overrides: Partial<FakeInvitation> = {}, signedIn = false) {
+  const api = fakeApi({ signedIn })
   api.invitations.push({
     token: 'hki_abc123',
     email: 'dana@example.com',
@@ -52,14 +59,6 @@ describe('invite', () => {
     expect(await screen.findByText('The passwords do not match.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled()
     expect(api.find('POST', '/api/v1/invitations/hki_abc123:accept')).toHaveLength(0)
-  })
-
-  it('drops the token from the address bar once it has been read', async () => {
-    const api = pendingInvite()
-    renderApp(api, '/invite/hki_abc123')
-    await screen.findByRole('heading', { name: 'Join Hearthkey' })
-    expect(window.location.pathname).toBe('/invite')
-    expect(JSON.stringify(window.history.state ?? null)).not.toContain('hki_abc123')
   })
 
   it('shows the one dead-link message for a token that was never valid', async () => {
@@ -110,5 +109,72 @@ describe('invite', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     await screen.findByRole('heading', { name: 'Account created' })
     expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeInTheDocument()
+  })
+})
+
+/**
+ * The same link on a browser history, which is the only place the token is
+ * really dropped: a memory history never sees the rewrite, so it cannot tell
+ * a page that survives one from a page the router then redirects away.
+ */
+describe('invite, opened from an email on a browser history', () => {
+  it('shows the form with no session, and no token anywhere afterwards', async () => {
+    const api = pendingInvite()
+    const app = renderAppInBrowser(api, '/invite/hki_abc123')
+    await screen.findByRole('heading', { name: 'Join Hearthkey' })
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe('/invite')
+    expect(window.location.href).not.toContain('hki_abc123')
+    expect(JSON.stringify(window.history.state ?? null)).not.toContain('hki_abc123')
+    expect(JSON.stringify(app.location())).not.toContain('hki_abc123')
+    expect(storedText()).not.toContain('hki_abc123')
+  })
+
+  it('opens for a visitor who is signed in as somebody else', async () => {
+    const api = pendingInvite({}, true)
+    renderAppInBrowser(api, '/invite/hki_abc123')
+    await screen.findByRole('heading', { name: 'Join Hearthkey' })
+    expect(window.location.pathname).toBe('/invite')
+  })
+
+  it('still sends the token to the server when the form is submitted', async () => {
+    const user = userEvent.setup()
+    const api = pendingInvite()
+    renderAppInBrowser(api, '/invite/hki_abc123')
+    await screen.findByRole('heading', { name: 'Join Hearthkey' })
+    await user.type(screen.getByLabelText('First name'), 'Dana')
+    await user.type(screen.getByLabelText('Last name'), 'Okafor')
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await user.type(screen.getByLabelText('Password again'), 'correct horse battery')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await waitFor(() =>
+      expect(api.find('POST', '/api/v1/invitations/hki_abc123:accept')).toHaveLength(1),
+    )
+    expect(api.invitations[0].status).toBe('used')
+  })
+
+  it('never puts the token in the query cache at all', async () => {
+    const api = pendingInvite()
+    const app = renderAppInBrowser(api, '/invite/hki_abc123')
+    await screen.findByRole('heading', { name: 'Join Hearthkey' })
+    const cached = app.queryClient
+      .getQueryCache()
+      .getAll()
+      .map((q) => ({ key: q.queryKey, data: q.state.data }))
+    expect(JSON.stringify(cached)).not.toContain('hki_abc123')
+  })
+
+  it('shows the dead-link panel for a token that was never valid', async () => {
+    renderAppInBrowser(fakeApi(), '/invite/hki_nope')
+    await screen.findByRole('heading', { name: 'This link no longer works' })
+    expect(window.location.pathname).toBe('/invite')
+  })
+
+  it('shows the dead-link panel when the tokenless page is reloaded', async () => {
+    // A reload arrives with the bare path and nothing else: the token is not
+    // recoverable, by design, and the person opens the link in the mail again.
+    renderAppInBrowser(pendingInvite(), '/invite')
+    await screen.findByRole('heading', { name: 'This link no longer works' })
+    expect(screen.queryByRole('heading', { name: 'Join Hearthkey' })).not.toBeInTheDocument()
   })
 })

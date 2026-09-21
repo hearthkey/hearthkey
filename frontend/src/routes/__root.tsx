@@ -32,17 +32,24 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 })
 
 const publicPaths = ['/login', '/setup', '/forgot-password']
-const publicPathPrefixes = ['/invite/', '/reset-password/', '/account/email/confirm/']
+
+/**
+ * The single-use-link pages: the bare path each one renders at, and the
+ * `$token` path that redirects to it, which is the location for the moment
+ * before that redirect lands.
+ */
+const publicLinkPaths = ['/invite', '/reset-password', '/account/email/confirm']
 
 /**
  * Signed-out routes: no Shell, and a lost session never sends the visitor
  * away from one. A link in an email opens these regardless of who, if
- * anyone, is signed in on this browser, which is why `/invite/$token`,
- * `/reset-password/$token` and `/account/email/confirm/$token` match by
- * prefix rather than sitting in the plain list above.
+ * anyone, is signed in on this browser.
  */
 function isPublicPath(pathname: string): boolean {
-  return publicPaths.includes(pathname) || publicPathPrefixes.some((p) => pathname.startsWith(p))
+  return (
+    publicPaths.includes(pathname) ||
+    publicLinkPaths.some((p) => pathname === p || pathname.startsWith(p + '/'))
+  )
 }
 
 function RootLayout() {
