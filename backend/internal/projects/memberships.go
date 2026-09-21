@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -92,15 +93,26 @@ type MembershipQuery struct {
 
 // ProjectStanding answers internal/authz's one question about storage: where a
 // principal stands in one project, with the expiry of a temporary assignment
-// filtered in the query rather than afterwards.
+// and of a temporary privilege filtered in the query rather than afterwards.
 func (s *Service) ProjectStanding(ctx context.Context, project uuid.UUID, p model.Principal) (authz.Standing, error) {
-	member, roles, err := s.st.ProjectStanding(ctx, project, p, s.now())
+	member, roles, raw, err := s.st.ProjectStanding(ctx, project, p, s.now())
 	if err != nil {
 		return authz.Standing{}, fmt.Errorf("project standing: %w", err)
 	}
 	standing := authz.Standing{Member: member, Roles: make([]authz.RoleSlug, 0, len(roles))}
 	for _, role := range roles {
 		standing.Roles = append(standing.Roles, authz.RoleSlug(role))
+	}
+	standing.Privileges = make([]authz.Document, 0, len(raw))
+	for _, b := range raw {
+		// A document is stored whole and read whole; it was validated on the
+		// way in, so anything unreadable here is a broken row rather than a
+		// refusal to report to the caller.
+		var d authz.Document
+		if err := json.Unmarshal(b, &d); err != nil {
+			return authz.Standing{}, fmt.Errorf("read privilege permissions: %w", err)
+		}
+		standing.Privileges = append(standing.Privileges, d)
 	}
 	return standing, nil
 }

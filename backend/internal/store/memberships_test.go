@@ -43,7 +43,7 @@ func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, roles, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
+	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
 	if err != nil || !member || !slices.Equal(roles, []string{"admin"}) {
 		t.Fatalf("standing: %v %v %v", member, roles, err)
 	}
@@ -65,13 +65,13 @@ func TestProjectStandingTellsAStrangerFromAMemberWithNoRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); err != nil || member || len(roles) != 0 {
+	if member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); err != nil || member || len(roles) != 0 {
 		t.Fatalf("a stranger: %v %v %v", member, roles, err)
 	}
 	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), nil); err != nil {
 		t.Fatal(err)
 	}
-	member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
+	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
 	if err != nil || !member || len(roles) != 0 {
 		t.Fatalf("a member with no role: %v %v %v", member, roles, err)
 	}
@@ -101,15 +101,15 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 	if len(m.Roles) != 1 || !m.Roles[0].IsTemporary || m.Roles[0].TemporaryAccessEndTime == nil {
 		t.Fatalf("stored assignment: %+v", m.Roles)
 	}
-	if _, roles, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(roles, []string{"viewer"}) {
+	if _, roles, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(roles, []string{"viewer"}) {
 		t.Errorf("inside the window: %v", roles)
 	}
 	// Outside it the membership is still there and grants nothing.
-	member, roles, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(5*time.Hour))
+	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(5*time.Hour))
 	if err != nil || !member || len(roles) != 0 {
 		t.Errorf("after the window: %v %v %v", member, roles, err)
 	}
-	if _, roles, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-time.Hour)); len(roles) != 0 {
+	if _, roles, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-time.Hour)); len(roles) != 0 {
 		t.Errorf("before the window: %v", roles)
 	}
 }
@@ -194,7 +194,7 @@ func TestReplacingAndRemovingMemberships(t *testing.T) {
 	if err != nil || removed.ID != m.ID || len(removed.Roles) != 1 {
 		t.Fatalf("delete: %+v %v", removed, err)
 	}
-	if member, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); member {
+	if member, _, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); member {
 		t.Error("the removed membership still resolves")
 	}
 	if _, err := st.DeleteProjectMembership(ctx, p.ID, m.ID); !errors.Is(err, ErrNotFound) {
@@ -350,7 +350,7 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if member, _, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); member {
+	if member, _, _, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); member {
 		t.Error("a deleted identity still holds its membership")
 	}
 }

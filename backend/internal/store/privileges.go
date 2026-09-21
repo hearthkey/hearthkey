@@ -22,6 +22,16 @@ import (
 const additionalPrivilegeColumns = "ap.id, ap.membership_id, ap.slug, ap.permissions, ap.is_temporary, ap.temporary_mode, " +
 	"ap.temporary_range, ap.temporary_access_start_time, ap.temporary_access_end_time, ap.created_at, ap.updated_at"
 
+// livePrivilege is liveRole for an additional privilege: the same window,
+// compared against the same moment bound to at, on the table that carries a
+// rule list rather than a role slug. The cleanup job the design plans removes
+// long-expired rows as housekeeping; this filter stays as the enforcement, so
+// access never depends on it having run.
+func livePrivilege(at string) string {
+	return "(NOT ap.is_temporary OR (ap.temporary_access_start_time <= " + at +
+		" AND ap.temporary_access_end_time > " + at + "))"
+}
+
 // AdditionalPrivilege is one privilege as it is stored.
 type AdditionalPrivilege struct {
 	ID           uuid.UUID

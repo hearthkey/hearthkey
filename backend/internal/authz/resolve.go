@@ -27,21 +27,28 @@ import (
 // window of a temporary assignment is filtered in that query rather than here.
 type Grants interface {
 	// ProjectStanding reports whether the principal holds a membership of the
-	// project and which roles the assignments in force right now carry. The
-	// two are separate answers because a membership carrying nothing is a
-	// member who may do nothing, not a stranger.
+	// project, which roles the assignments in force right now carry, and the
+	// documents of the additional privileges in force on it. Membership is a
+	// separate answer because a membership carrying nothing is a member who
+	// may do nothing, not a stranger.
 	ProjectStanding(ctx context.Context, project uuid.UUID, principal model.Principal) (Standing, error)
 }
 
-// Standing is storage's answer: whether there is a membership at all, and the
-// role slugs its live assignments name. Groups join it in TB-13, custom roles
-// in TB-12; both arrive as more slugs, so nothing above this changes.
+// Standing is storage's answer: whether there is a membership at all, the role
+// slugs its live assignments name, and the documents its live additional
+// privileges carry. Groups join it in TB-13 and custom roles in TB-12; both
+// arrive as more slugs, so nothing above this changes.
 type Standing struct {
 	// Member is true when the principal holds a membership of the project,
 	// whatever it carries.
 	Member bool
 	// Roles are the slugs of the assignments in force, in no particular order.
 	Roles []RoleSlug
+	// Privileges are the documents of the additional privileges in force: a
+	// rule list attached to the membership itself rather than to a role, so
+	// that a one-off grant needs no one-off role. An expired one is not here,
+	// because the query that read it filtered by its window.
+	Privileges []Document
 }
 
 // Resolution is what a caller may do in one project: whether they are a member
@@ -83,6 +90,13 @@ func Resolve(ctx context.Context, g Grants, project uuid.UUID, principal model.P
 		// The built-in documents are shared and must not be modified, so they
 		// are appended into a list of this resolution's own.
 		res.Rules = append(res.Rules, role.Permissions...)
+	}
+	// An additional privilege is rules on the membership itself, and they join
+	// the roles' in the same flat list. Which came from where never changes a
+	// verdict, because a forbid rule always wins: a privilege can widen what a
+	// role grants, and a forbid rule in either still holds.
+	for _, d := range standing.Privileges {
+		res.Rules = append(res.Rules, d...)
 	}
 	return res, nil
 }

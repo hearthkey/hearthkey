@@ -305,7 +305,7 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 	}
 
 	// The current value is read past the caller's scope so that writing what
-	// is already there stays a no-op for everyone who may write it; the value
+	// is already there stays a no-op for everyone who may read it; the value
 	// is compared here and never returned.
 	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.Unscoped(), addr, 0)
 	switch {
@@ -313,24 +313,31 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 		if err := require(c.Edit, resource, authz.ActionEdit); err != nil {
 			return PutResult{}, err
 		}
-		cur, err := s.open(current)
-		if err != nil {
-			return PutResult{}, err
-		}
-		if cur.Value == in.Value {
-			sec := current.Secret
-			if in.Comment != nil && *in.Comment != sec.Comment {
-				updated, err := s.st.UpdateSecretComment(ctx, loc.EnvironmentID, addr, *in.Comment)
-				if err != nil {
-					return PutResult{}, fmt.Errorf("update comment: %w", err)
-				}
-				// updatedBy names who wrote the version, which a comment
-				// leaves alone, so it is carried over from the read.
-				sec.Secret = updated
-				s.record(ctx, c, loc, audit.SecretCommentUpdated, addr, sec.CurrentVersion)
-				return PutResult{Secret: sec, Changed: true, Warnings: warnings}, nil
+		// Only for a caller who may have the value. Comparing for one who may
+		// not would answer "is this what is stored?" about whatever they sent,
+		// and a caller who holds edit without readValue could read the secret
+		// out one guess at a time from whether a version appeared. They write
+		// a new version every time instead, which tells them nothing.
+		if c.Read.Allows(resource) {
+			cur, err := s.open(current)
+			if err != nil {
+				return PutResult{}, err
 			}
-			return PutResult{Secret: sec, Warnings: warnings}, nil
+			if cur.Value == in.Value {
+				sec := current.Secret
+				if in.Comment != nil && *in.Comment != sec.Comment {
+					updated, err := s.st.UpdateSecretComment(ctx, loc.EnvironmentID, addr, *in.Comment)
+					if err != nil {
+						return PutResult{}, fmt.Errorf("update comment: %w", err)
+					}
+					// updatedBy names who wrote the version, which a comment
+					// leaves alone, so it is carried over from the read.
+					sec.Secret = updated
+					s.record(ctx, c, loc, audit.SecretCommentUpdated, addr, sec.CurrentVersion)
+					return PutResult{Secret: sec, Changed: true, Warnings: warnings}, nil
+				}
+				return PutResult{Secret: sec, Warnings: warnings}, nil
+			}
 		}
 	case errors.Is(err, store.ErrNotFound):
 		if err := require(c.Create, resource, authz.ActionCreate); err != nil {

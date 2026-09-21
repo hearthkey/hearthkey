@@ -205,40 +205,65 @@ func principalColumn(p model.Principal) (string, bool) {
 // person to several projects — so the id settles the tie.
 func MembershipCursorKey(m Membership) string { return timeCursorKey(m.CreatedAt, m.ID) }
 
+// projectStandingRow is one thing a membership carries: a role slug, or the
+// document of one additional privilege, or neither for a membership whose
+// grants have all expired. The two halves are one query with one shape rather
+// than a join of both tables, which would multiply the roles by the
+// privileges.
+type projectStandingRow struct {
+	Role        *string
+	Permissions []byte
+}
+
 // ProjectStanding reports whether a principal holds a membership of one
-// project and which roles its assignments carry at at, which is everything the
-// permission engine needs to resolve them into rules. Holding a membership
-// with no live role is a member who may do nothing, not a stranger: the two
-// answers are different, because a stranger is told the project does not
-// exist.
+// project, which roles its assignments carry at at, and the documents of the
+// additional privileges on it — everything the permission engine needs to
+// resolve them into rules. Holding a membership with no live grant is a member
+// who may do nothing, not a stranger: the two answers are different, because a
+// stranger is told the project does not exist. The documents come back as the
+// bytes they were stored as; what a rule means is internal/authz's.
 //
-// A temporary assignment is filtered by its window here, never by a job: the
-// planned cleanup is housekeeping for long-expired rows and this filter stays
-// as the enforcement. Groups arrive in TB-13 and join this one query.
-func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (bool, []string, error) {
+// A temporary assignment and a temporary privilege are filtered by their
+// windows here, never by a job: the planned cleanup is housekeeping for
+// long-expired rows and these filters stay as the enforcement.
+func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (bool, []string, [][]byte, error) {
 	column, ok := principalColumn(p)
 	if !ok {
-		return false, nil, nil
+		return false, nil, nil, nil
 	}
+	// held is the memberships of this project the principal holds. It is the
+	// only part of this query that groups change — TB-13 joins group_members
+	// into it — which is why both halves below read from it rather than
+	// repeating the lookup.
 	rows, err := s.pool.Query(ctx,
-		"SELECT mr.role FROM memberships m "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+" "+
-			"WHERE m.project_id = $1 AND "+column+" = $2",
+		"WITH held AS (SELECT m.id FROM memberships m WHERE m.project_id = $1 AND "+column+" = $2) "+
+			"SELECT mr.role AS role, NULL::jsonb AS permissions FROM held "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+" "+
+			"UNION ALL "+
+			"SELECT NULL::text AS role, ap.permissions AS permissions FROM held "+
+			"JOIN additional_privileges ap ON ap.membership_id = held.id AND "+livePrivilege("$3"),
 		projectID, p.ID, at)
 	if err != nil {
-		return false, nil, wrapErr(err)
+		return false, nil, nil, wrapErr(err)
 	}
-	found, err := pgx.CollectRows(rows, pgx.RowTo[*string])
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByName[projectStandingRow])
 	if err != nil {
-		return false, nil, wrapErr(err)
+		return false, nil, nil, wrapErr(err)
 	}
 	roles := make([]string, 0, len(found))
-	for _, role := range found {
-		if role != nil {
-			roles = append(roles, *role)
+	docs := make([][]byte, 0, len(found))
+	for _, r := range found {
+		switch {
+		case r.Role != nil:
+			roles = append(roles, *r.Role)
+		case r.Permissions != nil:
+			docs = append(docs, r.Permissions)
 		}
 	}
-	return len(found) > 0, roles, nil
+	// The first half of the union answers for the membership itself, so it
+	// emits a row for one that carries nothing at all; a privilege row implies
+	// a membership either way.
+	return len(found) > 0, roles, docs, nil
 }
 
 // ProjectRolesOf returns the roles a principal holds at at in each of the

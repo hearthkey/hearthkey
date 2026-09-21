@@ -86,6 +86,47 @@ func TestResolveConcatenatesEveryRole(t *testing.T) {
 	}
 }
 
+// An additional privilege is rules on the membership itself: it widens what
+// the roles grant without a role of its own, and a forbid rule in one still
+// wins over an allow in the other, whichever way round they were read.
+func TestResolveAddsAdditionalPrivileges(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}
+	jellyfin := parse(t, `[{"subject":"secrets","action":["describeSecret","readValue"],
+		"conditions":{"environment":"prod","secretPath":{"$glob":"/jellyfin/**"}}}]`)
+	noRoots := parse(t, `[{"subject":"secrets","inverted":true,"action":["readValue"],
+		"conditions":{"secretName":{"$glob":"*_ROOT_*"}}}]`)
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleNoAccess},
+		Privileges: []Document{jellyfin, noRoots}})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil || !res.Member {
+		t.Fatalf("resolve: %+v %v", res, err)
+	}
+	// The roles answered are still only the roles: a privilege is not one.
+	if !slices.Equal(res.Roles, []RoleSlug{RoleNoAccess}) {
+		t.Fatalf("roles: %v", res.Roles)
+	}
+	if !res.Allowed(SubjectSecrets, ActionReadValue, SecretResource("prod", "/jellyfin/db", "TZ")) {
+		t.Error("the privilege granted nothing")
+	}
+	// Its conditions still hold: another environment and another folder are
+	// outside it, and the forbid rule beside it wins.
+	for _, r := range []Resource{
+		SecretResource("dev", "/jellyfin/db", "TZ"),
+		SecretResource("prod", "/homeassistant", "TOKEN"),
+		SecretResource("prod", "/jellyfin/db", "DB_ROOT_PASSWORD"),
+	} {
+		if res.Allowed(SubjectSecrets, ActionReadValue, r) {
+			t.Errorf("allowed %v", r)
+		}
+	}
+	// A privilege grants only what it names: no-access and a read privilege
+	// are still no writing.
+	if err := res.Require(SubjectSecrets, ActionCreate, SecretResource("prod", "/jellyfin", "TZ")); !errors.Is(err, ErrPermissionDenied) {
+		t.Errorf("create: %v", err)
+	}
+}
+
 // A membership that carries nothing is a member who may do nothing. The two
 // are different answers: a stranger is told the project does not exist.
 func TestAMembershipWithNoRoleIsStillAMembership(t *testing.T) {
