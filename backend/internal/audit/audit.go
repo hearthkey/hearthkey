@@ -59,6 +59,12 @@ const (
 	AccountEmailChangeRequested = "account.email_change_requested"
 	AccountEmailChanged         = "account.email_changed"
 
+	// Instance privileges: what someone was given on the instance itself
+	// without being made an administrator. Both carry the holder as Target and
+	// the grant as PrivilegeID.
+	InstancePrivilegeGranted = "instance.privilege_granted"
+	InstancePrivilegeRevoked = "instance.privilege_revoked"
+
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
 	// host configured) records neither. See internal/mail.
@@ -106,6 +112,10 @@ type Event struct {
 	// the recipient of a mailed message, for instance. Nil when there is
 	// none. Never carries an email address.
 	Target *model.Principal
+	// PrivilegeID names the grant an access change was about, so that a
+	// revocation can be matched to the grant it undid. Zero for everything
+	// else.
+	PrivilegeID uuid.UUID
 }
 
 // Sink receives events. A sink must not fail the operation it records:
@@ -154,6 +164,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.Target != nil {
 		attrs = append(attrs, "target_type", e.Target.Type, "target_id", e.Target.ID)
+	}
+	if e.PrivilegeID != uuid.Nil {
+		attrs = append(attrs, "privilege", e.PrivilegeID)
 	}
 	s.log.InfoContext(ctx, "audit", attrs...)
 }

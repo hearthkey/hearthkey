@@ -103,7 +103,7 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
 		Status:            string(d.Status),
 		InstanceRole:      string(d.InstanceRole),
-		CanCreateProjects: d.CanCreateProjects(),
+		CanCreateProjects: d.CanCreateProjects,
 		Groups:            []GroupRefResponse{},
 		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
 		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),

@@ -101,7 +101,7 @@ func TestInviteAndAccept(t *testing.T) {
 	if user.Email != "dana@example.com" || user.Status != model.UserInvited || user.InstanceRole != authz.InstanceMember {
 		t.Fatalf("invited %+v", user)
 	}
-	if user.CanCreateProjects() {
+	if user.CanCreateProjects {
 		t.Fatal("a member may not create projects yet")
 	}
 	if !strings.HasPrefix(link.URL, "https://hearthkey.example/invite/hki_") || !link.MailSent {
@@ -535,7 +535,7 @@ func TestListAndDirectory(t *testing.T) {
 	if err != nil || len(list) != 2 || next != "" {
 		t.Fatalf("list: %d %q %v", len(list), next, err)
 	}
-	if list[0].InstanceRole != authz.InstanceAdmin || !list[0].CanCreateProjects() {
+	if list[0].InstanceRole != authz.InstanceAdmin || !list[0].CanCreateProjects {
 		t.Fatalf("the administrator: %+v", list[0])
 	}
 	page, next, err := f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 1})

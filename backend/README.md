@@ -460,6 +460,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `photo_not_found` | no such photo |  |
 | 404 | `role_not_found` | no such role |  |
 | 404 | `session_not_found` | no such session |  |
+| 404 | `instance_privilege_not_found` | no such instance privilege |  |
 | 404 | `login_request_not_found` | no such login request |  |
 | 404 | `login_request_expired` | the login request has expired |  |
 | 404 | `route_not_found` | no such route |  |
