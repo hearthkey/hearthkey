@@ -75,6 +75,32 @@ func (s *Store) GetLiveActionToken(ctx context.Context, tokenHash []byte, purpos
 	return t, wrapErr(err)
 }
 
+// GetLiveActionTokenForUser returns the unused, unexpired token a user holds
+// for a purpose, for a caller describing what is outstanding on their own
+// account (the pending address on the account page). ErrNotFound when there
+// is none. Expiry is a filter here for the same reason as above.
+func (s *Store) GetLiveActionTokenForUser(ctx context.Context, userID uuid.UUID, purpose model.UserActionPurpose, now time.Time) (model.UserActionToken, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+actionTokenColumns+" FROM user_action_tokens "+
+			"WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3",
+		userID, purpose, now)
+	if err != nil {
+		return model.UserActionToken{}, wrapErr(err)
+	}
+	t, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.UserActionToken])
+	return t, wrapErr(err)
+}
+
+// DeleteActionToken removes the token a user holds for a purpose, which is how
+// they withdraw what it would have done. It reports whether there was one.
+func (s *Store) DeleteActionToken(ctx context.Context, userID uuid.UUID, purpose model.UserActionPurpose) (bool, error) {
+	tag, err := s.pool.Exec(ctx, "DELETE FROM user_action_tokens WHERE user_id = $1 AND purpose = $2", userID, purpose)
+	if err != nil {
+		return false, wrapErr(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // ConsumeActionToken marks the token used and returns it, in one statement,
 // so that two requests presenting the same link cannot both proceed. It
 // answers ErrNotFound for a token that is unknown, already used, superseded

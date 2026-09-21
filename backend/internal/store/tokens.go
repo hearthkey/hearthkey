@@ -10,7 +10,8 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const accessTokenColumns = "id, token_hash, principal_type, principal_id, expires_at, last_used_at, revoked_at, created_at" //nolint:gosec // column list, not a credential
+const accessTokenColumns = "id, token_hash, principal_type, principal_id, kind, label, user_agent, created_from, " + //nolint:gosec // column list, not a credential
+	"expires_at, last_used_at, revoked_at, created_at"
 
 // accessTokenRow is the flat shape pgx scans; the model nests the principal.
 type accessTokenRow struct {
@@ -18,6 +19,10 @@ type accessTokenRow struct {
 	TokenHash     []byte
 	PrincipalType model.PrincipalType
 	PrincipalID   uuid.UUID
+	Kind          model.TokenKind
+	Label         string
+	UserAgent     string
+	CreatedFrom   string
 	ExpiresAt     time.Time
 	LastUsedAt    *time.Time
 	RevokedAt     *time.Time
@@ -26,23 +31,45 @@ type accessTokenRow struct {
 
 func (r accessTokenRow) model() model.AccessToken {
 	return model.AccessToken{
-		ID:         r.ID,
-		TokenHash:  r.TokenHash,
-		Principal:  model.Principal{Type: r.PrincipalType, ID: r.PrincipalID},
-		ExpiresAt:  r.ExpiresAt,
-		LastUsedAt: r.LastUsedAt,
-		RevokedAt:  r.RevokedAt,
-		CreatedAt:  r.CreatedAt,
+		ID:          r.ID,
+		TokenHash:   r.TokenHash,
+		Principal:   model.Principal{Type: r.PrincipalType, ID: r.PrincipalID},
+		Kind:        r.Kind,
+		Label:       r.Label,
+		UserAgent:   r.UserAgent,
+		CreatedFrom: r.CreatedFrom,
+		ExpiresAt:   r.ExpiresAt,
+		LastUsedAt:  r.LastUsedAt,
+		RevokedAt:   r.RevokedAt,
+		CreatedAt:   r.CreatedAt,
 	}
 }
 
-// InsertAccessToken stores the hash of a freshly issued token. createdAt is
-// when the token's absolute lifetime starts counting: now for a login, the
-// approver's own login time for a session issued on their behalf.
-func (s *Store) InsertAccessToken(ctx context.Context, tokenHash []byte, p model.Principal, createdAt, expiresAt time.Time) (model.AccessToken, error) {
+// NewAccessToken is what InsertAccessToken writes: the hash of a freshly
+// issued token, who holds it, and what the login it came from looked like.
+type NewAccessToken struct {
+	TokenHash []byte
+	Principal model.Principal
+	Kind      model.TokenKind
+	// Label describes a CLI session; empty for anything else.
+	Label string
+	// UserAgent and CreatedFrom are what the server saw at the login, already
+	// truncated by the caller to what the columns hold.
+	UserAgent   string
+	CreatedFrom string
+	// CreatedAt is when the token's absolute lifetime starts counting: now for
+	// a login, the approver's own login time for a session issued on their
+	// behalf.
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// InsertAccessToken stores the hash of a freshly issued token.
+func (s *Store) InsertAccessToken(ctx context.Context, in NewAccessToken) (model.AccessToken, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, created_at, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING "+accessTokenColumns,
-		tokenHash, p.Type, p.ID, createdAt, expiresAt)
+		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, label, user_agent, created_from, created_at, expires_at) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+accessTokenColumns,
+		in.TokenHash, in.Principal.Type, in.Principal.ID, in.Kind, in.Label, in.UserAgent, in.CreatedFrom, in.CreatedAt, in.ExpiresAt)
 	if err != nil {
 		return model.AccessToken{}, wrapErr(err)
 	}
@@ -83,6 +110,52 @@ func (s *Store) RevokePrincipalTokens(ctx context.Context, p model.Principal, ke
 		return 0, wrapErr(err)
 	}
 	return tag.RowsAffected(), nil
+}
+
+// ListUserSessions returns the live tokens of one user, newest first: what
+// the account page lists. The token hash comes back with the row like any
+// other column and the caller leaves it behind; nothing derived from a token
+// is ever shown.
+//
+// Expiry is a filter here rather than a job: the cleanup job the design plans
+// is housekeeping for long-dead rows, and this filter stays as the
+// enforcement, so a session never appears because a job has not run.
+func (s *Store) ListUserSessions(ctx context.Context, userID uuid.UUID, now time.Time) ([]model.AccessToken, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+accessTokenColumns+" FROM access_tokens "+
+			"WHERE principal_type = $1 AND principal_id = $2 AND revoked_at IS NULL AND expires_at > $3 "+
+			"ORDER BY created_at DESC, id",
+		model.PrincipalUser, userID, now)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[accessTokenRow])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	out := make([]model.AccessToken, 0, len(list))
+	for _, row := range list {
+		out = append(out, row.model())
+	}
+	return out, nil
+}
+
+// RevokeUserAccessToken revokes one live token of one user. It answers
+// ErrNotFound when the token is unknown, someone else's, already revoked or
+// expired alike, so nobody learns anything about another person's sessions.
+// Expiry is a filter here for the reason above.
+func (s *Store) RevokeUserAccessToken(ctx context.Context, userID, id uuid.UUID, at time.Time) error {
+	tag, err := s.pool.Exec(ctx,
+		"UPDATE access_tokens SET revoked_at = $4 WHERE id = $3 AND principal_type = $1 AND principal_id = $2 "+
+			"AND revoked_at IS NULL AND expires_at > $4",
+		model.PrincipalUser, userID, id, at)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // GetCaller resolves a presented token to the token row and the principal

@@ -69,7 +69,7 @@ func newTestUsers(t *testing.T, transport string) *usersFixture {
 		auth: svc, st: st, sink: sink, sender: sender,
 		users: NewUsers(st, svc, sink, mail.NewMailer(sender, sink, log), mail.NewLinks("https://hearthkey.example"), log),
 	}
-	user, sess, err := svc.Setup(context.Background(), "admin@example.com", "password1", "Ada", "Lovelace")
+	user, sess, err := svc.Setup(context.Background(), "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,19 +140,19 @@ func TestInviteAndAccept(t *testing.T) {
 	}
 
 	// Accepting sets the names and the password and lands them signed in.
-	accepted, sess, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2")
+	accepted, sess, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if accepted.Status != model.UserActive || accepted.Name() != "Dana Okafor" || sess.Token == "" {
 		t.Fatalf("accepted %+v", accepted)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr); err != nil {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login after accepting: %v", err)
 	}
 
 	// The same link a second time is invalid, and so is describing it.
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2"); !errors.Is(err, ErrInvitationInvalid) {
+	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); !errors.Is(err, ErrInvitationInvalid) {
 		t.Fatalf("second accept: %v", err)
 	}
 	if _, err := f.users.Invitation(ctx, token); !errors.Is(err, ErrInvitationInvalid) {
@@ -186,13 +186,13 @@ func TestAcceptKeepsTheLinkOnAFailedAttempt(t *testing.T) {
 	}
 	token := strings.TrimPrefix(link.URL, "https://hearthkey.example/invite/")
 
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "short"); !errors.Is(err, ErrWeakPassword) {
+	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "short", testOrigin); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("weak password: %v", err)
 	}
-	if _, _, err := f.users.Accept(ctx, token, "", "Okafor", "password2"); !errors.Is(err, model.ErrFirstNameEmpty) {
+	if _, _, err := f.users.Accept(ctx, token, "", "Okafor", "password2", testOrigin); !errors.Is(err, model.ErrFirstNameEmpty) {
 		t.Fatalf("missing name: %v", err)
 	}
-	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2"); err != nil {
+	if _, _, err := f.users.Accept(ctx, token, "Dana", "Okafor", "password2", testOrigin); err != nil {
 		t.Fatalf("accept after a failed attempt: %v", err)
 	}
 }
@@ -242,7 +242,7 @@ func TestResendInvite(t *testing.T) {
 	}
 
 	secondToken := strings.TrimPrefix(second.URL, "https://hearthkey.example/invite/")
-	if _, _, err := f.users.Accept(ctx, secondToken, "Dana", "Okafor", "password2"); err != nil {
+	if _, _, err := f.users.Accept(ctx, secondToken, "Dana", "Okafor", "password2", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.users.ResendInvite(ctx, f.admin, user.ID, nil); !errors.Is(err, ErrUserStatusInvalid) {
@@ -260,7 +260,7 @@ func TestAdminResetPassword(t *testing.T) {
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
 
-	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr)
+	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestAdminResetPassword(t *testing.T) {
 	if err := f.users.ResetPassword(ctx, token, "password3"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password3", testAddr); err != nil {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password3", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login with the new password: %v", err)
 	}
 	if err := f.users.ResetPassword(ctx, token, "password4"); !errors.Is(err, ErrResetTokenInvalid) {
@@ -409,7 +409,7 @@ func TestDisableAndEnable(t *testing.T) {
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
-	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr)
+	_, sess, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,10 +423,10 @@ func TestDisableAndEnable(t *testing.T) {
 	}
 	// The right password is answered with account_disabled, the wrong one
 	// with the same thing every wrong password gets.
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr); !errors.Is(err, ErrAccountDisabled) {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login while disabled: %v", err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("wrong password while disabled: %v", err)
 	}
 
@@ -435,7 +435,7 @@ func TestDisableAndEnable(t *testing.T) {
 	if err != nil || back.Status != model.UserActive {
 		t.Fatalf("enable: %+v %v", back, err)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr); err != nil {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("login after enabling: %v", err)
 	}
 
@@ -516,7 +516,7 @@ func TestDeleteAnonymises(t *testing.T) {
 	if gone.InstanceRole != "" {
 		t.Fatalf("memberships survived: %q", gone.InstanceRole)
 	}
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("a deleted account still answers: %v", err)
 	}
 	// The address is free again.
@@ -595,7 +595,7 @@ func (f *usersFixture) accept(t *testing.T, email, password string) model.User {
 		t.Fatal(err)
 	}
 	i := strings.LastIndex(link.URL, "/")
-	user, _, err := f.users.Accept(ctx, link.URL[i+1:], "Dana", "Okafor", password)
+	user, _, err := f.users.Accept(ctx, link.URL[i+1:], "Dana", "Okafor", password, testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}

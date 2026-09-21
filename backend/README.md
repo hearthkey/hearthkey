@@ -388,6 +388,9 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `last_name_empty` | last name must not be empty |  |
 | 400 | `last_name_too_long` | last name must be at most 64 characters | `max` |
 | 400 | `last_name_invalid` | last name must be printable text |  |
+| 400 | `display_name_too_long` | display name must be at most 64 characters | `max` |
+| 400 | `display_name_invalid` | display name must be printable text |  |
+| 400 | `locale_invalid` | locale must be a language tag such as en or pt-BR |  |
 | 400 | `slug_invalid` | a slug is 1 to 64 lowercase letters, digits and hyphens, must not start or end with a hyphen, and must not be a UUID |  |
 | 400 | `name_empty` | name must not be empty |  |
 | 400 | `name_too_long` | name must be at most 64 characters | `max` |

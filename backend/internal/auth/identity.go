@@ -158,8 +158,10 @@ func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID) er
 // IdentityLogin exchanges a client id and secret for a fixed-life token.
 // Unknown client ids and wrong secrets are indistinguishable in error and in
 // time, and the failure limits apply as for users, under the client id and
-// the client address addr.
-func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret, addr string) (model.Identity, Session, error) {
+// the client address o.Addr. The token records where it came from, as every
+// other login path does.
+func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret string, o Origin) (model.Identity, Session, error) {
+	addr := o.Addr
 	clientID = strings.ToLower(strings.TrimSpace(clientID))
 	var identity model.Identity
 	err := s.checkCredential(ctx, "identity:"+clientID, addr, func(ctx context.Context) (bool, error) {
@@ -193,7 +195,7 @@ func (s *Service) IdentityLogin(ctx context.Context, clientID, clientSecret, add
 	}
 
 	now := s.now()
-	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, IdentityTokenTTL)
+	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, model.TokenIdentity, o, IdentityTokenTTL)
 	if err != nil {
 		return model.Identity{}, Session{}, err
 	}

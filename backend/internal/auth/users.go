@@ -334,8 +334,9 @@ func (u *Users) Invitation(ctx context.Context, token string) (Invitation, error
 
 // Accept turns an invitation into an account: the names, a first password
 // under the usual policy, and a session. The address was fixed by the
-// invitation, so it is verified by the fact that the link arrived.
-func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password string) (model.User, Session, error) {
+// invitation, so it is verified by the fact that the link arrived. The
+// session records o, as every login path does.
+func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password string, o Origin) (model.User, Session, error) {
 	firstName, err := model.NormalizeFirstName(firstName)
 	if err != nil {
 		return model.User{}, Session{}, err
@@ -375,7 +376,7 @@ func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password
 	case err != nil:
 		return model.User{}, Session{}, fmt.Errorf("activate user: %w", err)
 	}
-	sess, err := u.auth.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, SessionTTL)
+	sess, err := u.auth.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
@@ -531,7 +532,7 @@ func (u *Users) ResetPassword(ctx context.Context, token, password string) error
 	if err != nil {
 		return fmt.Errorf("get user: %w", err)
 	}
-	if err := u.st.UpdateUserPassword(ctx, user.ID, hash); err != nil {
+	if err := u.st.UpdateUserPassword(ctx, user.ID, hash, now); err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
 	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}

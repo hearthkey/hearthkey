@@ -55,14 +55,14 @@ func TestUsers(t *testing.T) {
 		t.Fatalf("missing id: %v", err)
 	}
 
-	if err := st.UpdateUserPassword(ctx, u.ID, "$hash2"); err != nil {
+	if err := st.UpdateUserPassword(ctx, u.ID, "$hash2", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = st.GetUser(ctx, u.ID)
 	if passwordHash(got) != "$hash2" || !got.UpdatedAt.After(u.UpdatedAt) {
 		t.Fatalf("after update: %+v", got)
 	}
-	if err := st.UpdateUserPassword(ctx, uuid.New(), "$x"); !errors.Is(err, ErrNotFound) {
+	if err := st.UpdateUserPassword(ctx, uuid.New(), "$x", time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update missing: %v", err)
 	}
 }
@@ -113,11 +113,13 @@ func TestUserLifecycle(t *testing.T) {
 	}
 
 	// Disabling revokes the tokens of that user and nobody else's.
-	danaTok, err := st.InsertAccessToken(ctx, hash32(1), model.Principal{Type: model.PrincipalUser, ID: dana.ID}, now, now.Add(time.Hour))
+	danaTok, err := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hash32(1),
+		Principal: model.Principal{Type: model.PrincipalUser, ID: dana.ID}, Kind: model.TokenBrowser, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminTok, err := st.InsertAccessToken(ctx, hash32(2), model.Principal{Type: model.PrincipalUser, ID: admin.ID}, now, now.Add(time.Hour))
+	adminTok, err := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hash32(2),
+		Principal: model.Principal{Type: model.PrincipalUser, ID: admin.ID}, Kind: model.TokenBrowser, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}

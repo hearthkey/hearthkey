@@ -66,6 +66,37 @@ type Session struct {
 	model.AccessToken
 }
 
+// maxOriginAddr bounds what a token row keeps of a client address, as
+// cli_logins already bounds the one it shows an approver.
+const maxOriginAddr = 64
+
+// Origin is where a request came from, as the session it issues records it:
+// the client address (Server.clientAddr, which also keys the failure limits)
+// and the user agent the request presented. Both are shown back to the person
+// on their own account page and nowhere else.
+type Origin struct {
+	Addr      string
+	UserAgent string
+}
+
+// truncate cuts the two fields to what the columns hold, so a client cannot
+// push arbitrary length into a row it can create without signing in.
+func (o Origin) truncate() Origin {
+	o.Addr = clampText(o.Addr, maxOriginAddr)
+	o.UserAgent = clampText(o.UserAgent, model.MaxUserAgentLength)
+	return o
+}
+
+// clampText cuts s to at most limit bytes and drops whatever is not valid
+// UTF-8, the rune a cut split included: a user agent is whatever bytes a
+// client chose to send, and a text column takes only valid UTF-8.
+func clampText(s string, limit int) string {
+	if len(s) > limit {
+		s = s[:limit]
+	}
+	return strings.ToValidUTF8(s, "")
+}
+
 // Service implements setup, login, logout and password change over the store.
 type Service struct {
 	st  *store.Store
@@ -220,8 +251,9 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 
 // Setup creates the first user, as an instance administrator, and logs them
 // in. It returns ErrSetupComplete once any user exists. Both names are
-// required; no display name is set.
-func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string) (model.User, Session, error) {
+// required; no display name is set. o describes the request for the session
+// list, as it does at every other login path.
+func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string, o Origin) (model.User, Session, error) {
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return model.User{}, Session{}, err
@@ -248,7 +280,7 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 	case err != nil:
 		return model.User{}, Session{}, fmt.Errorf("create user: %w", err)
 	}
-	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, SessionTTL)
+	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
@@ -258,15 +290,17 @@ func (s *Service) Setup(ctx context.Context, email, password, firstName, lastNam
 
 // Login verifies an email and password and issues a session. Unknown emails
 // and wrong passwords are indistinguishable to the caller, in both the error
-// and the time taken, and so is an account that has no password yet. addr is
+// and the time taken, and so is an account that has no password yet. o.Addr is
 // the client address, for the failure limits: an address over its budget is
 // refused, and a credential past its free failures is slowed down, but a
-// correct password is never refused.
+// correct password is never refused. The session records o, so the person can
+// recognise it in their own session list.
 //
 // A disabled account answers ErrAccountDisabled, and only after the right
 // password, so the code says nothing to anyone who does not already hold the
 // credentials.
-func (s *Service) Login(ctx context.Context, email, password, addr string) (model.User, Session, error) {
+func (s *Service) Login(ctx context.Context, email, password string, o Origin) (model.User, Session, error) {
+	addr := o.Addr
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		s.addrLimiter.fail(addr, s.now())
@@ -309,7 +343,7 @@ func (s *Service) Login(ctx context.Context, email, password, addr string) (mode
 	}
 
 	now := s.now()
-	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, SessionTTL)
+	sess, err := s.issue(ctx, model.Principal{Type: model.PrincipalUser, ID: user.ID}, model.TokenBrowser, o, SessionTTL)
 	if err != nil {
 		return model.User{}, Session{}, err
 	}
@@ -321,21 +355,37 @@ func (s *Service) Login(ctx context.Context, email, password, addr string) (mode
 	return user, sess, nil
 }
 
-// issue creates a token row for p that lives ttl from now.
-func (s *Service) issue(ctx context.Context, p model.Principal, ttl time.Duration) (Session, error) {
+// issue creates a token row for p that lives ttl from now, describing it by
+// the request that asked for it.
+func (s *Service) issue(ctx context.Context, p model.Principal, kind model.TokenKind, o Origin, ttl time.Duration) (Session, error) {
 	now := s.now()
-	return s.issueFrom(ctx, p, now, now.Add(ttl))
+	return s.issueFrom(ctx, newToken{Principal: p, Kind: kind, Origin: o}, now, now.Add(ttl))
 }
 
-// issueFrom creates a token row for p whose absolute lifetime is counted from
+// newToken is what a login path knows about the session it is issuing: who it
+// is for, how it came about, and where the request came from. Label is set
+// only for a CLI session, from the login request the browser approved.
+type newToken struct {
+	Principal model.Principal
+	Kind      model.TokenKind
+	Label     string
+	Origin    Origin
+}
+
+// issueFrom creates a token row whose absolute lifetime is counted from
 // createdAt rather than from now, so a session issued on behalf of an
 // existing one cannot outlive it.
-func (s *Service) issueFrom(ctx context.Context, p model.Principal, createdAt, expiresAt time.Time) (Session, error) {
+func (s *Service) issueFrom(ctx context.Context, in newToken, createdAt, expiresAt time.Time) (Session, error) {
 	token, hash, err := NewToken()
 	if err != nil {
 		return Session{}, fmt.Errorf("generate token: %w", err)
 	}
-	row, err := s.st.InsertAccessToken(ctx, hash, p, createdAt, expiresAt)
+	origin := in.Origin.truncate()
+	row, err := s.st.InsertAccessToken(ctx, store.NewAccessToken{
+		TokenHash: hash, Principal: in.Principal, Kind: in.Kind, Label: in.Label,
+		UserAgent: origin.UserAgent, CreatedFrom: origin.Addr,
+		CreatedAt: createdAt, ExpiresAt: expiresAt,
+	})
 	if err != nil {
 		return Session{}, fmt.Errorf("store token: %w", err)
 	}
@@ -431,7 +481,7 @@ func (s *Service) ChangePassword(ctx context.Context, c Caller, current, next, a
 	if err != nil {
 		return err
 	}
-	if err := s.st.UpdateUserPassword(ctx, c.User.ID, hash); err != nil {
+	if err := s.st.UpdateUserPassword(ctx, c.User.ID, hash, s.now()); err != nil {
 		return fmt.Errorf("update password: %w", err)
 	}
 	revoked, err := s.st.RevokePrincipalTokens(ctx, c.Principal, c.Token.ID, s.now())

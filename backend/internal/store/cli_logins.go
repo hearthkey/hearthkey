@@ -34,6 +34,23 @@ func (s *Store) GetCLILogin(ctx context.Context, id uuid.UUID) (model.CLILogin, 
 	return l, wrapErr(err)
 }
 
+// ListPendingCLILogins returns the browser logins still awaiting a decision,
+// newest first, for the account page to show beside the live sessions. A
+// pending login belongs to nobody yet: it is approved by whoever can read the
+// user code the CLI printed, so the list is the instance's, not one person's.
+//
+// Expiry is a filter in the query, not a job: the sweep that deletes these
+// rows is housekeeping, and this filter is the enforcement.
+func (s *Store) ListPendingCLILogins(ctx context.Context, now time.Time) ([]model.CLILogin, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+cliLoginColumns+" FROM cli_logins WHERE status = 'pending' AND expires_at > $1 ORDER BY created_at DESC, id", now)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.CLILogin])
+	return list, wrapErr(err)
+}
+
 // CountPendingCLILogins counts rows still awaiting a decision.
 func (s *Store) CountPendingCLILogins(ctx context.Context) (int, error) {
 	var n int

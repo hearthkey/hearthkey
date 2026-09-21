@@ -32,7 +32,7 @@ func newCLITestService(t *testing.T) (*Service, *store.Store, Caller) {
 		t.Fatal(err)
 	}
 	svc := newService(st, ring, log, testArgon2Params, nil)
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestCLILoginApproveAndPoll(t *testing.T) {
 
 	// A link alone approves nothing: the code the CLI printed is required.
 	for _, wrong := range []string{"", "BBBB-BBBB", start.UserCode[:8], start.UserCode + "B"} {
-		if err := svc.ApproveCLILogin(ctx, admin, start.ID, wrong); !errors.Is(err, ErrCLILoginCodeMismatch) {
+		if err := svc.ApproveCLILogin(ctx, admin, start.ID, wrong, testOrigin); !errors.Is(err, ErrCLILoginCodeMismatch) {
 			t.Fatalf("approve with code %q: %v", wrong, err)
 		}
 	}
@@ -87,10 +87,10 @@ func TestCLILoginApproveAndPoll(t *testing.T) {
 	}
 	// Case, spaces and the hyphen are forgiven.
 	typed := " " + strings.ToLower(strings.ReplaceAll(start.UserCode, "-", " ")) + " "
-	if err := svc.ApproveCLILogin(ctx, admin, start.ID, typed); err != nil {
+	if err := svc.ApproveCLILogin(ctx, admin, start.ID, typed, testOrigin); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := svc.ApproveCLILogin(ctx, admin, start.ID, start.UserCode); !errors.Is(err, ErrCLILoginNotPending) {
+	if err := svc.ApproveCLILogin(ctx, admin, start.ID, start.UserCode, testOrigin); !errors.Is(err, ErrCLILoginNotPending) {
 		t.Fatalf("second approve: %v", err)
 	}
 	if err := svc.DenyCLILogin(ctx, admin, start.ID); !errors.Is(err, ErrCLILoginNotPending) {
@@ -138,7 +138,7 @@ func TestCLILoginDeny(t *testing.T) {
 	}
 	identity := Caller{Principal: model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}}
 	start, _ = svc.StartCLILogin(ctx, "", "")
-	if err := svc.ApproveCLILogin(ctx, identity, start.ID, start.UserCode); !errors.Is(err, ErrUnauthenticated) {
+	if err := svc.ApproveCLILogin(ctx, identity, start.ID, start.UserCode, testOrigin); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("identity approve: %v", err)
 	}
 }
@@ -157,7 +157,7 @@ func TestCLILoginSessionInheritsLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ApproveCLILogin(ctx, old, start.ID, start.UserCode); err != nil {
+	if err := svc.ApproveCLILogin(ctx, old, start.ID, start.UserCode, testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	poll, err := svc.PollCLILogin(ctx, start.ID, start.Secret)
@@ -183,7 +183,7 @@ func TestCLILoginExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ApproveCLILogin(ctx, admin, unclaimed.ID, unclaimed.UserCode); err != nil {
+	if err := svc.ApproveCLILogin(ctx, admin, unclaimed.ID, unclaimed.UserCode, testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	if live, err := st.CountLiveTokens(ctx, base); err != nil || live[model.PrincipalUser] != 2 {
@@ -198,7 +198,7 @@ func TestCLILoginExpiry(t *testing.T) {
 	if _, err := svc.GetCLILogin(ctx, pending.ID); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("expired get: %v", err)
 	}
-	if err := svc.ApproveCLILogin(ctx, admin, pending.ID, pending.UserCode); !errors.Is(err, ErrCLILoginExpired) {
+	if err := svc.ApproveCLILogin(ctx, admin, pending.ID, pending.UserCode, testOrigin); !errors.Is(err, ErrCLILoginExpired) {
 		t.Fatalf("expired approve: %v", err)
 	}
 	poll, err := svc.PollCLILogin(ctx, pending.ID, pending.Secret)

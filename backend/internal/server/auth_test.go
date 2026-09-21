@@ -286,7 +286,9 @@ func TestExpiredTokenIsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalUser, ID: user.ID}, time.Now(), time.Now().Add(-time.Minute)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: hash,
+		Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, Kind: model.TokenBrowser,
+		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(-time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	var body httpx.ErrorResponse
@@ -448,7 +450,9 @@ func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, "SELECT id FROM identities WHERE name = 'jellyfin'").Scan(&id.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InsertAccessToken(ctx, hash, model.Principal{Type: model.PrincipalIdentity, ID: id.ID}, time.Now(), time.Now().Add(time.Hour)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: hash,
+		Principal: model.Principal{Type: model.PrincipalIdentity, ID: id.ID}, Kind: model.TokenIdentity,
+		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 

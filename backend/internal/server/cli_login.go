@@ -75,6 +75,13 @@ func (s *Server) clientAddr(r *http.Request) string {
 	return httpx.ClientAddr(r, s.cfg.TrustedProxies)
 }
 
+// origin is what a session records about the request that asked for it: the
+// client address and the user agent. Every login path passes it, so a person
+// can recognise their own sessions in the list on their account page.
+func (s *Server) origin(r *http.Request) auth.Origin {
+	return auth.Origin{Addr: s.clientAddr(r), UserAgent: r.UserAgent()}
+}
+
 func (s *Server) startCLILogin(w http.ResponseWriter, r *http.Request) {
 	var req startCLILoginRequest
 	if r.ContentLength != 0 {
@@ -133,7 +140,7 @@ func (s *Server) approveCLILogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	err := s.auth.ApproveCLILogin(r.Context(), c, id, req.UserCode)
+	err := s.auth.ApproveCLILogin(r.Context(), c, id, req.UserCode, s.origin(r))
 	switch {
 	case errors.Is(err, auth.ErrCLILoginNotFound):
 		httpx.Fail(w, http.StatusNotFound, errLoginRequestNotFound)

@@ -21,6 +21,9 @@ import (
 // testAddr is the client address tests log in from unless they say otherwise.
 const testAddr = "203.0.113.1"
 
+// testOrigin is that address with the user agent a test client presents.
+var testOrigin = Origin{Addr: testAddr, UserAgent: "hk-test/1.0"}
+
 // newTestService builds a service over a fresh database whose credential
 // backoff records its delays instead of sleeping; see delays.
 func newTestService(t *testing.T) (*Service, *store.Store) {
@@ -56,7 +59,7 @@ func TestSetupOnce(t *testing.T) {
 	if err != nil || !required {
 		t.Fatalf("SetupRequired = %v, %v", required, err)
 	}
-	user, sess, err := svc.Setup(ctx, " Admin@Example.com ", "password1", " Ada ", " Lovelace ")
+	user, sess, err := svc.Setup(ctx, " Admin@Example.com ", "password1", " Ada ", " Lovelace ", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,7 @@ func TestSetupOnce(t *testing.T) {
 	if ttl := time.Until(sess.ExpiresAt); ttl < SessionTTL-time.Minute || ttl > SessionTTL {
 		t.Fatalf("session ttl %s", ttl)
 	}
-	if _, _, err := svc.Setup(ctx, "second@example.com", "password1", "Ada", "Lovelace"); !errors.Is(err, ErrSetupComplete) {
+	if _, _, err := svc.Setup(ctx, "second@example.com", "password1", "Ada", "Lovelace", testOrigin); !errors.Is(err, ErrSetupComplete) {
 		t.Fatalf("second setup: %v", err)
 	}
 	if required, _ := svc.SetupRequired(ctx); required {
@@ -83,10 +86,10 @@ func TestSetupOnce(t *testing.T) {
 func TestSetupValidates(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "bad", "password1", "Ada", "Lovelace"); !errors.Is(err, ErrInvalidEmail) {
+	if _, _, err := svc.Setup(ctx, "bad", "password1", "Ada", "Lovelace", testOrigin); !errors.Is(err, ErrInvalidEmail) {
 		t.Errorf("email: %v", err)
 	}
-	if _, _, err := svc.Setup(ctx, "a@b", "short", "Ada", "Lovelace"); !errors.Is(err, ErrWeakPassword) {
+	if _, _, err := svc.Setup(ctx, "a@b", "short", "Ada", "Lovelace", testOrigin); !errors.Is(err, ErrWeakPassword) {
 		t.Errorf("password: %v", err)
 	}
 	if required, _ := svc.SetupRequired(ctx); !required {
@@ -97,11 +100,11 @@ func TestSetupValidates(t *testing.T) {
 func TestLogin(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 
-	user, sess, err := svc.Login(ctx, "ADMIN@example.com", "password1", testAddr)
+	user, sess, err := svc.Login(ctx, "ADMIN@example.com", "password1", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +121,7 @@ func TestLogin(t *testing.T) {
 		{"nobody@example.com", "password1"},
 		{"not-an-email", "password1"},
 	} {
-		if _, _, err := svc.Login(ctx, tc.email, tc.password, testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.Login(ctx, tc.email, tc.password, Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("login %q/%q: %v", tc.email, tc.password, err)
 		}
 	}
@@ -129,7 +132,7 @@ func TestLogin(t *testing.T) {
 func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	// Stay under the free failures: this test is about the hashing cost.
@@ -139,7 +142,7 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 		samples := make([]time.Duration, 9)
 		for i := range samples {
 			start := time.Now()
-			_, _, _ = svc.Login(ctx, email, "wrong-password", testAddr)
+			_, _, _ = svc.Login(ctx, email, "wrong-password", Origin{Addr: testAddr})
 			samples[i] = time.Since(start)
 		}
 		slices.Sort(samples)
@@ -157,14 +160,14 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 func TestLoginBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
 	svc.now = func() time.Time { return now }
 
 	for range loginFailureLimit {
-		if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatal(err)
 		}
 	}
@@ -172,7 +175,7 @@ func TestLoginBackoff(t *testing.T) {
 		t.Fatalf("free failures were delayed: %v", d)
 	}
 	var limited *RateLimitedError
-	_, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr)
+	_, _, err := svc.Login(ctx, "admin@example.com", "wrong", Origin{Addr: testAddr})
 	if !errors.As(err, &limited) || limited.RetryAfter != 2*backoffBase {
 		t.Fatalf("sixth wrong attempt: %v", err)
 	}
@@ -180,17 +183,17 @@ func TestLoginBackoff(t *testing.T) {
 		t.Fatalf("sixth attempt delays %v, want [%s]", d, backoffBase)
 	}
 	// Other emails and addresses are unaffected.
-	if _, _, err := svc.Login(ctx, "other@example.com", "x", "198.51.100.9"); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "other@example.com", "x", Origin{Addr: "198.51.100.9"}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("other email: %v", err)
 	}
 	// The right password is delayed once and then succeeds, and the counter clears.
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("correct password under backoff: %v", err)
 	}
 	if d := delays(svc); len(d) != 2 || d[1] != 2*backoffBase {
 		t.Fatalf("delays %v, want a %s wait before the success", d, 2*backoffBase)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("after success: %v", err)
 	}
 	if d := delays(svc); len(d) != 2 {
@@ -206,7 +209,7 @@ func TestLoginBackoffSchedule(t *testing.T) {
 	now := time.Now()
 	svc.now = func() time.Time { return now }
 	for range loginFailureLimit + 8 {
-		_, _, _ = svc.Login(ctx, "nobody@example.com", "wrong", testAddr)
+		_, _, _ = svc.Login(ctx, "nobody@example.com", "wrong", Origin{Addr: testAddr})
 	}
 	want := []time.Duration{1, 2, 4, 8, 16, 30, 30, 30}
 	for i := range want {
@@ -217,7 +220,7 @@ func TestLoginBackoffSchedule(t *testing.T) {
 	}
 	// Failures age out of the window and the delay drops with them.
 	now = now.Add(loginFailureWindow + time.Second)
-	if _, _, err := svc.Login(ctx, "nobody@example.com", "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "nobody@example.com", "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("after window: %v", err)
 	}
 	if got := delays(svc); len(got) != len(want) {
@@ -231,29 +234,29 @@ func TestLoginBackoffSchedule(t *testing.T) {
 func TestLoginAddressBudget(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
 	svc.now = func() time.Time { return now }
 	for i := range addressFailureLimit {
-		if _, _, err := svc.Login(ctx, fmt.Sprintf("user%d@example.com", i), "wrong", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+		if _, _, err := svc.Login(ctx, fmt.Sprintf("user%d@example.com", i), "wrong", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatal(err)
 		}
 	}
 	var limited *RateLimitedError
-	_, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
+	_, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr})
 	if !errors.As(err, &limited) || limited.RetryAfter <= 0 || limited.RetryAfter > addressFailureWindow {
 		t.Fatalf("blocked address: %v", err)
 	}
 	if _, ok := svc.credLimiter.keys["admin@example.com"]; ok {
 		t.Fatal("a refused attempt reached the credential limiter")
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", "198.51.100.9"); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: "198.51.100.9"}); err != nil {
 		t.Fatalf("other address: %v", err)
 	}
 	now = now.Add(addressFailureWindow + time.Second)
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("after window: %v", err)
 	}
 }
@@ -263,18 +266,18 @@ func TestLoginAddressBudget(t *testing.T) {
 func TestHashSlotsBounded(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	svc.hashSlots = make(chan struct{}, 1)
 	svc.hashSlots <- struct{}{} // every slot busy
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); !errors.Is(err, context.DeadlineExceeded) {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("with every slot busy: %v", err)
 	}
 	<-svc.hashSlots
-	if _, _, err := svc.Login(context.Background(), "admin@example.com", "password1", testAddr); err != nil {
+	if _, _, err := svc.Login(context.Background(), "admin@example.com", "password1", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("with a slot free: %v", err)
 	}
 }
@@ -285,12 +288,12 @@ func TestHashSlotsBounded(t *testing.T) {
 func TestChangePasswordBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
 	svc.now = func() time.Time { return now }
-	_, sess, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
+	_, sess, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +312,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 		t.Fatalf("sixth wrong attempt: %v", err)
 	}
 	// The budget is the login budget.
-	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", testAddr); !errors.As(err, &limited) {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "wrong", Origin{Addr: testAddr}); !errors.As(err, &limited) {
 		t.Fatalf("login after password-change failures: %v", err)
 	}
 	if _, err := svc.Authenticate(ctx, sess.Token); err != nil {
@@ -321,7 +324,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 	if d := delays(svc); len(d) != 3 || d[2] != 4*backoffBase {
 		t.Fatalf("delays %v", d)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", testAddr); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Fatalf("new password: %v", err)
 	}
 }
@@ -329,7 +332,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +346,8 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	}
 
 	expiredTok, expiredHash, _ := NewToken()
-	if _, err := st.InsertAccessToken(ctx, expiredHash, principal, time.Now(), time.Now().Add(-time.Second)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: expiredHash, Principal: principal,
+		Kind: model.TokenBrowser, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(-time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, expiredTok); !errors.Is(err, ErrUnauthenticated) {
@@ -351,7 +355,9 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 	}
 
 	orphanTok, orphanHash, _ := NewToken()
-	if _, err := st.InsertAccessToken(ctx, orphanHash, model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, time.Now(), time.Now().Add(time.Hour)); err != nil {
+	if _, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: orphanHash,
+		Principal: model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}, Kind: model.TokenIdentity,
+		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, orphanTok); !errors.Is(err, ErrUnauthenticated) {
@@ -373,7 +379,7 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 func TestAuthenticateExtendsSessions(t *testing.T) {
 	svc, st := newTestService(t)
 	ctx := context.Background()
-	user, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace")
+	user, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +388,8 @@ func TestAuthenticateExtendsSessions(t *testing.T) {
 	svc.now = func() time.Time { return base }
 
 	tok, hash, _ := NewToken()
-	row, err := st.InsertAccessToken(ctx, hash, principal, base, base.Add(time.Minute))
+	row, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: hash, Principal: principal,
+		Kind: model.TokenBrowser, CreatedAt: base, ExpiresAt: base.Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,14 +434,14 @@ func TestAuthenticateExtendsSessions(t *testing.T) {
 func TestChangePassword(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace"); err != nil {
+	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin); err != nil {
 		t.Fatal(err)
 	}
-	_, keep, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
+	_, keep, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, other, err := svc.Login(ctx, "admin@example.com", "password1", testAddr)
+	_, other, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,10 +465,10 @@ func TestChangePassword(t *testing.T) {
 	if _, err := svc.Authenticate(ctx, other.Token); !errors.Is(err, ErrUnauthenticated) {
 		t.Errorf("other session survived: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", testAddr); !errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password1", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("old password still works: %v", err)
 	}
-	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", testAddr); err != nil {
+	if _, _, err := svc.Login(ctx, "admin@example.com", "password2", Origin{Addr: testAddr}); err != nil {
 		t.Errorf("new password: %v", err)
 	}
 }

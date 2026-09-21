@@ -14,7 +14,7 @@ import (
 )
 
 const userColumns = "u.id, u.email, u.password_hash, u.first_name, u.last_name, u.display_name, " +
-	"u.status, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at"
+	"u.status, u.locale, u.password_changed_at, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at"
 
 // instanceRoleExpr is the role a user's instance membership carries, or the
 // empty string when they hold none. It is a correlated subquery rather than a
@@ -89,7 +89,8 @@ func (s *Store) CreateFirstUser(ctx context.Context, email, passwordHash, firstN
 		return model.User{}, ErrConflict
 	}
 	rows, err := tx.Query(ctx,
-		"INSERT INTO users AS u (email, password_hash, first_name, last_name, status) VALUES ($1, $2, $3, $4, $5) RETURNING "+userColumns,
+		"INSERT INTO users AS u (email, password_hash, first_name, last_name, status, password_changed_at) "+
+			"VALUES ($1, $2, $3, $4, $5, now()) RETURNING "+userColumns,
 		email, passwordHash, firstName, lastName, model.UserActive)
 	if err != nil {
 		return model.User{}, wrapErr(err)
@@ -209,9 +210,10 @@ func (s *Store) SearchUsers(ctx context.Context, query string, limit int) ([]Use
 	return list, wrapErr(err)
 }
 
-// UpdateUserPassword replaces the stored hash. ErrNotFound if the user is gone.
-func (s *Store) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE users SET password_hash = $2 WHERE id = $1", id, passwordHash)
+// UpdateUserPassword replaces the stored hash and records when. ErrNotFound
+// if the user is gone.
+func (s *Store) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHash string, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, "UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1", id, passwordHash, at)
 	if err != nil {
 		return wrapErr(err)
 	}
@@ -221,11 +223,18 @@ func (s *Store) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHa
 	return nil
 }
 
-// UserPatch changes a user's profile. A nil field is left alone.
+// UserPatch changes a user's profile. A nil field is left alone; an empty
+// DisplayName clears it, which is how the first and last name come back.
 type UserPatch struct {
-	Email     *string
-	FirstName *string
-	LastName  *string
+	Email       *string
+	FirstName   *string
+	LastName    *string
+	DisplayName *string
+	// Locale is written only when SetLocale is true, and a nil Locale then
+	// clears it: choosing no language is a change of its own, so it cannot be
+	// expressed by a nil pointer alone.
+	SetLocale bool
+	Locale    *string
 }
 
 // UpdateUser changes what the patch names. ErrNotFound if the user is gone,
@@ -233,8 +242,9 @@ type UserPatch struct {
 func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UserPatch) (model.User, error) {
 	rows, err := s.pool.Query(ctx,
 		"UPDATE users AS u SET email = COALESCE($2, u.email), first_name = COALESCE($3, u.first_name), "+
-			"last_name = COALESCE($4, u.last_name) WHERE u.id = $1 RETURNING "+userColumns,
-		id, in.Email, in.FirstName, in.LastName)
+			"last_name = COALESCE($4, u.last_name), display_name = COALESCE($5, u.display_name), "+
+			"locale = CASE WHEN $6 THEN $7 ELSE u.locale END WHERE u.id = $1 RETURNING "+userColumns,
+		id, in.Email, in.FirstName, in.LastName, in.DisplayName, in.SetLocale, in.Locale)
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}
@@ -247,7 +257,7 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UserPatch) (mod
 // is no longer invited, so two accepts of one link cannot both win.
 func (s *Store) ActivateUser(ctx context.Context, id uuid.UUID, firstName, lastName, passwordHash string, at time.Time) (model.User, error) {
 	rows, err := s.pool.Query(ctx,
-		"UPDATE users AS u SET first_name = $2, last_name = $3, password_hash = $4, status = $5, "+
+		"UPDATE users AS u SET first_name = $2, last_name = $3, password_hash = $4, password_changed_at = $6, status = $5, "+
 			"disabled_at = NULL, last_login_at = $6 WHERE u.id = $1 AND u.status = $7 RETURNING "+userColumns,
 		id, firstName, lastName, passwordHash, model.UserActive, at, model.UserInvited)
 	if err != nil {
@@ -324,7 +334,7 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 
 	tag, err := tx.Exec(ctx,
 		"UPDATE users SET email = $2, first_name = '', last_name = '', display_name = '', password_hash = NULL, "+
-			"status = $3, disabled_at = $4, invited_by = NULL WHERE id = $1",
+			"password_changed_at = NULL, locale = NULL, status = $3, disabled_at = $4, invited_by = NULL WHERE id = $1",
 		id, placeholderEmail, model.UserDisabled, at)
 	if err != nil {
 		return wrapErr(err)

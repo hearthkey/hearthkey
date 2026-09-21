@@ -45,7 +45,7 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.users.Accept(r.Context(), chi.URLParam(r, "token"), req.FirstName, req.LastName, req.Password)
+	user, sess, err := s.users.Accept(r.Context(), chi.URLParam(r, "token"), req.FirstName, req.LastName, req.Password, s.origin(r))
 	if s.userError(w, r, err) {
 		return
 	}

@@ -68,6 +68,17 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
+	// Every column this milestone adds to an existing table, so that a step
+	// down and up again cannot quietly lose one.
+	for table, column := range map[string]string{
+		"access_tokens": "kind", "users": "locale",
+	} {
+		var n int
+		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
+			table, column).Scan(&n); err != nil || n != 1 {
+			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
+		}
+	}
 	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
@@ -157,12 +168,32 @@ func TestSchemaConstraints(t *testing.T) {
 	})
 
 	t.Run("access tokens", func(t *testing.T) {
-		const q = "INSERT INTO access_tokens (token_hash, principal_type, principal_id, expires_at) VALUES ($1, $2, gen_random_uuid(), now() + interval '1 hour')"
+		const q = "INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, expires_at) VALUES ($1, $2, gen_random_uuid(), 'browser', now() + interval '1 hour')"
 		hash := make([]byte, 32)
 		mustExec(t, q, hash, "user")
 		wantViolation(t, "access_tokens_token_hash_unique", q, hash, "identity")
 		wantViolation(t, "access_tokens_token_hash_sha256", q, []byte("short"), "user")
 		wantViolation(t, "access_tokens_principal_type", q, append([]byte{1}, hash[1:]...), "robot")
+		// How a session came about is a fixed enumeration, and what it keeps
+		// of a user agent is bounded, since the string comes from a client.
+		wantViolation(t, "access_tokens_kind",
+			"INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, expires_at) "+
+				"VALUES ($1, 'user', gen_random_uuid(), 'carrier-pigeon', now())", append([]byte{2}, hash[1:]...))
+		wantViolation(t, "access_tokens_user_agent_length",
+			"INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, user_agent, expires_at) "+
+				"VALUES ($1, 'user', gen_random_uuid(), 'browser', $2, now())", append([]byte{3}, hash[1:]...), strings.Repeat("u", 257))
+	})
+
+	t.Run("users locale", func(t *testing.T) {
+		const q = "UPDATE users SET locale = $1 WHERE email = 'admin@example.com'"
+		for _, good := range []string{"en", "pt-BR", "en-XA", "zh-Hans-CN"} {
+			mustExec(t, q, good)
+		}
+		// The grammar is model.ValidateLocale's, and the two must stay in step.
+		for _, bad := range []string{"", "e", "english-", "en_US", "en-", strings.Repeat("e", 36)} {
+			wantViolation(t, "users_locale_format", q, bad)
+		}
+		mustExec(t, "UPDATE users SET locale = NULL WHERE email = 'admin@example.com'")
 	})
 
 	t.Run("user action tokens", func(t *testing.T) {

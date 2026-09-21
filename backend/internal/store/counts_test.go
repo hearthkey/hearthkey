@@ -45,7 +45,12 @@ func TestCounts(t *testing.T) {
 		{user, now.Add(time.Hour), true},     // revoked
 		{ident, now.Add(time.Hour), false},
 	} {
-		tok, err := st.InsertAccessToken(ctx, hashOf(string(rune('a'+i))), tc.p, time.Now(), tc.expires)
+		kind := model.TokenBrowser
+		if tc.p.Type == model.PrincipalIdentity {
+			kind = model.TokenIdentity
+		}
+		tok, err := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf(string(rune('a' + i))),
+			Principal: tc.p, Kind: kind, CreatedAt: time.Now(), ExpiresAt: tc.expires})
 		if err != nil {
 			t.Fatal(err)
 		}

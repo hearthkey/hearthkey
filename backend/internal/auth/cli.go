@@ -202,7 +202,11 @@ func (s *Service) GetCLILogin(ctx context.Context, id uuid.UUID) (model.CLILogin
 // absolute lifetime is counted from the approver's own login, so approving
 // cannot mint a session that outlives it. Only a user may approve, and only
 // once.
-func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, userCode string) error {
+//
+// The session it creates is a CLI one: it takes its label from the login
+// request the CLI started, and o — the browser doing the approving — as where
+// it came from, which is what the session list shows beside that label.
+func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, userCode string, o Origin) error {
 	if c.User == nil {
 		return ErrUnauthenticated
 	}
@@ -226,7 +230,9 @@ func (s *Service) ApproveCLILogin(ctx context.Context, c Caller, id uuid.UUID, u
 	if latest := createdAt.Add(SessionMaxTTL); expires.After(latest) {
 		expires = latest
 	}
-	sess, err := s.issueFrom(ctx, c.Principal, createdAt, expires)
+	sess, err := s.issueFrom(ctx, newToken{
+		Principal: c.Principal, Kind: model.TokenCLI, Label: row.Label, Origin: o,
+	}, createdAt, expires)
 	if err != nil {
 		return err
 	}

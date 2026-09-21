@@ -194,7 +194,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.FirstName, req.LastName)
+	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.FirstName, req.LastName, s.origin(r))
 	switch {
 	case errors.Is(err, auth.ErrSetupComplete):
 		httpx.Fail(w, http.StatusConflict, err)
@@ -221,7 +221,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password, s.clientAddr(r))
+	user, sess, err := s.auth.Login(r.Context(), req.Email, req.Password, s.origin(r))
 	var limited *auth.RateLimitedError
 	switch {
 	case errors.As(err, &limited):

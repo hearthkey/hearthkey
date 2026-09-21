@@ -80,7 +80,14 @@ type User struct {
 	// a delete. Neither can sign in.
 	PasswordHash *string    `json:"-"`
 	Status       UserStatus `json:"status"`
-	LastLoginAt  *time.Time `json:"lastLoginAt"`
+	// Locale is the language the web UI shows this person, applied at login
+	// on any browser; nil means they have chosen none and the browser
+	// decides. See ValidateLocale.
+	Locale *string `json:"locale"`
+	// PasswordChangedAt is when the password was last set, nil for a row that
+	// has none: one still invited, or one anonymised by a delete.
+	PasswordChangedAt *time.Time `json:"-"`
+	LastLoginAt       *time.Time `json:"lastLoginAt"`
 	// InvitedBy is the administrator who invited them, nil for the first user
 	// and for anyone whose inviter has since been deleted.
 	InvitedBy  *uuid.UUID `json:"-"`
@@ -148,16 +155,53 @@ type Identity struct {
 	UpdatedAt     time.Time     `json:"updatedAt"`
 }
 
+// TokenKind says how a token came about, which is what the account page
+// describes a session by. It is stored as text with a CHECK constraint, like
+// the other small enumerations here.
+type TokenKind string
+
+const (
+	// TokenBrowser is a session issued to a browser or another API client by
+	// setup, login or accepting an invitation.
+	TokenBrowser TokenKind = "browser"
+	// TokenCLI is a session a browser approved for the CLI.
+	TokenCLI TokenKind = "cli"
+	// TokenIdentity is a machine identity's fixed-life token.
+	TokenIdentity TokenKind = "identity"
+)
+
+// Valid reports whether k is one of the known kinds.
+func (k TokenKind) Valid() bool {
+	switch k {
+	case TokenBrowser, TokenCLI, TokenIdentity:
+		return true
+	}
+	return false
+}
+
+// MaxUserAgentLength is how much of a user agent a token row keeps; anything
+// longer is truncated before the write, and the constraint agrees.
+const MaxUserAgentLength = 256
+
 // AccessToken is a session (user) or machine token (identity). The bearer
-// token itself is never stored; TokenHash is its SHA-256.
+// token itself is never stored; TokenHash is its SHA-256. Kind, Label,
+// UserAgent and CreatedFrom describe the session to the person who owns it,
+// so that a session list never has to show anything derived from the token.
 type AccessToken struct {
-	ID         uuid.UUID  `json:"id"`
-	TokenHash  []byte     `json:"-"`
-	Principal  Principal  `json:"principal"`
-	ExpiresAt  time.Time  `json:"expiresAt"`
-	LastUsedAt *time.Time `json:"lastUsedAt"`
-	RevokedAt  *time.Time `json:"revokedAt"`
-	CreatedAt  time.Time  `json:"createdAt"`
+	ID        uuid.UUID `json:"id"`
+	TokenHash []byte    `json:"-"`
+	Principal Principal `json:"principal"`
+	Kind      TokenKind `json:"kind"`
+	// Label is what a CLI login called itself, empty for anything else.
+	Label string `json:"label"`
+	// UserAgent is what the login request presented, truncated to
+	// MaxUserAgentLength; CreatedFrom is the address the server saw it from.
+	UserAgent   string     `json:"userAgent"`
+	CreatedFrom string     `json:"createdFrom"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	LastUsedAt  *time.Time `json:"lastUsedAt"`
+	RevokedAt   *time.Time `json:"revokedAt"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // Usable reports whether the token can authenticate a request at now.
