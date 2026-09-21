@@ -2,7 +2,14 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, groupsPath, renderApp, type FakeApi } from '@/test/harness'
+import {
+  fakeApi,
+  fromNow,
+  groupsPath,
+  renderApp,
+  type FakeApi,
+  type FakeGroupRole,
+} from '@/test/harness'
 
 const sixDaysFromNow = () => new Date(Date.now() + 6 * 86_400_000).toISOString()
 
@@ -59,6 +66,22 @@ function seeded() {
   return api
 }
 
+/** A group that reaches one project, `billing-service`, holding the given roles. */
+function seededReach(roles: FakeGroupRole[]) {
+  const api = fakeApi({ signedIn: true })
+  api.access.groups.push({
+    id: 'g1',
+    name: 'Platform',
+    slug: 'platform',
+    description: '',
+    source: 'local',
+    instanceRole: null,
+    members: [],
+    projects: [{ id: 'p1', slug: 'billing-service', name: 'Billing service', roles }],
+  })
+  return api
+}
+
 async function openGroup(api: FakeApi, slug = 'platform') {
   const app = renderApp(api, groupsPath(slug))
   // The group's own heading also carries its slug (`<h2>Platform<span>platform</span></h2>`),
@@ -92,7 +115,7 @@ describe('admin groups', () => {
     await openGroup(seeded())
     expect(screen.getByText('Billing service')).toBeInTheDocument()
     expect(screen.getByText('Viewer')).toBeInTheDocument()
-    expect(screen.getByText(/\d+ d left/)).toBeInTheDocument()
+    expect(screen.getByText(/left/)).toBeInTheDocument()
     expect(screen.getByText('Instance role')).toBeInTheDocument()
     expect(screen.getByText('None')).toBeInTheDocument()
     expect(
@@ -100,6 +123,38 @@ describe('admin groups', () => {
         'Projects attach groups from their own Access page. This list is read-only here.',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('shows a four-hour temporary role in hours, not a day', async () => {
+    const api = seededReach([
+      { id: 'r1', role: 'member', isTemporary: true, temporaryAccessEndTime: fromNow(4 * 60) },
+    ])
+    await openGroup(api)
+    expect(screen.getByText('Developer')).toBeInTheDocument()
+    expect(screen.getByText(/^\d+ hr left/)).toBeInTheDocument()
+  })
+
+  it('shows an expired role as expired, not as time left', async () => {
+    const api = seededReach([
+      {
+        id: 'r1',
+        role: 'member',
+        isTemporary: true,
+        temporaryAccessEndTime: fromNow(-5 * 60),
+        expired: true,
+      },
+    ])
+    await openGroup(api)
+    expect(screen.getByText(/^Expired/)).toBeInTheDocument()
+    expect(screen.queryByText(/left/)).not.toBeInTheDocument()
+  })
+
+  it('shows a permanent role with no time badge at all', async () => {
+    const api = seededReach([{ id: 'r1', role: 'viewer', isTemporary: false, expired: false }])
+    await openGroup(api)
+    expect(screen.getByText('Viewer')).toBeInTheDocument()
+    expect(screen.queryByText(/left/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Expired/)).not.toBeInTheDocument()
   })
 
   it('adds a member from the directory, updates the count, and leaves Reaches unchanged', async () => {

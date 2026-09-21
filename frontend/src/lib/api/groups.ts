@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import type { RoleAssignment } from './access'
 import { api, base, post, send, type PersonRef } from './client'
 
 /**
@@ -23,25 +24,12 @@ export interface Group {
   updatedAt: string
 }
 
-/**
- * One role a group holds in a project it reaches: only the fields the
- * read-only Reaches list shows, not the full membership shape a future
- * access-page task owns.
- */
-export interface GroupRoleAssignment {
-  id: string
-  role: string
-  customRoleSlug: string | null
-  isTemporary: boolean
-  temporaryAccessEndTime: string | null
-  expired: boolean
-}
-
 export interface GroupReach {
   id: string
   slug: string
   name: string
-  roles: GroupRoleAssignment[]
+  /** The full role-assignment shape the access page reads, so its own RoleChips can draw these too. */
+  roles: RoleAssignment[]
 }
 
 export interface GroupDetail extends Group {

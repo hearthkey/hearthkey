@@ -710,7 +710,6 @@
   "groups_members_title": "Members",
   "groups_new": "New group",
   "groups_no_selection": "Select a group to see its members.",
-  "groups_reaches_days_left": "{count} d left",
   "groups_reaches_empty": "This group does not reach any project yet.",
   "groups_reaches_hint": "Projects attach groups from their own Access page. This list is read-only here.",
   "groups_reaches_instance_role": "Instance role",

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { ClockIcon, IdCardIcon, PlusIcon } from 'lucide-react'
+import { IdCardIcon, PlusIcon } from 'lucide-react'
 import {
   Avatar,
   Badge,
@@ -13,7 +13,12 @@ import {
   TableEmpty,
   TableRow,
 } from '@/components/primitive'
-import { AddGroupMemberDialog, ConfirmDialog, GroupFormDialog } from '@/components/platform'
+import {
+  AddGroupMemberDialog,
+  ConfirmDialog,
+  GroupFormDialog,
+  RoleChips,
+} from '@/components/platform'
 import {
   addGroupMember,
   deleteGroup,
@@ -69,12 +74,6 @@ function sourceLabel(source: GroupSource): string {
   if (source === 'scim') return m.groups_source_scim()
   if (source === 'ldap') return m.groups_source_ldap()
   return source
-}
-
-/** "6 d left", from a temporary role's end time; always at least one day so it never reads "0 d left". */
-function daysLeftLabel(iso: string, now = Date.now()): string {
-  const days = Math.max(1, Math.ceil((new Date(iso).getTime() - now) / 86_400_000))
-  return m.groups_reaches_days_left({ count: days })
 }
 
 function GroupDetail({ id }: { id: string }) {
@@ -353,19 +352,9 @@ function ReachRow({ reach }: { reach: GroupReach }) {
         <bdi>{reach.name}</bdi>
       </TableCell>
       <TableCell>
-        <span className="flex flex-wrap items-center gap-1.5">
-          {reach.roles.map((r) => (
-            <span key={r.id} className="inline-flex items-center gap-1">
-              <Badge>{roleName(r.customRoleSlug ?? r.role)}</Badge>
-              {r.isTemporary && r.temporaryAccessEndTime ? (
-                <Badge variant="warning">
-                  <ClockIcon />
-                  {daysLeftLabel(r.temporaryAccessEndTime)}
-                </Badge>
-              ) : null}
-            </span>
-          ))}
-        </span>
+        {/* No project roles list here to name a custom role by; RoleChips falls
+            back to its slug, same as this page always showed one. */}
+        <RoleChips assignments={reach.roles} roles={[]} />
       </TableCell>
     </TableRow>
   )
