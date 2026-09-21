@@ -182,7 +182,7 @@ func TestCreateValidatesAndCopies(t *testing.T) {
 }
 
 // A path segment resolves to a project and an environment, or to nothing.
-func TestLocate(t *testing.T) {
+func TestAProjectIsFoundByIDOrSlugAndAnEnvironmentBySlugWithinIt(t *testing.T) {
 	svc, _, c := newFixture(t)
 	ctx := context.Background()
 	p, err := svc.Create(ctx, c, CreateInput{Name: "Homelab"})
