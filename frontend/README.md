@@ -19,22 +19,28 @@ src/routes/projects.$project.tsx          the project layout: loads the project,
 src/routes/projects.$project.secrets.$env.$.tsx  one environment's keys: table, side panel, history, delete
 src/routes/identities.tsx machine identities: create with the one-time secret step, inline edit, rotate, delete
 src/routes/cli-login.tsx  approve a terminal that ran "hk login" by typing the code it printed
+src/routes/account.tsx    the signed-in person's own page: profile, sign-in, sessions, preferences, access
+src/routes/account_.email.confirm.$token.tsx  where an email-change link lands; stands beside account.tsx,
+                                              not inside it (see the underscore convention under Adding a route)
 src/routes/invite.$token.tsx           accept an invitation: name, password, then signed in
 src/routes/forgot-password.tsx         request a reset link; one confirmation for any address
 src/routes/reset-password.$token.tsx   choose a new password from a mailed link
 src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
 src/test/                 the fake API and render harness those tests share, and the jsdom setup
-src/lib/api/              the API client, one file per area (client, errors, auth, projects, secrets,
-                          identities, invitations, status); everything is re-exported from '@/lib/api'
+src/lib/api/              the API client, one file per area (client, errors, auth, account, projects,
+                          secrets, identities, invitations, status); everything is re-exported from '@/lib/api'
 src/lib/can.ts            the permission document and its evaluator, for hiding controls
 src/lib/project.ts        which project the app is in, and which one it opens next time
 src/lib/roles.ts          what a role is called on screen
+src/lib/locale.ts         the shipped locales' own names, which ones are pickable, and applying the
+                          server's locale (from /auth/me) on session restore
+src/lib/userAgent.ts      a session's stored User-Agent into a browser and an OS, for the sessions table
 src/lib/session.ts        who is signed in, in memory; the credential is an http-only cookie
 src/lib/guard.ts          requireSession for protected routes, forgetLinkToken for single-use links
 src/lib/format.ts         relative times, key splitting, pattern parsing
 src/lib/header.ts         what the page puts in the shell's header: its path and its controls
 src/components/primitive/ the component library: behaviour and styling with no product knowledge (see below)
-src/components/platform/  Hearthkey pieces built from it: Shell, AccountMenu, PageHeader, ConfirmDialog, SecretField, Devtools…
+src/components/platform/  Hearthkey pieces built from it: Shell, AccountMenu, AccountCard, PageHeader, ConfirmDialog, SecretField, Devtools…
 public/brand/             the logo: mark, icon, wordmark and banner SVGs (see Brand below)
 src/lib/cn.ts             clsx plus tailwind-merge
 src/styles.css            Tailwind import and design tokens (@theme)
@@ -68,7 +74,7 @@ pnpm package 0.1.0   # same thing locally, for inspection
 `src/components/primitive` and `src/components/platform` share one pattern: one folder per component with a barrel, behaviour from [Base UI](https://base-ui.com) primitives (compose with the `render` prop), variants declared with [class-variance-authority](https://cva.style), and classes merged through `cn` (clsx plus tailwind-merge) so a caller's `className` can override a variant. Import from `@/components/primitive` and `@/components/platform`.
 
 - `primitive/` has no product knowledge: Button, IconButton, Badge, Input, TextArea, Label, Field, Dialog, AlertDialog (with optional typed confirmation), Sheet (side panel; `<Sheet isDismissable={false}>` for content that must be acknowledged, `<SheetContent initialFocus="panel">` to keep focus off its first field), DropdownMenu, Tooltip, Table, Breadcrumb, Separator, CopyButton, Avatar, Spinner, Icon (a lucide drawing, mirrored where the page reads the other way when it is given `mirrors`).
-- `platform/` composes them for Hearthkey: Shell, Nav, ProjectSwitcher, AccountMenu, StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel (its intro takes several paragraphs, for a confirmation or a dead-link screen), DeadLinkPanel, PasswordStrengthMeter, ComingSoon, Ember.
+- `platform/` composes them for Hearthkey: Shell, Nav, ProjectSwitcher, AccountMenu, AccountCard (one titled, self-saving section of `/account`, with an optional badge and section-level actions), StatusCard, Devtools, PageHeader, ConfirmDialog, SecretField, CopyBox, KeyName, AuthPanel (its intro takes several paragraphs, for a confirmation or a dead-link screen), DeadLinkPanel, PasswordStrengthMeter, ComingSoon, Ember.
 
 Every component has a story in `src/stories/`, a gallery the dev server serves at [`/stories/`](http://localhost:5173/stories/) (also linked from the Development group in the left navigation). A story is a file, `src/stories/<n>-<group>/<n>-<name>.tsx`, exporting a `story` name and description beside its default component; see `src/stories/README.md`. The production build takes `index.html` alone, so none of it ships.
 
@@ -82,7 +88,9 @@ Everything belongs to a project. `/projects/$project` is the layout route that l
 
 The project crumb is the project switcher: a chip, the name and a chevron opening a menu of the caller's projects with their role in each, a search field that has focus when the menu opens, "All projects" and "New project" (present only when the session says the caller may create one). Choosing a project keeps the page where the caller can see it, and falls back to that project's secrets page where they cannot. The left navigation has three sections: the project's own five pages under its name as plain text (the project last opened, on a page that belongs to none), "Instance", and "Administration" for instance admins only.
 
-The secrets table lists one environment's keys. Rows open a side panel where the value is loaded and readable only while its field has focus, and masked otherwise, a blank value keeps the current one when only the comment changes, and a history list can reveal any older version. Deleting asks first. The identities page lists client ids and allow patterns; creating or rotating shows the client secret once in a panel that only its own button dismisses; name and patterns edit inline in the row. The account menu holds password change, server status, sign out and sign out everywhere.
+The secrets table lists one environment's keys. Rows open a side panel where the value is loaded and readable only while its field has focus, and masked otherwise, a blank value keeps the current one when only the comment changes, and a history list can reveal any older version. Deleting asks first. The identities page lists client ids and allow patterns; creating or rotating shows the client secret once in a panel that only its own button dismisses; name and patterns edit inline in the row.
+
+`/account` is the signed-in person's own page, outside any project: Profile (name, and a photo through a plain file input for now — no cropper yet), Sign-in (email, behind a confirm-by-mail dialog and a pending banner with cancel; password, in a dialog moved here from the account menu), Security (a placeholder card until the two-step work lands, showing only the same badge the account menu does), Sessions (every live token, "Browser on OS" parsed from the stored `User-Agent` by `src/lib/userAgent.ts`, the raw string in a tooltip, revoke one or sign out everywhere else, pending CLI logins with Deny), Preferences (language, saved to the server and applied at once) and Your access (read-only: instance role, projects with roles and any expiry, and groups that reach nothing yet). Each section is an `AccountCard` that saves itself; the left column is a plain in-page anchor list, not the shell's navigation. The account menu now keeps only the photo, a link to the page and to its Security section (with the two-step badge), the language list and sign-out.
 
 `src/lib/can.ts` evaluates the caller's permission document with the same forbid-wins rule and the same glob semantics as the server (`*` within one path segment, `**` as a whole segment across any number of them). It is used only to leave out controls and pages the caller cannot use; the server remains the authority and refuses the request either way.
 
@@ -116,13 +124,15 @@ Day to day:
 
 API errors are never shown from the server's message. `describeError` in `src/lib/api/errors.ts` maps the error code to a message, with the envelope's `params` passed through; `src/lib/errorCodes.ts` mirrors the code table in the backend README and `src/lib/api/client.test.ts` fails when a code has no entry. Adding a backend code is therefore a change in both repositories.
 
-The locale is resolved by `src/paraglide/runtime`: a choice saved under `hearthkey.locale` in `localStorage`, then the browser's languages, then English. The Language item in the account menu saves a choice and reloads. Tests pin the locale to English in `src/test/setup.ts`, so route tests keep asserting on visible English.
+The locale is resolved by `src/paraglide/runtime`: a choice saved under `hearthkey.locale` in `localStorage`, then the browser's languages, then English. The Language item in the account menu, and the Preferences card on `/account`, save a choice with `setLocale(locale)` (a full reload, so every already-rendered string updates); signed in, `users.locale` from the server then wins over what a previous visitor on this browser chose, applied once on session restore with `applyServerLocale` (`src/lib/locale.ts`, `setLocale(locale, {reload: false})`, before the route tree has rendered anything, so no reload is visible) — signed out, the browser's own choice still governs the sign-in page, where nobody is known yet. Tests pin the locale to English in `src/test/setup.ts`, so route tests keep asserting on visible English.
 
-To ship a language: add `messages/<tag>.json`, add the tag to `locales` in `project.inlang/settings.json`, and give it a name in `localeNames` in `AccountMenu.tsx` and `localeLabels` in `src/stories/gallery/Gallery.tsx`. A message missing from the new file falls back to English. Direction follows the tag: `src/lib/direction.ts` sets `dir` and `lang` on `<html>` at boot and feeds Base UI's `DirectionProvider`, so a right-to-left language needs nothing beyond the file. Layout is written in logical utilities only (`ms-`, `pe-`, `start-`, `text-start`, `border-e`), enforced by the local `hearthkey/no-physical-direction` rule; the gallery at `/stories/` has direction and locale switches in its top bar for looking at a component both ways.
+To ship a language: add `messages/<tag>.json`, add the tag to `locales` in `project.inlang/settings.json`, and give it a name in `localeNames` in `src/lib/locale.ts` and `localeLabels` in `src/stories/gallery/Gallery.tsx`. A message missing from the new file falls back to English. Direction follows the tag: `src/lib/direction.ts` sets `dir` and `lang` on `<html>` at boot and feeds Base UI's `DirectionProvider`, so a right-to-left language needs nothing beyond the file. Layout is written in logical utilities only (`ms-`, `pe-`, `start-`, `text-start`, `border-e`), enforced by the local `hearthkey/no-physical-direction` rule; the gallery at `/stories/` has direction and locale switches in its top bar for looking at a component both ways.
 
 ## Adding a route
 
 Create `src/routes/<name>.tsx` exporting `Route = createFileRoute('/<name>')({...})`. The plugin regenerates the route tree on save. Load data in `loader` with `context.queryClient.ensureQueryData(...)` and read it in the component with `useSuspenseQuery`.
+
+A file named `foo.tsx` automatically becomes the layout (rendering an `<Outlet/>`) for any sibling `foo.bar.tsx`; that is how `projects.$project.tsx` works with its children. A page that must not share a layout this way — typically a public single-use-link page reachable under the same path prefix as an authenticated one, like `/account/email/confirm/$token` beside `/account` — is named with a trailing underscore on the shared segment (`account_.email.confirm.$token.tsx`): the URL is unaffected, but the route sits directly under the root instead of nesting.
 
 A page inside a project is `src/routes/projects.$project.<name>.tsx`. Its query options come from `src/lib/api/projects.ts` or a sibling area file and are keyed with `projectKey(project, …)`, so one project's rows are never served to another. A page whose subject carries no conditions (`member`, `role`, `project`) guards itself in `beforeLoad` with `requireProjectAccess`, which sends someone who cannot see it to the project's secrets page.
 
