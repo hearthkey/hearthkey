@@ -989,6 +989,7 @@
   "roles_unknown_subject_hint": "Hearthkey does not evaluate this rule. It is kept exactly as it is and saved back unchanged.",
   "root_not_found": "Nothing here.",
   "root_not_found_link": "Go back to the start",
+  "route_error_title": "This page did not load",
   "secret_field_click_to_load": "Click to load and edit the current value.",
   "secret_field_shown_until_hidden": "Shown until you hide it.",
   "secret_field_shown_while_editing": "Shown while you are editing it.",

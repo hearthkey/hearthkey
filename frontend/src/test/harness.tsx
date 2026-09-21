@@ -13,6 +13,7 @@ import {
 } from '@tanstack/react-router'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { vi } from 'vitest'
+import { RouteError, RouteNotFound } from '@/components/platform'
 import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
@@ -435,6 +436,14 @@ export interface FakeApi {
   serverFacts: { publicUrl: string; passkeysAvailable: boolean }
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
+  /**
+   * One route this server refuses, so a test can fail a single read while the
+   * rest of the page still answers: `api.fails('GET', '/api/v1/groups')`, with
+   * the same full path `find` takes. Defaults to 404 `route_not_found`, which
+   * is what a server without that route yet answers. Returns the undo, for a
+   * test that then asks the page to try again.
+   */
+  fails(method: string, path: string, status?: number, code?: string): () => void
   /** Find the calls to one method and path. */
   find(method: string, path: string): Call[]
 }
@@ -736,6 +745,8 @@ function seedFolderPaths(state: FakeApi) {
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
 export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
+  /** The routes `fails()` has been told to refuse, and what each answers. */
+  const failures = new Map<string, { status: number; code: string }>()
   const state: FakeApi = {
     calls: [],
     session: opts.signedIn ? { ...user, ...opts.session } : null,
@@ -814,6 +825,10 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       passkeysAvailable: opts.serverFacts?.passkeysAvailable ?? true,
     },
     outage: false,
+    fails: (method, path, status = 404, code = 'route_not_found') => {
+      failures.set(`${method} ${path}`, { status, code })
+      return () => failures.delete(`${method} ${path}`)
+    },
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui')
@@ -821,6 +836,10 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       const body = parseBody(init?.body)
       state.calls.push({ method, path: url.pathname, query: url.searchParams, body })
       if (state.outage) throw new TypeError('Failed to fetch')
+      // Refused before the dispatcher sees it, so one route can fail while
+      // every other one on the page still answers as it would.
+      const refusal = failures.get(`${method} ${url.pathname}`)
+      if (refusal) return fail(refusal.status, refusal.code, refusal.code)
       return handle(state, method, url.pathname, url.searchParams, body)
     },
   }
@@ -2853,6 +2872,10 @@ export function renderApp(api: FakeApi, path: string) {
     routeTree,
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [path] }),
+    // As `src/main.tsx` has them: a route with no error screen of its own
+    // must show the app's, not the library's.
+    defaultErrorComponent: RouteError,
+    defaultNotFoundComponent: RouteNotFound,
   })
   // Every commit the application makes, for a test that asserts a page settles
   // rather than re-rendering itself forever. A loop that renders on a timer or
@@ -2922,6 +2945,8 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
     context: { queryClient },
     history,
     scrollRestoration: true,
+    defaultErrorComponent: RouteError,
+    defaultNotFoundComponent: RouteNotFound,
   })
   const result = render(
     (

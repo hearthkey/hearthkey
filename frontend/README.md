@@ -197,6 +197,8 @@ A page inside a project is `src/routes/projects.$project.<name>.tsx`. Its query 
 
 Pages the navigation reaches before anything has built them render `ComingSoon`; the task that builds each page removes it.
 
+A route needs no `errorComponent` of its own. The router is created with `defaultErrorComponent: RouteError` and `defaultNotFoundComponent: RouteNotFound` (`src/components/platform/RouteError`), so a failed loader or suspense query anywhere shows the same screen: the sentence worded from the error's code through `describeError`, a Try again that re-runs the loaders with `router.invalidate()`, and, for a 404-class code, the way home. Signed in it renders where the page would have been, inside the shell; signed out it takes the shape of the sign-in screens. Write an `errorComponent` only where a route needs to say something the code alone cannot, as the single-use-link pages do with their dead-link panel.
+
 ## Brand
 
 The logo is the hex key in ember orange. `public/brand/` holds the shipped files, all plain SVG with no text elements (the wordmark's letters are Inter SemiBold outlines, so no font is needed to render it):

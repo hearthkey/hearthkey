@@ -4,6 +4,7 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 
+import { RouteError, RouteNotFound } from './components/platform'
 import { routeTree } from './routeTree.gen'
 import { applyDirection } from './lib/direction'
 import { getLocale } from './paraglide/runtime'
@@ -19,6 +20,10 @@ const router = createRouter({
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0, // let React Query own caching
   scrollRestoration: true,
+  // Without these two, a route that defines neither falls through to the
+  // library's own unstyled screens, outside the shell and in its own English.
+  defaultErrorComponent: RouteError,
+  defaultNotFoundComponent: RouteNotFound,
 })
 
 declare module '@tanstack/react-router' {

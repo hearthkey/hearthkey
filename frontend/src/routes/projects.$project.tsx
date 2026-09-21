@@ -1,14 +1,9 @@
 import { useMemo } from 'react'
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { FieldError, Spinner } from '@/components/primitive'
-import { ProjectChip, ProjectMenu, useProjectChoice } from '@/components/platform'
-import {
-  describeError,
-  permissionsQueryOptions,
-  projectQueryOptions,
-  projectsQueryOptions,
-} from '@/lib/api'
+import { Spinner } from '@/components/primitive'
+import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform'
+import { permissionsQueryOptions, projectQueryOptions, projectsQueryOptions } from '@/lib/api'
 import { requireSession } from '@/lib/guard'
 import { useLeadingCrumb } from '@/lib/header'
 import { rememberProject } from '@/lib/project'
@@ -30,7 +25,10 @@ export const Route = createFileRoute('/projects/$project')({
     rememberProject(project.slug)
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
+  // Every page inside a project loads through here, so a failure of any of
+  // them lands on this match: the same screen the router shows everywhere
+  // else, rather than a bare sentence with no way on.
+  errorComponent: RouteError,
   component: ProjectLayout,
 })
 

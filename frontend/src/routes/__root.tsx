@@ -1,16 +1,14 @@
 import { useEffect } from 'react'
 import {
-  Link,
   Outlet,
   createRootRouteWithContext,
   useLocation,
   useNavigate,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
-import { DevPanel, Ember, Shell, StepUpProvider } from '@/components/platform'
+import { DevPanel, Ember, RouteNotFound, Shell, StepUpProvider } from '@/components/platform'
 import { restoreSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
 
 interface RouterContext {
   queryClient: QueryClient
@@ -21,14 +19,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // the guards agree on who is signed in.
   beforeLoad: () => restoreSession(),
   component: RootLayout,
-  notFoundComponent: () => (
-    <div className="p-8 text-accent">
-      {m.root_not_found()}{' '}
-      <Link to="/" className="text-primary underline">
-        {m.root_not_found_link()}
-      </Link>
-    </div>
-  ),
+  notFoundComponent: RouteNotFound,
 })
 
 const publicPaths = ['/login', '/setup', '/forgot-password']
