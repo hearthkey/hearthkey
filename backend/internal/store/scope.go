@@ -106,9 +106,10 @@ func (sc Scope) folderPredicateAt(path *scopeColumn, args *[]any) string {
 //
 // The environment slug is not among the columns those queries select: every
 // one of them is already pinned to the single environment that
-// projects.Service.Environment resolved, so the slug is carried as a bind parameter
-// instead of joining environments on every read. A query that spans
-// environments passes e.slug here instead, through EnvironmentColumn.
+// projects.Service.Project and Service.Environment resolved, so the slug is
+// carried as a bind parameter instead of joining environments on every read.
+// A query that spans environments passes e.slug here instead, through
+// EnvironmentColumn.
 func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {
 	return scopeColumns{
 		authz.CondEnvironment: sc.environmentColumn(),
