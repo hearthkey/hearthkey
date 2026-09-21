@@ -84,7 +84,6 @@ import {
   type Account,
   type AccountSession,
   type Passkey,
-  type ServerStatus,
   type TotpSetup,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -143,11 +142,9 @@ function AccountPage() {
   useHeader(crumbs)
   const { data: account } = useSuspenseQuery(accountQueryOptions)
   const status = useQuery(statusQueryOptions)
-  // `mailConfigured` is added to `GET /status` by TB-00/D05; not yet part of
-  // `ServerStatus` (status.ts, not edited here), so it is read defensively.
-  const mailConfigured =
-    (status.data as (ServerStatus & { mailConfigured?: boolean }) | undefined)?.mailConfigured ??
-    true
+  // Until `/status` has answered, assume the server can send mail: the card
+  // offers the change and the server refuses it with `mail_not_configured`.
+  const mailConfigured = status.data?.mailConfigured ?? true
 
   return (
     <div className="grid gap-6 lg:grid-cols-[13rem_1fr]">

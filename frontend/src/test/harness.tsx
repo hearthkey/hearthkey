@@ -431,8 +431,8 @@ export interface FakeApi {
   hiddenBuiltInRoles: string[]
   instancePrivileges: FakeInstancePrivilege[]
   instanceSettings: FakeInstanceSettings
-  /** The GET /status fields admin.settings reads that are not `mailConfigured`,
-   * which the account area already owns. */
+  /** The GET /status fields about how this server is configured, other than
+   * `mailConfigured`, which the account area already owns. */
   serverFacts: { publicUrl: string; passkeysAvailable: boolean }
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean

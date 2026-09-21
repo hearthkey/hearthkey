@@ -7,7 +7,7 @@ import { ConfirmDialog, PageHeader } from '@/components/platform'
 import {
   describeError,
   instanceSettingsQueryOptions,
-  serverFactsQueryOptions,
+  statusQueryOptions,
   updateInstanceSettings,
   type HideableRole,
   type RequireMfa,
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/admin/settings')({
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(instanceSettingsQueryOptions),
-      context.queryClient.ensureQueryData(serverFactsQueryOptions),
+      context.queryClient.ensureQueryData(statusQueryOptions),
     ]),
   component: AdminSettingsPage,
 })
@@ -211,7 +211,7 @@ function RoleRow({
 }
 
 function ServerCard() {
-  const { data: facts } = useSuspenseQuery(serverFactsQueryOptions)
+  const { data: facts } = useSuspenseQuery(statusQueryOptions)
   return (
     <div className="rounded-lg border border-border bg-container p-5">
       <h2 className="mb-3 text-sm font-semibold">{m.admin_settings_server_heading()}</h2>

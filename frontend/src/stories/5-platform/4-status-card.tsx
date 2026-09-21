@@ -18,6 +18,9 @@ const base: ServerStatus = {
   ui: '0.3.1',
   setupRequired: false,
   dataKeyVersion: 1,
+  publicUrl: 'https://hearthkey.example',
+  mailConfigured: true,
+  passkeysAvailable: true,
 }
 
 export default function StatusCardStory() {

@@ -25,7 +25,6 @@ import {
   login,
   passkeyLogin,
   passkeyLoginOptions,
-  serverFactsQueryOptions,
   statusQueryOptions,
   type LoginResult,
   type MfaEnrollmentRequired,
@@ -57,9 +56,9 @@ export const Route = createFileRoute('/login')({
       throw redirect({ to: '/setup', search, replace: true })
     }
   },
-  // The same `['status']` entry `beforeLoad` already filled, read here as the
-  // three facts this page needs, the way every other page loads its data.
-  loader: ({ context }) => context.queryClient.ensureQueryData(serverFactsQueryOptions),
+  // The same `['status']` entry `beforeLoad` already filled, read here the
+  // way every other page loads its data.
+  loader: ({ context }) => context.queryClient.ensureQueryData(statusQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: LoginPage,
 })
@@ -79,7 +78,7 @@ type Step =
 function LoginPage() {
   const { redirect } = Route.useSearch()
   const navigate = useNavigate()
-  const { data: facts } = useSuspenseQuery(serverFactsQueryOptions)
+  const { data: facts } = useSuspenseQuery(statusQueryOptions)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<Step>({ at: 'credentials' })

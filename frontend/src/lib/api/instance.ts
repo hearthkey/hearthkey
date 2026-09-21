@@ -117,19 +117,3 @@ export function joinProject(project: string) {
 export function restoreProject(project: string, slug?: string) {
   return post<Project>(`${projectPath(project)}:restore`, slug ? { slug } : undefined)
 }
-
-/**
- * The subset of `GET /status` this page reads. Shares `status.ts`'s cache
- * entry (same key, same endpoint) rather than adding these fields to its
- * `ServerStatus`, which several other tasks also touch — see this task's report.
- */
-export interface ServerFacts {
-  publicUrl: string
-  mailConfigured: boolean
-  passkeysAvailable: boolean
-}
-
-export const serverFactsQueryOptions = queryOptions({
-  queryKey: ['status'],
-  queryFn: () => api<ServerFacts>(`${base}/status`),
-})

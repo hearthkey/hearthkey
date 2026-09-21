@@ -1,6 +1,11 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api, base } from './client'
 
+/**
+ * Everything `GET /status` answers, as one shape on one cache entry: what the
+ * server is, and the three facts about how it is configured that decide what
+ * the sign-in page, `/account` and `/admin/settings` offer.
+ */
 export interface ServerStatus {
   name: string
   version: string
@@ -15,6 +20,12 @@ export interface ServerStatus {
   /** True until the admin account exists. */
   setupRequired: boolean
   dataKeyVersion: number
+  /** The address links in mail are built from; empty when none is set. */
+  publicUrl: string
+  /** Whether the server can send mail at all: without it, no link is mailed. */
+  mailConfigured: boolean
+  /** Passkeys need a public URL over HTTPS; without one they are absent, not broken. */
+  passkeysAvailable: boolean
 }
 
 export const statusQueryOptions = queryOptions({
