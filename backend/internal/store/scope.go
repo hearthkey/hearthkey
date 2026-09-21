@@ -70,8 +70,8 @@ func (sc Scope) predicate(args *[]any) string {
 // environments passes e.slug here instead.
 func (sc Scope) secretColumns() scopeColumns {
 	return scopeColumns{
-		authz.CondEnvironment: bound(sc.Environment),
-		authz.CondSecretPath:  column("f.path"),
-		authz.CondSecretName:  column("s.key"),
+		authz.CondEnvironment: boundValue(sc.Environment),
+		authz.CondSecretPath:  queryColumn("f.path"),
+		authz.CondSecretName:  queryColumn("s.key"),
 	}
 }

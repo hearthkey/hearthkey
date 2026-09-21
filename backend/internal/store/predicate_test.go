@@ -373,7 +373,7 @@ func TestGlobPredicateAgreesWithTheGoMatcherInPostgres(t *testing.T) {
 		for _, c := range chunk {
 			// The value is a bound parameter, as an environment slug is, so a
 			// glob that refers to nothing leaves nothing bound behind it.
-			col := bound(c.Value)
+			col := boundValue(c.Value)
 			pred := globPredicate(col, c.Pattern, &args)
 			if col.expr == "" {
 				// A glob that matches everything never refers to the value, so
@@ -402,25 +402,25 @@ func TestGlobPredicateAgreesWithTheGoMatcherInPostgres(t *testing.T) {
 func TestGlobPredicateBuildsSQL(t *testing.T) {
 	var args []any
 	// Everything: nothing bound, and the property is not even referred to.
-	if got := globPredicate(column("s.key"), "**", &args); got != "TRUE" || len(args) != 0 {
+	if got := globPredicate(queryColumn("s.key"), "**", &args); got != "TRUE" || len(args) != 0 {
 		t.Errorf("**: %q %v", got, args)
 	}
 	// A literal prefix and /**: the folder itself or anything below it, so the
 	// path index is used. The LIKE pattern is escaped.
 	args = nil
-	got := globPredicate(column("f.path"), "/a_1/**", &args)
+	got := globPredicate(queryColumn("f.path"), "/a_1/**", &args)
 	if got != `(f.path = $1 OR f.path LIKE $2 ESCAPE '\')` || args[0] != "/a_1" || args[1] != `/a\_1/%` {
 		t.Errorf("subtree: %q %v", got, args)
 	}
 	// Anything else is an anchored regular expression, bound, never written
 	// into the statement.
 	args = nil
-	if got := globPredicate(column("s.key"), "*_ROOT_*", &args); got != "s.key ~ $1" || args[0] != `^[^/]*_ROOT_[^/]*$` {
+	if got := globPredicate(queryColumn("s.key"), "*_ROOT_*", &args); got != "s.key ~ $1" || args[0] != `^[^/]*_ROOT_[^/]*$` {
 		t.Errorf("regex: %q %v", got, args)
 	}
 	// A wildcard in the prefix is not a prefix range.
 	args = nil
-	if got := globPredicate(column("f.path"), "/a*/**", &args); got != "f.path ~ $1" {
+	if got := globPredicate(queryColumn("f.path"), "/a*/**", &args); got != "f.path ~ $1" {
 		t.Errorf("wildcard prefix: %q %v", got, args)
 	}
 }
@@ -429,7 +429,7 @@ func TestGlobPredicateBuildsSQL(t *testing.T) {
 // to it and not before, because an argument the statement never refers to is
 // a protocol error.
 func TestBoundColumnIsBoundOnceAndOnlyWhenUsed(t *testing.T) {
-	col := bound("dev")
+	col := boundValue("dev")
 	var args []any
 	if got := globPredicate(col, "**", &args); got != "TRUE" || len(args) != 0 {
 		t.Errorf("unused: %q %v", got, args)
@@ -447,7 +447,7 @@ func TestBoundColumnIsBoundOnceAndOnlyWhenUsed(t *testing.T) {
 
 func TestCompileFilterBuildsSQL(t *testing.T) {
 	cols := func() scopeColumns {
-		return scopeColumns{authz.CondEnvironment: bound("dev"), authz.CondSecretPath: column("f.path"), authz.CondSecretName: column("s.key")}
+		return scopeColumns{authz.CondEnvironment: boundValue("dev"), authz.CondSecretPath: queryColumn("f.path"), authz.CondSecretName: queryColumn("s.key")}
 	}
 	// No allow rule selects nothing, as an empty pattern list does.
 	var args []any
@@ -496,7 +496,7 @@ func TestCompileFilterBuildsSQL(t *testing.T) {
 	// nothing is bound for the rule it is in.
 	args = nil
 	f = authz.Filter{Allow: []authz.Conditions{{authz.CondSecretPath: {Eq: ptr("/a")}, authz.CondSecretName: {Eq: ptr("K")}}}}
-	if got := compileFilter(f, scopeColumns{authz.CondSecretPath: column("f.path")}, &args); got != "(FALSE)" || len(args) != 0 {
+	if got := compileFilter(f, scopeColumns{authz.CondSecretPath: queryColumn("f.path")}, &args); got != "(FALSE)" || len(args) != 0 {
 		t.Errorf("missing column: %q %v", got, args)
 	}
 }
@@ -510,7 +510,7 @@ func TestCompiledRulesAreOnlyBindParameters(t *testing.T) {
 		Forbid: []authz.Conditions{{authz.CondSecretName: {Glob: ptr(nasty), In: []string{nasty}, Neq: ptr(nasty)}}},
 	}
 	var args []any
-	sql := compileFilter(f, scopeColumns{authz.CondSecretPath: column("f.path"), authz.CondSecretName: column("s.key")}, &args)
+	sql := compileFilter(f, scopeColumns{authz.CondSecretPath: queryColumn("f.path"), authz.CondSecretName: queryColumn("s.key")}, &args)
 	if strings.Contains(sql, "DROP") || strings.Contains(sql, "'") && !strings.Contains(sql, `ESCAPE '\'`) {
 		t.Fatalf("rule text in the statement: %s", sql)
 	}

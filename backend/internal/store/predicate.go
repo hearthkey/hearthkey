@@ -149,11 +149,11 @@ type scopeColumn struct {
 }
 
 // column is a property the query already selects.
-func column(expr string) *scopeColumn { return &scopeColumn{expr: expr} }
+func queryColumn(expr string) *scopeColumn { return &scopeColumn{expr: expr} }
 
 // bound is a property that is the same for every row of the query, carried as
 // a bind parameter instead of a column.
-func bound(value string) *scopeColumn { return &scopeColumn{value: value, bind: true} }
+func boundValue(value string) *scopeColumn { return &scopeColumn{value: value, bind: true} }
 
 // reference returns the SQL to read the property, binding its value the first
 // time it is asked for. Nothing is bound until the compiled predicate really
