@@ -353,10 +353,17 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 }
 
 // requireInstanceAdmin refuses anyone who is not an instance administrator.
-// It is the whole instance permission check for now: every instance
-// permission belongs to the admin role, and privileges that hand one out
-// person by person arrive later. Identities never hold one, so they are
-// refused as they are on any user-session route.
+// It is the instance permission check for everything an administrator alone
+// may do; the one permission that can be granted person by person, creating a
+// project, has its own guard. Identities never hold one, so they are refused
+// as they are on any user-session route.
+//
+// The subject is member on every route that has landed so far, because people
+// and what they were granted are what an administrator manages today; it stays
+// a parameter because the refusal names it and because identities, groups and
+// settings get routes of their own.
+//
+//nolint:unparam // subject varies again with the instance routes still to come
 func (s *Server) requireInstanceAdmin(subject authz.Subject, action authz.Action) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

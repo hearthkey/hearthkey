@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
@@ -123,6 +124,32 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		res.Projects = append(res.Projects, newProjectResponse(p))
 	}
 	httpx.JSON(w, http.StatusOK, res)
+}
+
+// requireProjectCreation refuses a caller who may not create a project. The
+// question is asked of internal/authz on every request and nothing is cached,
+// so a grant and a revocation both take effect at once; an identity never
+// passes, as on any user-session route.
+func (s *Server) requireProjectCreation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, ok := auth.CallerFrom(r.Context())
+		if !ok || c.User == nil {
+			httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
+			return
+		}
+		allowed, err := s.users.CanCreateProjects(r.Context(), c.Principal)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if !allowed {
+			s.log.Warn("instance permission denied", "user", c.User.ID,
+				"subject", authz.SubjectProject, "action", authz.ActionCreate)
+			httpx.Fail(w, http.StatusForbidden, authz.Denied(authz.SubjectProject, authz.ActionCreate))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {

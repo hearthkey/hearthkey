@@ -173,9 +173,13 @@ type MeResponse struct {
 	// identity, which has no profile.
 	PhotoURL *string `json:"photoUrl"`
 	// ClientID and AllowPatterns are set for identities.
-	ClientID       string              `json:"clientId,omitempty"`
-	AllowPatterns  model.AllowPatterns `json:"allowPatterns,omitempty"`
-	TokenExpiresAt httpx.Time          `json:"tokenExpiresAt"`
+	ClientID      string              `json:"clientId,omitempty"`
+	AllowPatterns model.AllowPatterns `json:"allowPatterns,omitempty"`
+	// CanCreateProjects is the resolved answer to whether this caller may
+	// create a project, so a client offers the control rather than working the
+	// rule out. Always false for an identity.
+	CanCreateProjects bool       `json:"canCreateProjects"`
+	TokenExpiresAt    httpx.Time `json:"tokenExpiresAt"`
 }
 
 type setupRequest struct {
@@ -285,11 +289,17 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 // me describes the calling principal.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
+	canCreateProjects, err := s.users.CanCreateProjects(r.Context(), c.Principal)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	res := MeResponse{
-		Type:           c.Principal.Type,
-		ID:             c.Principal.ID.String(),
-		Name:           c.Name(),
-		TokenExpiresAt: httpx.NewTime(c.Token.ExpiresAt),
+		Type:              c.Principal.Type,
+		ID:                c.Principal.ID.String(),
+		Name:              c.Name(),
+		CanCreateProjects: canCreateProjects,
+		TokenExpiresAt:    httpx.NewTime(c.Token.ExpiresAt),
 	}
 	switch {
 	case c.User != nil:

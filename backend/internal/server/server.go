@@ -189,6 +189,20 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)
 					})
 
+					// Instance privileges: what someone may do on the instance
+					// itself without being an administrator. Granting one
+					// changes what another person may do, so it takes the same
+					// permission as changing their membership does.
+					authed.Group(func(ip chi.Router) {
+						ip.Use(requireUser)
+						ip.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionRead)).
+							Get("/instance/privileges", s.listInstancePrivileges)
+						ip.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionGrantPrivileges)).
+							Post("/instance/privileges", s.grantInstancePrivilege)
+						ip.With(s.requireInstanceAdmin(authz.SubjectMember, authz.ActionGrantPrivileges)).
+							Delete("/instance/privileges/{id}", s.revokeInstancePrivilege)
+					})
+
 					authed.Group(func(ids chi.Router) {
 						ids.Use(requireUser)
 						ids.Get("/identities", s.listIdentities)
@@ -205,10 +219,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					authed.Group(func(pr chi.Router) {
 						pr.Use(requireUser)
 						pr.Get("/projects", s.listProjects)
-						// Creating a project is an instance permission, and
-						// until it can be granted person by person that
-						// means an instance administrator.
-						pr.With(s.requireInstanceAdmin(authz.SubjectProject, authz.ActionCreate)).Post("/projects", s.createProject)
+						// Creating a project is an instance permission: an
+						// administrator holds it, and so does whoever was
+						// granted it as an instance privilege.
+						pr.With(s.requireProjectCreation).Post("/projects", s.createProject)
 						pr.Get("/projects/{project}", s.getProject)
 						pr.Patch("/projects/{project}", s.patchProject)
 						pr.Delete("/projects/{project}", s.deleteProject)
