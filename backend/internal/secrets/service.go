@@ -157,16 +157,17 @@ type Value struct {
 func cursorKey(s store.SecretInfo) string { return store.AddressCursorKey(s.Path, s.Key) }
 
 // List returns one page of the secrets the caller may describe in a folder, or
-// anywhere below it when recursive, without values, and the cursor for the
-// page after it. A path that names no folder lists nothing: a folder deleted
-// under the caller reads as an empty one, and so does one their rules do not
-// reach.
-func (s *Service) List(ctx context.Context, c Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.SecretInfo, string, error) {
+// anywhere below it when recursive, whose key contains search as a
+// case-insensitive substring (every one when search is empty), without
+// values, and the cursor for the page after it. A path that names no folder
+// lists nothing: a folder deleted under the caller reads as an empty one, and
+// so does one their rules do not reach.
+func (s *Service) List(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) ([]store.SecretInfo, string, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, page.After, page.Rows())
+	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, search, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list secrets: %w", err)
 	}
@@ -497,19 +498,161 @@ func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []st
 }
 
 // ListFolders returns one page of the folders inside a path that the caller
-// may read: its children, or the whole subtree below it when recursive. The
-// rules are part of the query, so a folder outside them is never fetched.
-func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, page httpx.Page) ([]store.FolderInfo, string, error) {
+// may read and whose name contains search as a case-insensitive substring
+// (every one when search is empty): its children, or the whole subtree below
+// it when recursive. The rules are part of the query, so a folder outside
+// them is never fetched.
+func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) ([]store.FolderInfo, string, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := s.st.ListFolders(ctx, loc.EnvironmentID, c.Folders.Read, folder, recursive, page.After, page.Rows())
+	rows, err := s.st.ListFolders(ctx, loc.EnvironmentID, c.Folders.Read, folder, recursive, search, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list folders: %w", err)
 	}
 	list, next := httpx.NextCursor(rows, page, func(f store.FolderInfo) string { return f.Path })
 	return list, next, nil
+}
+
+// Overview is the grid GET /projects/{project}/secrets:overview answers: for
+// one folder path, which keys and child folders exist in which environments
+// of the project, without loading any value.
+type Overview struct {
+	Path         string
+	Environments []OverviewEnvironment
+	Folders      []OverviewFolder
+	Keys         []OverviewKey
+}
+
+// OverviewEnvironment is one column of the grid.
+type OverviewEnvironment struct {
+	Slug, Name string
+	// Access says the caller may describe something at the path in this
+	// environment; false makes every cell of the column nil, whatever a rule
+	// narrowed by a specific key might otherwise say about one address the
+	// coarse check does not ask about.
+	Access bool
+}
+
+// OverviewFolder is one child folder row of the grid.
+type OverviewFolder struct {
+	Name string
+	// Counts is by environment slug: the secrets directly inside the folder
+	// the caller may describe there, nil where that environment's Access is
+	// false.
+	Counts map[string]*int
+}
+
+// OverviewKey is one key row of the grid.
+type OverviewKey struct {
+	Key string
+	// Present is by environment slug: whether the key lives directly at the
+	// path there, nil where that environment's Access is false.
+	Present map[string]*bool
+}
+
+// Overview answers the grid for one path across every environment named. It
+// never queries an environment the caller may not describe anything in at
+// that path: scope.Allows answers that per environment before either store
+// query runs, the same way Access.Hides answers it for one address, and the
+// column comes back nil throughout rather than as a row-by-row difference the
+// caller cannot tell from "not asked yet". scope must be built with
+// store.RuleScopeAcrossEnvironments, because the query behind each store call
+// spans every environment named rather than the one Locate would have pinned.
+func (s *Service) Overview(ctx context.Context, environments []model.Environment, scope store.Scope, path string) (Overview, error) {
+	folder, err := model.NormalizePath(path)
+	if err != nil {
+		return Overview{}, err
+	}
+
+	envs := make([]OverviewEnvironment, 0, len(environments))
+	accessible := make([]uuid.UUID, 0, len(environments))
+	for _, e := range environments {
+		access := scope.Allows(authz.FolderResource(e.Slug, folder))
+		envs = append(envs, OverviewEnvironment{Slug: e.Slug, Name: e.Name, Access: access})
+		if access {
+			accessible = append(accessible, e.ID)
+		}
+	}
+
+	folderRows, err := s.st.OverviewFolders(ctx, accessible, scope, folder)
+	if err != nil {
+		return Overview{}, fmt.Errorf("overview folders: %w", err)
+	}
+	keyRows, err := s.st.OverviewKeys(ctx, accessible, scope, folder)
+	if err != nil {
+		return Overview{}, fmt.Errorf("overview keys: %w", err)
+	}
+	return Overview{Path: folder, Environments: envs, Folders: overviewFolders(envs, folderRows), Keys: overviewKeys(envs, keyRows)}, nil
+}
+
+// overviewFolders turns the store's per-environment rows into one row per
+// distinct folder name, in the order the query returned them (by name), with
+// a cell for every environment: the count where the row said one, zero for an
+// accessible environment the query named no row for (the folder holds
+// nothing there the caller may describe, or does not exist there), nil where
+// that environment has no access at all.
+func overviewFolders(envs []OverviewEnvironment, rows []store.OverviewFolderCount) []OverviewFolder {
+	byName := map[string]map[string]int{}
+	order := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if _, ok := byName[r.Name]; !ok {
+			byName[r.Name] = map[string]int{}
+			order = append(order, r.Name)
+		}
+		byName[r.Name][r.Environment] = r.Count
+	}
+	out := make([]OverviewFolder, 0, len(order))
+	for _, name := range order {
+		out = append(out, OverviewFolder{Name: name, Counts: overviewCounts(envs, byName[name])})
+	}
+	return out
+}
+
+// overviewCounts builds one folder row's cells from its counts by
+// environment slug, as overviewFolders collected them.
+func overviewCounts(envs []OverviewEnvironment, counts map[string]int) map[string]*int {
+	cells := make(map[string]*int, len(envs))
+	for _, e := range envs {
+		if !e.Access {
+			cells[e.Slug] = nil
+			continue
+		}
+		n := counts[e.Slug]
+		cells[e.Slug] = &n
+	}
+	return cells
+}
+
+// overviewKeys is overviewFolders for the keys the query found: present where
+// one exists and the environment has access, false for an accessible
+// environment the query named no row for, nil where access is false.
+func overviewKeys(envs []OverviewEnvironment, rows []store.OverviewKey) []OverviewKey {
+	byKey := map[string]map[string]bool{}
+	order := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if _, ok := byKey[r.Key]; !ok {
+			byKey[r.Key] = map[string]bool{}
+			order = append(order, r.Key)
+		}
+		byKey[r.Key][r.Environment] = true
+	}
+	out := make([]OverviewKey, 0, len(order))
+	for _, key := range order {
+		present := byKey[key]
+		cells := make(map[string]*bool, len(envs))
+		for _, e := range envs {
+			if !e.Access {
+				cells[e.Slug] = nil
+				continue
+			}
+			v := present[e.Slug]
+			cells[e.Slug] = &v
+		}
+		out = append(out, OverviewKey{Key: key, Present: cells})
+	}
+	return out
 }
 
 // Folder returns one folder of an environment by id, with what it holds. One

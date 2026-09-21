@@ -116,9 +116,11 @@ const secretValueSelect = "SELECT " + secretColumns + ", " + updatedByColumns +
 	secretFrom + " JOIN secret_versions w ON w.secret_id = s.id"
 
 // ListSecrets returns the live secrets of one environment within scope that
-// live at path, or anywhere below it when recursive, in (path, key) order,
-// resuming after the cursor address and at most limit rows.
-func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, after string, limit int) ([]SecretInfo, error) {
+// live at path, or anywhere below it when recursive, and whose key contains
+// search as a case-insensitive substring (every one, when search is empty),
+// in (path, key) order, resuming after the cursor address and at most limit
+// rows.
+func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search, after string, limit int) ([]SecretInfo, error) {
 	args := []any{environmentID}
 	var within string
 	if recursive {
@@ -128,7 +130,7 @@ func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope 
 	}
 	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
 		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + within +
-		" AND " + scope.predicate(&args) + " AND " + addressAfter(after, &args) +
+		" AND " + scope.predicate(&args) + " AND " + containsCI("s.key", search, &args) + " AND " + addressAfter(after, &args) +
 		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {

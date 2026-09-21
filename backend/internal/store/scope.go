@@ -20,6 +20,12 @@ type Scope struct {
 	// what a rule's environment condition is compared against; see
 	// secretColumns for why it is a bound value rather than a column.
 	Environment string
+	// EnvironmentColumn, set instead of Environment, is the column a rule's
+	// environment condition is compared against: for a query that spans more
+	// than one environment (secrets:overview), so the condition is judged
+	// against each row's own environment rather than one bound value. Build a
+	// scope like this with RuleScopeAcrossEnvironments.
+	EnvironmentColumn string
 	// Rules is the caller's rules for one subject and action.
 	Rules *authz.Filter
 }
@@ -41,6 +47,16 @@ func Unscoped() Scope { return Scope{Rules: &everything} }
 // authz.Reduce; a filter that allows nothing selects no rows.
 func RuleScope(environment string, filter authz.Filter) Scope {
 	return Scope{Environment: environment, Rules: &filter}
+}
+
+// RuleScopeAcrossEnvironments is RuleScope for a query that reads more than
+// one environment of a project at once, such as secrets:overview: envColumn
+// is the SQL the environment is read from in that query (typically "e.slug",
+// from a join on environments) rather than a single bound slug. Scope.Allows
+// still answers a question about one address of one environment, built with
+// authz.SecretResource or authz.FolderResource, exactly as RuleScope's does.
+func RuleScopeAcrossEnvironments(envColumn string, filter authz.Filter) Scope {
+	return Scope{EnvironmentColumn: envColumn, Rules: &filter}
 }
 
 // Allows reports whether the rules behind this scope allow one resource. It is
@@ -92,10 +108,10 @@ func (sc Scope) folderPredicateAt(path *scopeColumn, args *[]any) string {
 // one of them is already pinned to the single environment that
 // projects.Service.Environment resolved, so the slug is carried as a bind parameter
 // instead of joining environments on every read. A query that spans
-// environments passes e.slug here instead.
+// environments passes e.slug here instead, through EnvironmentColumn.
 func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {
 	return scopeColumns{
-		authz.CondEnvironment: boundValue(sc.Environment),
+		authz.CondEnvironment: sc.environmentColumn(),
 		authz.CondSecretPath:  path,
 		authz.CondSecretName:  queryColumn("s.key"),
 	}
@@ -107,7 +123,17 @@ func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {
 // authz.FolderResource alike.
 func (sc Scope) folderColumns(path *scopeColumn) scopeColumns {
 	return scopeColumns{
-		authz.CondEnvironment: boundValue(sc.Environment),
+		authz.CondEnvironment: sc.environmentColumn(),
 		authz.CondSecretPath:  path,
 	}
+}
+
+// environmentColumn is where the compiled predicate reads the environment
+// from: EnvironmentColumn's column when the scope spans more than one
+// environment, Environment as a bound value otherwise.
+func (sc Scope) environmentColumn() *scopeColumn {
+	if sc.EnvironmentColumn != "" {
+		return queryColumn(sc.EnvironmentColumn)
+	}
+	return boundValue(sc.Environment)
 }

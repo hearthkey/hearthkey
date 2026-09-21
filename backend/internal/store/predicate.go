@@ -103,6 +103,18 @@ func escapeLike(s string) string {
 	return r.Replace(s)
 }
 
+// containsCI returns a SQL condition that holds when column contains search
+// as a case-insensitive substring, or TRUE when search is empty: it narrows
+// what path and recursive already selected rather than replacing it, so an
+// empty or absent ?search= is the whole listing.
+func containsCI(column, search string, args *[]any) string {
+	if search == "" {
+		return "TRUE"
+	}
+	*args = append(*args, "%"+escapeLike(search)+"%")
+	return fmt.Sprintf(`%s ILIKE $%d ESCAPE '\'`, column, len(*args))
+}
+
 // scopeColumns says where each property that a rule's conditions test is found
 // in a query. A key that is not in the map is a property these rows do not
 // carry, and a condition on it never holds, exactly as it never holds for an

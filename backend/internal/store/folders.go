@@ -78,13 +78,14 @@ func (s *Store) readFolder(ctx context.Context, args []any, predicate string) (F
 	return f, wrapErr(err)
 }
 
-// ListFolders returns the live folders under a path that are within scope, in
-// path order, resuming after the cursor path and at most limit rows: the
-// direct children, or the whole subtree below it when recursive. The folder
-// itself is never in the listing. An unknown path lists nothing; it is not an
-// error, because a read of a folder that has been deleted under the caller is
-// an empty folder, not a failure.
-func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, after string, limit int) ([]FolderInfo, error) {
+// ListFolders returns the live folders under a path that are within scope and
+// whose name contains search as a case-insensitive substring (every one, when
+// search is empty), in path order, resuming after the cursor path and at most
+// limit rows: the direct children, or the whole subtree below it when
+// recursive. The folder itself is never in the listing. An unknown path lists
+// nothing; it is not an error, because a read of a folder that has been
+// deleted under the caller is an empty folder, not a failure.
+func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search, after string, limit int) ([]FolderInfo, error) {
 	args := []any{environmentID}
 	var within string
 	if recursive {
@@ -94,7 +95,7 @@ func (s *Store) ListFolders(ctx context.Context, environmentID uuid.UUID, scope 
 	}
 	q := "SELECT " + folderColumns + ", " + folderCountColumns +
 		" FROM folders f WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND " + within +
-		" AND " + scope.folderPredicate(&args) +
+		" AND " + scope.folderPredicate(&args) + " AND " + containsCI("f.name", search, &args) +
 		" AND " + pathAfter("f.path", after, &args) + " ORDER BY f.path LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {

@@ -69,7 +69,7 @@ func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	list, next, err := s.secrets.ListFolders(r.Context(), c, loc, path, queryFlag(r, "recursive"), page)
+	list, next, err := s.secrets.ListFolders(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
 	if s.folderError(w, r, err) {
 		return
 	}

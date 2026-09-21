@@ -194,7 +194,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	list, next, err := s.secrets.List(r.Context(), c, loc, path, queryFlag(r, "recursive"), page)
+	list, next, err := s.secrets.List(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -419,4 +419,88 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 		res.Secrets = append(res.Secrets, ExportSecretResponse{Key: v.Secret.Key, Path: v.Secret.Path, Value: v.Value, Version: v.Version.Version})
 	}
 	httpx.JSON(w, http.StatusOK, res)
+}
+
+// OverviewEnvironmentResponse is one column of GET
+// /projects/{project}/secrets:overview: an environment of the project, and
+// whether the caller may describe anything at the path there at all.
+type OverviewEnvironmentResponse struct {
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Access bool   `json:"access"`
+}
+
+// OverviewFolderResponse is one child folder row of the grid: how many
+// secrets directly inside it the caller may describe, by environment slug,
+// nil where that environment's Access is false.
+type OverviewFolderResponse struct {
+	Name   string          `json:"name"`
+	Counts map[string]*int `json:"counts"`
+}
+
+// OverviewKeyResponse is one key row of the grid: whether the key lives
+// directly at the path, by environment slug, nil where that environment's
+// Access is false.
+type OverviewKeyResponse struct {
+	Key     string           `json:"key"`
+	Present map[string]*bool `json:"present"`
+}
+
+// OverviewResponse is returned by GET /projects/{project}/secrets:overview,
+// exactly P2 §2's shape.
+type OverviewResponse struct {
+	Path         string                        `json:"path"`
+	Environments []OverviewEnvironmentResponse `json:"environments"`
+	Folders      []OverviewFolderResponse      `json:"folders"`
+	Keys         []OverviewKeyResponse         `json:"keys"`
+}
+
+func newOverviewResponse(o secrets.Overview) OverviewResponse {
+	res := OverviewResponse{
+		Path:         o.Path,
+		Environments: make([]OverviewEnvironmentResponse, 0, len(o.Environments)),
+		Folders:      make([]OverviewFolderResponse, 0, len(o.Folders)),
+		Keys:         make([]OverviewKeyResponse, 0, len(o.Keys)),
+	}
+	for _, e := range o.Environments {
+		res.Environments = append(res.Environments, OverviewEnvironmentResponse{Slug: e.Slug, Name: e.Name, Access: e.Access})
+	}
+	for _, f := range o.Folders {
+		res.Folders = append(res.Folders, OverviewFolderResponse{Name: f.Name, Counts: f.Counts})
+	}
+	for _, k := range o.Keys {
+		res.Keys = append(res.Keys, OverviewKeyResponse{Key: k.Key, Present: k.Present})
+	}
+	return res
+}
+
+// secretsOverview answers GET /projects/{project}/secrets:overview: which
+// keys and child folders exist in which environments of the project under
+// ?path=, without loading any value. It needs only membership of the
+// project — no flat permission, unlike require — because access is judged
+// per environment, by secrets:describeSecret, exactly as the grid itself
+// says: an environment the caller may describe nothing in at the path comes
+// back with access: false and nil cells rather than the route refusing
+// outright.
+func (s *Server) secretsOverview(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.authorize(w, r)
+	if !ok {
+		return
+	}
+	environments, err := s.projects.ListEnvironments(r.Context(), p.project.ID.String())
+	if s.projectError(w, r, err) {
+		return
+	}
+	path := r.URL.Query().Get("path")
+	notePath(r.Context(), path)
+	overview, err := s.secrets.Overview(r.Context(), environments, overviewScope(p.rules), path)
+	switch {
+	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, newOverviewResponse(overview))
 }

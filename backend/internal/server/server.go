@@ -318,6 +318,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					// write is the permission check's answer.
 					authed.Group(func(sec chi.Router) {
 						sec.Use(s.requireKeyRing)
+						// The grid spans every environment of the project at
+						// once, so it hangs directly off /projects/{project}
+						// rather than one environment of it.
+						sec.Get("/projects/{project}/secrets:overview", s.secretsOverview)
 						const env = "/projects/{project}/environments/{env}"
 						sec.Get(env+"/folders", s.listFolders)
 						sec.Post(env+"/folders", s.createFolder)

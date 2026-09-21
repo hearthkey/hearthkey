@@ -135,6 +135,15 @@ func access(rules authz.Resolution, environment string) secrets.Access {
 	}
 }
 
+// overviewScope reduces the caller's rules to secrets:describeSecret, the one
+// subject and action secrets:overview asks about, compiled to compare a
+// rule's environment condition against a column rather than one bound value:
+// the query behind it spans every environment of the project, not the one
+// Locate would have pinned.
+func overviewScope(rules authz.Resolution) store.Scope {
+	return store.RuleScopeAcrossEnvironments("e.slug", rules.Filter(authz.SubjectSecrets, authz.ActionDescribeSecret))
+}
+
 // PermissionsResponse is returned by GET /projects/{project}/permissions: the
 // caller's own rules, resolved, for a client to decide what to offer. It is
 // what the web UI asks for on every project page.
