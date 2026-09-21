@@ -34,11 +34,17 @@ const photoVersionExpr = `(SELECT encode(substring(ph.sha256 FROM 1 FOR 4), 'hex
 // The moment the window is compared against is bound to at (a placeholder such
 // as "$1") rather than read from the database, so that one request sees one
 // clock, here and in every other expiry filter.
+// A role a group carries applies to the people in it, so the role in force is
+// the one their own membership names or the one a group of theirs does,
+// whichever sorts first — 'admin' before 'member', so the wider of the two
+// wins. The role a person holds themselves is what PATCH writes; this is what
+// they may do.
 func instanceRoleExpr(at string) string {
 	return `COALESCE((
     SELECT mr.role FROM memberships m
     JOIN membership_roles mr ON mr.membership_id = m.id
-    WHERE m.user_id = u.id AND m.project_id IS NULL AND ` + liveRole(at) + `
+    WHERE (m.user_id = u.id OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u.id))
+    AND m.project_id IS NULL AND ` + liveRole(at) + `
     ORDER BY mr.role LIMIT 1), '')`
 }
 
@@ -376,6 +382,11 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 		return ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM memberships WHERE user_id = $1", id); err != nil {
+		return wrapErr(err)
+	}
+	// Being in a group is access like any other, and the row stays, so the
+	// cascade on the member never fires: it goes here with the memberships.
+	if _, err := tx.Exec(ctx, "DELETE FROM group_members WHERE user_id = $1", id); err != nil {
 		return wrapErr(err)
 	}
 	// The row stays, so the cascade on the holder never fires: what the person

@@ -22,8 +22,8 @@ type AccountResponse struct {
 	// it is, the address in User is still theirs.
 	PendingEmail      *PendingEmailResponse `json:"pendingEmail"`
 	PasswordChangedAt *httpx.Time           `json:"passwordChangedAt"`
-	// Groups is empty until groups exist; Projects is every project the caller
-	// belongs to, with the roles they hold there. The page they fill is
+	// Groups is every group the caller is in and Projects every project they
+	// belong to, with the roles they hold there. The page they fill is
 	// read-only either way.
 	Groups   []GroupRefResponse       `json:"groups"`
 	Projects []AccountProjectResponse `json:"projects"`
@@ -57,7 +57,7 @@ func newAccountResponse(a auth.Account) AccountResponse {
 		User:              newAdminUserResponse(a.UserDetails),
 		Locale:            a.Locale,
 		PasswordChangedAt: httpx.NewTimePtr(a.PasswordChangedAt),
-		Groups:            []GroupRefResponse{},
+		Groups:            groupRefs(a.Groups),
 		Projects:          []AccountProjectResponse{},
 	}
 	if a.PendingEmail != nil {
@@ -110,10 +110,12 @@ func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c a
 	for _, p := range mine {
 		entry := AccountProjectResponse{
 			ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
-			ViaGroups: []string{}, Roles: make([]AccountRoleResponse, 0, len(roles[p.ID])),
+			ViaGroups: []string{}, Roles: []AccountRoleResponse{},
 		}
-		for _, role := range roles[p.ID] {
-			entry.Roles = append(entry.Roles, AccountRoleResponse{Role: role})
+		standing := roles[p.ID]
+		entry.ViaGroups = groupSlugs(standing.Groups)
+		for _, role := range standing.Roles {
+			entry.Roles = append(entry.Roles, AccountRoleResponse{Role: string(role)})
 		}
 		res.Projects = append(res.Projects, entry)
 	}

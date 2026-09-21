@@ -46,11 +46,10 @@ type ProjectResponse struct {
 	EnforceMFA   bool                  `json:"enforceMfa"`
 	MFARequired  bool                  `json:"mfaRequired"`
 	Environments []EnvironmentResponse `json:"environments"`
-	// Roles are the caller's role slugs in this project, ViaGroups the groups
-	// the access comes through and IsMember whether they are a member at all.
-	// A caller who is not a member holds no role here, which an instance
-	// administrator's ?all=true listing shows as an empty list; ViaGroups
-	// stays empty until groups exist.
+	// Roles are the caller's role slugs in this project, ViaGroups the slugs
+	// of the groups the access comes through and IsMember whether they are a
+	// member at all. A caller who is not a member holds no role here, which an
+	// instance administrator's ?all=true listing shows as an empty list.
 	Roles     []string    `json:"roles"`
 	ViaGroups []string    `json:"viaGroups"`
 	IsMember  bool        `json:"isMember"`
@@ -64,20 +63,17 @@ type ProjectResponse struct {
 }
 
 // newProjectResponse renders a project with what the caller holds in it.
-// roles is nil for somebody who is not a member, and an empty list for a
-// member whose membership carries nothing. The caller is here for one more
-// answer: whether this project is one their session may not open for want of
-// a second step.
-func newProjectResponse(p projects.Project, roles []string, member bool, c auth.Caller) ProjectResponse {
-	if roles == nil {
-		roles = []string{}
-	}
+// The standing is the zero value for somebody who is not a member, and
+// carries no role for a member whose memberships carry nothing. The caller is
+// here for one more answer: whether this project is one their session may not
+// open for want of a second step.
+func newProjectResponse(p projects.Project, standing authz.Standing, member bool, c auth.Caller) ProjectResponse {
 	res := ProjectResponse{
 		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
 		EnforceMFA:   p.EnforceMFA,
 		MFARequired:  authz.MfaRequired(p.EnforceMFA, c.Token),
 		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
-		Roles:        roles, ViaGroups: []string{}, IsMember: member,
+		Roles:        roleSlugs(standing.Roles), ViaGroups: groupSlugs(standing.Groups), IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
 		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
 	}
@@ -235,7 +231,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	noteProject(r.Context(), p.Slug, "")
 	// The creator is the project's first administrator, written with it.
-	httpx.JSON(w, http.StatusCreated, newProjectResponse(p, []string{string(authz.RoleAdmin)}, true, c))
+	httpx.JSON(w, http.StatusCreated, newProjectResponse(p, authz.Standing{Member: true, Roles: []authz.RoleSlug{authz.RoleAdmin}}, true, c))
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
@@ -247,7 +243,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	if s.projectError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true, perm.caller))
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p, perm.rules.Standing(), true, perm.caller))
 }
 
 func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
@@ -273,7 +269,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteProject(r.Context(), p.Slug, "")
-	httpx.JSON(w, http.StatusOK, newProjectResponse(p, roleSlugs(perm.rules.Roles), true, perm.caller))
+	httpx.JSON(w, http.StatusOK, newProjectResponse(p, perm.rules.Standing(), true, perm.caller))
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -380,12 +376,12 @@ func (s *Server) instanceAdminOrNotFound(w http.ResponseWriter, r *http.Request)
 	return c, true
 }
 
-// rolesIn is the caller's roles in one project, for a response that names them
-// on a route that did not resolve them first.
-func (s *Server) rolesIn(r *http.Request, c auth.Caller, projectID uuid.UUID) ([]string, bool, error) {
+// rolesIn is where the caller stands in one project, for a response that names
+// their roles on a route that did not resolve them first.
+func (s *Server) rolesIn(r *http.Request, c auth.Caller, projectID uuid.UUID) (authz.Standing, bool, error) {
 	roles, err := s.projects.RolesOf(r.Context(), c.Principal, []uuid.UUID{projectID})
 	if err != nil {
-		return nil, false, err
+		return authz.Standing{}, false, err
 	}
 	held, member := roles[projectID]
 	return held, member, nil

@@ -24,18 +24,18 @@ import (
 // MembershipResponse is one membership as the routes serve it.
 type MembershipResponse struct {
 	ID      string          `json:"id"`
-	Subject model.Principal `json:"subject"`
-	// User and Identity name the principal; exactly one is set, and Group
-	// stays null until groups exist.
+	Subject SubjectResponse `json:"subject"`
+	// User, Identity and Group name the subject; exactly one is set.
 	User     *PersonRefResponse       `json:"user"`
 	Identity *IdentityRefResponse     `json:"identity"`
-	Group    *GroupRefResponse        `json:"group"`
+	Group    *GroupSubjectResponse    `json:"group"`
 	Roles    []RoleAssignmentResponse `json:"roles"`
 	// PrivilegeCount is how many additional privileges the membership carries;
 	// zero until TB-12 serves them.
 	PrivilegeCount int `json:"privilegeCount"`
-	// ViaGroups is what this principal also holds through a group. Empty until
-	// groups exist.
+	// ViaGroups is what this principal also holds through a group they are in.
+	// It is empty on a group's own row: a group reaches a project directly or
+	// not at all.
 	ViaGroups []ViaGroupResponse `json:"viaGroups"`
 	CreatedAt httpx.Time         `json:"createdAt"`
 }
@@ -93,7 +93,7 @@ type patchMembershipRequest struct {
 
 func newMembershipResponse(m projects.Membership) MembershipResponse {
 	res := MembershipResponse{
-		ID: m.ID.String(), Subject: m.Subject,
+		ID: m.ID.String(), Subject: SubjectResponse{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
 		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), ViaGroups: []ViaGroupResponse{},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
@@ -103,6 +103,14 @@ func newMembershipResponse(m projects.Membership) MembershipResponse {
 	}
 	if m.Identity != nil {
 		res.Identity = &IdentityRefResponse{ID: m.Identity.ID.String(), Name: m.Identity.Name}
+	}
+	if m.Group != nil {
+		res.Group = &GroupSubjectResponse{
+			GroupRefResponse: newGroupRefResponse(*m.Group), MemberCount: m.GroupMembers,
+		}
+	}
+	for _, g := range m.ViaGroups {
+		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: g.Roles})
 	}
 	for _, role := range m.Roles {
 		res.Roles = append(res.Roles, RoleAssignmentResponse{
@@ -178,6 +186,8 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 			filter.Users = true
 		case string(model.PrincipalIdentity):
 			filter.Identities = true
+		case projects.SubjectGroup:
+			filter.Groups = true
 		}
 	}
 	if !allowed {
@@ -311,7 +321,7 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 		s.membershipError(w, r, err)
 		return permission{}, projects.Membership{}, false
 	}
-	subject, known := subjectFor(string(m.Subject.Type))
+	subject, known := subjectFor(m.Subject.Kind)
 	if !known {
 		s.internalError(w, r, errors.New("membership of an unknown kind of principal"))
 		return permission{}, projects.Membership{}, false
@@ -347,7 +357,8 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 	case err == nil:
 		return
 	case errors.Is(err, projects.ErrMembershipNotFound), errors.Is(err, auth.ErrUserNotFound),
-		errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, authz.ErrRoleNotFound):
+		errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrGroupNotFound),
+		errors.Is(err, authz.ErrRoleNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, projects.ErrMembershipExists), errors.Is(err, auth.ErrLastAdmin):
 		httpx.Fail(w, http.StatusConflict, err)

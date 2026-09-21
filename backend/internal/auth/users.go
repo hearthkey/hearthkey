@@ -114,6 +114,9 @@ type UserDetails struct {
 	// itself, only that one exists.
 	TOTP     bool
 	Passkeys int
+	// Groups are the groups they are in, in slug order. What each group
+	// reaches is the group's own business; this only says who is in what.
+	Groups []model.Group
 }
 
 func details(row store.UserWithRole) UserDetails {
@@ -136,8 +139,9 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 	if err != nil {
 		return nil, fmt.Errorf("live instance privileges: %w", err)
 	}
-	// The second factors are read for the page in one query too, for the same
-	// reason: a listing must not cost one query per person.
+	// The second factors and the groups are read for the page in one query
+	// each too, for the same reason: a listing must not cost one query per
+	// person.
 	totp, err := u.st.ConfirmedTOTPFor(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("confirmed authenticators: %w", err)
@@ -145,6 +149,10 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 	passkeys, err := u.st.CountPasskeysFor(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("count passkeys: %w", err)
+	}
+	groups, err := u.st.GroupsOfUsers(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("groups of users: %w", err)
 	}
 	list := make([]UserDetails, 0, len(rows))
 	for _, row := range rows {
@@ -156,6 +164,7 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 		d.CanCreateProjects = authz.GrantsProjectCreation(d.InstanceRole, docs)
 		d.TOTP = totp[row.ID]
 		d.Passkeys = passkeys[row.ID]
+		d.Groups = groups[row.ID]
 		list = append(list, d)
 	}
 	return list, nil
@@ -184,11 +193,11 @@ type InviteInput struct {
 	Email string
 	// InstanceRole is admin or member; empty means member.
 	InstanceRole string
-	// Groups is an attachment an invitation may carry. It is not served yet,
-	// and a request naming one is refused rather than silently dropping the
-	// access an administrator asked for. The projects an invitation names are
-	// memberships, and are written by whoever owns them once the account
-	// exists; this package does not know what a project is.
+	// Groups are the groups to put them in at once, by id, so that somebody
+	// can be given a team's access before they have ever signed in. The
+	// projects an invitation names are memberships, and are written by whoever
+	// owns them once the account exists; this package does not know what a
+	// project is.
 	Groups []string
 	// SendMail nil means yes, which is what a client that omits it expects.
 	SendMail *bool
@@ -287,8 +296,11 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 			return UserDetails{}, Link{}, authz.ErrRoleNotFound
 		}
 	}
-	if len(in.Groups) > 0 {
-		return UserDetails{}, Link{}, fieldNotSupported("groups")
+	// The groups are read before the account is made, so a request naming one
+	// that is not there leaves nothing behind.
+	groups, err := u.resolveGroups(ctx, in.Groups)
+	if err != nil {
+		return UserDetails{}, Link{}, err
 	}
 
 	user, err := u.st.CreateInvitedUser(ctx, email, string(role), c.User.ID)
@@ -299,18 +311,24 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 		return UserDetails{}, Link{}, fmt.Errorf("create user: %w", err)
 	}
 	u.record(ctx, c, audit.UserInvited, user.ID)
+	if err := u.attachGroups(ctx, c, user.ID, groups); err != nil {
+		return UserDetails{}, Link{}, err
+	}
 
 	link, err := u.invitationLink(ctx, c, user, in.SendMail)
 	if err != nil {
 		return UserDetails{}, Link{}, err
 	}
 	u.log.Info("user invited", "user", user.ID, "by", c.User.ID, "role", role, "mail_sent", link.MailSent)
-	// A new account holds no grant yet, so their instance role is the whole
-	// answer to whether they may create a project.
-	return UserDetails{
-		User: user, InstanceRole: role, InviteExpiresAt: &link.ExpiresAt,
-		CanCreateProjects: authz.GrantsProjectCreation(role, nil),
-	}, link, nil
+	// Their own row holds no grant yet, so their instance role and whatever
+	// the groups they were put in carry is the whole answer to what they may
+	// do; Get resolves both from the database rather than guessing here.
+	details, err := u.Get(ctx, user.ID)
+	if err != nil {
+		return UserDetails{}, Link{}, err
+	}
+	details.InviteExpiresAt = &link.ExpiresAt
+	return details, link, nil
 }
 
 // ResendInvite issues a new invitation link, which voids the one it replaces.
@@ -762,7 +780,10 @@ func (u *Users) Delete(ctx context.Context, c Caller, id uuid.UUID, confirm stri
 // isLastAdmin reports whether taking the administrator role away from this
 // user would leave the instance with no active administrator.
 func (u *Users) isLastAdmin(ctx context.Context, id uuid.UUID) (bool, error) {
-	role, err := u.st.InstanceRole(ctx, id, u.now())
+	// The role they hold themselves, not one a group hands them: a group's
+	// role can be taken away by changing the group, so the administrator the
+	// instance is kept by has to be somebody who holds it in their own right.
+	role, err := u.st.OwnInstanceRole(ctx, id, u.now())
 	if err != nil {
 		return false, fmt.Errorf("instance role: %w", err)
 	}

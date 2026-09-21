@@ -287,12 +287,17 @@ func TestMembershipRoutes(t *testing.T) {
 		t.Fatalf("field: %v", bad.Error.Params)
 	}
 
-	// The bodies TB-12 and TB-13 will serve are refused, not quietly dropped.
+	// A group that is not there is not found, as an unknown person is.
+	res = s.call(http.MethodPost, homelab+"/memberships", admin,
+		map[string]any{"subject": map[string]any{"type": "group", "id": uuid.New().String()},
+			"roles": []map[string]any{{"role": "viewer"}}}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "group_not_found")
+
+	// The bodies TB-12 will serve are refused, not quietly dropped.
 	for _, tc := range []struct {
 		body  map[string]any
 		field string
 	}{
-		{map[string]any{"subject": map[string]any{"type": "group", "id": uuid.New().String()}, "roles": []map[string]any{{"role": "viewer"}}}, "group"},
 		{map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()}, "roles": []map[string]any{{"role": "viewer", "temporaryRange": "4h"}}}, "temporaryRange"},
 		{map[string]any{"subject": map[string]any{"type": "user", "id": uuid.New().String()}, "roles": []map[string]any{{"role": "custom", "customRoleId": uuid.New().String()}}}, "customRoleId"},
 	} {

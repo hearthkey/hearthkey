@@ -27,28 +27,44 @@ import (
 // window of a temporary assignment is filtered in that query rather than here.
 type Grants interface {
 	// ProjectStanding reports whether the principal holds a membership of the
-	// project, which roles the assignments in force right now carry, and the
-	// documents of the additional privileges in force on it. Membership is a
-	// separate answer because a membership carrying nothing is a member who
-	// may do nothing, not a stranger.
+	// project — their own or one held by a group they are in — which roles
+	// the assignments in force right now carry, and the documents of the
+	// additional privileges in force on them. Membership is a separate answer
+	// because a membership carrying nothing is a member who may do nothing,
+	// not a stranger.
 	ProjectStanding(ctx context.Context, project uuid.UUID, principal model.Principal) (Standing, error)
 }
 
 // Standing is storage's answer: whether there is a membership at all, the role
-// slugs its live assignments name, and the documents its live additional
-// privileges carry. Groups join it in TB-13 and custom roles in TB-12; both
-// arrive as more slugs, so nothing above this changes.
+// slugs its live assignments name, the documents its live additional
+// privileges carry, and the groups any of them came through. Custom roles join
+// it in TB-12 as more slugs, so nothing above this changes.
 type Standing struct {
 	// Member is true when the principal holds a membership of the project,
-	// whatever it carries.
+	// whatever it carries — their own, or one held by a group they are in.
 	Member bool
 	// Roles are the slugs of the assignments in force, in no particular order.
+	// They are the union of the direct membership's and every group's, which
+	// is what makes a caller's rules the union of the two.
 	Roles []RoleSlug
+	// Groups are the groups the access also comes through, in slug order, each
+	// with the roles its own membership carries. Storage reports it so that a
+	// client can say where a role came from; it never changes a verdict,
+	// because the rules are the union either way.
+	Groups []GroupRoles
 	// Privileges are the documents of the additional privileges in force: a
 	// rule list attached to the membership itself rather than to a role, so
-	// that a one-off grant needs no one-off role. An expired one is not here,
-	// because the query that read it filtered by its window.
+	// that a one-off grant needs no one-off role. They are the union of the
+	// direct membership's and every group's, as the roles are. An expired one
+	// is not here, because the query that read it filtered by its window.
 	Privileges []Document
+}
+
+// GroupRoles is one group a principal's access comes through and the roles
+// that group's membership of the project carries.
+type GroupRoles struct {
+	Slug  string
+	Roles []RoleSlug
 }
 
 // Resolution is what a caller may do in one project: whether they are a member
@@ -64,6 +80,17 @@ type Resolution struct {
 	// Rules is every role's document, concatenated. Order never changes a
 	// verdict, because a forbid rule always wins.
 	Rules Document
+	// ViaGroups is which of the roles came through a group rather than through
+	// the caller's own membership, in slug order. It is what permissions:check
+	// answers "via" from; nothing here decides anything, because a caller's
+	// rules are the union of the two whatever their source.
+	ViaGroups []GroupRoles
+}
+
+// Standing is the resolution read back as storage reported it, for a response
+// that names the caller's roles and where they came from without asking again.
+func (r Resolution) Standing() Standing {
+	return Standing{Member: r.Member, Roles: r.Roles, Groups: r.ViaGroups}
 }
 
 // Resolve reads where a caller stands in one project and expands it into
@@ -74,9 +101,15 @@ func Resolve(ctx context.Context, g Grants, project uuid.UUID, principal model.P
 	if err != nil {
 		return Resolution{}, err
 	}
-	res := Resolution{Member: standing.Member, Roles: slices.Clone(standing.Roles)}
+	res := Resolution{
+		Member: standing.Member, Roles: slices.Clone(standing.Roles),
+		ViaGroups: slices.Clone(standing.Groups),
+	}
 	if res.Roles == nil {
 		res.Roles = []RoleSlug{}
+	}
+	if res.ViaGroups == nil {
+		res.ViaGroups = []GroupRoles{}
 	}
 	slices.Sort(res.Roles)
 	for _, slug := range res.Roles {

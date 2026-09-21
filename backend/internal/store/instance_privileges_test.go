@@ -44,7 +44,7 @@ func TestInstancePrivileges(t *testing.T) {
 
 	now := time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC)
 	granted, err := st.CreateInstancePrivilege(ctx, NewInstancePrivilege{
-		UserID: dana.ID, Permissions: createProjects, CreatedBy: admin.ID,
+		Holder: userSubject(dana.ID), Permissions: createProjects, CreatedBy: admin.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestInstancePrivileges(t *testing.T) {
 	// the comparison is the moment the caller passed, not the database's.
 	window := TemporaryWindow{Mode: "relative", Range: "1m", Start: now, End: now.Add(time.Minute)}
 	temporary, err := st.CreateInstancePrivilege(ctx, NewInstancePrivilege{
-		UserID: dana.ID, Permissions: createProjects, Temporary: &window, CreatedBy: admin.ID,
+		Holder: userSubject(dana.ID), Permissions: createProjects, Temporary: &window, CreatedBy: admin.ID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -132,10 +132,10 @@ func TestInstancePrivileges(t *testing.T) {
 	if page, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, "nonsense", 10); err != nil || len(page) != 2 {
 		t.Fatalf("made-up cursor %+v %v", page, err)
 	}
-	if page, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UserID: admin.ID}, "", 10); err != nil || len(page) != 0 {
+	if page, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: admin.ID}, "", 10); err != nil || len(page) != 0 {
 		t.Fatalf("another holder %+v %v", page, err)
 	}
-	if page, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UserID: dana.ID}, "", 1); err != nil || len(page) != 1 {
+	if page, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: dana.ID}, "", 1); err != nil || len(page) != 1 {
 		t.Fatalf("limit %+v %v", page, err)
 	}
 

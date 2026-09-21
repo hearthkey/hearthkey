@@ -175,6 +175,16 @@ func roleSlugs(roles []authz.RoleSlug) []string {
 	return out
 }
 
+// groupSlugs names the groups a caller's access comes through, which is what
+// viaGroups is wherever it is a list of slugs rather than of slugs and roles.
+func groupSlugs(groups []authz.GroupRoles) []string {
+	out := make([]string, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, g.Slug)
+	}
+	return out
+}
+
 // isInstanceAdmin reports whether the caller administers the instance. It is
 // asked inside a handler rather than as a guard where the answer decides
 // between two refusals: an administrator's route on a project one is not a

@@ -168,9 +168,13 @@ func TestInviteAndAccept(t *testing.T) {
 	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"}); !errors.Is(err, ErrEmailTaken) {
 		t.Fatalf("second invitation: %v", err)
 	}
-	// Attachments this server cannot act on are refused rather than dropped.
-	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", Groups: []string{"platform"}}); !errors.Is(err, ErrFieldNotSupported) {
+	// An attachment naming a group that is not there is refused, and leaves
+	// no half-made account behind: the groups are read before the row is.
+	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", Groups: []string{"platform"}}); !errors.Is(err, ErrGroupNotFound) {
 		t.Fatalf("groups: %v", err)
+	}
+	if _, err := f.users.st.GetUserByEmail(ctx, "x@example.com"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a refused invitation left a row behind: %v", err)
 	}
 	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "x@example.com", InstanceRole: "superuser"}); !errors.Is(err, authz.ErrRoleNotFound) {
 		t.Fatalf("unknown role: %v", err)

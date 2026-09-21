@@ -28,6 +28,10 @@ func user(id uuid.UUID) model.Principal {
 	return model.Principal{Type: model.PrincipalUser, ID: id}
 }
 
+func userSubject(id uuid.UUID) Subject { return PrincipalSubject(user(id)) }
+
+func identitySubject(id uuid.UUID) Subject { return PrincipalSubject(identity(id)) }
+
 func identity(id uuid.UUID) model.Principal {
 	return model.Principal{Type: model.PrincipalIdentity, ID: id}
 }
@@ -43,9 +47,9 @@ func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
-	if err != nil || !member || !slices.Equal(roles, []string{"admin"}) {
-		t.Fatalf("standing: %v %v %v", member, roles, err)
+	standing, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
+	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []string{"admin"}) {
+		t.Fatalf("standing: %+v %v", standing, err)
 	}
 	// The instance membership is a different row and is not confused with it.
 	if role, err := st.InstanceRole(ctx, by, time.Now()); err != nil || role != "admin" {
@@ -65,18 +69,18 @@ func TestProjectStandingTellsAStrangerFromAMemberWithNoRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); err != nil || member || len(roles) != 0 {
-		t.Fatalf("a stranger: %v %v %v", member, roles, err)
+	if standing, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); err != nil || standing.Member || len(standing.Roles) != 0 {
+		t.Fatalf("a stranger: %+v %v", standing, err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), nil); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), nil); err != nil {
 		t.Fatal(err)
 	}
-	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
-	if err != nil || !member || len(roles) != 0 {
-		t.Fatalf("a member with no role: %v %v %v", member, roles, err)
+	standing, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
+	if err != nil || !standing.Member || len(standing.Roles) != 0 {
+		t.Fatalf("a member with no role: %+v %v", standing, err)
 	}
 	// One membership per principal and scope; a second is the index's answer.
-	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), nil); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second membership: %v", err)
 	}
 }
@@ -94,23 +98,23 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 
 	now := time.Now()
 	window := &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h", Start: now, End: now.Add(4 * time.Hour)}
-	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "viewer", Temporary: window}})
+	m, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "viewer", Temporary: window}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(m.Roles) != 1 || !m.Roles[0].IsTemporary || m.Roles[0].TemporaryAccessEndTime == nil {
 		t.Fatalf("stored assignment: %+v", m.Roles)
 	}
-	if _, roles, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(roles, []string{"viewer"}) {
-		t.Errorf("inside the window: %v", roles)
+	if in, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(in.Roles, []string{"viewer"}) {
+		t.Errorf("inside the window: %+v", in)
 	}
 	// Outside it the membership is still there and grants nothing.
-	member, roles, _, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(5*time.Hour))
-	if err != nil || !member || len(roles) != 0 {
-		t.Errorf("after the window: %v %v %v", member, roles, err)
+	standing, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(5*time.Hour))
+	if err != nil || !standing.Member || len(standing.Roles) != 0 {
+		t.Errorf("after the window: %+v %v", standing, err)
 	}
-	if _, roles, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-time.Hour)); len(roles) != 0 {
-		t.Errorf("before the window: %v", roles)
+	if before, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-time.Hour)); len(before.Roles) != 0 {
+		t.Errorf("before the window: %+v", before)
 	}
 }
 
@@ -125,10 +129,10 @@ func TestListingMembershipsByKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, user(by), []NewRole{{Role: "admin"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(by), []NewRole{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identitySubject(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +172,7 @@ func TestReplacingAndRemovingMemberships(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "viewer"}})
+	m, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "viewer"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +198,7 @@ func TestReplacingAndRemovingMemberships(t *testing.T) {
 	if err != nil || removed.ID != m.ID || len(removed.Roles) != 1 {
 		t.Fatalf("delete: %+v %v", removed, err)
 	}
-	if member, _, _, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); member {
+	if standing, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now()); standing.Member {
 		t.Error("the removed membership still resolves")
 	}
 	if _, err := st.DeleteProjectMembership(ctx, p.ID, m.ID); !errors.Is(err, ErrNotFound) {
@@ -208,7 +212,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
-	mine, err := st.CreateProjectMembership(ctx, p.ID, user(by), []NewRole{{Role: "admin"}})
+	mine, err := st.CreateProjectMembership(ctx, p.ID, userSubject(by), []NewRole{{Role: "admin"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +228,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "admin"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := st.CountProjectRoleHolders(ctx, p.ID, "admin", mine.ID); n != 0 {
@@ -242,7 +246,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "admin"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identitySubject(jellyfin.ID), []NewRole{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	// Nor a temporary grant, however long it has left to run.
@@ -254,7 +258,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if _, err := st.CreateProjectMembership(ctx, p.ID, user(erik.ID), []NewRole{{Role: "admin",
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(erik.ID), []NewRole{{Role: "admin",
 		Temporary: &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "7d", Start: now, End: now.Add(7 * 24 * time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -280,13 +284,13 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, homelab.ID, user(by), []NewRole{{Role: "admin"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, homelab.ID, userSubject(by), []NewRole{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, billing.ID, user(by), nil); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, billing.ID, userSubject(by), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, homelab.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, homelab.ID, identitySubject(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -309,7 +313,7 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(roles[homelab.ID], []string{"admin"}) || !slices.Equal(roles[billing.ID], []string{}) {
+	if !slices.Equal(roles[homelab.ID].Roles, []string{"admin"}) || !slices.Equal(roles[billing.ID].Roles, []string{}) {
 		t.Fatalf("roles by project: %v", roles)
 	}
 	if _, ok := roles[all[2].ID]; ok {
@@ -344,13 +348,13 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, identity(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, identitySubject(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if member, _, _, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); member {
+	if standing, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); standing.Member {
 		t.Error("a deleted identity still holds its membership")
 	}
 }

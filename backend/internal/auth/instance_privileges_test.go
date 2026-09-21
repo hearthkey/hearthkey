@@ -170,8 +170,10 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 			Permissions: json.RawMessage(createProjects)}, ErrUserNotFound},
 		{"an id that is not one", GrantInput{SubjectID: "dana",
 			Permissions: json.RawMessage(createProjects)}, ErrUserNotFound},
-		{"a group", GrantInput{SubjectType: "group", SubjectID: uuid.New().String(),
-			Permissions: json.RawMessage(createProjects)}, ErrFieldNotSupported},
+		{"a group that is not there", GrantInput{SubjectType: "group", SubjectID: uuid.New().String(),
+			Permissions: json.RawMessage(createProjects)}, ErrGroupNotFound},
+		{"a group id that is not one", GrantInput{SubjectType: "group", SubjectID: "platform",
+			Permissions: json.RawMessage(createProjects)}, ErrGroupNotFound},
 		{"an identity", GrantInput{SubjectType: "identity", SubjectID: uuid.New().String(),
 			Permissions: json.RawMessage(createProjects)}, ErrFieldNotSupported},
 	} {
@@ -183,8 +185,8 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 0 {
 		t.Fatalf("listing %+v %v", list, err)
 	}
-	// A listing asked about something that cannot hold one yet is empty, and
-	// one asked about something that is not a holder at all is refused.
+	// A listing asked about groups, none of which holds one, is empty, and one
+	// asked about something that is not a holder at all is refused.
 	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, httpx.Page{Limit: 10}); err != nil || len(list) != 0 {
 		t.Fatalf("groups %+v %v", list, err)
 	}

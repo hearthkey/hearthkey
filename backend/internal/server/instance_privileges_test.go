@@ -181,8 +181,8 @@ func TestInstancePrivilegeValidationOverHTTP(t *testing.T) {
 			http.StatusBadRequest, "temporary_range_invalid", ""},
 		{"nobody", map[string]any{"subject": map[string]any{"type": "user", "id": "3f2504e0-4f89-11d3-9a0c-0305e82c3301"},
 			"permissions": createProjects}, http.StatusNotFound, "user_not_found", ""},
-		{"a group", map[string]any{"subject": map[string]any{"type": "group", "id": id}, "permissions": createProjects},
-			http.StatusBadRequest, "field_not_supported", ""},
+		{"a group that is not there", map[string]any{"subject": map[string]any{"type": "group", "id": id}, "permissions": createProjects},
+			http.StatusNotFound, "group_not_found", ""},
 	} {
 		var bad httpx.ErrorResponse
 		res := s.call(http.MethodPost, "/api/v1/instance/privileges", admin, tc.body, &bad)

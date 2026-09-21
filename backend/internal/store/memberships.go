@@ -29,9 +29,27 @@ func liveRole(at string) string {
 		" AND mr.temporary_access_end_time > " + at + "))"
 }
 
-// InstanceRole returns the role a user's instance membership carries at at, or
-// the empty string when they hold none.
+// InstanceRole returns the instance role in force for a user at at, or the
+// empty string when they hold none. A role a group of theirs carries applies
+// to them, so this is their own membership's or that group's, whichever sorts
+// first: 'admin' before 'member', so the wider of the two wins.
 func (s *Store) InstanceRole(ctx context.Context, userID uuid.UUID, at time.Time) (string, error) {
+	var role string
+	err := s.pool.QueryRow(ctx,
+		"SELECT COALESCE(("+
+			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
+			"WHERE (m.user_id = $1 OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = $1)) "+
+			"AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
+		userID, at).Scan(&role)
+	return role, wrapErr(err)
+}
+
+// OwnInstanceRole is the role a user's own instance membership carries, which
+// is what an administrator sets and takes away. The last-administrator guard
+// asks this rather than InstanceRole: a role handed out by a group can be
+// taken away by changing the group, so the administrator the instance is kept
+// by has to be somebody who holds it themselves.
+func (s *Store) OwnInstanceRole(ctx context.Context, userID uuid.UUID, at time.Time) (string, error) {
 	var role string
 	err := s.pool.QueryRow(ctx,
 		"SELECT COALESCE(("+
@@ -70,10 +88,51 @@ func (s *Store) SetInstanceRole(ctx context.Context, userID uuid.UUID, role stri
 	return wrapErr(tx.Commit(ctx))
 }
 
-// CountActiveUsersWithInstanceRole counts the active users holding role at at,
-// leaving out the one named by excluding (pass uuid.Nil to count them all).
-// It is what the last-administrator guard asks before a change that would
-// take a role away.
+// SetGroupInstanceRole gives a group exactly this instance role, creating the
+// membership if it had none and replacing whatever it carried. An instance
+// role on a group applies to the people in it.
+func (s *Store) SetGroupInstanceRole(ctx context.Context, groupID uuid.UUID, role string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var membershipID uuid.UUID
+	err = tx.QueryRow(ctx,
+		"INSERT INTO memberships (project_id, group_id) VALUES (NULL, $1) "+
+			"ON CONFLICT (project_id, group_id) WHERE group_id IS NOT NULL "+
+			"DO UPDATE SET group_id = EXCLUDED.group_id RETURNING id",
+		groupID).Scan(&membershipID)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND role <> $2", membershipID, role); err != nil {
+		return wrapErr(err)
+	}
+	if _, err := tx.Exec(ctx,
+		"INSERT INTO membership_roles (membership_id, role) VALUES ($1, $2) ON CONFLICT (membership_id, role) DO NOTHING",
+		membershipID, role); err != nil {
+		return wrapErr(err)
+	}
+	return wrapErr(tx.Commit(ctx))
+}
+
+// ClearGroupInstanceRole takes a group's instance role away, membership row
+// and all, which is what setting it to none means.
+func (s *Store) ClearGroupInstanceRole(ctx context.Context, groupID uuid.UUID) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM memberships WHERE project_id IS NULL AND group_id = $1", groupID)
+	return wrapErr(err)
+}
+
+// CountActiveUsersWithInstanceRole counts the active users whose own instance
+// membership carries role at at, leaving out the one named by excluding (pass
+// uuid.Nil to count them all). It is what the last-administrator guard asks
+// before a change that would take a role away.
+//
+// A role a group hands out is deliberately not counted: it can be taken away
+// by changing the group, so the administrator the instance is kept by has to
+// be somebody who holds the role themselves.
 func (s *Store) CountActiveUsersWithInstanceRole(ctx context.Context, role string, excluding uuid.UUID, at time.Time) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
@@ -103,7 +162,7 @@ func insertInstanceMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 // service — and nothing here decides who may write one; that is settled before
 // the call.
 
-const membershipColumns = "m.id, m.project_id, m.user_id, m.identity_id, m.created_at"
+const membershipColumns = "m.id, m.project_id, m.user_id, m.identity_id, m.group_id, m.created_at"
 
 const membershipRoleColumns = "mr.id, mr.membership_id, mr.role, mr.is_temporary, mr.temporary_mode, " +
 	"mr.temporary_range, mr.temporary_access_start_time, mr.temporary_access_end_time, mr.created_at"
@@ -119,8 +178,11 @@ type Membership struct {
 	ProjectID  *uuid.UUID
 	UserID     *uuid.UUID
 	IdentityID *uuid.UUID
-	CreatedAt  time.Time
-	Roles      []MembershipRole
+	// GroupID is set when the membership attaches a group rather than one
+	// principal; everybody in it holds what the row carries.
+	GroupID   *uuid.UUID
+	CreatedAt time.Time
+	Roles     []MembershipRole
 }
 
 // membershipRow is the flat shape pgx scans a membership into; the roles are
@@ -130,11 +192,15 @@ type membershipRow struct {
 	ProjectID  *uuid.UUID
 	UserID     *uuid.UUID
 	IdentityID *uuid.UUID
+	GroupID    *uuid.UUID
 	CreatedAt  time.Time
 }
 
 func (r membershipRow) membership() Membership {
-	return Membership{ID: r.ID, ProjectID: r.ProjectID, UserID: r.UserID, IdentityID: r.IdentityID, CreatedAt: r.CreatedAt}
+	return Membership{
+		ID: r.ID, ProjectID: r.ProjectID, UserID: r.UserID, IdentityID: r.IdentityID,
+		GroupID: r.GroupID, CreatedAt: r.CreatedAt,
+	}
 }
 
 // memberships turns a page of scanned rows into memberships.
@@ -146,7 +212,8 @@ func memberships(rows []membershipRow) []Membership {
 	return list
 }
 
-// Principal is who the membership is for.
+// Principal is who the membership is for, or the zero principal when it
+// attaches a group, which is a set of principals rather than one.
 func (m Membership) Principal() model.Principal {
 	switch {
 	case m.UserID != nil:
@@ -155,6 +222,32 @@ func (m Membership) Principal() model.Principal {
 		return model.Principal{Type: model.PrincipalIdentity, ID: *m.IdentityID}
 	}
 	return model.Principal{}
+}
+
+// SubjectGroup is the kind of a membership subject that is a group. A group is
+// not a principal — it is a set of them — so it is not a model.PrincipalType.
+const SubjectGroup = "group"
+
+// Subject is who a membership is for: one of the three principal columns. It
+// is not a model.Principal, because a group can be one.
+type Subject struct {
+	// Kind is "user", "identity" or SubjectGroup.
+	Kind string
+	ID   uuid.UUID
+}
+
+// PrincipalSubject is a principal as a membership subject.
+func PrincipalSubject(p model.Principal) Subject { return Subject{Kind: string(p.Type), ID: p.ID} }
+
+// GroupSubject is a group as a membership subject.
+func GroupSubject(id uuid.UUID) Subject { return Subject{Kind: SubjectGroup, ID: id} }
+
+// Subject is who this membership attaches.
+func (m Membership) Subject() Subject {
+	if m.GroupID != nil {
+		return GroupSubject(*m.GroupID)
+	}
+	return PrincipalSubject(m.Principal())
 }
 
 // MembershipRole is one role assignment, with the five temporary fields the
@@ -179,12 +272,12 @@ type NewRole struct {
 	Temporary *TemporaryWindow
 }
 
-// MembershipFilter narrows a listing to the kinds of principal asked for.
-// Neither kind lists nothing, which is what a filter naming something this
-// server cannot hold yet answers.
+// MembershipFilter narrows a listing to the kinds of subject asked for. No
+// kind at all lists nothing.
 type MembershipFilter struct {
 	Users      bool
 	Identities bool
+	Groups     bool
 }
 
 // principalColumn is the membership column that holds this kind of principal.
@@ -200,19 +293,115 @@ func principalColumn(p model.Principal) (string, bool) {
 	return "", false
 }
 
+// heldBy is the predicate "this membership is one the principal holds": their
+// own, or one held by a group they are in. It is the group_members join that
+// makes a caller's rules the union of the two, written as a subquery so that
+// resolving where they stand stays one query.
+func heldBy(p model.Principal, param string) (string, bool) {
+	column, ok := principalColumn(p)
+	if !ok {
+		return "", false
+	}
+	member, _ := groupMemberColumn(p)
+	return "(" + column + " = " + param +
+		" OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE " + member + " = " + param + "))", true
+}
+
+// Standing is where one principal stands in one project: whether they hold a
+// membership at all — their own or through a group — the role slugs in force,
+// and what each group brings, which is what viaGroups reports.
+type Standing struct {
+	// Member is true when there is a membership at all, whatever it carries.
+	Member bool
+	// Roles are the slugs in force, the union of the direct membership's and
+	// every group's, each named once.
+	Roles []string
+	// Groups are the groups the access also comes through, in slug order.
+	Groups []GroupRoles
+	// Privileges are the documents of the additional privileges in force on
+	// those memberships, the caller's own and their groups' alike, as the
+	// bytes they were stored as. An expired one is not here, because the
+	// query that read it filtered by its window.
+	Privileges [][]byte
+}
+
+// GroupRoles is one group a principal's access comes through and the roles
+// that group's membership carries.
+type GroupRoles struct {
+	Slug  string
+	Roles []string
+}
+
+// standingRow is one row of the resolution query: a role of a membership the
+// caller holds, and the group it came through when it was not their own.
+type standingRow struct {
+	GroupSlug *string
+	Role      *string
+}
+
+// standing folds the rows of one project into a Standing.
+func standing(rows []standingRow) Standing {
+	out := Standing{Member: len(rows) > 0, Roles: []string{}}
+	seen := map[string]bool{}
+	byGroup := map[string][]string{}
+	for _, r := range rows {
+		if r.GroupSlug != nil {
+			if _, ok := byGroup[*r.GroupSlug]; !ok {
+				byGroup[*r.GroupSlug] = []string{}
+			}
+		}
+		if r.Role == nil {
+			continue
+		}
+		if !seen[*r.Role] {
+			seen[*r.Role] = true
+			out.Roles = append(out.Roles, *r.Role)
+		}
+		if r.GroupSlug != nil {
+			byGroup[*r.GroupSlug] = append(byGroup[*r.GroupSlug], *r.Role)
+		}
+	}
+	for _, slug := range sortedKeys(byGroup) {
+		out.Groups = append(out.Groups, GroupRoles{Slug: slug, Roles: byGroup[slug]})
+	}
+	return out
+}
+
 // MembershipCursorKey is the sort key a membership listing pages on. Two
 // memberships made in the same instant are ordinary — one request attaches a
 // person to several projects — so the id settles the tie.
 func MembershipCursorKey(m Membership) string { return timeCursorKey(m.CreatedAt, m.ID) }
 
-// projectStandingRow is one thing a membership carries: a role slug, or the
-// document of one additional privilege, or neither for a membership whose
-// grants have all expired. The two halves are one query with one shape rather
-// than a join of both tables, which would multiply the roles by the
-// privileges.
+// projectStandingRow is one thing a membership the caller holds carries: a
+// role slug, or the document of one additional privilege, or neither for a
+// membership whose grants have all expired, with the slug of the group it
+// came through when it was not the caller's own. The two halves are one query
+// with one shape rather than a join of both tables, which would multiply the
+// roles by the privileges.
 type projectStandingRow struct {
+	GroupSlug   *string
 	Role        *string
 	Permissions []byte
+}
+
+// projectStanding folds the rows of the resolution query into a Standing. The
+// privileges are taken aside and the rest is the same fold a listing uses: the
+// first half of the union emits a row for every membership the caller holds,
+// so membership and the groups it came through are answered there, and a
+// privilege row only ever adds a document.
+func projectStanding(rows []projectStandingRow) Standing {
+	roles := make([]standingRow, 0, len(rows))
+	docs := make([][]byte, 0, len(rows))
+	for _, r := range rows {
+		if r.Permissions != nil {
+			docs = append(docs, r.Permissions)
+			continue
+		}
+		roles = append(roles, standingRow{GroupSlug: r.GroupSlug, Role: r.Role})
+	}
+	out := standing(roles)
+	out.Privileges = docs
+	return out
 }
 
 // ProjectStanding reports whether a principal holds a membership of one
@@ -223,92 +412,87 @@ type projectStandingRow struct {
 // stranger is told the project does not exist. The documents come back as the
 // bytes they were stored as; what a rule means is internal/authz's.
 //
+// It is one query over the memberships the caller holds directly and the ones
+// held by the groups they are in, so their rules are the union of the two and
+// a group that is joined or left takes effect on the next call.
+//
 // A temporary assignment and a temporary privilege are filtered by their
 // windows here, never by a job: the planned cleanup is housekeeping for
 // long-expired rows and these filters stay as the enforcement.
-func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (bool, []string, [][]byte, error) {
-	column, ok := principalColumn(p)
+func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (Standing, error) {
+	held, ok := heldBy(p, "$2")
 	if !ok {
-		return false, nil, nil, nil
+		return Standing{}, nil
 	}
-	// held is the memberships of this project the principal holds. It is the
-	// only part of this query that groups change — TB-13 joins group_members
-	// into it — which is why both halves below read from it rather than
-	// repeating the lookup.
+	// held is the memberships of this project the principal holds: their own
+	// and the ones held by the groups they are in, which is the only part of
+	// this query a group changes. Both halves below read from it rather than
+	// repeating the lookup, and each row carries the slug of the group it
+	// came through, or NULL when the membership is the caller's own.
 	rows, err := s.pool.Query(ctx,
-		"WITH held AS (SELECT m.id FROM memberships m WHERE m.project_id = $1 AND "+column+" = $2) "+
-			"SELECT mr.role AS role, NULL::jsonb AS permissions FROM held "+
+		"WITH held AS (SELECT m.id AS id, g.slug AS group_slug FROM memberships m "+
+			"LEFT JOIN groups g ON g.id = m.group_id "+
+			"WHERE m.project_id = $1 AND "+held+") "+
+			"SELECT held.group_slug AS group_slug, mr.role AS role, NULL::jsonb AS permissions FROM held "+
 			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+" "+
 			"UNION ALL "+
-			"SELECT NULL::text AS role, ap.permissions AS permissions FROM held "+
+			"SELECT held.group_slug AS group_slug, NULL::text AS role, ap.permissions AS permissions FROM held "+
 			"JOIN additional_privileges ap ON ap.membership_id = held.id AND "+livePrivilege("$3"),
 		projectID, p.ID, at)
 	if err != nil {
-		return false, nil, nil, wrapErr(err)
+		return Standing{}, wrapErr(err)
 	}
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByName[projectStandingRow])
 	if err != nil {
-		return false, nil, nil, wrapErr(err)
+		return Standing{}, wrapErr(err)
 	}
-	roles := make([]string, 0, len(found))
-	docs := make([][]byte, 0, len(found))
-	for _, r := range found {
-		switch {
-		case r.Role != nil:
-			roles = append(roles, *r.Role)
-		case r.Permissions != nil:
-			docs = append(docs, r.Permissions)
-		}
-	}
-	// The first half of the union answers for the membership itself, so it
-	// emits a row for one that carries nothing at all; a privilege row implies
-	// a membership either way.
-	return len(found) > 0, roles, docs, nil
+	return projectStanding(found), nil
 }
 
-// ProjectRolesOf returns the roles a principal holds at at in each of the
+// ProjectRolesOf returns where a principal stands at at in each of the
 // projects named, for filling a listing in one query rather than one per row.
-// A project they are a member of with no live role maps to an empty list, so
-// the map's keys are exactly the projects they belong to.
-func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectIDs []uuid.UUID, at time.Time) (map[uuid.UUID][]string, error) {
-	out := map[uuid.UUID][]string{}
-	column, ok := principalColumn(p)
+// A project they are a member of with no live role is in the map with no
+// roles, so the map's keys are exactly the projects they belong to, through a
+// group or directly.
+func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectIDs []uuid.UUID, at time.Time) (map[uuid.UUID]Standing, error) {
+	out := map[uuid.UUID]Standing{}
+	held, ok := heldBy(p, "$2")
 	if !ok || len(projectIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT m.project_id, mr.role FROM memberships m "+
+		"SELECT m.project_id AS project_id, g.slug AS group_slug, mr.role AS role FROM memberships m "+
+			"LEFT JOIN groups g ON g.id = m.group_id "+
 			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+" "+
-			"WHERE m.project_id = ANY($1) AND "+column+" = $2",
+			"WHERE m.project_id = ANY($1) AND "+held,
 		projectIDs, p.ID, at)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
 	type row struct {
 		ProjectID uuid.UUID
-		Role      *string
+		standingRow
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
 	if err != nil {
 		return nil, wrapErr(err)
 	}
+	byProject := map[uuid.UUID][]standingRow{}
 	for _, r := range list {
-		if _, ok := out[r.ProjectID]; !ok {
-			out[r.ProjectID] = []string{}
-		}
-		if r.Role != nil {
-			out[r.ProjectID] = append(out[r.ProjectID], *r.Role)
-		}
+		byProject[r.ProjectID] = append(byProject[r.ProjectID], r.standingRow)
+	}
+	for id, rows := range byProject {
+		out[id] = standing(rows)
 	}
 	return out, nil
 }
 
 // ProjectRolesOfPrincipal returns the distinct roles a principal holds at at
-// in any live project. It answers the questions that are about a caller rather
-// than about one project, such as whether they may look someone up in the
-// directory.
+// in any live project, through a group or directly. It answers the questions
+// that are about a caller rather than about one project, such as whether they
+// may look someone up in the directory.
 func (s *Store) ProjectRolesOfPrincipal(ctx context.Context, p model.Principal, at time.Time) ([]string, error) {
-	column, ok := principalColumn(p)
+	held, ok := heldBy(p, "$1")
 	if !ok {
 		return nil, nil
 	}
@@ -316,7 +500,7 @@ func (s *Store) ProjectRolesOfPrincipal(ctx context.Context, p model.Principal, 
 		"SELECT DISTINCT mr.role FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL "+
-			"WHERE "+column+" = $1 AND "+liveRole("$2")+" ORDER BY mr.role",
+			"WHERE "+held+" AND "+liveRole("$2")+" ORDER BY mr.role",
 		p.ID, at)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -329,16 +513,19 @@ func (s *Store) ProjectRolesOfPrincipal(ctx context.Context, p model.Principal, 
 // at most limit rows, resuming after the cursor key. The roles of the page are
 // read in a second query rather than one per row.
 func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, after string, limit int) ([]Membership, error) {
-	if !f.Users && !f.Identities {
+	if !f.Users && !f.Identities && !f.Groups {
 		return []Membership{}, nil
 	}
 	at, id := splitTimeCursor(after)
-	kinds := make([]string, 0, 2)
+	kinds := make([]string, 0, 3)
 	if f.Users {
 		kinds = append(kinds, "m.user_id IS NOT NULL")
 	}
 	if f.Identities {
 		kinds = append(kinds, "m.identity_id IS NOT NULL")
+	}
+	if f.Groups {
+		kinds = append(kinds, "m.group_id IS NOT NULL")
 	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+membershipColumns+" FROM memberships m "+
@@ -364,6 +551,24 @@ func (s *Store) withRoles(ctx context.Context, list []Membership) ([]Membership,
 	for _, m := range list {
 		ids = append(ids, m.ID)
 	}
+	byMembership, err := s.membershipRoles(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].Roles = byMembership[list[i].ID]
+	}
+	return list, nil
+}
+
+// membershipRoles reads the assignments of a page of memberships in one query
+// rather than one per row, expired ones included: a listing shows a grant that
+// has run out, marked, until somebody removes it.
+func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]MembershipRole, error) {
+	byMembership := make(map[uuid.UUID][]MembershipRole, len(ids))
+	if len(ids) == 0 {
+		return byMembership, nil
+	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+membershipRoleColumns+" FROM membership_roles mr WHERE mr.membership_id = ANY($1) ORDER BY mr.role", ids)
 	if err != nil {
@@ -373,14 +578,49 @@ func (s *Store) withRoles(ctx context.Context, list []Membership) ([]Membership,
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	byMembership := make(map[uuid.UUID][]MembershipRole, len(list))
 	for _, r := range roles {
 		byMembership[r.MembershipID] = append(byMembership[r.MembershipID], r)
 	}
-	for i := range list {
-		list[i].Roles = byMembership[list[i].ID]
+	return byMembership, nil
+}
+
+// ViaGroups returns, for each principal named, the groups they are in that
+// hold a membership of this project and the roles those memberships carry at
+// at. It is what a membership listing shows beside a person's own roles, in
+// one query for the page.
+func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, identities []uuid.UUID, at time.Time) (map[uuid.UUID][]GroupRoles, error) {
+	out := map[uuid.UUID][]GroupRoles{}
+	if len(users) == 0 && len(identities) == 0 {
+		return out, nil
 	}
-	return list, nil
+	rows, err := s.pool.Query(ctx,
+		"SELECT COALESCE(gm.user_id, gm.identity_id) AS principal_id, g.slug AS group_slug, mr.role AS role "+
+			"FROM group_members gm "+
+			"JOIN groups g ON g.id = gm.group_id "+
+			"JOIN memberships m ON m.group_id = gm.group_id AND m.project_id = $1 "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$4")+" "+
+			"WHERE gm.user_id = ANY($2) OR gm.identity_id = ANY($3) "+
+			"ORDER BY g.slug, mr.role",
+		projectID, users, identities, at)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	type row struct {
+		PrincipalID uuid.UUID
+		standingRow
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	byPrincipal := map[uuid.UUID][]standingRow{}
+	for _, r := range list {
+		byPrincipal[r.PrincipalID] = append(byPrincipal[r.PrincipalID], r.standingRow)
+	}
+	for id, rows := range byPrincipal {
+		out[id] = standing(rows).Groups
+	}
+	return out, nil
 }
 
 // GetProjectMembership reads one membership of a project by id, with its
@@ -405,14 +645,14 @@ func (s *Store) GetProjectMembership(ctx context.Context, projectID, id uuid.UUI
 // CreateProjectMembership attaches a principal to a project with the roles
 // given, in one transaction. ErrConflict when they already hold one, which is
 // what the unique index per scope and principal settles.
-func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID, p model.Principal, roles []NewRole) (Membership, error) {
+func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID, subject Subject, roles []NewRole) (Membership, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Membership{}, wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	id, err := insertProjectMembership(ctx, tx, projectID, p, roles)
+	id, err := insertProjectMembership(ctx, tx, projectID, subject, roles)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -425,22 +665,24 @@ func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID
 // insertProjectMembership writes one membership and its roles inside the
 // caller's transaction, so that a project and its first administrator are one
 // write.
-func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, p model.Principal, roles []NewRole) (uuid.UUID, error) {
+func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, subject Subject, roles []NewRole) (uuid.UUID, error) {
 	var (
-		user, identity *uuid.UUID
-		id             uuid.UUID
+		user, identity, group *uuid.UUID
+		id                    uuid.UUID
 	)
-	switch p.Type {
-	case model.PrincipalUser:
-		user = &p.ID
-	case model.PrincipalIdentity:
-		identity = &p.ID
+	switch subject.Kind {
+	case string(model.PrincipalUser):
+		user = &subject.ID
+	case string(model.PrincipalIdentity):
+		identity = &subject.ID
+	case SubjectGroup:
+		group = &subject.ID
 	default:
 		return uuid.Nil, ErrNotFound
 	}
 	if err := tx.QueryRow(ctx,
-		"INSERT INTO memberships (project_id, user_id, identity_id) VALUES ($1, $2, $3) RETURNING id",
-		projectID, user, identity).Scan(&id); err != nil {
+		"INSERT INTO memberships (project_id, user_id, identity_id, group_id) VALUES ($1, $2, $3, $4) RETURNING id",
+		projectID, user, identity, group).Scan(&id); err != nil {
 		return uuid.Nil, wrapErr(err)
 	}
 	if err := insertMembershipRoles(ctx, tx, id, roles); err != nil {
@@ -578,17 +820,23 @@ func (s *Store) ProjectRoleHoldersOf(ctx context.Context, projectIDs []uuid.UUID
 }
 
 // CountProjectRoleHolders counts the memberships of a project that carry role
-// permanently and belong to an active person, leaving out the one named by
+// permanently and reach an active person, leaving out the one named by
 // excluding. It is the guard that keeps a project administered: a temporary
 // grant, an identity and an account that cannot sign in are all people the
 // project cannot be left in the hands of.
+//
+// A group's membership counts only while somebody who can sign in is in it,
+// for the same reason: an empty group, or one of machine identities, is nobody
+// to leave the project to.
 func (s *Store) CountProjectRoleHolders(ctx context.Context, projectID uuid.UUID, role string, excluding uuid.UUID) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
 		"SELECT count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"JOIN users u ON u.id = m.user_id "+
-			"WHERE m.project_id = $1 AND mr.role = $2 AND NOT mr.is_temporary AND u.status = 'active' AND m.id <> $3",
-		projectID, role, excluding).Scan(&n)
+			"WHERE m.project_id = $1 AND mr.role = $2 AND NOT mr.is_temporary AND m.id <> $3 AND ("+
+			"EXISTS (SELECT 1 FROM users u WHERE u.id = m.user_id AND u.status = $4) OR "+
+			"EXISTS (SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id "+
+			"WHERE gm.group_id = m.group_id AND u.status = $4))",
+		projectID, role, excluding, model.UserActive).Scan(&n)
 	return n, wrapErr(err)
 }

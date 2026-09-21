@@ -38,16 +38,24 @@ var (
 	ErrIdentityNotFound = auth.ErrIdentityNotFound
 )
 
-// Membership is one attachment of a principal to a project as the routes serve
-// it: who, the roles they carry, and enough of the person or the identity to
-// show them. A user is named as they are shown to a non-administrator, without
-// an address.
+// Membership is one attachment of a subject to a project as the routes serve
+// it: who, the roles they carry, and enough of the person, the identity or the
+// group to show them. A user is named as they are shown to a non-administrator,
+// without an address.
 type Membership struct {
-	ID        uuid.UUID
-	Subject   model.Principal
-	User      *model.User
-	Identity  *model.Identity
-	Roles     []RoleAssignment
+	ID       uuid.UUID
+	Subject  store.Subject
+	User     *model.User
+	Identity *model.Identity
+	// Group and GroupMembers name the group a membership attaches, nil and
+	// zero when it attaches one principal.
+	Group        *model.Group
+	GroupMembers int
+	Roles        []RoleAssignment
+	// ViaGroups is what this principal also holds in the project through a
+	// group they are in, in slug order. It is empty on a group's own row: a
+	// group reaches a project directly or not at all.
+	ViaGroups []store.GroupRoles
 	CreatedAt time.Time
 }
 
@@ -95,16 +103,13 @@ type MembershipQuery struct {
 // principal stands in one project, with the expiry of a temporary assignment
 // and of a temporary privilege filtered in the query rather than afterwards.
 func (s *Service) ProjectStanding(ctx context.Context, project uuid.UUID, p model.Principal) (authz.Standing, error) {
-	member, roles, raw, err := s.st.ProjectStanding(ctx, project, p, s.now())
+	standing, err := s.st.ProjectStanding(ctx, project, p, s.now())
 	if err != nil {
 		return authz.Standing{}, fmt.Errorf("project standing: %w", err)
 	}
-	standing := authz.Standing{Member: member, Roles: make([]authz.RoleSlug, 0, len(roles))}
-	for _, role := range roles {
-		standing.Roles = append(standing.Roles, authz.RoleSlug(role))
-	}
-	standing.Privileges = make([]authz.Document, 0, len(raw))
-	for _, b := range raw {
+	out := resolvedStanding(standing)
+	out.Privileges = make([]authz.Document, 0, len(standing.Privileges))
+	for _, b := range standing.Privileges {
 		// A document is stored whole and read whole; it was validated on the
 		// way in, so anything unreadable here is a broken row rather than a
 		// refusal to report to the caller.
@@ -112,9 +117,30 @@ func (s *Service) ProjectStanding(ctx context.Context, project uuid.UUID, p mode
 		if err := json.Unmarshal(b, &d); err != nil {
 			return authz.Standing{}, fmt.Errorf("read privilege permissions: %w", err)
 		}
-		standing.Privileges = append(standing.Privileges, d)
+		out.Privileges = append(out.Privileges, d)
 	}
-	return standing, nil
+	return out, nil
+}
+
+// resolvedStanding turns what the store read into what internal/authz reads,
+// bar the additional privileges, whose documents only the resolution query
+// reads. The group rows come back with it because the query that finds a
+// caller's memberships is the one that joins group_members.
+func resolvedStanding(in store.Standing) authz.Standing {
+	out := authz.Standing{Member: in.Member, Roles: roleSlugs(in.Roles)}
+	for _, g := range in.Groups {
+		out.Groups = append(out.Groups, authz.GroupRoles{Slug: g.Slug, Roles: roleSlugs(g.Roles)})
+	}
+	return out
+}
+
+// roleSlugs is a list of stored role names as internal/authz names them.
+func roleSlugs(roles []string) []authz.RoleSlug {
+	out := make([]authz.RoleSlug, 0, len(roles))
+	for _, role := range roles {
+		out = append(out, authz.RoleSlug(role))
+	}
+	return out
 }
 
 // Rules resolves what a caller may do in one project. It is asked once per
@@ -124,15 +150,20 @@ func (s *Service) Rules(ctx context.Context, project uuid.UUID, p model.Principa
 	return authz.Resolve(ctx, s, project, p)
 }
 
-// RolesOf returns the roles a principal holds in each of the projects named,
-// for filling a listing. A project they belong to with nothing granted is in
-// the map with no roles, which is what isMember and an empty roles list mean.
-func (s *Service) RolesOf(ctx context.Context, p model.Principal, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
-	roles, err := s.st.ProjectRolesOf(ctx, p, ids, s.now())
+// RolesOf returns where a principal stands in each of the projects named, for
+// filling a listing. A project they belong to with nothing granted is in the
+// map with no roles, which is what isMember and an empty roles list mean, and
+// a project they reach only through a group is in it like any other.
+func (s *Service) RolesOf(ctx context.Context, p model.Principal, ids []uuid.UUID) (map[uuid.UUID]authz.Standing, error) {
+	rows, err := s.st.ProjectRolesOf(ctx, p, ids, s.now())
 	if err != nil {
 		return nil, fmt.Errorf("project roles: %w", err)
 	}
-	return roles, nil
+	out := make(map[uuid.UUID]authz.Standing, len(rows))
+	for id, standing := range rows {
+		out[id] = resolvedStanding(standing)
+	}
+	return out, nil
 }
 
 // AdminsOf returns, for each of the projects named, the users holding a
@@ -203,7 +234,7 @@ func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.
 		return nil, "", fmt.Errorf("list memberships: %w", err)
 	}
 	rows, next := httpx.NextCursor(rows, page, store.MembershipCursorKey)
-	list, err := s.named(ctx, rows)
+	list, err := s.named(ctx, projectID, rows)
 	if err != nil {
 		return nil, "", err
 	}
@@ -219,7 +250,7 @@ func (s *Service) Membership(ctx context.Context, projectID, id uuid.UUID) (Memb
 	case err != nil:
 		return Membership{}, fmt.Errorf("get membership: %w", err)
 	}
-	list, err := s.named(ctx, []store.Membership{row})
+	list, err := s.named(ctx, projectID, []store.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -235,7 +266,7 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 	if err != nil {
 		return Membership{}, err
 	}
-	subject, err := s.principal(ctx, in.SubjectType, in.SubjectID)
+	subject, err := s.subject(ctx, in.SubjectType, in.SubjectID)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -247,7 +278,7 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 		return Membership{}, fmt.Errorf("create membership: %w", err)
 	}
 	s.recordMembership(ctx, c, audit.MembershipCreated, projectID, subject, slugs(roles))
-	list, err := s.named(ctx, []store.Membership{row})
+	list, err := s.named(ctx, projectID, []store.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -281,8 +312,8 @@ func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, project
 	case err != nil:
 		return Membership{}, fmt.Errorf("replace roles: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipRolesUpdated, projectID, row.Principal(), slugs(roles))
-	list, err := s.named(ctx, []store.Membership{row})
+	s.recordMembership(ctx, c, audit.MembershipRolesUpdated, projectID, row.Subject(), slugs(roles))
+	list, err := s.named(ctx, projectID, []store.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -308,7 +339,7 @@ func (s *Service) RemoveMembership(ctx context.Context, c auth.Caller, projectID
 		}
 		return fmt.Errorf("delete membership: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, current.Principal(), nil)
+	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, current.Subject(), nil)
 	return nil
 }
 
@@ -318,7 +349,8 @@ func (s *Service) RemoveMembership(ctx context.Context, c auth.Caller, projectID
 // cannot be taken away — whoever holds the root key and the database can read
 // everything — so it is made visible instead.
 func (s *Service) Join(ctx context.Context, c auth.Caller, projectID uuid.UUID) error {
-	_, err := s.st.CreateProjectMembership(ctx, projectID, c.Principal, []store.NewRole{{Role: string(authz.RoleAdmin)}})
+	_, err := s.st.CreateProjectMembership(ctx, projectID,
+		store.PrincipalSubject(c.Principal), []store.NewRole{{Role: string(authz.RoleAdmin)}})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return ErrMembershipExists
@@ -348,15 +380,33 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, projectID uuid.UUID)
 	if _, err := s.st.DeleteProjectMembership(ctx, projectID, current.ID); err != nil {
 		return fmt.Errorf("delete membership: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, c.Principal, nil)
+	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, store.PrincipalSubject(c.Principal), nil)
 	return nil
 }
 
 // keepsAnAdministrator refuses a change that would leave the project with no
-// permanent administrator held by a person. It is the project's half of the
-// last_admin guard; the instance has its own.
+// permanent administrator that reaches a person. It is the project's half of
+// the last_admin guard; the instance has its own.
+//
+// A group's administrator membership is one of those only while somebody who
+// can sign in is in it: an empty group, or one of machine identities, is
+// nobody to leave the project to, so detaching one is not what takes the last
+// administrator away.
 func (s *Service) keepsAnAdministrator(ctx context.Context, projectID uuid.UUID, m store.Membership) error {
-	if !holdsPermanentAdminRoles(m.Roles) || m.UserID == nil {
+	if !holdsPermanentAdminRoles(m.Roles) {
+		return nil
+	}
+	switch {
+	case m.UserID != nil:
+	case m.GroupID != nil:
+		live, err := s.st.GroupHasActiveUser(ctx, *m.GroupID)
+		if err != nil {
+			return fmt.Errorf("group members: %w", err)
+		}
+		if !live {
+			return nil
+		}
+	default:
 		return nil
 	}
 	others, err := s.st.CountProjectRoleHolders(ctx, projectID, string(authz.RoleAdmin), m.ID)
@@ -422,57 +472,68 @@ func newRoles(in []RoleInput) ([]store.NewRole, error) {
 	return out, nil
 }
 
-// principal resolves the subject of a membership: which kind, and who. A
-// subject this server cannot attach yet is named rather than ignored.
-func (s *Service) principal(ctx context.Context, kind, id string) (model.Principal, error) {
+// subject resolves the subject of a membership: which kind, and who. A subject
+// this server cannot attach is named rather than ignored.
+func (s *Service) subject(ctx context.Context, kind, id string) (store.Subject, error) {
 	parsed, err := uuid.Parse(id)
 	switch kind {
 	case string(model.PrincipalUser), "":
 		if err != nil {
-			return model.Principal{}, auth.ErrUserNotFound
+			return store.Subject{}, auth.ErrUserNotFound
 		}
 		if _, err := s.st.GetUser(ctx, parsed); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return model.Principal{}, auth.ErrUserNotFound
+				return store.Subject{}, auth.ErrUserNotFound
 			}
-			return model.Principal{}, fmt.Errorf("get user: %w", err)
+			return store.Subject{}, fmt.Errorf("get user: %w", err)
 		}
-		return model.Principal{Type: model.PrincipalUser, ID: parsed}, nil
+		return store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: parsed}), nil
 	case string(model.PrincipalIdentity):
 		if err != nil {
-			return model.Principal{}, ErrIdentityNotFound
+			return store.Subject{}, ErrIdentityNotFound
 		}
 		if _, err := s.st.GetIdentity(ctx, parsed); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return model.Principal{}, ErrIdentityNotFound
+				return store.Subject{}, ErrIdentityNotFound
 			}
-			return model.Principal{}, fmt.Errorf("get identity: %w", err)
+			return store.Subject{}, fmt.Errorf("get identity: %w", err)
 		}
-		return model.Principal{Type: model.PrincipalIdentity, ID: parsed}, nil
+		return store.PrincipalSubject(model.Principal{Type: model.PrincipalIdentity, ID: parsed}), nil
 	case SubjectGroup:
-		// Groups are TB-13's. Until then a request naming one is refused
-		// rather than losing the access it asked for.
-		return model.Principal{}, auth.ErrFieldNotSupported.With(map[string]any{"field": SubjectGroup})
+		if err != nil {
+			return store.Subject{}, auth.ErrGroupNotFound
+		}
+		if _, err := s.st.GetGroup(ctx, parsed); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return store.Subject{}, auth.ErrGroupNotFound
+			}
+			return store.Subject{}, fmt.Errorf("get group: %w", err)
+		}
+		return store.GroupSubject(parsed), nil
 	default:
-		return model.Principal{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "subject"})
+		return store.Subject{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "subject"})
 	}
 }
 
 // SubjectGroup is the subject type of a membership a group holds. Groups are
-// not principals, so it is not a model.PrincipalType; nothing can hold one
-// until TB-13.
-const SubjectGroup = "group"
+// not principals — a group is a set of them — so it is not a
+// model.PrincipalType.
+const SubjectGroup = store.SubjectGroup
 
-// named fills in the people and identities a page of memberships points at,
-// in one query per kind rather than one per row.
-func (s *Service) named(ctx context.Context, rows []store.Membership) ([]Membership, error) {
+// named fills in the people, identities and groups a page of memberships
+// points at, and what each principal also holds through a group, in one query
+// per kind rather than one per row.
+func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []store.Membership) ([]Membership, error) {
 	users, identities := make([]uuid.UUID, 0, len(rows)), make([]uuid.UUID, 0, len(rows))
+	groups := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
-		if r.UserID != nil {
+		switch {
+		case r.UserID != nil:
 			users = append(users, *r.UserID)
-		}
-		if r.IdentityID != nil {
+		case r.IdentityID != nil:
 			identities = append(identities, *r.IdentityID)
+		case r.GroupID != nil:
+			groups = append(groups, *r.GroupID)
 		}
 	}
 	people, err := s.st.GetUsersByID(ctx, users)
@@ -491,20 +552,48 @@ func (s *Service) named(ctx context.Context, rows []store.Membership) ([]Members
 	for _, m := range machines {
 		byIdentity[m.ID] = m
 	}
-
+	named, err := s.st.GetGroupsByID(ctx, groups)
+	if err != nil {
+		return nil, fmt.Errorf("name groups: %w", err)
+	}
+	byGroup := make(map[uuid.UUID]model.Group, len(named))
+	for _, g := range named {
+		byGroup[g.ID] = g
+	}
+	counts, err := s.st.CountGroupMembers(ctx, groups)
+	if err != nil {
+		return nil, fmt.Errorf("count group members: %w", err)
+	}
 	at := s.now()
+	// What each person and identity on the page also reaches through a group,
+	// read for the page rather than once per row.
+	via, err := s.st.ViaGroups(ctx, projectID, users, identities, at)
+	if err != nil {
+		return nil, fmt.Errorf("groups of members: %w", err)
+	}
+
 	list := make([]Membership, 0, len(rows))
 	for _, r := range rows {
-		m := Membership{ID: r.ID, Subject: r.Principal(), CreatedAt: r.CreatedAt, Roles: assignments(r.Roles, at)}
-		if r.UserID != nil {
+		m := Membership{
+			ID: r.ID, Subject: r.Subject(), CreatedAt: r.CreatedAt,
+			Roles: assignments(r.Roles, at), ViaGroups: []store.GroupRoles{},
+		}
+		switch {
+		case r.UserID != nil:
 			if u, ok := byUser[*r.UserID]; ok {
 				m.User = &u
 			}
-		}
-		if r.IdentityID != nil {
+			m.ViaGroups = append(m.ViaGroups, via[*r.UserID]...)
+		case r.IdentityID != nil:
 			if i, ok := byIdentity[*r.IdentityID]; ok {
 				m.Identity = &i
 			}
+			m.ViaGroups = append(m.ViaGroups, via[*r.IdentityID]...)
+		case r.GroupID != nil:
+			if g, ok := byGroup[*r.GroupID]; ok {
+				m.Group = &g
+			}
+			m.GroupMembers = counts[*r.GroupID]
 		}
 		list = append(list, m)
 	}
@@ -535,11 +624,19 @@ func assignments(roles []store.MembershipRole, at time.Time) []RoleAssignment {
 }
 
 // recordMembership reports a change to who may reach a project: who did it,
-// whose access changed, and which roles are on the membership now.
-func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, target model.Principal, roles []string) {
-	subject := target
-	s.audit.Record(ctx, audit.Event{
+// whose access changed, and which roles are on the membership now. A group is
+// not a principal, so it is named as the group the change was about rather
+// than as the target.
+func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, target store.Subject, roles []string) {
+	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		ProjectID: projectID, Target: &subject, Role: strings.Join(roles, ","), At: s.now(),
-	})
+		ProjectID: projectID, Role: strings.Join(roles, ","), At: s.now(),
+	}
+	if target.Kind == store.SubjectGroup {
+		e.GroupID = target.ID
+	} else {
+		principal := model.Principal{Type: model.PrincipalType(target.Kind), ID: target.ID}
+		e.Target = &principal
+	}
+	s.audit.Record(ctx, e)
 }

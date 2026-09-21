@@ -24,8 +24,8 @@ import (
 // internal/store's; the lifecycle in between is here, as it is for the role.
 
 // HolderGroup is the subject type of a grant a group holds. Groups are not
-// principals, so it is not a model.PrincipalType; they cannot hold one yet.
-const HolderGroup = "group"
+// principals, so it is not a model.PrincipalType.
+const HolderGroup = store.SubjectGroup
 
 // ErrInstancePrivilegeNotFound answers an id that is no grant of this
 // instance, including one that has just been revoked.
@@ -35,8 +35,13 @@ var ErrInstancePrivilegeNotFound = apierr.New("instance_privilege_not_found", "n
 // grants, how long for, and who gave it.
 type InstancePrivilege struct {
 	ID uuid.UUID
-	// Holder is the user who holds it, nil for a grant held by a group.
+	// Holder is the user who holds it and Group the group that does; exactly
+	// one of the two is set.
 	Holder *model.User
+	Group  *model.Group
+	// GroupMembers is how many principals that group holds, for the shape a
+	// group is named by; zero for a grant a person holds.
+	GroupMembers int
 	// Permissions is the document, read back through internal/authz so that
 	// what is served is what that package understands.
 	Permissions authz.Document
@@ -102,22 +107,21 @@ func (u *Users) CanCreateProjects(ctx context.Context, caller model.Principal) (
 // ones included and marked.
 func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page httpx.Page) ([]InstancePrivilege, string, error) {
 	switch q.Type {
-	case "", string(model.PrincipalUser):
-	case HolderGroup:
-		// Nothing can hold one yet, so the honest answer is an empty page
-		// rather than a refusal; it starts returning rows with groups.
-		return []InstancePrivilege{}, "", nil
+	case "", string(model.PrincipalUser), HolderGroup:
 	default:
 		return nil, "", fieldNotSupported("type")
 	}
-	filter := store.InstancePrivilegeFilter{UsersOnly: q.Type == string(model.PrincipalUser)}
+	filter := store.InstancePrivilegeFilter{
+		UsersOnly:  q.Type == string(model.PrincipalUser),
+		GroupsOnly: q.Type == HolderGroup,
+	}
 	if q.SubjectID != "" {
 		id, err := uuid.Parse(q.SubjectID)
 		if err != nil {
 			// A subject id that is not an id is a holder nobody is.
 			return []InstancePrivilege{}, "", nil
 		}
-		filter.UserID = id
+		filter.HolderID = id
 	}
 	rows, err := u.st.ListInstancePrivileges(ctx, filter, page.After, page.Rows())
 	if err != nil {
@@ -131,17 +135,17 @@ func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page h
 	return list, next, nil
 }
 
-// GrantInstancePrivilege gives one user an instance permission, optionally for
-// a limited time. Granting to an administrator is allowed and changes nothing
-// until they stop being one.
+// GrantInstancePrivilege gives one user or one group an instance permission,
+// optionally for a limited time. Granting to an administrator is allowed and
+// changes nothing until they stop being one; a grant a group holds reaches its
+// user members, and never its identities, because creating a project is a
+// user-session route.
 func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantInput) (InstancePrivilege, error) {
 	if c.User == nil {
 		return InstancePrivilege{}, ErrForbidden
 	}
 	switch in.SubjectType {
-	case "", string(model.PrincipalUser):
-	case HolderGroup:
-		return InstancePrivilege{}, fieldNotSupported(HolderGroup)
+	case "", string(model.PrincipalUser), HolderGroup:
 	default:
 		return InstancePrivilege{}, fieldNotSupported("subject")
 	}
@@ -168,7 +172,7 @@ func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantIn
 			Mode: model.TemporaryModeRelative, Range: in.TemporaryRange, Start: now, End: now.Add(d),
 		}
 	}
-	holder, err := u.grantee(ctx, in.SubjectID)
+	holder, err := u.grantee(ctx, in.SubjectType, in.SubjectID)
 	if err != nil {
 		return InstancePrivilege{}, err
 	}
@@ -177,13 +181,14 @@ func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantIn
 		return InstancePrivilege{}, fmt.Errorf("write permissions: %w", err)
 	}
 	row, err := u.st.CreateInstancePrivilege(ctx, store.NewInstancePrivilege{
-		UserID: holder.ID, Permissions: permissions, Temporary: window, CreatedBy: c.User.ID,
+		Holder: holder, Permissions: permissions, Temporary: window, CreatedBy: c.User.ID,
 	})
 	if err != nil {
 		return InstancePrivilege{}, fmt.Errorf("grant instance privilege: %w", err)
 	}
-	u.recordPrivilege(ctx, c, audit.InstancePrivilegeGranted, row.ID, holder.ID)
-	u.log.Info("instance privilege granted", "privilege", row.ID, "user", holder.ID, "by", c.User.ID,
+	u.recordPrivilege(ctx, c, audit.InstancePrivilegeGranted, row.ID, holder)
+	u.log.Info("instance privilege granted", "privilege", row.ID,
+		"holder_type", holder.Kind, "holder", holder.ID, "by", c.User.ID,
 		"temporary_range", in.TemporaryRange)
 	return u.privilege(ctx, row)
 }
@@ -201,30 +206,44 @@ func (u *Users) RevokeInstancePrivilege(ctx context.Context, c Caller, id uuid.U
 	case err != nil:
 		return fmt.Errorf("revoke instance privilege: %w", err)
 	}
-	holder := uuid.Nil
-	if row.UserID != nil {
-		holder = *row.UserID
+	holder := store.Subject{}
+	switch {
+	case row.UserID != nil:
+		holder = store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: *row.UserID})
+	case row.GroupID != nil:
+		holder = store.GroupSubject(*row.GroupID)
 	}
 	u.recordPrivilege(ctx, c, audit.InstancePrivilegeRevoked, row.ID, holder)
-	u.log.Info("instance privilege revoked", "privilege", row.ID, "user", holder, "by", c.User.ID)
+	u.log.Info("instance privilege revoked", "privilege", row.ID,
+		"holder_type", holder.Kind, "holder", holder.ID, "by", c.User.ID)
 	return nil
 }
 
-// grantee loads the person a grant is for. Someone who was deleted is nobody:
+// grantee loads the holder a grant is for. Someone who was deleted is nobody:
 // the row is kept for the history that points at it, not to be given access.
-func (u *Users) grantee(ctx context.Context, id string) (model.User, error) {
-	userID, err := uuid.Parse(id)
-	if err != nil {
-		return model.User{}, ErrUserNotFound
+func (u *Users) grantee(ctx context.Context, kind, id string) (store.Subject, error) {
+	parsed, err := uuid.Parse(id)
+	if kind == HolderGroup {
+		if err != nil {
+			return store.Subject{}, ErrGroupNotFound
+		}
+		group, err := u.group(ctx, parsed)
+		if err != nil {
+			return store.Subject{}, err
+		}
+		return store.GroupSubject(group.ID), nil
 	}
-	user, err := u.user(ctx, userID)
 	if err != nil {
-		return model.User{}, err
+		return store.Subject{}, ErrUserNotFound
+	}
+	user, err := u.user(ctx, parsed)
+	if err != nil {
+		return store.Subject{}, err
 	}
 	if deleted(user) {
-		return model.User{}, ErrUserNotFound
+		return store.Subject{}, ErrUserNotFound
 	}
-	return user, nil
+	return store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: user.ID}), nil
 }
 
 // deleted reports whether this row is an anonymised person: the placeholder
@@ -246,9 +265,13 @@ func (u *Users) privilege(ctx context.Context, row store.InstancePrivilege) (Ins
 // they point at in one query rather than one per row.
 func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) ([]InstancePrivilege, error) {
 	ids := make([]uuid.UUID, 0, 2*len(rows))
+	groupIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		if r.UserID != nil {
 			ids = append(ids, *r.UserID)
+		}
+		if r.GroupID != nil {
+			groupIDs = append(groupIDs, *r.GroupID)
 		}
 		if r.CreatedBy != nil {
 			ids = append(ids, *r.CreatedBy)
@@ -261,6 +284,18 @@ func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) 
 	byID := make(map[uuid.UUID]model.User, len(people))
 	for _, p := range people {
 		byID[p.ID] = p
+	}
+	named, err := u.st.GetGroupsByID(ctx, groupIDs)
+	if err != nil {
+		return nil, fmt.Errorf("name group holders: %w", err)
+	}
+	byGroup := make(map[uuid.UUID]model.Group, len(named))
+	for _, g := range named {
+		byGroup[g.ID] = g
+	}
+	counts, err := u.st.CountGroupMembers(ctx, groupIDs)
+	if err != nil {
+		return nil, fmt.Errorf("count group members: %w", err)
 	}
 	at := u.now()
 	list := make([]InstancePrivilege, 0, len(rows))
@@ -287,6 +322,12 @@ func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) 
 				p.Holder = &holder
 			}
 		}
+		if r.GroupID != nil {
+			if group, ok := byGroup[*r.GroupID]; ok {
+				p.Group = &group
+			}
+			p.GroupMembers = counts[*r.GroupID]
+		}
 		if r.CreatedBy != nil {
 			if granter, ok := byID[*r.CreatedBy]; ok {
 				p.CreatedBy = &granter
@@ -311,11 +352,17 @@ func documents(raw [][]byte) ([]authz.Document, error) {
 }
 
 // recordPrivilege reports a grant or a revocation: who did it, whose access
-// changed, and which grant. Never an address.
-func (u *Users) recordPrivilege(ctx context.Context, c Caller, action string, privilege, target uuid.UUID) {
-	u.audit.Record(ctx, audit.Event{
+// changed, and which grant. A group is not a principal, so it is named as the
+// group the change was about rather than as the target. Never an address.
+func (u *Users) recordPrivilege(ctx context.Context, c Caller, action string, privilege uuid.UUID, holder store.Subject) {
+	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		Target:      &model.Principal{Type: model.PrincipalUser, ID: target},
 		PrivilegeID: privilege, At: u.now(),
-	})
+	}
+	if holder.Kind == store.SubjectGroup {
+		e.GroupID = holder.ID
+	} else {
+		e.Target = &model.Principal{Type: model.PrincipalUser, ID: holder.ID}
+	}
+	u.audit.Record(ctx, e)
 }

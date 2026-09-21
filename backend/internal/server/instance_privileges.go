@@ -30,8 +30,9 @@ func newPersonRefResponse(u model.User) PersonRefResponse {
 	}
 }
 
-// SubjectResponse names who holds something: a user, or a group once groups
-// can hold one.
+// SubjectResponse names who something is about: a user, an identity or a
+// group. A group is not a model.Principal — it is a set of them — which is why
+// this is its own shape.
 type SubjectResponse struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
@@ -42,10 +43,9 @@ type SubjectResponse struct {
 type InstancePrivilegeResponse struct {
 	ID      string          `json:"id"`
 	Subject SubjectResponse `json:"subject"`
-	// User is the holder, null for a grant a group holds; Group is null until
-	// groups can hold one.
-	User  *PersonRefResponse `json:"user"`
-	Group *GroupRefResponse  `json:"group"`
+	// User is the holder and Group the group that is; exactly one is set.
+	User  *PersonRefResponse    `json:"user"`
+	Group *GroupSubjectResponse `json:"group"`
 	// Permissions is the document, as it is stored.
 	Permissions authz.Document `json:"permissions"`
 	// The five temporary fields. They are empty on a grant that does not
@@ -80,6 +80,11 @@ func newInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeRes
 		ref := newPersonRefResponse(*p.Holder)
 		res.Subject = SubjectResponse{Type: string(model.PrincipalUser), ID: ref.ID}
 		res.User = &ref
+	}
+	if p.Group != nil {
+		ref := GroupSubjectResponse{GroupRefResponse: newGroupRefResponse(*p.Group), MemberCount: p.GroupMembers}
+		res.Subject = SubjectResponse{Type: auth.HolderGroup, ID: ref.ID}
+		res.Group = &ref
 	}
 	if p.CreatedBy != nil {
 		ref := newPersonRefResponse(*p.CreatedBy)

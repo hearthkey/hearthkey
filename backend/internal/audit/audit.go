@@ -88,6 +88,16 @@ const (
 	InstancePrivilegeGranted = "instance.privilege_granted"
 	InstancePrivilegeRevoked = "instance.privilege_revoked"
 
+	// Groups: a named set of principals that joins a project as one. Each
+	// carries the group as GroupID, and the two member events carry the
+	// principal whose access changed as Target — which is the point of a
+	// group, one event each way rather than one per project.
+	GroupCreated       = "group.created"
+	GroupUpdated       = "group.updated"
+	GroupDeleted       = "group.deleted"
+	GroupMemberAdded   = "group.member_added"
+	GroupMemberRemoved = "group.member_removed"
+
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
 	// host configured) records neither. See internal/mail.
@@ -139,6 +149,10 @@ type Event struct {
 	// revocation can be matched to the grant it undid. Zero for everything
 	// else.
 	PrivilegeID uuid.UUID
+	// GroupID names the group a change was about or went through: the group
+	// events themselves, and a membership of a project a group holds. Zero
+	// for everything else.
+	GroupID uuid.UUID
 	// Role is what an access change granted: the role slugs a membership
 	// carries after it, comma-separated where there is more than one. Empty
 	// for everything but the membership events.
@@ -194,6 +208,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.PrivilegeID != uuid.Nil {
 		attrs = append(attrs, "privilege", e.PrivilegeID)
+	}
+	if e.GroupID != uuid.Nil {
+		attrs = append(attrs, "group", e.GroupID)
 	}
 	if e.Role != "" {
 		attrs = append(attrs, "role", e.Role)

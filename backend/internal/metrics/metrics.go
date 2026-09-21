@@ -36,6 +36,7 @@ type Counter interface {
 	CountProjects(ctx context.Context) (int, error)
 	CountEnvironments(ctx context.Context) (int, error)
 	CountFolders(ctx context.Context) (int, error)
+	CountGroups(ctx context.Context) (int, error)
 }
 
 // Metrics owns the meter provider and the registry the handler serves.
@@ -163,6 +164,10 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
+	groups, err := meter.Int64ObservableGauge("hearthkey.groups", metric.WithDescription("Groups: named sets of users and identities that join projects as one."))
+	if err != nil {
+		return err
+	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 		defer cancel()
@@ -195,8 +200,13 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			return nil
 		}
 		o.ObserveInt64(folders, int64(n))
+		if n, err = counts.CountGroups(ctx); err != nil {
+			m.log.Warn("metrics: count groups", "err", err)
+			return nil
+		}
+		o.ObserveInt64(groups, int64(n))
 		return nil
-	}, identities, tokens, projects, environments, folders)
+	}, identities, tokens, projects, environments, folders, groups)
 	return err
 }
 

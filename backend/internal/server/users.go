@@ -37,7 +37,7 @@ type AdminUserResponse struct {
 	// MFA is what they have set up for two-step verification: whether there
 	// is an authenticator and how many passkeys, never anything about either.
 	MFA MFASummaryResponse `json:"mfa"`
-	// Groups is empty until groups exist.
+	// Groups are the groups they are in, in slug order.
 	Groups          []GroupRefResponse `json:"groups"`
 	InviteExpiresAt *httpx.Time        `json:"inviteExpiresAt"`
 	LastLoginAt     *httpx.Time        `json:"lastLoginAt"`
@@ -56,6 +56,15 @@ type GroupRefResponse struct {
 	ID   string `json:"id"`
 	Slug string `json:"slug"`
 	Name string `json:"name"`
+}
+
+// groupRefs names a person's groups, in the order the store read them.
+func groupRefs(groups []model.Group) []GroupRefResponse {
+	out := make([]GroupRefResponse, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, newGroupRefResponse(g))
+	}
+	return out
 }
 
 // DirectoryUserResponse is how someone appears to a caller who is not an
@@ -107,7 +116,7 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		InstanceRole:      string(d.InstanceRole),
 		CanCreateProjects: d.CanCreateProjects,
 		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
-		Groups:            []GroupRefResponse{},
+		Groups:            groupRefs(d.Groups),
 		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
 		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
 		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
@@ -128,9 +137,8 @@ func newLinkResponse(l auth.Link) LinkResponse {
 type inviteUserRequest struct {
 	Email        string `json:"email"`
 	InstanceRole string `json:"instanceRole"`
-	// Groups is part of the shape and not served yet; a request that names one
-	// is refused rather than losing it quietly. Projects are memberships and
-	// are served: each names a project and the roles to give in it.
+	// Groups are the groups to put them in at once, by id; projects are
+	// memberships, each naming a project and the roles to give in it.
 	Groups   []string                `json:"groups"`
 	Projects []projectAssignmentBody `json:"projects"`
 	SendMail *bool                   `json:"sendMail"`
@@ -418,11 +426,13 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 	case err == nil:
 		return false
 	case errors.Is(err, auth.ErrUserNotFound), errors.Is(err, authz.ErrRoleNotFound),
-		errors.Is(err, auth.ErrSessionNotFound):
+		errors.Is(err, auth.ErrSessionNotFound), errors.Is(err, auth.ErrGroupNotFound),
+		errors.Is(err, auth.ErrGroupMemberNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLastAdmin),
 		errors.Is(err, auth.ErrCannotModifySelf), errors.Is(err, auth.ErrUserStatusInvalid),
-		errors.Is(err, auth.ErrMailNotConfigured):
+		errors.Is(err, auth.ErrMailNotConfigured), errors.Is(err, auth.ErrGroupSlugTaken),
+		errors.Is(err, auth.ErrGroupMemberExists), errors.Is(err, auth.ErrGroupReadOnly):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
@@ -446,12 +456,9 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 // project, has its own guard. Identities never hold one, so they are refused
 // as they are on any user-session route.
 //
-// The subject is member on every route that has landed so far, because people
-// and what they were granted are what an administrator manages today; it stays
-// a parameter because the refusal names it and because identities, groups and
-// settings get routes of their own.
-//
-//nolint:unparam // subject varies again with the instance routes still to come
+// The subject is what the refusal names: member on the people routes and
+// groups on the group ones, because a caller is told which permission they
+// were short of, not merely that they are not an administrator.
 func (s *Server) requireInstanceAdmin(subject authz.Subject, action authz.Action) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

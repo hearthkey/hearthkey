@@ -21,7 +21,7 @@ import (
 // A listing is the exception: it shows expired grants, marked, until someone
 // removes them.
 
-const instancePrivilegeColumns = "ip.id, ip.user_id, ip.permissions, ip.is_temporary, ip.temporary_mode, " +
+const instancePrivilegeColumns = "ip.id, ip.user_id, ip.group_id, ip.permissions, ip.is_temporary, ip.temporary_mode, " +
 	"ip.temporary_range, ip.temporary_access_start_time, ip.temporary_access_end_time, ip.created_by, ip.created_at"
 
 // liveInstancePrivilege is the window predicate, comparing against the moment
@@ -33,10 +33,11 @@ func liveInstancePrivilege(at string) string {
 }
 
 // InstancePrivilege is one grant as it is stored. Permissions is the raw
-// document; UserID is the holder, nil once groups can hold one too.
+// document; exactly one of UserID and GroupID is the holder.
 type InstancePrivilege struct {
 	ID                       uuid.UUID
 	UserID                   *uuid.UUID
+	GroupID                  *uuid.UUID
 	Permissions              []byte
 	IsTemporary              bool
 	TemporaryMode            *string
@@ -56,10 +57,10 @@ type TemporaryWindow struct {
 	End   time.Time
 }
 
-// NewInstancePrivilege is a grant to write. Temporary is nil for one that does
-// not expire.
+// NewInstancePrivilege is a grant to write. Holder is the user or the group it
+// is for; Temporary is nil for one that does not expire.
 type NewInstancePrivilege struct {
-	UserID      uuid.UUID
+	Holder      Subject
 	Permissions []byte
 	Temporary   *TemporaryWindow
 	CreatedBy   uuid.UUID
@@ -68,11 +69,12 @@ type NewInstancePrivilege struct {
 // InstancePrivilegeFilter narrows a listing. Expired grants are never filtered
 // out here: the listing is where they stay visible.
 type InstancePrivilegeFilter struct {
-	// UserID narrows to the grants one user holds; uuid.Nil does not filter.
-	UserID uuid.UUID
-	// UsersOnly narrows to grants a user holds rather than a group. Every row
-	// is one today, and stays true when group holders arrive.
-	UsersOnly bool
+	// HolderID narrows to the grants one holder has; uuid.Nil does not filter.
+	HolderID uuid.UUID
+	// UsersOnly and GroupsOnly narrow to one kind of holder; neither set is
+	// every grant.
+	UsersOnly  bool
+	GroupsOnly bool
 }
 
 // InstancePrivilegeCursorKey is the sort key a privilege listing pages on.
@@ -83,18 +85,25 @@ func InstancePrivilegeCursorKey(p InstancePrivilege) string { return timeCursorK
 // CreateInstancePrivilege writes one grant.
 func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivilege) (InstancePrivilege, error) {
 	var (
-		mode, rng  *string
-		start, end *time.Time
+		mode, rng   *string
+		start, end  *time.Time
+		user, group *uuid.UUID
 	)
 	if in.Temporary != nil {
 		mode, rng = &in.Temporary.Mode, &in.Temporary.Range
 		start, end = &in.Temporary.Start, &in.Temporary.End
 	}
+	switch in.Holder.Kind {
+	case SubjectGroup:
+		group = &in.Holder.ID
+	default:
+		user = &in.Holder.ID
+	}
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO instance_privileges AS ip (user_id, permissions, is_temporary, temporary_mode, temporary_range, "+
+		"INSERT INTO instance_privileges AS ip (user_id, group_id, permissions, is_temporary, temporary_mode, temporary_range, "+
 			"temporary_access_start_time, temporary_access_end_time, created_by) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING "+instancePrivilegeColumns,
-		in.UserID, in.Permissions, in.Temporary != nil, mode, rng, start, end, in.CreatedBy)
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+instancePrivilegeColumns,
+		user, group, in.Permissions, in.Temporary != nil, mode, rng, start, end, in.CreatedBy)
 	if err != nil {
 		return InstancePrivilege{}, wrapErr(err)
 	}
@@ -124,9 +133,12 @@ func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeF
 	if f.UsersOnly {
 		q += " AND ip.user_id IS NOT NULL"
 	}
-	if f.UserID != uuid.Nil {
-		args = append(args, f.UserID)
-		q += " AND ip.user_id = $4"
+	if f.GroupsOnly {
+		q += " AND ip.group_id IS NOT NULL"
+	}
+	if f.HolderID != uuid.Nil {
+		args = append(args, f.HolderID)
+		q += " AND (ip.user_id = $" + itoa(len(args)) + " OR ip.group_id = $" + itoa(len(args)) + ")"
 	}
 	q += " ORDER BY ip.created_at, ip.id LIMIT $3"
 	rows, err := s.pool.Query(ctx, q, args...)
@@ -145,18 +157,23 @@ type instanceStandingRow struct {
 }
 
 // InstanceStanding returns where a user stands on the instance itself: the
-// role their instance membership carries ("" for none) and the document of
-// every grant of theirs in force at at. It is one query, because it answers one
-// question, and it is asked on every request that turns on it: nothing caches
-// the answer, so a grant and a revocation both take effect at once.
+// role in force at at ("" for none) and the document of every grant they hold
+// then. Both come through a group they are in as well as from their own row —
+// an instance role on a group applies to its people, and so does a grant the
+// group holds. It is one query, because it answers one question, and it is
+// asked on every request that turns on it: nothing caches the answer, so a
+// grant, a revocation and joining or leaving a group all take effect at once.
 func (s *Store) InstanceStanding(ctx context.Context, userID uuid.UUID, at time.Time) (string, [][]byte, error) {
+	const inGroups = "(SELECT gm.group_id FROM group_members gm WHERE gm.user_id = holder.id)"
 	rows, err := s.pool.Query(ctx,
 		"SELECT COALESCE(("+
 			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.user_id = holder.id AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '') AS role, "+
+			"WHERE (m.user_id = holder.id OR m.group_id IN "+inGroups+") "+
+			"AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '') AS role, "+
 			"ip.permissions AS permissions "+
 			"FROM (SELECT $1::uuid AS id) holder "+
-			"LEFT JOIN instance_privileges ip ON ip.user_id = holder.id AND "+liveInstancePrivilege("$2")+" "+
+			"LEFT JOIN instance_privileges ip ON (ip.user_id = holder.id OR ip.group_id IN "+inGroups+") "+
+			"AND "+liveInstancePrivilege("$2")+" "+
 			"ORDER BY ip.created_at",
 		userID, at)
 	if err != nil {
@@ -184,17 +201,21 @@ type liveInstancePermissionRow struct {
 	Permissions []byte
 }
 
-// LiveInstancePermissions returns the documents of the grants in force at at,
-// by holder, for a page of users. It is one query for the page rather than one
-// per person, which is what keeps a user listing from growing a query per row.
+// LiveInstancePermissions returns the documents of the grants in force at at
+// for each of these people, their own and the ones held by the groups they are
+// in. It is one query for the page rather than one per person, which is what
+// keeps a user listing from growing a query per row.
 func (s *Store) LiveInstancePermissions(ctx context.Context, userIDs []uuid.UUID, at time.Time) (map[uuid.UUID][][]byte, error) {
 	out := map[uuid.UUID][][]byte{}
 	if len(userIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT ip.user_id AS user_id, ip.permissions AS permissions FROM instance_privileges ip "+
-			"WHERE ip.user_id = ANY($1) AND "+liveInstancePrivilege("$2")+" ORDER BY ip.created_at",
+		"SELECT holder.id AS user_id, ip.permissions AS permissions "+
+			"FROM unnest($1::uuid[]) AS holder(id) "+
+			"JOIN instance_privileges ip ON (ip.user_id = holder.id OR ip.group_id IN "+
+			"(SELECT gm.group_id FROM group_members gm WHERE gm.user_id = holder.id)) "+
+			"AND "+liveInstancePrivilege("$2")+" ORDER BY ip.created_at",
 		userIDs, at)
 	if err != nil {
 		return nil, wrapErr(err)

@@ -263,6 +263,32 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 							Delete("/instance/privileges/{id}", s.revokeInstancePrivilege)
 					})
 
+					// Groups: named sets of people and identities that join a
+					// project as one. Making them and deciding who is in them
+					// is an instance administrator's; attaching one to a
+					// project is that project's membership routes, so a
+					// project administrator can use a group without being able
+					// to add themselves to one that reaches somewhere else.
+					authed.Group(func(gr chi.Router) {
+						gr.Use(requireUser)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionRead)).
+							Get("/groups", s.listGroups)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionCreate)).
+							Post("/groups", s.createGroup)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionRead)).
+							Get("/groups/{id}", s.getGroup)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionEdit)).
+							Patch("/groups/{id}", s.patchGroup)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionDelete)).
+							Delete("/groups/{id}", s.deleteGroup)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionRead)).
+							Get("/groups/{id}/members", s.listGroupMembers)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionEdit)).
+							Post("/groups/{id}/members", s.addGroupMember)
+						gr.With(s.requireInstanceAdmin(authz.SubjectGroups, authz.ActionEdit)).
+							Delete("/groups/{id}/members/{memberId}", s.removeGroupMember)
+					})
+
 					authed.Group(func(ids chi.Router) {
 						ids.Use(requireUser)
 						ids.Get("/identities", s.listIdentities)

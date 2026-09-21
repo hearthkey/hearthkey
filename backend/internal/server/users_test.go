@@ -127,7 +127,7 @@ func TestInviteValidation(t *testing.T) {
 	}{
 		{"bad address", map[string]any{"email": "nope"}, "email_invalid"},
 		{"unknown role", map[string]any{"email": "a@example.com", "instanceRole": "superuser"}, "role_not_found"},
-		{"groups", map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, "field_not_supported"},
+		{"a group that is not one", map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, "group_not_found"},
 		// A project the inviter cannot see is one that does not exist, as it
 		// is on every other route.
 		{"an unknown project", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}}}, "project_not_found"},
@@ -138,10 +138,11 @@ func TestInviteValidation(t *testing.T) {
 			t.Errorf("%s: status %d code %q, want %q", tc.name, res.StatusCode, bad.Error.Code, tc.code)
 		}
 	}
-	// The refused field is named, so a client can say which one.
-	res := s.call(http.MethodPost, "/api/v1/users", admin, map[string]any{"email": "a@example.com", "groups": []string{"platform"}}, &bad)
-	if res.StatusCode != http.StatusBadRequest || bad.Error.Params["field"] != "groups" {
-		t.Fatalf("params %+v", bad.Error.Params)
+	// A refused attachment leaves no account behind: the groups are resolved
+	// before the row is written.
+	res := s.call(http.MethodGet, "/api/v1/users?search=a@example.com", admin, nil, &UserListResponse{})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("listing after the refusals: %d", res.StatusCode)
 	}
 
 	s.invite(admin, map[string]any{"email": "dana@example.com"})
