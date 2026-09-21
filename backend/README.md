@@ -130,10 +130,10 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `DELETE …/environments/{env}/secrets/{path}/{key}` | `secrets: delete` | Soft delete; the key can be created again |
 | `POST …/environments/{env}/secrets:move` | `secrets: delete` at the source and `create` at the destination | `{"from": "/jellyfin", "to": "/media", "keys": [...]}` → `{"moved": 1}`. Both folders must exist, a key already at the destination is 409 `secret_exists` and one that is not at the source 404 `secret_not_found`, and either way nothing moves. No value is opened or sealed again |
 | `POST …/environments/{env}/secrets:export` | `secrets: readValue` | `{"paths": [...], "recursive": false}` (no paths means everything readable in that environment; at most 32) → current values in one round trip. A key the caller may describe and not read is left out. It pages on the query string, like every other listing |
-| `GET /identities` | user | Every identity with its client id, allow patterns and last login |
+| `GET /identities` | user | Every identity with its client id, allow patterns and last login. The patterns are stored and returned and decide nothing: an identity's access is its project memberships |
 | `POST /identities` | user | `name`, `allowPatterns` → the identity plus `clientSecret`, the only time it is returned |
 | `GET /identities/{id}` | user | One identity |
-| `PATCH /identities/{id}` | user | `name` and/or `allowPatterns`; tokens already issued see the new patterns on their next request |
+| `PATCH /identities/{id}` | user | `name` and/or `allowPatterns`. Give an identity access by adding it to a project's memberships; tokens already issued see the new membership on their next request, because nothing is cached |
 | `POST /identities/{id}/rotate` | user | New `clientSecret`; the old one stops working, existing tokens live out their hour |
 | `DELETE /identities/{id}` | user | Delete the identity and revoke its tokens |
 

@@ -18,8 +18,10 @@ import (
 // down, not that they were empty.
 //
 // All and Patterns are milestone 1's form, an identity's allow patterns
-// matched against the whole address. They stay only so the callers that still
-// hand them down compile; TB-11 removes them together with allow patterns.
+// matched against the whole address. Nothing builds a pattern scope any more —
+// an identity's access is its memberships — and UserScope is left for the one
+// read that is deliberately past the caller's rules, comparing the value a
+// write is about to replace. TB-11 removes the pattern half with the column.
 type Scope struct {
 	All      bool
 	Patterns model.AllowPatterns
