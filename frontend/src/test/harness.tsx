@@ -186,13 +186,37 @@ export interface FakePerson {
   status?: 'invited' | 'active' | 'disabled'
 }
 
+export interface FakeGroupRole {
+  id: string
+  role: string
+  customRoleSlug?: string | null
+  isTemporary?: boolean
+  temporaryAccessEndTime?: string | null
+  expired?: boolean
+}
+
+/** A project this group reaches, for its read-only Reaches list. */
+export interface FakeGroupReach {
+  id: string
+  slug: string
+  name: string
+  roles: FakeGroupRole[]
+}
+
 /** A group, for the `/admin/groups` page (`TF-08`) and for picking one on
- * another admin page (invitations). Membership is not modelled here yet. */
+ * another admin page (invitations). `members` is the list that page edits; a
+ * fixture that only needs a count gives `memberCount` instead. */
 export interface FakeGroup {
   id: string
   slug: string
   name: string
+  description?: string
+  source?: 'local' | 'oidc' | 'scim' | 'ldap'
+  instanceRole?: 'admin' | 'member' | null
+  /** Each entry is one user id or one identity id; a pair is unique. */
+  members?: Array<{ type: 'user' | 'identity'; id: string }>
   memberCount?: number
+  projects?: FakeGroupReach[]
 }
 
 /** A role assignable in the project. Built-ins carry their documents too. */
@@ -652,12 +676,14 @@ const groupRef = (id: string, groups: FakeGroup[]) => {
 }
 
 const groupRow = (g: FakeGroup) => ({
-  ...g,
-  description: '',
-  instanceRole: null,
-  canCreateProjects: false,
-  source: 'local',
-  memberCount: g.memberCount ?? 0,
+  id: g.id,
+  name: g.name,
+  slug: g.slug,
+  description: g.description,
+  instanceRole: g.instanceRole ?? null,
+  canCreateProjects: g.instanceRole === 'admin',
+  source: g.source ?? 'local',
+  memberCount: g.members ? g.members.length : (g.memberCount ?? 0),
   createdAt: now,
   updatedAt: now,
 })
@@ -720,6 +746,28 @@ const linkResult = (state: FakeApi, prefix: string, body: { sendMail?: boolean }
   linkExpiresAt: '2026-09-23T10:00:00.000Z',
   mailSent: state.account.mailConfigured && body.sendMail !== false,
 })
+
+const groupMemberId = (member: { type: 'user' | 'identity'; id: string }) =>
+  `${member.type}:${member.id}`
+
+function groupMemberRow(state: FakeApi, member: { type: 'user' | 'identity'; id: string }) {
+  if (member.type === 'user') {
+    const u = state.access.people.find((x) => x.id === member.id)
+    return {
+      id: groupMemberId(member),
+      user: u ? { id: u.id, name: u.name, photoUrl: null, status: u.status ?? 'active' } : null,
+      identity: null,
+      createdAt: now,
+    }
+  }
+  const i = state.identities.find((x) => x.id === member.id)
+  return {
+    id: groupMemberId(member),
+    user: null,
+    identity: i ? { id: i.id, name: i.name } : null,
+    createdAt: now,
+  }
+}
 
 const environmentRow = (e: FakeEnvironment, index: number) => ({
   id: e.id,
@@ -2005,6 +2053,107 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     }
   }
 
+  if (p === '/groups' && method === 'POST') {
+    if (!String(body.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required')
+    const slug = String(body.slug ?? '').trim()
+    if (!slug) return fail(400, 'slug_invalid', 'a slug is required')
+    if (state.access.groups.some((g) => g.slug === slug)) {
+      return fail(409, 'group_slug_taken', 'a group with that slug already exists')
+    }
+    const created: FakeGroup = {
+      id: `g-${nextId++}`,
+      name: body.name,
+      slug,
+      description: body.description ?? '',
+      source: 'local',
+      instanceRole: body.instanceRole ?? null,
+      members: [],
+      projects: [],
+    }
+    state.access.groups.push(created)
+    return json(201, groupRow(created))
+  }
+  const group = /^\/groups\/([^/]+)(\/.*)?$/.exec(p)
+  if (group) {
+    const found = state.access.groups.find((g) => g.id === decodeURIComponent(group[1]))
+    if (!found) return fail(404, 'group_not_found', 'no such group')
+    const rest = group[2] ?? ''
+    const readOnly = () =>
+      (found.source ?? 'local') !== 'local'
+        ? fail(409, 'group_read_only', 'this group is synced and cannot be changed here')
+        : null
+
+    if (rest === '' && method === 'GET') {
+      return json(200, { ...groupRow(found), projects: found.projects ?? [] })
+    }
+    if (rest === '' && method === 'PATCH') {
+      const blocked = readOnly()
+      if (blocked) return blocked
+      if (
+        body.name === undefined &&
+        body.slug === undefined &&
+        body.description === undefined &&
+        body.instanceRole === undefined
+      ) {
+        return fail(400, 'nothing_to_change', 'nothing to change')
+      }
+      if (body.name !== undefined) {
+        if (!String(body.name).trim()) return fail(400, 'name_empty', 'a name is required')
+        found.name = body.name
+      }
+      if (body.slug !== undefined) {
+        if (state.access.groups.some((g) => g !== found && g.slug === body.slug)) {
+          return fail(409, 'group_slug_taken', 'a group with that slug already exists')
+        }
+        found.slug = body.slug
+      }
+      if (body.description !== undefined) found.description = body.description
+      if (body.instanceRole !== undefined) found.instanceRole = body.instanceRole
+      return json(200, groupRow(found))
+    }
+    if (rest === '' && method === 'DELETE') {
+      const blocked = readOnly()
+      if (blocked) return blocked
+      state.access.groups = state.access.groups.filter((g) => g !== found)
+      return json(204)
+    }
+    if (rest === '/members' && method === 'GET') {
+      return json(200, {
+        members: (found.members ?? []).map((mem) => groupMemberRow(state, mem)),
+      })
+    }
+    if (rest === '/members' && method === 'POST') {
+      const blocked = readOnly()
+      if (blocked) return blocked
+      const subject = body.subject ?? {}
+      if (subject.type === 'user' && !state.access.people.some((u) => u.id === subject.id)) {
+        return fail(404, 'user_not_found', 'no such user')
+      }
+      if (subject.type === 'identity' && !state.identities.some((i) => i.id === subject.id)) {
+        return fail(404, 'identity_not_found', 'no such identity')
+      }
+      found.members ??= []
+      if (found.members.some((mem) => mem.type === subject.type && mem.id === subject.id)) {
+        return fail(409, 'membership_exists', 'that subject is already a member')
+      }
+      const member = { type: subject.type, id: subject.id }
+      found.members.push(member)
+      return json(201, groupMemberRow(state, member))
+    }
+    const member = /^\/members\/([^/]+)$/.exec(rest)
+    if (member && method === 'DELETE') {
+      const blocked = readOnly()
+      if (blocked) return blocked
+      const memberId = decodeURIComponent(member[1])
+      const before = found.members?.length ?? 0
+      found.members = (found.members ?? []).filter((mem) => groupMemberId(mem) !== memberId)
+      if (found.members.length === before) {
+        return fail(404, 'membership_not_found', 'no such membership')
+      }
+      return json(204)
+    }
+  }
+
   return fail(404, 'route_not_found', 'no such route')
 }
 
@@ -2046,4 +2195,9 @@ export function secretsPath(project = 'homelab', env = 'dev', folder = '') {
 /** The address of one project's overview grid, its root folder by default. */
 export function overviewPath(project = 'homelab', path = '/') {
   return `/projects/${project}/overview` + (path === '/' ? '' : `?path=${encodeURIComponent(path)}`)
+}
+
+/** The address of the groups admin page, or one group's by slug. */
+export function groupsPath(slug?: string) {
+  return slug ? `/admin/groups/${slug}` : '/admin/groups'
 }

@@ -112,20 +112,3 @@ export function searchDirectoryUsers(query: string) {
     (r) => r.users,
   )
 }
-
-/** A slug guessed from a name, for the New group dialog to fill in until the caller edits it. */
-export function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-}
-
-/** The same shape a slug field must satisfy everywhere in this design (P2 §1). */
-export const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/
-
-export const isSlugInvalid = (slug: string): boolean =>
-  slug.length === 0 || slug.length > 64 || !slugPattern.test(slug)

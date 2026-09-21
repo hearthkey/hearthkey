@@ -82,10 +82,16 @@ export const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/
 export function slugify(name: string): string {
   return name
     .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64)
 }
+
+/** Empty, too long, or not that shape: what a slug field refuses before asking the server. */
+export const isSlugInvalid = (slug: string): boolean =>
+  slug.length === 0 || slug.length > 64 || !slugPattern.test(slug)
 
 export interface NewEnvironmentInput {
   name: string

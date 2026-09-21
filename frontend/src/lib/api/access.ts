@@ -125,20 +125,6 @@ export interface DirectoryUser extends PersonRef {
   email: string
 }
 
-/** An instance group, as the group picker and the groups tab see one. */
-export interface Group {
-  id: string
-  name: string
-  slug: string
-  description: string
-  instanceRole: 'admin' | 'member' | null
-  canCreateProjects: boolean
-  source: string
-  memberCount: number
-  createdAt: string
-  updatedAt: string
-}
-
 const membershipsPath = (project: string) => `${projectPath(project)}/memberships`
 
 const membershipPath = (project: string, id: string) =>
@@ -187,12 +173,6 @@ export const directoryQueryOptions = (query: string) =>
         `${base}/directory/users?query=${encodeURIComponent(query)}`,
       ).then((r) => r.users),
   })
-
-/** Instance groups, for attaching one to a project. */
-export const groupsQueryOptions = queryOptions({
-  queryKey: ['groups'],
-  queryFn: () => api<{ groups: Group[] }>(`${base}/groups`).then((r) => r.groups),
-})
 
 export function createMembership(
   project: string,
