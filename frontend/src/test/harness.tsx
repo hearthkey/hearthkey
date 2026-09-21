@@ -92,6 +92,60 @@ export interface FakePasswordReset {
   status: 'pending' | 'used' | 'expired'
 }
 
+export interface FakeAccountSession {
+  id: string
+  kind: 'browser' | 'cli'
+  label: string
+  userAgent: string
+  createdFrom: string
+  authMethods: string[]
+  /** Defaults to false; exactly one row should be true, the one this test drives. */
+  current?: boolean
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+}
+
+export interface FakeAccountGroup {
+  id: string
+  slug: string
+  name: string
+}
+
+export interface FakeAccountProject {
+  id: string
+  slug: string
+  name: string
+  viaGroups?: string[]
+  roles: { role: string; temporaryAccessEndTime?: string | null }[]
+}
+
+/** `/account`'s own state: the fields `users.locale`, `mail_configured` and the
+ * rest of D05 add beside the session fields every area already carries. */
+export interface FakeAccountState {
+  locale: string | null
+  mailConfigured: boolean
+  passwordChangedAt: string
+  mfa: { totp: boolean; passkeys: number }
+  pendingEmail: { email: string; expiresAt: string } | null
+  pendingEmailToken: string
+  groups: FakeAccountGroup[]
+  projects: FakeAccountProject[]
+  sessions: FakeAccountSession[]
+}
+
+export interface FakeAccountOptions {
+  locale?: string | null
+  mailConfigured?: boolean
+  passwordChangedAt?: string
+  mfa?: { totp?: boolean; passkeys?: number }
+  pendingEmail?: { email: string; expiresAt: string } | null
+  pendingEmailToken?: string
+  groups?: FakeAccountGroup[]
+  projects?: FakeAccountProject[]
+  sessions?: FakeAccountSession[]
+}
+
 export interface FakeApi {
   fetch: typeof fetch
   calls: Call[]
@@ -107,6 +161,7 @@ export interface FakeApi {
   cliLogins: FakeCliLogin[]
   invitations: FakeInvitation[]
   passwordResets: FakePasswordReset[]
+  account: FakeAccountState
   /** When true every request fails as the browser reports an unreachable server. */
   outage: boolean
   /** Find the calls to one method and path. */
@@ -174,6 +229,24 @@ const keyWarnings = (key: string) =>
 
 let nextId = 1
 
+/** One session, this device, signed in with a password: the default `/account`
+ * ships so a test that only cares about something else does not have to set
+ * one up. */
+const defaultAccountSessions = (): FakeAccountSession[] => [
+  {
+    id: 'sess-1',
+    kind: 'browser',
+    label: '',
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
+    createdFrom: '10.0.0.23',
+    authMethods: ['pwd'],
+    current: true,
+    createdAt: now,
+    lastUsedAt: now,
+    expiresAt: '2026-10-12T10:00:00.000Z',
+  },
+]
+
 /**
  * What a test may set up, one field per area of the API, so a later page adds
  * its own area rather than changing what other tests rely on. Everything has a
@@ -192,6 +265,7 @@ export interface FakeApiOptions {
   cliLogins?: FakeCliLogin[]
   invitations?: FakeInvitation[]
   passwordResets?: FakePasswordReset[]
+  account?: FakeAccountOptions
 }
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
@@ -208,6 +282,17 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     cliLogins: opts.cliLogins ?? [],
     invitations: opts.invitations ?? [],
     passwordResets: opts.passwordResets ?? [],
+    account: {
+      locale: opts.account?.locale ?? null,
+      mailConfigured: opts.account?.mailConfigured ?? true,
+      passwordChangedAt: opts.account?.passwordChangedAt ?? now,
+      mfa: { totp: opts.account?.mfa?.totp ?? false, passkeys: opts.account?.mfa?.passkeys ?? 0 },
+      pendingEmail: opts.account?.pendingEmail ?? null,
+      pendingEmailToken: opts.account?.pendingEmailToken ?? 'hke_test',
+      groups: opts.account?.groups ?? [],
+      projects: opts.account?.projects ?? [],
+      sessions: opts.account?.sessions ?? defaultAccountSessions(),
+    },
     outage: false,
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
@@ -294,6 +379,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       mail: 'log',
       setupRequired: state.setupRequired,
       dataKeyVersion: 1,
+      mailConfigured: state.account.mailConfigured,
     })
   }
   if (p === '/auth/me') {
@@ -301,6 +387,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       ? json(200, {
           type: 'user',
           ...state.session,
+          locale: state.account.locale,
           name: state.session.displayName || `${state.session.firstName} ${state.session.lastName}`,
           tokenExpiresAt: now,
         })
@@ -401,9 +488,112 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     state.password = body.newPassword
     return json(204)
   }
+  // Reachable signed in or not (D05): the link goes to whichever browser has
+  // the new address's inbox open, which may not be the one with the session.
+  if (p === '/account/email:confirm' && method === 'POST') {
+    if (!state.account.pendingEmail || body.token !== state.account.pendingEmailToken) {
+      return fail(400, 'email_change_invalid', 'this link no longer works')
+    }
+    if (state.session) state.session.email = state.account.pendingEmail.email
+    state.account.pendingEmail = null
+    return json(204)
+  }
 
   const denied = needSession()
   if (denied) return denied
+
+  // The caller's own record and everything on /account (D05). Every route
+  // here answers about `state.session`, which the check above guarantees.
+  if (p.startsWith('/account')) {
+    const me = state.session
+    if (!me) return fail(401, 'unauthorized', 'a session cookie is required')
+    const accountUser = () => ({
+      id: me.id,
+      email: me.email,
+      firstName: me.firstName,
+      lastName: me.lastName,
+      displayName: me.displayName,
+      name: me.displayName || `${me.firstName} ${me.lastName}`,
+      photoUrl: me.photoUrl,
+      instanceRole: me.instanceRole,
+      mfa: state.account.mfa,
+    })
+    if (p === '/account' && method === 'GET') {
+      return json(200, {
+        user: accountUser(),
+        locale: state.account.locale,
+        pendingEmail: state.account.pendingEmail,
+        passwordChangedAt: state.account.passwordChangedAt,
+        groups: state.account.groups,
+        projects: state.account.projects,
+      })
+    }
+    if (p === '/account' && method === 'PATCH') {
+      if (body.firstName !== undefined) me.firstName = body.firstName
+      if (body.lastName !== undefined) me.lastName = body.lastName
+      if (body.displayName !== undefined) me.displayName = body.displayName
+      if (body.locale !== undefined) state.account.locale = body.locale
+      return json(200, accountUser())
+    }
+    if (p === '/account/photo' && method === 'PUT') {
+      me.photoUrl = `/api/v1/users/${me.id}/photo?v=test${nextId++}`
+      return json(200, { photoUrl: me.photoUrl })
+    }
+    if (p === '/account/photo' && method === 'DELETE') {
+      me.photoUrl = null
+      return json(204)
+    }
+    if (p === '/account/email' && method === 'POST') {
+      if (!state.account.mailConfigured) {
+        return fail(409, 'mail_not_configured', 'this server cannot send mail')
+      }
+      if (body.currentPassword !== state.password) {
+        return fail(401, 'current_password_incorrect', 'current password is incorrect')
+      }
+      state.account.pendingEmailToken = `hke_${nextId++}`
+      state.account.pendingEmail = { email: body.newEmail, expiresAt: '2026-09-13T10:00:00.000Z' }
+      return json(202, { pendingEmail: state.account.pendingEmail })
+    }
+    if (p === '/account/email' && method === 'DELETE') {
+      state.account.pendingEmail = null
+      return json(204)
+    }
+    if (p === '/account/sessions' && method === 'GET') {
+      return json(200, { sessions: state.account.sessions })
+    }
+    if (p === '/account/sessions:revoke-others' && method === 'POST') {
+      const before = state.account.sessions.length
+      state.account.sessions = state.account.sessions.filter((s) => s.current)
+      return json(200, { revoked: before - state.account.sessions.length })
+    }
+    const sessionRow = /^\/account\/sessions\/([^/]+)$/.exec(p)
+    if (sessionRow && method === 'DELETE') {
+      const before = state.account.sessions.length
+      const id = decodeURIComponent(sessionRow[1])
+      state.account.sessions = state.account.sessions.filter((s) => s.id !== id)
+      if (state.account.sessions.length === before) {
+        return fail(404, 'session_not_found', 'no such session')
+      }
+      return json(204)
+    }
+    // Not in P2 §4; added here for the sessions card (see the report's
+    // "Contract changes"). Reuses the shape `/auth/cli/{id}` already answers.
+    if (p === '/account/cli-logins' && method === 'GET') {
+      return json(200, {
+        cliLogins: state.cliLogins
+          .filter((r) => r.status === 'pending')
+          .map((r) => ({
+            id: r.id,
+            label: r.label,
+            startedFrom: r.startedFrom,
+            viewedFrom: '192.0.2.20',
+            status: r.status,
+            createdAt: now,
+            expiresAt: '2026-09-12T10:10:00.000Z',
+          })),
+      })
+    }
+  }
 
   // Behind the session check, as on the server: a logout with no session is a 401.
   if (p === '/auth/logout' && method === 'POST') {
