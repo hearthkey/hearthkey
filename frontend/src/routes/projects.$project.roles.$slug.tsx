@@ -314,7 +314,9 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
             {m.roles_tab_rules()}
           </TabsTab>
           <TabsTab value="json">{m.roles_tab_json()}</TabsTab>
-          <TabsTab value="assigned" count={role.assignedCount}>
+          {/* A built-in's assignedCount is always 0 (nothing counts a slug that
+              lives in code), so it gets no count badge, only custom roles do. */}
+          <TabsTab value="assigned" count={role.builtIn ? undefined : role.assignedCount}>
             {m.roles_tab_assigned()}
           </TabsTab>
         </TabsList>

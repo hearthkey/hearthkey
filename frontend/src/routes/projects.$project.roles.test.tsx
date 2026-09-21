@@ -92,11 +92,12 @@ const ruleCards = () => within(screen.getByRole('list', { name: 'Rules' })).getA
 const expectLocked = (el: HTMLElement) => expect(el).toHaveAttribute('aria-disabled', 'true')
 
 describe('the roles list', () => {
-  it('lists the built-in roles and the custom ones with their counts', async () => {
+  it('gives the custom role its count and no built-in one a count at all', async () => {
     renderApp(withRoles(), rolesPath)
     await screen.findByRole('heading', { name: 'Roles', level: 1 })
     for (const name of ['Admin', 'Developer', 'Viewer', 'No access']) {
-      expect(screen.getByRole('link', { name })).toBeInTheDocument()
+      const row = screen.getByRole('link', { name }).closest('li')!
+      expect(within(row).queryByText(/membership/)).not.toBeInTheDocument()
     }
     const custom = screen.getByRole('link', { name: 'Jellyfin operator' })
     expect(custom).toHaveAttribute('href', rolePath('jellyfin-operator'))
@@ -359,8 +360,14 @@ describe('the role editor', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 
+  it('gives a built-in role no count on its Assigned to tab', async () => {
+    await openEditor(withRoles(), 'viewer')
+    expect(screen.getByRole('tab', { name: /Assigned to/ }).textContent).toBe('Assigned to')
+  })
+
   it('lists who holds the role, marking a temporary assignment', async () => {
     const { user } = await openEditor()
+    expect(screen.getByRole('tab', { name: /Assigned to/ }).textContent).toBe('Assigned to2')
     await user.click(screen.getByRole('tab', { name: /Assigned to/ }))
     expect(await screen.findByText('Dana Okafor')).toBeInTheDocument()
     const row = screen.getByText('jellyfin').closest('tr')!

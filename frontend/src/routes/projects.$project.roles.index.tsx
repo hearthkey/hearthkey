@@ -217,9 +217,10 @@ function RolesPage() {
 }
 
 /**
- * One built-in role: its name, what it is for, how many memberships hold it,
- * and a switch that hides it from this project's pickers. `admin` has no
- * switch, because project creation and the last-admin guard depend on it.
+ * One built-in role: its name, what it is for, and a switch that hides it
+ * from this project's pickers. `admin` has no switch, because project
+ * creation and the last-admin guard depend on it. No membership count: the
+ * server always answers 0 for a slug that lives in code, not a row.
  */
 function BuiltInRole({
   role,
@@ -273,9 +274,6 @@ function BuiltInRole({
           {role.description ? <p className="text-sm text-accent">{role.description}</p> : null}
         </div>
         <span className="ms-auto flex flex-wrap items-center gap-3">
-          <span className="text-sm whitespace-nowrap text-label">
-            {m.roles_assigned_count({ count: role.assignedCount })}
-          </span>
           {mayEdit && role.slug !== 'admin' ? (
             <span className="flex items-center gap-2">
               {lockedByInstance ? (
