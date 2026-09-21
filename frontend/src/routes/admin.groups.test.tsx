@@ -9,15 +9,15 @@ const sixDaysFromNow = () => new Date(Date.now() + 6 * 86_400_000).toISOString()
 function seeded() {
   const api = fakeApi({ signedIn: true })
   api.identities.push(
-    { id: 'i1', name: 'terraform-runner', clientId: 'c1', allowPatterns: [], lastLoginAt: null },
-    { id: 'i2', name: 'ci-deploy', clientId: 'c2', allowPatterns: [], lastLoginAt: null },
+    { id: 'i1', name: 'terraform-runner', clientId: 'c1', lastLoginAt: null },
+    { id: 'i2', name: 'ci-deploy', clientId: 'c2', lastLoginAt: null },
   )
-  api.users.push(
+  api.access.people.push(
     { id: 'u1', name: 'Sam Whitfield', email: 'sam@example.com', status: 'active' },
     { id: 'u2', name: 'Dana Okafor', email: 'dana@example.com', status: 'invited' },
     { id: 'u3', name: 'Priya Raman', email: 'priya@example.com', status: 'active' },
   )
-  api.groups.push(
+  api.access.groups.push(
     {
       id: 'g1',
       name: 'Platform',

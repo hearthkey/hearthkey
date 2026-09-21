@@ -151,8 +151,13 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
 
   it('renders a group and its members from the catalogue', async () => {
     const api = signedIn()
-    api.users.push({ id: 'u1', name: 'Dana Okafor', email: 'dana@example.com', status: 'invited' })
-    api.groups.push({
+    api.access.people.push({
+      id: 'u1',
+      name: 'Dana Okafor',
+      email: 'dana@example.com',
+      status: 'invited',
+    })
+    api.access.groups.push({
       id: 'g1',
       name: 'Platform',
       slug: 'platform',

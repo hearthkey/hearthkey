@@ -14,7 +14,7 @@ import {
   FieldLabel,
   Input,
 } from '@/components/primitive'
-import { describeError } from '@/lib/api'
+import { describeError, slugify } from '@/lib/api'
 import { Rich } from '@/lib/i18n'
 import { m } from '@/paraglide/messages'
 
@@ -37,20 +37,6 @@ export interface RoleDialogProps {
   isPending?: boolean
   error?: unknown
   onSubmit: (draft: RoleDraft) => void
-}
-
-/**
- * A slug from a name: lower case, with anything that is not a letter or a
- * digit becoming a hyphen. Only a suggestion — the field stays editable, and
- * the server has the last word on what a slug may be.
- */
-export function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
 }
 
 const formId = 'role-dialog-form'

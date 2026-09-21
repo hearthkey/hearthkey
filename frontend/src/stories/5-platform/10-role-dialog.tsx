@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/primitive'
-import { RoleDialog, slugify, type RoleDraft } from '@/components/platform'
+import { RoleDialog, type RoleDraft } from '@/components/platform'
+import { slugify } from '@/lib/api'
 import { Example, Row } from '../gallery/helpers'
 
 export const story = {
