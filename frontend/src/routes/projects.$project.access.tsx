@@ -691,6 +691,11 @@ function AddDialog({
               </Field>
 
               <DurationField id="add-duration" value={range} onChange={setRange} />
+              {!subject ? (
+                <FieldDescription>{m.access_add_pick_subject()}</FieldDescription>
+              ) : chosen.length === 0 ? (
+                <FieldDescription>{m.access_add_pick_role()}</FieldDescription>
+              ) : null}
               <FieldError>{add.isError ? describeError(add.error) : null}</FieldError>
             </FieldGroup>
           </form>

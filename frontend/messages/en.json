@@ -8,7 +8,6 @@
   "access_action_read": "read",
   "access_action_read_value": "read value",
   "access_add": "Add people",
-  "access_add_chosen": "Chosen: <name>{name}</name>",
   "access_add_group_empty": "Every group is already a member.",
   "access_add_group_label": "Group",
   "access_add_identity_empty": "Every identity is already a member.",
