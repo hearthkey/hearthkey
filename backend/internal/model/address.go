@@ -55,9 +55,10 @@ func (a Address) String() string {
 }
 
 // Name is the address without its leading slash, "jellyfin/db/PASSWORD". It
-// is what a sealed value is bound to until TB-03 replaces the associated
-// data, and what an identity's allow patterns are matched against; the same
-// string is rebuilt in SQL by the predicates in internal/store.
+// is what an identity's allow patterns are matched against; the same string
+// is rebuilt in SQL by the predicates in internal/store. It is not what a
+// sealed value is bound to: that is the secret's id and version, so an
+// address can change without a value being sealed again.
 func (a Address) Name() string {
 	if a.Path == RootPath {
 		return a.Key

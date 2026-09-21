@@ -196,8 +196,8 @@ type SecretVersion struct {
 	SecretID uuid.UUID `json:"secretId"`
 	Version  int       `json:"version"`
 	// Ciphertext is nonce ‖ ciphertext ‖ tag under the data key named by
-	// KMSKeyVersion, with the secret's address as associated data until
-	// TB-03 binds it to the row instead.
+	// KMSKeyVersion, bound to SecretID and Version as associated data, so
+	// the blob belongs to this row and to no other.
 	Ciphertext    []byte    `json:"-"`
 	KMSKeyVersion int       `json:"kmsKeyVersion"`
 	CreatedBy     Principal `json:"createdBy"`
