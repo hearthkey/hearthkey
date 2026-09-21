@@ -188,6 +188,9 @@ export interface FakeAccountState {
   groups: FakeAccountGroup[]
   projects: FakeAccountProject[]
   sessions: FakeAccountSession[]
+  /** A `photo_*` code `PUT /account/photo` answers instead of accepting the
+   * bytes, for the refusals only the server can make (`TF-11`). */
+  photoUploadError: string | null
 }
 
 export interface FakeAccountOptions {
@@ -200,6 +203,7 @@ export interface FakeAccountOptions {
   groups?: FakeAccountGroup[]
   projects?: FakeAccountProject[]
   sessions?: FakeAccountSession[]
+  photoUploadError?: string | null
 }
 
 // Access: who reaches a project, and as what. One option, `access`, holds the
@@ -471,6 +475,16 @@ function json(status: number, body?: unknown) {
       })
 }
 
+/**
+ * Every call but the photo upload sends JSON. That one sends the image bytes
+ * (P2 §4), which are recorded as the `Blob` they are so a test can assert on
+ * their type and size rather than on a string that would not parse.
+ */
+function parseBody(raw: BodyInit | null | undefined): unknown {
+  if (raw === undefined || raw === null) return undefined
+  return typeof raw === 'string' ? JSON.parse(raw) : raw
+}
+
 const fail = (status: number, code: string, message: string, params?: Record<string, unknown>) =>
   json(status, { error: params ? { code, message, params } : { code, message } })
 
@@ -617,6 +631,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       groups: opts.account?.groups ?? [],
       projects: opts.account?.projects ?? [],
       sessions: opts.account?.sessions ?? defaultAccountSessions(),
+      photoUploadError: opts.account?.photoUploadError ?? null,
     },
     access: {
       ...defaultAccess(),
@@ -646,7 +661,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     fetch: async (input, init) => {
       const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui')
       const method = init?.method ?? 'GET'
-      const body = init?.body ? JSON.parse(init.body as string) : undefined
+      const body = parseBody(init?.body)
       state.calls.push({ method, path: url.pathname, query: url.searchParams, body })
       if (state.outage) throw new TypeError('Failed to fetch')
       return handle(state, method, url.pathname, url.searchParams, body)
@@ -1398,6 +1413,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(200, accountBody())
     }
     if (p === '/account/photo' && method === 'PUT') {
+      // The one route that takes bytes rather than JSON (P2 §4). Only the
+      // server can tell that they are not an image it decodes, so a test that
+      // wants that answer sets `account.photoUploadError`.
+      const refused = state.account.photoUploadError
+      if (refused) {
+        return fail(refused === 'photo_too_large' ? 413 : 400, refused, 'the photo was refused')
+      }
       me.photoUrl = `/api/v1/users/${me.id}/photo?v=test${nextId++}`
       return json(200, { photoUrl: me.photoUrl })
     }
