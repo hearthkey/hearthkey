@@ -158,6 +158,16 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				// as a bearer token is unauthorized like any other string.
 				db.Post("/auth/mfa/totp", s.completeTOTP)
 				db.Post("/auth/mfa/recovery", s.completeRecovery)
+				db.Post("/auth/mfa/passkey/options", s.beginPasskeyMFA)
+				db.Post("/auth/mfa/passkey", s.completePasskeyMFA)
+				// A passkey may also be the whole sign-in: a discoverable
+				// credential with user verification is possession plus a
+				// biometric or a PIN. These two sit behind nothing for the
+				// same reason the pair above do — the challenge is the whole
+				// protection, and the challenge id the second one carries is
+				// a lookup handle that authenticates nothing on its own.
+				db.Post("/auth/passkey/options", s.beginPasskeyLogin)
+				db.Post("/auth/passkey", s.completePasskeyLogin)
 				db.Post("/auth/identity/login", s.identityLogin)
 				db.Post("/auth/cli", s.startCLILogin)
 				db.Post("/auth/cli/{id}/poll", s.pollCLILogin)
@@ -185,6 +195,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					// person who set it is at the keyboard now.
 					authed.With(requireUser, s.requireStepUp).Put("/auth/password", s.changePassword)
 					authed.With(requireUser).Post("/auth/step-up", s.stepUp)
+					authed.With(requireUser).Post("/auth/step-up/passkey/options", s.beginPasskeyStepUp)
+					authed.With(requireUser).Post("/auth/step-up/passkey", s.completePasskeyStepUp)
 					authed.With(requireUser).Get("/auth/cli/{id}", s.getCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/approve", s.approveCLILogin)
 					authed.With(requireUser).Post("/auth/cli/{id}/deny", s.denyCLILogin)
@@ -226,6 +238,15 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.With(s.requireStepUp).Post("/account/mfa/totp:confirm", s.confirmTOTP)
 						acct.With(s.requireStepUp).Delete("/account/mfa/totp", s.deleteTOTP)
 						acct.With(s.requireStepUp).Post("/account/mfa/recovery-codes:regenerate", s.regenerateRecoveryCodes)
+
+						// Passkeys. Reading and renaming are cosmetic;
+						// registering one and removing one change what signs
+						// this account in, so they take the step-up too.
+						acct.Get("/account/passkeys", s.listPasskeys)
+						acct.With(s.requireStepUp).Post("/account/passkeys/options", s.beginPasskeyRegistration)
+						acct.With(s.requireStepUp).Post("/account/passkeys", s.finishPasskeyRegistration)
+						acct.Patch("/account/passkeys/{id}", s.renamePasskey)
+						acct.With(s.requireStepUp).Delete("/account/passkeys/{id}", s.deletePasskey)
 					})
 
 					// Instance privileges: what someone may do on the instance

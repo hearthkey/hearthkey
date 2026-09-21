@@ -428,7 +428,9 @@ func TestInvitedUserCannotSignIn(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusConflict, "user_status_invalid")
 }
 
-// Status reports whether passkeys can be used at all.
+// Status reports whether passkeys can be used at all, which is a property of
+// the configured public URL: a credential is bound to an origin, and there is
+// none to bind to without one a browser would treat as secure.
 func TestStatusReportsPasskeysAvailable(t *testing.T) {
 	ts := newTestServer(t)
 	res, err := http.Get(ts.URL + "/api/v1/status")
@@ -441,7 +443,7 @@ func TestStatusReportsPasskeysAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if body.PasskeysAvailable {
-		t.Fatal("passkeysAvailable is true before passkeys exist")
+		t.Fatal("passkeysAvailable is true with no public URL")
 	}
 	var raw map[string]json.RawMessage
 	res2, err := http.Get(ts.URL + "/api/v1/status")
@@ -454,6 +456,14 @@ func TestStatusReportsPasskeysAvailable(t *testing.T) {
 	}
 	if _, ok := raw["passkeysAvailable"]; !ok {
 		t.Fatal("status does not carry passkeysAvailable")
+	}
+
+	// With an HTTPS public URL they are on.
+	s := newPasskeyServer(t)
+	var secure StatusResponse
+	s.call(http.MethodGet, "/api/v1/status", "", nil, &secure)
+	if !secure.PasskeysAvailable {
+		t.Fatalf("passkeysAvailable is false behind %s", webauthnOrigin)
 	}
 }
 
