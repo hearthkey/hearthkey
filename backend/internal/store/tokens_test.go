@@ -96,3 +96,66 @@ func TestAccessTokens(t *testing.T) {
 		t.Fatalf("second revoke: %v", err)
 	}
 }
+
+// The session list is one person's live tokens and nothing else, and
+// revoking one is scoped to its owner, so a token id says nothing about
+// whose it is.
+func TestUserSessions(t *testing.T) {
+	st := New(testdb.Open(t))
+	ctx := context.Background()
+	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Microsecond)
+	p := model.Principal{Type: model.PrincipalUser, ID: admin.ID}
+	live, err := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf("live"), Principal: p,
+		Kind: model.TokenCLI, Label: "erik@thinkpad", UserAgent: "hk/1.0", CreatedFrom: "10.0.0.23",
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, _ := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf("expired"), Principal: p,
+		Kind: model.TokenBrowser, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)})
+	revoked, _ := st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf("revoked"), Principal: p,
+		Kind: model.TokenBrowser, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+	if err := st.RevokeAccessToken(ctx, revoked.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody else's, and an identity's, are not this person's sessions.
+	_, _ = st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf("dana"), Kind: model.TokenBrowser,
+		Principal: model.Principal{Type: model.PrincipalUser, ID: dana.ID}, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+	_, _ = st.InsertAccessToken(ctx, NewAccessToken{TokenHash: hashOf("identity"), Kind: model.TokenIdentity,
+		Principal: model.Principal{Type: model.PrincipalIdentity, ID: admin.ID}, CreatedAt: now, ExpiresAt: now.Add(time.Hour)})
+
+	sessions, err := st.ListUserSessions(ctx, admin.ID, now)
+	if err != nil || len(sessions) != 1 || sessions[0].ID != live.ID {
+		t.Fatalf("sessions %+v %v", sessions, err)
+	}
+	if got := sessions[0]; got.Kind != model.TokenCLI || got.Label != "erik@thinkpad" ||
+		got.UserAgent != "hk/1.0" || got.CreatedFrom != "10.0.0.23" {
+		t.Fatalf("session %+v", got)
+	}
+
+	// Another person's token, an expired one, one already revoked and an id
+	// that never existed are one answer.
+	for _, id := range []uuid.UUID{expired.ID, revoked.ID, uuid.New()} {
+		if err := st.RevokeUserAccessToken(ctx, admin.ID, id, now); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("revoke %s: %v", id, err)
+		}
+	}
+	if err := st.RevokeUserAccessToken(ctx, dana.ID, live.ID, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("someone else's revoke went through: %v", err)
+	}
+	if err := st.RevokeUserAccessToken(ctx, admin.ID, live.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err = st.ListUserSessions(ctx, admin.ID, now)
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("%d sessions after revoking the only one (%v)", len(sessions), err)
+	}
+}
