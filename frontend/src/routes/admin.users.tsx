@@ -93,7 +93,11 @@ export const Route = createFileRoute('/admin/users')({
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(usersQueryOptions),
-      context.queryClient.ensureQueryData(instancePolicyQueryOptions),
+      // Garnish, not the page: the policy only decides whether a missing
+      // second step is worth highlighting and which built-in roles the invite
+      // dialog offers. Prefetched so the first paint has it, and swallowed so
+      // a server that cannot answer it still shows the user list.
+      context.queryClient.ensureQueryData(instancePolicyQueryOptions).catch(() => null),
     ]),
   component: AdminUsersPage,
 })
@@ -133,7 +137,9 @@ type Panel = null | { mode: 'invite' } | { mode: 'result'; kind: 'invite' | 'res
 
 function AdminUsersPage() {
   const { data: users } = useSuspenseQuery(usersQueryOptions)
-  const { data: policy } = useSuspenseQuery(instancePolicyQueryOptions)
+  // Undefined while it loads, and for good if it fails: everything that reads
+  // it falls back to what it would say with the policy turned off.
+  const { data: policy } = useQuery(instancePolicyQueryOptions)
   const selfId = useSession()?.user.id
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] })
@@ -343,14 +349,15 @@ function StatusBadge({ user }: { user: AdminUser }) {
 }
 
 /** "None" is highlighted only while the instance's two-step policy currently
- * requires it of this person (D06 enforcement); otherwise it is a plain dash. */
-function TwoStepSummary({ user, policy }: { user: AdminUser; policy: InstancePolicy }) {
+ * requires it of this person (D06 enforcement); otherwise it is a plain dash,
+ * which is also what an unread policy leaves. */
+function TwoStepSummary({ user, policy }: { user: AdminUser; policy?: InstancePolicy }) {
   if (user.status !== 'active') return <span className="text-muted">{m.common_dash()}</span>
   const factors: string[] = []
   if (user.mfa.passkeys > 0) factors.push(m.admin_users_mfa_passkey())
   if (user.mfa.totp) factors.push(m.admin_users_mfa_app())
   if (factors.length > 0) return <span>{factors.join(', ')}</span>
-  if (mfaRequiredByPolicy(policy, user)) {
+  if (policy && mfaRequiredByPolicy(policy, user)) {
     return <Badge variant="warning">{m.admin_users_mfa_none()}</Badge>
   }
   return <span className="text-muted">{m.common_dash()}</span>
@@ -365,7 +372,7 @@ function UserRow({
 }: {
   user: AdminUser
   isSelf: boolean
-  policy: InstancePolicy
+  policy?: InstancePolicy
   onOpenDetail: (user: AdminUser) => void
   onSendLink: (kind: 'resend' | 'copy-link' | 'reset', user: AdminUser) => void
 }) {
@@ -791,7 +798,7 @@ function InviteForm({
   onCancel,
   onSubmit,
 }: {
-  policy: InstancePolicy
+  policy?: InstancePolicy
   isPending: boolean
   error: unknown
   onCancel: () => void
@@ -812,8 +819,11 @@ function InviteForm({
     const rules = permissionQueries[i]?.data?.permissions
     return rules ? can(rules, 'member', 'grant-privileges') : false
   })
+  // With no policy read, nothing is known to be hidden, so every built-in is
+  // offered; the server refuses a hidden one either way.
+  const hiddenRoles = policy?.hiddenBuiltInRoles ?? []
   const roleOptions = assignableProjectRoles.filter(
-    (r) => r === 'admin' || !policy.hiddenBuiltInRoles.includes(r),
+    (r) => r === 'admin' || !hiddenRoles.includes(r),
   )
   const defaultRole = roleOptions.includes('member') ? 'member' : (roleOptions[0] ?? 'admin')
 
@@ -903,6 +913,9 @@ function InviteForm({
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          {/* The picker is the only thing the group list is for, so its
+              failure says so here and leaves the rest of the invite alone. */}
+          <FieldError>{groupsQuery.isError ? m.admin_users_groups_unavailable() : null}</FieldError>
         </Field>
         <Field>
           <FieldLabel hint={m.common_optional()}>{m.admin_users_field_projects()}</FieldLabel>
@@ -1069,7 +1082,7 @@ function UserDetailSheet({
 }: {
   user: AdminUser | null
   isSelf: boolean
-  policy: InstancePolicy
+  policy?: InstancePolicy
   onClose: () => void
 }) {
   return (

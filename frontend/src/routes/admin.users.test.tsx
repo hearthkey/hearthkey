@@ -118,6 +118,40 @@ describe('admin users', () => {
     expect(within(samRow).queryByText('None')).not.toBeInTheDocument()
   })
 
+  // The list is the page; the instance settings and the group list are garnish
+  // beside it, and neither may take the page down with it.
+  it('still lists everyone when the instance settings cannot be read', async () => {
+    const api = seeded({ requireMfa: 'everyone' })
+    api.fails('GET', '/api/v1/instance/settings')
+    await openPage(api)
+    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument()
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
+    // Without the policy nothing is known to require a second step, so the
+    // highlight falls back to the plain dash it would otherwise be.
+    const priyaRow = screen.getByText('Priya Raman').closest('tr')!
+    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument()
+    expect(within(priyaRow).getAllByText('–').length).toBeGreaterThan(0)
+  })
+
+  it('says so in the invite dialog when the groups cannot be read', async () => {
+    const api = seeded()
+    api.fails('GET', '/api/v1/groups')
+    await openPage(api)
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Invite user' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      await within(dialog).findByText(
+        'The groups could not be loaded, so none can be chosen here.',
+      ),
+    ).toBeInTheDocument()
+    // The rest of the invite still works: the email field and the submit are there.
+    expect(within(dialog).getByLabelText('Email')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Create invitation' })).toBeInTheDocument()
+  })
+
   it('requires two-step only of admins when the policy says "admins"', async () => {
     await openPage(seeded({ requireMfa: 'admins' }))
     // Priya is a member, so she is not flagged; the caller is an admin, so they are.

@@ -432,6 +432,7 @@
   "admin_users_field_instance_role": "Instance role",
   "admin_users_field_projects": "Projects",
   "admin_users_filter_all_statuses": "All statuses",
+  "admin_users_groups_unavailable": "The groups could not be loaded, so none can be chosen here.",
   "admin_users_intro": "Who can sign in, what they can do at the instance level, and how they got in.",
   "admin_users_invite": "Invite user",
   "admin_users_invite_link_title": "Invitation for <email>{email}</email>",
