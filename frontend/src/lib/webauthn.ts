@@ -21,10 +21,11 @@ interface OptionsJson {
   [key: string]: unknown
 }
 
-/** The two static methods a current browser carries, which older ones do not. */
+/** The static methods a current browser carries, which older ones do not. */
 interface PublicKeyCredentialStaticJson {
   parseCreationOptionsFromJSON?: (options: unknown) => PublicKeyCredentialCreationOptions
   parseRequestOptionsFromJSON?: (options: unknown) => PublicKeyCredentialRequestOptions
+  isConditionalMediationAvailable?: () => Promise<boolean>
 }
 
 /**
@@ -170,8 +171,19 @@ export async function createCredential(optionsJson: unknown): Promise<unknown> {
   return credentialToJson(credential as PublicKeyCredential)
 }
 
-/** Asserts an existing credential, for signing in or for stepping up. */
-export async function getCredential(optionsJson: unknown): Promise<unknown> {
+/**
+ * Asserts an existing credential, for signing in or for stepping up.
+ *
+ * `mediation: 'conditional'` is passkey autofill (D06, M7.1): the browser
+ * shows no prompt of its own and offers the saved passkey in the autofill
+ * list of the field marked `autocomplete="username webauthn"` instead. It
+ * resolves only if the person picks one, so the call is left running while
+ * the form is on screen and aborted with the `signal` when it goes away.
+ */
+export async function getCredential(
+  optionsJson: unknown,
+  options: { mediation?: CredentialMediationRequirement; signal?: AbortSignal } = {},
+): Promise<unknown> {
   const statics = window.PublicKeyCredential as unknown as PublicKeyCredentialStaticJson
   const publicKey =
     typeof statics.parseRequestOptionsFromJSON === 'function'
@@ -179,13 +191,30 @@ export async function getCredential(optionsJson: unknown): Promise<unknown> {
       : requestOptionsFromJson(optionsJson as OptionsJson)
   let credential: Credential | null
   try {
-    credential = await navigator.credentials.get({ publicKey })
+    credential = await navigator.credentials.get({ publicKey, ...options })
   } catch (error) {
     if (abandoned(error)) throw new PasskeyAbandoned()
     throw error
   }
   if (!credential) throw new PasskeyAbandoned()
   return credentialToJson(credential as PublicKeyCredential)
+}
+
+/**
+ * Whether this browser can offer a passkey in an autofill list. Older
+ * browsers do WebAuthn but not conditional mediation, so the sign-in page
+ * asks before starting one and simply leaves the autofill out where the
+ * answer is no. A browser that throws is one that cannot.
+ */
+export async function conditionalMediationAvailable(): Promise<boolean> {
+  if (!webauthnAvailable()) return false
+  const statics = window.PublicKeyCredential as unknown as PublicKeyCredentialStaticJson
+  if (typeof statics.isConditionalMediationAvailable !== 'function') return false
+  try {
+    return await statics.isConditionalMediationAvailable()
+  } catch {
+    return false
+  }
 }
 
 /**

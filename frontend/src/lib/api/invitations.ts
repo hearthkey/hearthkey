@@ -1,4 +1,4 @@
-import type { Session } from '../session'
+import type { LoginResult } from './auth'
 import { api, base, post } from './client'
 
 /**
@@ -24,23 +24,16 @@ export function getInvitation(token: string) {
 }
 
 /**
- * A login result, as `/auth/login` returns one (§6): a session when the
- * server has nothing more to ask, or a step the account must take first.
- * Only the plain session is handled here; sharing the MFA steps with
- * `/login` is `TF-13`'s job once that route has them.
+ * A login result, exactly as `/auth/login` answers one (§6): a session when
+ * the server has nothing more to ask, or the step the account must take
+ * first. The three shapes and their guards live in `auth.ts`, and the panels
+ * that finish the last two are shared with `/login`.
  */
-export type AcceptInvitationResult =
-  Session | { mfaRequired: true } | { mfaEnrollmentRequired: true }
-
-export function isSession(result: AcceptInvitationResult): result is Session {
-  return 'user' in result
-}
-
 export function acceptInvitation(
   token: string,
   input: { firstName: string; lastName: string; password: string },
 ) {
-  return post<AcceptInvitationResult>(`${base}/invitations/${encodeURIComponent(token)}:accept`, {
+  return post<LoginResult>(`${base}/invitations/${encodeURIComponent(token)}:accept`, {
     ...input,
     cookie: true,
   })

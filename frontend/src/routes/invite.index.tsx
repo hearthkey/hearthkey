@@ -11,8 +11,8 @@ import {
   Spinner,
 } from '@/components/primitive'
 import { AuthPanel, DeadLinkPanel, PasswordStrengthMeter } from '@/components/platform'
-import { ApiError, describeError } from '@/lib/api'
-import { acceptInvitation, getInvitation, isSession, type Invitation } from '@/lib/api/invitations'
+import { ApiError, describeError, isSession } from '@/lib/api'
+import { acceptInvitation, getInvitation, type Invitation } from '@/lib/api/invitations'
 import { peekLinkToken, useLinkToken } from '@/lib/linkToken'
 import { Rich } from '@/lib/i18n'
 import { setSession } from '@/lib/session'

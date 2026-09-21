@@ -11,7 +11,7 @@ import {
   Spinner,
 } from '@/components/primitive'
 import { AuthPanel } from '@/components/platform'
-import { describeError, login, statusQueryOptions } from '@/lib/api'
+import { describeError, isSession, login, statusQueryOptions } from '@/lib/api'
 import { safeRedirect, restoreSession } from '@/lib/guard'
 import { getSession, setSession } from '@/lib/session'
 import { m } from '@/paraglide/messages'
@@ -45,8 +45,11 @@ function LoginPage() {
   const [password, setPassword] = useState('')
   const signIn = useMutation({
     mutationFn: login,
-    onSuccess: (session) => {
-      setSession(session)
+    onSuccess: (result) => {
+      // The other two shapes are the second step and the required set-up,
+      // which the next commit of this task gives this page.
+      if (!isSession(result)) return
+      setSession(result)
       void navigate({ to: redirect ?? '/', replace: true })
     },
   })

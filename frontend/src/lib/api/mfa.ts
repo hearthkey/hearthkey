@@ -1,9 +1,11 @@
 import { queryOptions } from '@tanstack/react-query'
+import type { Session } from '../session'
 import { ApiError, api, base, send } from './client'
 
 /**
  * Two-step verification, passkeys, recovery codes and step-up (D06, P2 §6):
- * everything the Security card on `/account` reads and writes.
+ * everything the Security card on `/account` reads and writes, and the
+ * second step and required set-up the sign-in page finishes with.
  *
  * Nothing here caches a secret. `startTotpSetup`, `confirmTotp`,
  * `addPasskey` and `regenerateRecoveryCodes` return a value that is shown
@@ -105,6 +107,81 @@ export function removePasskey(id: string) {
  * all, since codes recover a factor rather than being one. */
 export function regenerateRecoveryCodes() {
   return send<{ recoveryCodes: string[] }>('POST', `${base}/account/mfa/recovery-codes:regenerate`)
+}
+
+// The second step of a sign-in, and the set-up a server that requires two-step
+// verification asks a person to do inside it (P2 §6). Every one of these
+// carries the `mfaToken` the password step answered with: it is not a session,
+// it is spent by the call that succeeds, and five wrong codes burn it — after
+// which every one of them answers 400 `mfa_token_invalid` and the person
+// starts again from their password.
+
+/** The ten codes a first factor earns, with the session that set it up. */
+export type SignedInWithCodes = Session & { recoveryCodes: string[] }
+
+/** A code from the authenticator app. 400 `mfa_code_invalid`, params
+ * `attemptsLeft`, for a wrong one. */
+export function mfaTotp(input: { mfaToken: string; code: string }) {
+  return send<Session>('POST', `${base}/auth/mfa/totp`, { ...input, cookie: true })
+}
+
+/** One of the ten recovery codes, spent by using it. The answer says how many
+ * are left, which is what the account page's banner reports. */
+export function mfaRecovery(input: { mfaToken: string; code: string }) {
+  return send<Session & { recoveryCodesRemaining: number }>('POST', `${base}/auth/mfa/recovery`, {
+    ...input,
+    cookie: true,
+  })
+}
+
+export function mfaPasskeyOptions(mfaToken: string) {
+  return send<{ publicKey: unknown }>('POST', `${base}/auth/mfa/passkey/options`, { mfaToken })
+}
+
+export function mfaPasskey(input: { mfaToken: string; credential: unknown }) {
+  return send<Session>('POST', `${base}/auth/mfa/passkey`, { ...input, cookie: true })
+}
+
+/**
+ * Signing in with a passkey alone: no email, no password, no second step. A
+ * discoverable credential with user verification is possession plus a
+ * biometric or a PIN, so it is the whole sign-in (D06). The `challengeId` is
+ * the counterpart of an `mfaToken` and answers `mfa_token_invalid` when it is
+ * unknown, spent or expired.
+ */
+export function passkeyLoginOptions() {
+  return send<{ challengeId: string; publicKey: unknown }>('POST', `${base}/auth/passkey/options`)
+}
+
+export function passkeyLogin(input: { challengeId: string; credential: unknown }) {
+  return send<Session>('POST', `${base}/auth/passkey`, { ...input, cookie: true })
+}
+
+/** Starts an authenticator inside the sign-in. The secret is shown once and
+ * held in component state, exactly as on the account page. */
+export function enrollTotpSetup(mfaToken: string) {
+  return send<TotpSetup>('POST', `${base}/auth/mfa/enroll/totp`, { mfaToken })
+}
+
+/** Turns it on and hands over both the session and the ten recovery codes. */
+export function enrollTotpConfirm(input: { mfaToken: string; code: string }) {
+  return send<SignedInWithCodes>('POST', `${base}/auth/mfa/enroll/totp:confirm`, {
+    ...input,
+    cookie: true,
+  })
+}
+
+export function enrollPasskeyOptions(mfaToken: string) {
+  return send<{ publicKey: unknown }>('POST', `${base}/auth/mfa/enroll/passkey/options`, {
+    mfaToken,
+  })
+}
+
+export function enrollPasskey(input: { mfaToken: string; credential: unknown; name: string }) {
+  return send<SignedInWithCodes>('POST', `${base}/auth/mfa/enroll/passkey`, {
+    ...input,
+    cookie: true,
+  })
 }
 
 // Step-up. Adding or removing a factor, making new recovery codes, and
