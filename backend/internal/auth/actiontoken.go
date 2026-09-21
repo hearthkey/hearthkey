@@ -29,6 +29,15 @@ var actionTokenPrefixes = map[string]model.UserActionPurpose{
 	emailChangePrefix:   model.PurposeEmailChange,
 }
 
+// TokenPrefixes is every prefix this server puts in front of a token that may
+// end up in a URL, a log line or an error string: the three single-use link
+// purposes above and the challenge token of a half-finished sign-in. It is the
+// whole vocabulary, so that scrubbing a log line has one list to read rather
+// than a copy of its own; a new prefix belongs here beside its constant.
+func TokenPrefixes() []string {
+	return []string{invitePrefix, passwordResetPrefix, emailChangePrefix, mfaChallengePrefix}
+}
+
 // ActionTokenPrefix is the prefix tokens for this purpose carry, or "" for a
 // purpose this server does not issue.
 func ActionTokenPrefix(p model.UserActionPurpose) string {

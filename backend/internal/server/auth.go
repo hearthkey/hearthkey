@@ -42,7 +42,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		ctx := auth.WithCaller(r.Context(), caller)
 		if viaCookie {
 			if !sameSiteRequest(r) {
-				s.log.Warn("cross-site request rejected", "method", r.Method, "path", r.URL.Path, "origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
+				s.log.Warn("cross-site request rejected", "method", r.Method, "path", scrubTokens(r.URL.Path), "origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
 				httpx.Fail(w, http.StatusForbidden, errCrossSiteRequest)
 				return
 			}
@@ -97,8 +97,12 @@ func bearerToken(r *http.Request) (string, bool) {
 	return token, token != ""
 }
 
+// internalError logs what went wrong and answers the opaque 500. The path and
+// the error text are scrubbed through the same function the request log uses:
+// a route that takes a single-use token has it in the path, and a failing
+// query can carry it into the error string.
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.Error("request failed", "method", r.Method, "path", scrubTokens(r.URL.Path), "err", scrubTokens(err.Error()))
 	httpx.Fail(w, http.StatusInternalServerError, httpx.ErrInternal)
 }
 

@@ -536,7 +536,9 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			defer func() {
 				attrs := []any{
 					"method", r.Method,
-					"path", r.URL.Path,
+					// The path is scrubbed because a single-use link is a
+					// page of the web UI: /invite/hki_… arrives here whole.
+					"path", scrubTokens(r.URL.Path),
 					"status", ww.Status(),
 					"bytes", ww.BytesWritten(),
 					"duration", time.Since(start),
