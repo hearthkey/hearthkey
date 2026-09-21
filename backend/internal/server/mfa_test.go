@@ -35,11 +35,14 @@ func totpCodeAt(secret []byte, at time.Time) string {
 // loginResult is the union of the shapes POST /auth/login may answer with, so
 // a test can tell them apart the way a client does.
 type loginResult struct {
-	Token       string   `json:"token"`
-	MFARequired bool     `json:"mfaRequired"`
-	MFAToken    string   `json:"mfaToken"`
-	Methods     []string `json:"methods"`
-	ExpiresIn   int      `json:"expiresIn"`
+	Token       string `json:"token"`
+	MFARequired bool   `json:"mfaRequired"`
+	// MFAEnrollmentRequired is the third shape: the policy applies and this
+	// person has no factor, so they set one up before there is a session.
+	MFAEnrollmentRequired bool     `json:"mfaEnrollmentRequired"`
+	MFAToken              string   `json:"mfaToken"`
+	Methods               []string `json:"methods"`
+	ExpiresIn             int      `json:"expiresIn"`
 }
 
 // enrolTOTP sets an authenticator up over the API and returns its secret and
