@@ -164,13 +164,16 @@ func TestSchemaConstraints(t *testing.T) {
 		if len(clientID) != 36 {
 			t.Errorf("client_id %q is not a uuid", clientID)
 		}
-		// An identity's row carries no access of its own: allow patterns went
-		// with the permission engine, and nothing replaced the column.
-		var n int
-		mustQuery(t, sqlDB, "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()"+
-			" AND table_name = 'identities' AND column_name = 'allow_patterns'", &n)
-		if n != 0 {
-			t.Error("identities still has allow_patterns")
+		// An identity's row is a name and a credential and carries no access of
+		// its own: what it may do is its memberships' answer. The whole column
+		// list is pinned, so the column milestone 1 kept its access in cannot
+		// come back and nothing can replace it unnoticed.
+		var columns string
+		mustQuery(t, sqlDB, "SELECT string_agg(column_name, ',' ORDER BY column_name)"+
+			" FROM information_schema.columns WHERE table_schema = current_schema()"+
+			" AND table_name = 'identities'", &columns)
+		if columns != "client_id,client_secret_hash,created_at,id,last_login_at,name,updated_at" {
+			t.Errorf("identities columns: %s", columns)
 		}
 	})
 

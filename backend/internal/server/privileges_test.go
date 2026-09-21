@@ -104,8 +104,8 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// Reading is all they were given: writing where they may read is refused
-	// by the permission check alone, which is the whole of what used to be
-	// identity_cannot_write.
+	// by the permission check alone. Nothing refuses a write for being an
+	// identity's any more; the rules are the whole of it.
 	res = s.call(http.MethodPut, prod+"/secrets/jellyfin/DB_PASSWORD", itok, map[string]any{"value": "x"}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
 	if res.StatusCode == http.StatusForbidden && bad.Error.Params["action"] != "create" {
