@@ -5,12 +5,18 @@
 import type { ReactElement } from 'react'
 import { render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
+import {
+  RouterProvider,
+  createBrowserHistory,
+  createMemoryHistory,
+  createRouter,
+} from '@tanstack/react-router'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
+import { clearLinkTokens } from '@/lib/linkToken'
 import { can, matchGlob, type Rule } from '@/lib/can'
 import type { AccountSession } from '@/lib/api'
 
@@ -2322,6 +2328,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
  */
 export function renderApp(api: FakeApi, path: string) {
   forgetSession()
+  clearLinkTokens()
   vi.stubGlobal('fetch', api.fetch)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createRouter({
@@ -2341,6 +2348,68 @@ export function renderApp(api: FakeApi, path: string) {
   // queryClient is exposed so a test can assert on the cache itself — for
   // instance, that a one-time secret never lingers in it after its dialog closes.
   return { ...result, router, queryClient, location: () => router.state.location }
+}
+
+/**
+ * The browser history of the last `renderAppInBrowser`, kept so the next one
+ * can undo its patch of `window.history` first: each instance wraps
+ * `pushState` and `replaceState`, and stacking them would leave a router that
+ * is already unmounted listening to the new test's navigations.
+ */
+let lastBrowserHistory: ReturnType<typeof createBrowserHistory> | null = null
+
+/**
+ * `renderApp` on jsdom's own history instead of a memory one. A route that
+ * reads or rewrites the URL or `history.state` must be tested here: a browser
+ * history watches `pushState` and `replaceState` on the real `window`, so the
+ * router re-matches after a rewrite exactly as a browser does, while a memory
+ * history never sees one and passes whatever the page did.
+ */
+export function renderAppInBrowser(api: FakeApi, path: string) {
+  lastBrowserHistory?.destroy()
+  lastBrowserHistory = null
+  forgetSession()
+  clearLinkTokens()
+  vi.stubGlobal('fetch', api.fetch)
+  // Where the browser is before the app boots, as opening the link would be.
+  window.history.pushState(null, '', path)
+  const history = createBrowserHistory()
+  lastBrowserHistory = history
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // `scrollRestoration` as `src/main.tsx` has it: it keys what it puts in
+  // sessionStorage off the location, so it is one of the things a token in a
+  // path could leak into, and a browser-faithful render should include it.
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history,
+    scrollRestoration: true,
+  })
+  const result = render(
+    (
+      <QueryClientProvider client={queryClient}>
+        <DirectionProvider direction={directionFor('en')}>
+          <RouterProvider router={router} />
+        </DirectionProvider>
+      </QueryClientProvider>
+    ) as ReactElement,
+  )
+  return { ...result, router, queryClient, history, location: () => router.state.location }
+}
+
+/**
+ * Everything this browser has put away, as one string: a test asserts that a
+ * single-use link token appears in none of it.
+ */
+export function storedText(): string {
+  const out: string[] = []
+  for (const store of [localStorage, sessionStorage]) {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i)
+      if (key !== null) out.push(key, store.getItem(key) ?? '')
+    }
+  }
+  return out.join('\n')
 }
 
 /**
