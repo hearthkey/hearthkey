@@ -9,11 +9,11 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
-// role writes a custom role and returns it.
-func (s *dbServer) role(token, project string, body map[string]any) RoleResponse {
+// role writes a custom role of the project these tests work in and returns it.
+func (s *dbServer) role(token string, body map[string]any) RoleResponse {
 	s.t.Helper()
 	var role RoleResponse
-	res := s.call(http.MethodPost, "/api/v1/projects/"+project+"/roles", token, body, &role)
+	res := s.call(http.MethodPost, homelab+"/roles", token, body, &role)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("create role %v: %d", body["slug"], res.StatusCode)
 	}
@@ -47,7 +47,7 @@ func TestRoleRoutes(t *testing.T) {
 		}
 	}
 
-	role := s.role(admin, "homelab", map[string]any{
+	role := s.role(admin, map[string]any{
 		"slug": "jellyfin-operator", "name": "Jellyfin operator", "description": "reads prod",
 		"permissions": []map[string]any{{"subject": "secrets", "action": []string{"describeSecret", "readValue"},
 			"conditions": map[string]any{"environment": "prod"}}},
@@ -289,12 +289,12 @@ func TestPermissionsCheckNamesTheRuleThatDecided(t *testing.T) {
 	var bad httpx.ErrorResponse
 
 	// D09's own example: a role that reads prod, and a forbid on *_ROOT_*.
-	s.role(admin, "homelab", map[string]any{
+	s.role(admin, map[string]any{
 		"slug": "prod-reader", "name": "Prod reader",
 		"permissions": []map[string]any{{"subject": "secrets", "action": []string{"describeSecret", "readValue"},
 			"conditions": map[string]any{"environment": "prod"}}},
 	})
-	s.role(admin, "homelab", map[string]any{
+	s.role(admin, map[string]any{
 		"slug": "no-roots", "name": "No roots",
 		"permissions": []map[string]any{{"subject": "secrets", "inverted": true, "action": []string{"readValue"},
 			"conditions": map[string]any{"secretName": map[string]any{"$glob": "*_ROOT_*"}}}},
@@ -371,7 +371,7 @@ func TestRenamingAnEnvironmentThroughTheRoutes(t *testing.T) {
 	s.project(admin, "homelab")
 	var bad httpx.ErrorResponse
 
-	s.role(admin, "homelab", map[string]any{
+	s.role(admin, map[string]any{
 		"slug": "prod-reader", "name": "Prod reader",
 		"permissions": []map[string]any{{"subject": "secrets", "action": []string{"readValue"},
 			"conditions": map[string]any{"environment": map[string]any{"$in": []string{"dev", "prod"}}}}},
