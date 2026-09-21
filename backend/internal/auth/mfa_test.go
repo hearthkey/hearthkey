@@ -484,6 +484,31 @@ func TestCLISessionInheritsTheApproversMethods(t *testing.T) {
 	}
 }
 
+// A CLI label is cut on a character boundary: a cut through a multi-byte
+// character would leave bytes a text column cannot hold.
+func TestCLILoginLabelIsCutOnACharacterBoundary(t *testing.T) {
+	f := newTestUsersWithKeys(t, "log")
+	ctx := context.Background()
+	// The last character straddles the limit, so a byte cut would split it.
+	label := strings.Repeat("a", maxCLILoginLabel-1) + "é" + "tail"
+	start, err := f.auth.StartCLILogin(ctx, label, testAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.st.GetCLILogin(ctx, start.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !utf8Valid(row.Label) {
+		t.Fatalf("label is not valid UTF-8: %q", row.Label)
+	}
+	if len(row.Label) != maxCLILoginLabel-1 {
+		t.Fatalf("label kept %d bytes, want %d", len(row.Label), maxCLILoginLabel-1)
+	}
+}
+
+func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "\x00") == s }
+
 // Changing a password records it and tells the address, because a change
 // nobody asked for is exactly what someone needs to hear about.
 func TestChangePasswordRecordsAndNotifies(t *testing.T) {

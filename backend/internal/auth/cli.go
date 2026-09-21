@@ -84,12 +84,12 @@ func (s *Service) StartCLILogin(ctx context.Context, label, startedFrom string) 
 	if s.ring == nil {
 		return CLILoginStart{}, ErrCLILoginUnavailable
 	}
-	if len(label) > maxCLILoginLabel {
-		label = label[:maxCLILoginLabel]
-	}
-	if len(startedFrom) > maxCLILoginAddr {
-		startedFrom = startedFrom[:maxCLILoginAddr]
-	}
+	// Both are whatever bytes a caller sent, so they are cut on a character
+	// boundary and anything that is not valid UTF-8 goes: a text column takes
+	// only valid UTF-8, and a cut through a multi-byte character would leave
+	// none.
+	label = clampText(label, maxCLILoginLabel)
+	startedFrom = clampText(startedFrom, maxCLILoginAddr)
 	now := s.now()
 	if err := s.sweepCLILogins(ctx, now); err != nil {
 		return CLILoginStart{}, err
