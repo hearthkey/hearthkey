@@ -10,7 +10,6 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AccountRouteImport } from './routes/account'
 import { Route as CliLoginRouteImport } from './routes/cli-login'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as IdentitiesRouteImport } from './routes/identities'
@@ -25,23 +24,17 @@ import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectRouteImport } from './routes/projects.$project'
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password.$token'
+import { Route as AdminGroupsIndexRouteImport } from './routes/admin.groups.index'
+import { Route as AdminGroupsSlugRouteImport } from './routes/admin.groups.$slug'
 import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$project.access'
 import { Route as ProjectsProjectOverviewRouteImport } from './routes/projects.$project.overview'
 import { Route as ProjectsProjectRolesRouteImport } from './routes/projects.$project.roles'
 import { Route as ProjectsProjectSettingsRouteImport } from './routes/projects.$project.settings'
-import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_.email.confirm.$token'
-import { Route as ProjectsProjectRolesIndexRouteImport } from './routes/projects.$project.roles.index'
-import { Route as ProjectsProjectRolesSlugRouteImport } from './routes/projects.$project.roles.$slug'
 import { Route as ProjectsProjectSecretsEnvSplatRouteImport } from './routes/projects.$project.secrets.$env.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AccountRoute = AccountRouteImport.update({
-  id: '/account',
-  path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CliLoginRoute = CliLoginRouteImport.update({
@@ -114,6 +107,16 @@ const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
   path: '/reset-password/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminGroupsIndexRoute = AdminGroupsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminGroupsRoute,
+} as any)
+const AdminGroupsSlugRoute = AdminGroupsSlugRouteImport.update({
+  id: '/$slug',
+  path: '/$slug',
+  getParentRoute: () => AdminGroupsRoute,
+} as any)
 const ProjectsProjectAccessRoute = ProjectsProjectAccessRouteImport.update({
   id: '/access',
   path: '/access',
@@ -134,24 +137,6 @@ const ProjectsProjectSettingsRoute = ProjectsProjectSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
-const AccountEmailConfirmTokenRoute =
-  AccountEmailConfirmTokenRouteImport.update({
-    id: '/account_/email/confirm/$token',
-    path: '/account/email/confirm/$token',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ProjectsProjectRolesIndexRoute =
-  ProjectsProjectRolesIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ProjectsProjectRolesRoute,
-  } as any)
-const ProjectsProjectRolesSlugRoute =
-  ProjectsProjectRolesSlugRouteImport.update({
-    id: '/$slug',
-    path: '/$slug',
-    getParentRoute: () => ProjectsProjectRolesRoute,
-  } as any)
 const ProjectsProjectSecretsEnvSplatRoute =
   ProjectsProjectSecretsEnvSplatRouteImport.update({
     id: '/secrets/$env/$',
@@ -161,14 +146,13 @@ const ProjectsProjectSecretsEnvSplatRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
-  '/admin/groups': typeof AdminGroupsRoute
+  '/admin/groups': typeof AdminGroupsRouteWithChildren
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -176,25 +160,22 @@ export interface FileRoutesByFullPath {
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/admin/groups/$slug': typeof AdminGroupsSlugRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
-  '/projects/$project/roles': typeof ProjectsProjectRolesRouteWithChildren
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
-  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
-  '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
-  '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute
+  '/admin/groups/': typeof AdminGroupsIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
-  '/admin/groups': typeof AdminGroupsRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -202,25 +183,24 @@ export interface FileRoutesByTo {
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects': typeof ProjectsIndexRoute
+  '/admin/groups/$slug': typeof AdminGroupsSlugRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
-  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
-  '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
-  '/projects/$project/roles': typeof ProjectsProjectRolesIndexRoute
+  '/admin/groups': typeof AdminGroupsIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
   '/login': typeof LoginRoute
   '/secrets': typeof SecretsRoute
   '/setup': typeof SetupRoute
-  '/admin/groups': typeof AdminGroupsRoute
+  '/admin/groups': typeof AdminGroupsRouteWithChildren
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -228,20 +208,18 @@ export interface FileRoutesById {
   '/projects/$project': typeof ProjectsProjectRouteWithChildren
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/admin/groups/$slug': typeof AdminGroupsSlugRoute
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
-  '/projects/$project/roles': typeof ProjectsProjectRolesRouteWithChildren
+  '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
-  '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
-  '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
-  '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute
+  '/admin/groups/': typeof AdminGroupsIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
@@ -256,25 +234,22 @@ export interface FileRouteTypes {
     | '/projects/$project'
     | '/reset-password/$token'
     | '/projects/'
+    | '/admin/groups/$slug'
     | '/projects/$project/access'
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
-    | '/account/email/confirm/$token'
-    | '/projects/$project/roles/$slug'
-    | '/projects/$project/roles/'
+    | '/admin/groups/'
     | '/projects/$project/secrets/$env/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
     | '/login'
     | '/secrets'
     | '/setup'
-    | '/admin/groups'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -282,17 +257,16 @@ export interface FileRouteTypes {
     | '/projects/$project'
     | '/reset-password/$token'
     | '/projects'
+    | '/admin/groups/$slug'
     | '/projects/$project/access'
     | '/projects/$project/overview'
-    | '/projects/$project/settings'
-    | '/account/email/confirm/$token'
-    | '/projects/$project/roles/$slug'
     | '/projects/$project/roles'
+    | '/projects/$project/settings'
+    | '/admin/groups'
     | '/projects/$project/secrets/$env/$'
   id:
     | '__root__'
     | '/'
-    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
@@ -307,26 +281,24 @@ export interface FileRouteTypes {
     | '/projects/$project'
     | '/reset-password/$token'
     | '/projects/'
+    | '/admin/groups/$slug'
     | '/projects/$project/access'
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
-    | '/account_/email/confirm/$token'
-    | '/projects/$project/roles/$slug'
-    | '/projects/$project/roles/'
+    | '/admin/groups/'
     | '/projects/$project/secrets/$env/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AccountRoute: typeof AccountRoute
   CliLoginRoute: typeof CliLoginRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   IdentitiesRoute: typeof IdentitiesRoute
   LoginRoute: typeof LoginRoute
   SecretsRoute: typeof SecretsRoute
   SetupRoute: typeof SetupRoute
-  AdminGroupsRoute: typeof AdminGroupsRoute
+  AdminGroupsRoute: typeof AdminGroupsRouteWithChildren
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminUsersRoute: typeof AdminUsersRoute
@@ -334,7 +306,6 @@ export interface RootRouteChildren {
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
   ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
-  AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -344,13 +315,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/account': {
-      id: '/account'
-      path: '/account'
-      fullPath: '/account'
-      preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cli-login': {
@@ -451,6 +415,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/groups/': {
+      id: '/admin/groups/'
+      path: '/'
+      fullPath: '/admin/groups/'
+      preLoaderRoute: typeof AdminGroupsIndexRouteImport
+      parentRoute: typeof AdminGroupsRoute
+    }
+    '/admin/groups/$slug': {
+      id: '/admin/groups/$slug'
+      path: '/$slug'
+      fullPath: '/admin/groups/$slug'
+      preLoaderRoute: typeof AdminGroupsSlugRouteImport
+      parentRoute: typeof AdminGroupsRoute
+    }
     '/projects/$project/access': {
       id: '/projects/$project/access'
       path: '/access'
@@ -479,27 +457,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectSettingsRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
-    '/account_/email/confirm/$token': {
-      id: '/account_/email/confirm/$token'
-      path: '/account/email/confirm/$token'
-      fullPath: '/account/email/confirm/$token'
-      preLoaderRoute: typeof AccountEmailConfirmTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/projects/$project/roles/': {
-      id: '/projects/$project/roles/'
-      path: '/'
-      fullPath: '/projects/$project/roles/'
-      preLoaderRoute: typeof ProjectsProjectRolesIndexRouteImport
-      parentRoute: typeof ProjectsProjectRolesRoute
-    }
-    '/projects/$project/roles/$slug': {
-      id: '/projects/$project/roles/$slug'
-      path: '/$slug'
-      fullPath: '/projects/$project/roles/$slug'
-      preLoaderRoute: typeof ProjectsProjectRolesSlugRouteImport
-      parentRoute: typeof ProjectsProjectRolesRoute
-    }
     '/projects/$project/secrets/$env/$': {
       id: '/projects/$project/secrets/$env/$'
       path: '/secrets/$env/$'
@@ -510,23 +467,24 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface ProjectsProjectRolesRouteChildren {
-  ProjectsProjectRolesSlugRoute: typeof ProjectsProjectRolesSlugRoute
-  ProjectsProjectRolesIndexRoute: typeof ProjectsProjectRolesIndexRoute
+interface AdminGroupsRouteChildren {
+  AdminGroupsSlugRoute: typeof AdminGroupsSlugRoute
+  AdminGroupsIndexRoute: typeof AdminGroupsIndexRoute
 }
 
-const ProjectsProjectRolesRouteChildren: ProjectsProjectRolesRouteChildren = {
-  ProjectsProjectRolesSlugRoute: ProjectsProjectRolesSlugRoute,
-  ProjectsProjectRolesIndexRoute: ProjectsProjectRolesIndexRoute,
+const AdminGroupsRouteChildren: AdminGroupsRouteChildren = {
+  AdminGroupsSlugRoute: AdminGroupsSlugRoute,
+  AdminGroupsIndexRoute: AdminGroupsIndexRoute,
 }
 
-const ProjectsProjectRolesRouteWithChildren =
-  ProjectsProjectRolesRoute._addFileChildren(ProjectsProjectRolesRouteChildren)
+const AdminGroupsRouteWithChildren = AdminGroupsRoute._addFileChildren(
+  AdminGroupsRouteChildren,
+)
 
 interface ProjectsProjectRouteChildren {
   ProjectsProjectAccessRoute: typeof ProjectsProjectAccessRoute
   ProjectsProjectOverviewRoute: typeof ProjectsProjectOverviewRoute
-  ProjectsProjectRolesRoute: typeof ProjectsProjectRolesRouteWithChildren
+  ProjectsProjectRolesRoute: typeof ProjectsProjectRolesRoute
   ProjectsProjectSettingsRoute: typeof ProjectsProjectSettingsRoute
   ProjectsProjectSecretsEnvSplatRoute: typeof ProjectsProjectSecretsEnvSplatRoute
 }
@@ -534,7 +492,7 @@ interface ProjectsProjectRouteChildren {
 const ProjectsProjectRouteChildren: ProjectsProjectRouteChildren = {
   ProjectsProjectAccessRoute: ProjectsProjectAccessRoute,
   ProjectsProjectOverviewRoute: ProjectsProjectOverviewRoute,
-  ProjectsProjectRolesRoute: ProjectsProjectRolesRouteWithChildren,
+  ProjectsProjectRolesRoute: ProjectsProjectRolesRoute,
   ProjectsProjectSettingsRoute: ProjectsProjectSettingsRoute,
   ProjectsProjectSecretsEnvSplatRoute: ProjectsProjectSecretsEnvSplatRoute,
 }
@@ -545,14 +503,13 @@ const ProjectsProjectRouteWithChildren = ProjectsProjectRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AccountRoute: AccountRoute,
   CliLoginRoute: CliLoginRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   IdentitiesRoute: IdentitiesRoute,
   LoginRoute: LoginRoute,
   SecretsRoute: SecretsRoute,
   SetupRoute: SetupRoute,
-  AdminGroupsRoute: AdminGroupsRoute,
+  AdminGroupsRoute: AdminGroupsRouteWithChildren,
   AdminProjectsRoute: AdminProjectsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminUsersRoute: AdminUsersRoute,
@@ -560,7 +517,6 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
   ResetPasswordTokenRoute: ResetPasswordTokenRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
-  AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
