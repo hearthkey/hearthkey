@@ -322,7 +322,8 @@ func (s *Server) groupID(w http.ResponseWriter, r *http.Request) (uuid.UUID, boo
 }
 
 // groupError writes the response for a group failure and reports whether it
-// did. It adds the two validation codes a group's own fields raise; everything
+// did. It adds the validation codes a group's own fields raise, which are the
+// name, slug and description codes a project raises for the same reasons; everything
 // else, the group codes included, is answered as the people routes answer it,
 // because a group id reaches them too — through an invitation and through an
 // instance grant.
@@ -330,7 +331,9 @@ func (s *Server) groupError(w http.ResponseWriter, r *http.Request, err error) b
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrDescriptionTooLong):
+	case errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrDescriptionTooLong),
+		errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong),
+		errors.Is(err, model.ErrNameInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		return s.userError(w, r, err)

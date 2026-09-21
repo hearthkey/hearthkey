@@ -37,8 +37,9 @@ type ProjectFilter struct {
 	// administrator asks for: they are what a restore or a purge names.
 	IncludeDeleted bool
 	// MemberOf, when set, keeps only the projects this principal holds a
-	// membership of. It is a predicate in the query rather than a pass over
-	// its rows, so a page is a page of what the caller can see.
+	// membership of, their own or one through a group they are in. It is a
+	// predicate in the query rather than a pass over its rows, so a page is a
+	// page of what the caller can see.
 	MemberOf *model.Principal
 }
 
@@ -137,12 +138,15 @@ func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string,
 		q += " AND p.deleted_at IS NULL"
 	}
 	if f.MemberOf != nil {
-		column, ok := principalColumn(*f.MemberOf)
+		args = append(args, f.MemberOf.ID)
+		// A membership they hold themselves or one held by a group they are
+		// in: the same predicate resolving a request uses, so a listing shows
+		// exactly the projects their next request would be let into.
+		held, ok := heldBy(*f.MemberOf, fmt.Sprintf("$%d", len(args)))
 		if !ok {
 			return []model.Project{}, nil
 		}
-		args = append(args, f.MemberOf.ID)
-		q += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND %s = $%d)", column, len(args))
+		q += " AND EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")"
 	}
 	q += " ORDER BY p.slug, p.id LIMIT $3"
 	rows, err := s.pool.Query(ctx, q, args...)
