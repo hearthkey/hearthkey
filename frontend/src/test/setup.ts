@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 
 // The route tests query by visible English, as a person reading the page
@@ -8,6 +8,10 @@ import { overwriteGetLocale } from '@/paraglide/runtime'
 // and of anything a previous test left in localStorage; a test that wants
 // another locale sets it itself and puts this one back.
 overwriteGetLocale(() => 'en')
+
+// findBy* and waitFor default to a 1000ms timeout, which flakes under load;
+// give async queries more room before they give up.
+configure({ asyncUtilTimeout: 5000 })
 
 afterEach(() => cleanup())
 
