@@ -96,6 +96,24 @@ func errParams(t *testing.T, err error) map[string]any {
 	return coded.Params
 }
 
+// field is one field of a folder update; a nil one is left alone.
+func field(s string) *string { return &s }
+
+// blobs reads the stored ciphertext of every version of an address, which is
+// what a rename or a move must leave untouched.
+func (f *fixture) blobs(t *testing.T, loc Location, addr model.Address, versions int) [][]byte {
+	t.Helper()
+	out := make([][]byte, 0, versions)
+	for version := 1; version <= versions; version++ {
+		sv, err := f.st.GetSecretValue(context.Background(), loc.EnvironmentID, store.UserScope, addr, version)
+		if err != nil {
+			t.Fatalf("read %s v%d: %v", addr, version, err)
+		}
+		out = append(out, sv.Version.Ciphertext)
+	}
+	return out
+}
+
 // put writes a value, creating the folders of the address.
 func (f *fixture) put(t *testing.T, loc Location, addr model.Address, value string) PutResult {
 	t.Helper()
@@ -461,11 +479,11 @@ func TestFolderLifecycle(t *testing.T) {
 		t.Fatalf("long description: %v", err)
 	}
 
-	described, err := f.svc.DescribeFolder(ctx, f.admin, f.dev, folder.ID, "changed")
+	described, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, folder.ID, store.FolderUpdate{Description: field("changed")})
 	if err != nil || described.Description != "changed" {
 		t.Fatalf("describe: %+v %v", described, err)
 	}
-	if _, err := f.svc.DescribeFolder(ctx, f.admin, f.dev, uuid.New(), "x"); !errors.Is(err, ErrFolderNotFound) {
+	if _, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, uuid.New(), store.FolderUpdate{Description: field("x")}); !errors.Is(err, ErrFolderNotFound) {
 		t.Fatalf("describe missing: %v", err)
 	}
 	if got, err := f.svc.Folder(ctx, f.admin, f.dev, folder.ID); err != nil || got.Path != "/jellyfin/db" {
@@ -498,6 +516,127 @@ func TestFolderLifecycle(t *testing.T) {
 	}
 	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, true); !errors.Is(err, ErrFolderNotFound) {
 		t.Fatalf("second delete: %v", err)
+	}
+}
+
+// The acceptance of the task on the folder side: renaming and moving a folder
+// change no ciphertext byte, and every version still opens at the new
+// address.
+func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	deep := at("/jellyfin/db", "PASSWORD")
+	f.put(t, f.dev, deep, "one")
+	f.put(t, f.dev, deep, "two")
+	f.put(t, f.dev, at("/jellyfin", "API_KEY"), "key")
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, model.RootPath, "media", ""); err != nil {
+		t.Fatal(err)
+	}
+	before := f.blobs(t, f.dev, deep, 2)
+	jellyfin, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.audit.Events = nil
+	renamed, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, jellyfin.ID, store.FolderUpdate{Name: field("video")})
+	if err != nil || renamed.Path != "/video" {
+		t.Fatalf("rename: %+v %v", renamed, err)
+	}
+	moved, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, jellyfin.ID, store.FolderUpdate{ParentPath: field("/media")})
+	if err != nil || moved.Path != "/media/video" {
+		t.Fatalf("move: %+v %v", moved, err)
+	}
+
+	// Two events, each naming both places, and no version written.
+	if n := len(f.audit.Events); n != 2 {
+		t.Fatalf("audit: %+v", f.audit.Events)
+	}
+	if e := f.audit.Events[0]; e.Action != audit.FolderMoved || e.FromPath != "/jellyfin" || e.Path != "/video" ||
+		e.Key != "" || e.Version != 0 || e.Environment != "dev" || e.Actor != f.admin.Principal {
+		t.Fatalf("rename event: %+v", e)
+	}
+	if e := f.audit.Events[1]; e.Action != audit.FolderMoved || e.FromPath != "/video" || e.Path != "/media/video" {
+		t.Fatalf("move event: %+v", e)
+	}
+
+	// Not one byte of ciphertext changed, and both versions still open.
+	after := f.blobs(t, f.dev, at("/media/video/db", "PASSWORD"), 2)
+	for i := range before {
+		if !bytes.Equal(before[i], after[i]) {
+			t.Fatalf("version %d was rewritten", i+1)
+		}
+	}
+	for version, want := range map[int]string{1: "one", 2: "two"} {
+		if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/media/video/db", "PASSWORD"), version); err != nil || v.Value != want {
+			t.Fatalf("v%d after the move: %+v %v", version, v, err)
+		}
+	}
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/media/video", "API_KEY"), 0); err != nil || v.Value != "key" {
+		t.Fatalf("the secret in the folder itself: %+v %v", v, err)
+	}
+	// The old addresses are gone, and the moved folder is still one folder.
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, deep, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old address still reads: %v", err)
+	}
+	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(folders))
+	for _, folder := range folders {
+		got = append(got, folder.Path)
+	}
+	if fmt.Sprint(got) != "[/media /media/video /media/video/db]" {
+		t.Fatalf("tree: %v", got)
+	}
+}
+
+// The refusals a rename or a move answers, each leaving the tree alone.
+func TestFolderMoveRefusals(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.put(t, f.dev, at("/media/video", "K"), "v")
+	f.put(t, f.dev, at("/other", "K"), "v")
+	media, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/media")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFolder, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, model.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.audit.Events = nil
+	for _, tc := range []struct {
+		name string
+		id   uuid.UUID
+		in   store.FolderUpdate
+		want error
+	}{
+		{"into its own subtree", media.ID, store.FolderUpdate{ParentPath: field("/media/video")}, ErrFolderIntoSelf},
+		{"onto a path that is taken", media.ID, store.FolderUpdate{Name: field("other")}, ErrFolderExists},
+		{"into a folder that is not there", media.ID, store.FolderUpdate{ParentPath: field("/nope")}, ErrFolderNotFound},
+		{"the root", rootFolder.ID, store.FolderUpdate{Name: field("x")}, ErrFolderIsRoot},
+		{"a name that is not one", media.ID, store.FolderUpdate{Name: field("bad name")}, model.ErrKeyWhitespace},
+		{"a name with a slash in it", media.ID, store.FolderUpdate{Name: field("a/b")}, model.ErrKeySlash},
+	} {
+		if _, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, tc.id, tc.in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	_, err = f.svc.UpdateFolder(ctx, f.admin, f.dev, media.ID, store.FolderUpdate{ParentPath: field("/nope/deeper")})
+	if got := errParams(t, err)["path"]; got != "/nope" {
+		t.Errorf("params.path = %v, want /nope", got)
+	}
+	if len(f.audit.Events) != 0 {
+		t.Fatalf("a refusal was audited: %+v", f.audit.Events)
+	}
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/media/video", "K"), 0); err != nil || v.Value != "v" {
+		t.Fatalf("a refusal moved something: %+v %v", v, err)
+	}
+	// An identity may not move a folder, as it may not write a secret.
+	if _, err := f.svc.UpdateFolder(ctx, f.jellyfin, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("identity move: %v", err)
 	}
 }
 

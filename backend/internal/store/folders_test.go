@@ -4,11 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
+
+// field is one field of a FolderUpdate; a nil one is left alone.
+func field(s string) *string { return &s }
 
 // Every environment is created with its root folder, and nothing else.
 func TestEnvironmentsStartWithARoot(t *testing.T) {
@@ -93,9 +99,9 @@ func TestCreateAndListFolders(t *testing.T) {
 	if err != nil || folder.Path != "/jellyfin/db" || folder.FolderCount != 1 {
 		t.Fatalf("by id: %+v %v", folder, err)
 	}
-	described, err := st.UpdateFolderDescription(ctx, env, created[1].ID, "the database")
-	if err != nil || described.Description != "the database" {
-		t.Fatalf("describe: %+v %v", described, err)
+	described, from, moved, err := st.UpdateFolder(ctx, env, created[1].ID, FolderUpdate{Description: field("the database")})
+	if err != nil || moved || from != "/jellyfin/db" || described.Description != "the database" {
+		t.Fatalf("describe: %+v %q moved=%v %v", described, from, moved, err)
 	}
 	// Another environment's id is not found, so nothing outside the
 	// environment in the path is reachable.
@@ -106,7 +112,7 @@ func TestCreateAndListFolders(t *testing.T) {
 	if _, err := st.GetFolderByID(ctx, other.ID, created[1].ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("across environments: %v", err)
 	}
-	if _, err := st.UpdateFolderDescription(ctx, other.ID, created[1].ID, "x"); !errors.Is(err, ErrNotFound) {
+	if _, _, _, err := st.UpdateFolder(ctx, other.ID, created[1].ID, FolderUpdate{Description: field("x")}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("describe across environments: %v", err)
 	}
 	// The same paths exist independently in each environment.
@@ -177,6 +183,149 @@ func TestDeleteFolder(t *testing.T) {
 	rootFolder, _ := st.GetFolder(ctx, dev, model.RootPath)
 	if _, _, err := st.SoftDeleteFolder(ctx, dev, rootFolder.ID, true, now); !errors.Is(err, ErrRootFolder) {
 		t.Fatalf("root delete: %v", err)
+	}
+}
+
+// A rename and a move rewrite the subtree's paths in one statement: the rows
+// below keep their names, their parents and their secrets, and no ciphertext
+// is read or written.
+func TestUpdateFolderRenamesAndMoves(t *testing.T) {
+	st, by, dev, _, _ := secretsFixture(t)
+	ctx := context.Background()
+	for _, addr := range []model.Address{at("/jellyfin", "DB_PASSWORD"), at("/jellyfin/db", "PORT"), at("/media", "TZ")} {
+		put(t, st, dev, addr, by, "c:"+addr.Name())
+	}
+	jellyfin, err := st.GetFolder(ctx, dev, "/jellyfin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := st.CreateFolder(ctx, dev, "/jellyfin/old", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.SoftDeleteFolder(ctx, dev, deleted[0].ID, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// A rename: the last segment changes and the subtree follows.
+	folder, from, moved, err := st.UpdateFolder(ctx, dev, jellyfin.ID, FolderUpdate{Name: field("video")})
+	if err != nil || !moved || from != "/jellyfin" || folder.Path != "/video" || folder.Name != "video" {
+		t.Fatalf("rename: %+v %q moved=%v %v", folder, from, moved, err)
+	}
+	below, err := st.GetFolder(ctx, dev, "/video/db")
+	if err != nil || below.Name != "db" || *below.ParentID != folder.ID {
+		t.Fatalf("subtree: %+v %v", below, err)
+	}
+	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/video/db", "PORT"), 0); err != nil ||
+		string(v.Version.Ciphertext) != "c:jellyfin/db/PORT" {
+		t.Fatalf("the secret under it: %+v %v", v, err)
+	}
+	var missing *MissingFolderError
+	if _, err := st.GetFolder(ctx, dev, "/jellyfin"); !errors.As(err, &missing) {
+		t.Fatalf("the old path is still there: %v", err)
+	}
+	// A deleted folder keeps the path it was deleted at: it is the location
+	// its secrets' history names.
+	if gone, err := st.GetFolderByID(ctx, dev, deleted[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted folder came back: %+v %v", gone, err)
+	}
+	var path string
+	if err := st.pool.QueryRow(ctx, "SELECT path FROM folders WHERE id = $1", deleted[0].ID).Scan(&path); err != nil || path != "/jellyfin/old" {
+		t.Fatalf("deleted row path %q: %v", path, err)
+	}
+
+	// A move: the folder changes parent and the subtree follows again.
+	folder, from, moved, err = st.UpdateFolder(ctx, dev, jellyfin.ID, FolderUpdate{ParentPath: field("/media")})
+	if err != nil || !moved || from != "/video" || folder.Path != "/media/video" || folder.Name != "video" {
+		t.Fatalf("move: %+v %q moved=%v %v", folder, from, moved, err)
+	}
+	if _, err := st.GetFolder(ctx, dev, "/media/video/db"); err != nil {
+		t.Fatalf("subtree after the move: %v", err)
+	}
+	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
+		t.Fatalf("the destination's own secret: %+v %v", v, err)
+	}
+	// Renaming to the name it already has changes nothing at all.
+	_, _, moved, err = st.UpdateFolder(ctx, dev, jellyfin.ID, FolderUpdate{Name: field("video")})
+	if err != nil || moved {
+		t.Fatalf("rename to the same name: moved=%v %v", moved, err)
+	}
+	// Name and parent together, in one call.
+	folder, from, moved, err = st.UpdateFolder(ctx, dev, jellyfin.ID, FolderUpdate{Name: field("tv"), ParentPath: field("/"), Description: field("telly")})
+	if err != nil || !moved || from != "/media/video" || folder.Path != "/tv" || folder.Description != "telly" {
+		t.Fatalf("rename and move: %+v %q moved=%v %v", folder, from, moved, err)
+	}
+}
+
+// What a move refuses, and refuses whole.
+func TestUpdateFolderRefusals(t *testing.T) {
+	st, by, dev, prod, _ := secretsFixture(t)
+	ctx := context.Background()
+	for _, path := range []string{"/media/video", "/other"} {
+		if _, err := st.CreateFolder(ctx, dev, path, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	media, _ := st.GetFolder(ctx, dev, "/media")
+	other, _ := st.GetFolder(ctx, dev, "/other")
+	rootFolder, _ := st.GetFolder(ctx, dev, model.RootPath)
+
+	for _, tc := range []struct {
+		name string
+		id   uuid.UUID
+		env  uuid.UUID
+		in   FolderUpdate
+		want error
+	}{
+		{"into itself", media.ID, dev, FolderUpdate{ParentPath: field("/media")}, ErrFolderIntoSelf},
+		{"into its own subtree", media.ID, dev, FolderUpdate{ParentPath: field("/media/video")}, ErrFolderIntoSelf},
+		{"onto a path that is taken", other.ID, dev, FolderUpdate{Name: field("media")}, ErrConflict},
+		{"the root", rootFolder.ID, dev, FolderUpdate{Name: field("x")}, ErrRootFolder},
+		{"another environment's folder", media.ID, prod, FolderUpdate{Name: field("x")}, ErrNotFound},
+		{"a folder that is not there", uuid.New(), dev, FolderUpdate{Name: field("x")}, ErrNotFound},
+	} {
+		if _, _, _, err := st.UpdateFolder(ctx, tc.env, tc.id, tc.in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	// A destination that does not exist names the first missing level.
+	var missing *MissingFolderError
+	if _, _, _, err := st.UpdateFolder(ctx, dev, other.ID, FolderUpdate{ParentPath: field("/nope/deeper")}); !errors.As(err, &missing) || missing.Path != "/nope" {
+		t.Errorf("missing destination: %v", err)
+	}
+	// Nothing above was written.
+	if folder, err := st.GetFolder(ctx, dev, "/media"); err != nil || folder.ID != media.ID {
+		t.Fatalf("a refusal moved something: %+v %v", folder, err)
+	}
+	if _, err := st.GetFolder(ctx, dev, "/other"); err != nil {
+		t.Fatalf("a refusal moved something: %v", err)
+	}
+	put(t, st, dev, at("/other", "K"), by, "c")
+
+	// A subtree that would be pushed past the depth or the length limit is
+	// refused before anything is written.
+	// /media is two levels deep, so the deepest destination that still fits
+	// is MaxFolderDepth-2; one below that pushes its child over.
+	deep := strings.TrimSuffix(model.RootPath+strings.Repeat("d/", model.MaxFolderDepth-1), "/")
+	if _, err := st.CreateFolder(ctx, dev, deep, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := st.UpdateFolder(ctx, dev, media.ID, FolderUpdate{ParentPath: field(deep)}); !errors.Is(err, model.ErrFolderTooDeep) {
+		t.Errorf("too deep: %v", err)
+	}
+	long := strings.Repeat("l", 250)
+	if _, err := st.CreateFolder(ctx, dev, "/"+long+"/"+long+"/"+long+"/"+long, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateFolder(ctx, dev, "/"+long+"x", ""); err != nil {
+		t.Fatal(err)
+	}
+	wide, _ := st.GetFolder(ctx, dev, "/"+long)
+	if _, _, _, err := st.UpdateFolder(ctx, dev, wide.ID, FolderUpdate{ParentPath: field("/" + long + "x")}); !errors.Is(err, model.ErrPathTooLong) {
+		t.Errorf("too long: %v", err)
+	}
+	if _, err := st.GetFolder(ctx, dev, "/"+long+"/"+long+"/"+long+"/"+long); err != nil {
+		t.Fatalf("a refused move rewrote a path: %v", err)
 	}
 }
 

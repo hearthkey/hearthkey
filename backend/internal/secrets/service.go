@@ -40,6 +40,12 @@ var (
 	// ErrFolderNotEmpty is returned when a folder that still holds a folder
 	// or a secret is deleted without recursive.
 	ErrFolderNotEmpty = apierr.New("folder_not_empty", "the folder is not empty; repeat the request with recursive to delete what is in it")
+	// ErrFolderIsRoot is returned when an environment's root folder is
+	// renamed or moved; it has no name and no parent.
+	ErrFolderIsRoot = apierr.New("folder_is_root", "the root folder cannot be renamed or moved")
+	// ErrFolderIntoSelf is returned when a folder is moved into itself or
+	// into a folder inside it.
+	ErrFolderIntoSelf = apierr.New("folder_move_into_self", "a folder cannot be moved into itself or into a folder inside it")
 )
 
 // Location is the project and environment a call works in. The server
@@ -386,21 +392,62 @@ func (s *Service) CreateFolder(ctx context.Context, c auth.Caller, loc Location,
 	return folder, created[:len(created)-1], nil
 }
 
-// DescribeFolder changes a folder's description. Renaming and moving wait for
-// TB-03, because until then a sealed value is still bound to its address.
-func (s *Service) DescribeFolder(ctx context.Context, c auth.Caller, loc Location, id uuid.UUID, description string) (store.FolderInfo, error) {
-	description, err := model.NormalizeDescription(description)
-	if err != nil {
-		return store.FolderInfo{}, err
+// UpdateFolder renames, moves and describes a folder, in one transaction. A
+// rename or a move rewrites the paths of the subtree and nothing else: no
+// value is opened or sealed again, because a sealed value is bound to its
+// secret's id and version rather than to the address it was written at.
+//
+// A folder stays in its environment, may not move into its own subtree
+// (ErrFolderIntoSelf) or onto a path that is taken (ErrFolderExists), and a
+// destination that does not exist is ErrFolderNotFound naming the first
+// missing level. The root is neither renamed nor moved (ErrFolderIsRoot).
+func (s *Service) UpdateFolder(ctx context.Context, c auth.Caller, loc Location, id uuid.UUID, in store.FolderUpdate) (store.FolderInfo, error) {
+	if !c.IsUser() {
+		return store.FolderInfo{}, ErrForbidden
 	}
-	folder, err := s.st.UpdateFolderDescription(ctx, loc.EnvironmentID, id, description)
+	if in.Name != nil {
+		if err := s.policy.ValidateFolderName(*in.Name); err != nil {
+			return store.FolderInfo{}, err
+		}
+	}
+	if in.ParentPath != nil {
+		parent, err := model.NormalizePath(*in.ParentPath)
+		if err != nil {
+			return store.FolderInfo{}, err
+		}
+		in.ParentPath = &parent
+	}
+	if in.Description != nil {
+		description, err := model.NormalizeDescription(*in.Description)
+		if err != nil {
+			return store.FolderInfo{}, err
+		}
+		in.Description = &description
+	}
+	folder, from, moved, err := s.st.UpdateFolder(ctx, loc.EnvironmentID, id, in)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.FolderInfo{}, ErrFolderNotFound
+	case errors.Is(err, store.ErrRootFolder):
+		return store.FolderInfo{}, ErrFolderIsRoot
+	case errors.Is(err, store.ErrFolderIntoSelf):
+		return store.FolderInfo{}, ErrFolderIntoSelf
+	case errors.Is(err, store.ErrConflict):
+		return store.FolderInfo{}, ErrFolderExists
+	case errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
+		return store.FolderInfo{}, err
 	case err != nil:
+		if missing := folderNotFound(err); missing != nil {
+			return store.FolderInfo{}, missing
+		}
 		return store.FolderInfo{}, fmt.Errorf("update folder: %w", err)
 	}
-	s.record(ctx, c, loc, audit.FolderUpdated, model.Address{Path: folder.Path}, 0)
+	if moved {
+		s.recordMove(ctx, c, loc, audit.FolderMoved, from, model.Address{Path: folder.Path})
+	}
+	if in.Description != nil {
+		s.record(ctx, c, loc, audit.FolderUpdated, model.Address{Path: folder.Path}, 0)
+	}
 	return folder, nil
 }
 
@@ -439,6 +486,16 @@ func folderNotFound(err error) error {
 		return nil
 	}
 	return ErrFolderNotFound.With(map[string]any{"path": missing.Path})
+}
+
+// recordMove reports a rename or a move, the one kind of change that names
+// two places: where the folder or the secret was, and where it now is.
+func (s *Service) recordMove(ctx context.Context, c auth.Caller, loc Location, action, from string, addr model.Address) {
+	s.audit.Record(ctx, audit.Event{
+		Action: action, Actor: c.Principal, ActorName: c.Name(),
+		ProjectID: loc.ProjectID, Environment: loc.Environment,
+		FromPath: from, Path: addr.Path, Key: addr.Key, At: s.now(),
+	})
 }
 
 // record reports one change to the audit sink: who, what, where, which

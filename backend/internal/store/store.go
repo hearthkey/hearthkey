@@ -21,9 +21,13 @@ var ErrConflict = errors.New("store: conflict")
 // deleted without asking for the subtree.
 var ErrNotEmpty = errors.New("store: not empty")
 
-// ErrRootFolder is returned when an environment's root folder is deleted; it
-// exists for as long as the environment does.
+// ErrRootFolder is returned when an environment's root folder is deleted,
+// renamed or moved; it exists, unnamed, for as long as the environment does.
 var ErrRootFolder = errors.New("store: root folder")
+
+// ErrFolderIntoSelf is returned when a folder is moved into itself or into a
+// folder inside it, which would cut the subtree out of the tree.
+var ErrFolderIntoSelf = errors.New("store: folder moved into itself")
 
 // Store runs queries against a connection pool.
 type Store struct {

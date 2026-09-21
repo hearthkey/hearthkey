@@ -22,6 +22,7 @@ const (
 	SecretUpdated        = "secret.updated"
 	SecretCommentUpdated = "secret.comment_updated"
 	SecretDeleted        = "secret.deleted"
+	SecretMoved          = "secret.moved"
 
 	ProjectCreated  = "project.created"
 	ProjectUpdated  = "project.updated"
@@ -36,6 +37,9 @@ const (
 	FolderCreated = "folder.created"
 	FolderUpdated = "folder.updated"
 	FolderDeleted = "folder.deleted"
+	// FolderMoved and SecretMoved are the two events that name two places:
+	// Event.FromPath is where it was and Path where it now is.
+	FolderMoved = "folder.moved"
 
 	// The account lifecycle. Every one of these carries the person it is
 	// about as Target, by id: an audit event never names an email address.
@@ -80,6 +84,10 @@ type Event struct {
 	// Path is the folder the change is inside, or the folder that changed.
 	// Empty when none applies.
 	Path string
+	// FromPath is where a folder or a secret was before it moved; Path is
+	// then where it is now. Empty on everything but folder.moved and
+	// secret.moved.
+	FromPath string
 	// Key is the secret key concerned, the last segment of its address.
 	Key string
 	// Version is the secret version written, or zero when none was.
@@ -125,6 +133,9 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.Environment != "" {
 		attrs = append(attrs, "env", e.Environment)
+	}
+	if e.FromPath != "" {
+		attrs = append(attrs, "from", e.FromPath)
 	}
 	if e.Path != "" {
 		attrs = append(attrs, "path", e.Path)

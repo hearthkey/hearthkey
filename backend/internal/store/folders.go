@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -119,20 +120,144 @@ func (s *Store) CreateFolder(ctx context.Context, environmentID uuid.UUID, path,
 	return created, nil
 }
 
-// UpdateFolderDescription changes only the description of a live folder.
-// Renaming and moving wait for TB-03, because until then a sealed value is
-// still bound to its address.
-func (s *Store) UpdateFolderDescription(ctx context.Context, environmentID, id uuid.UUID, description string) (FolderInfo, error) {
-	tag, err := s.pool.Exec(ctx,
-		"UPDATE folders SET description = $3 WHERE id = $1 AND environment_id = $2 AND deleted_at IS NULL",
-		id, environmentID, description)
+// FolderUpdate is what one PATCH changes. A nil field is left alone; Name and
+// ParentPath are a rename, a move, or both, and the subtree follows.
+type FolderUpdate struct {
+	Name        *string
+	ParentPath  *string
+	Description *string
+}
+
+// Moves reports whether the update asks for a rename or a move.
+func (u FolderUpdate) Moves() bool { return u.Name != nil || u.ParentPath != nil }
+
+// UpdateFolder renames, moves and describes one live folder of an
+// environment in a single transaction, and returns it with the path it had
+// and whether that path changed.
+//
+// A rename or a move rewrites the subtree's paths with one UPDATE over
+// folders alone. No secret row and no ciphertext is touched: a secret is
+// reached through its folder, and its sealed value is bound to its own id and
+// version rather than to its address.
+//
+// An environment's root is neither renamed nor moved (ErrRootFolder), because
+// it has no name and no parent. A move into the folder's own subtree is
+// ErrFolderIntoSelf, a destination whose folders do not all exist is a
+// *MissingFolderError naming the first missing level, and a path already
+// taken is ErrConflict. A folder cannot leave its environment: the id and the
+// destination are both read inside it.
+func (s *Store) UpdateFolder(ctx context.Context, environmentID, id uuid.UUID, in FolderUpdate) (FolderInfo, string, bool, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return FolderInfo{}, wrapErr(err)
+		return FolderInfo{}, "", false, wrapErr(err)
 	}
-	if tag.RowsAffected() == 0 {
-		return FolderInfo{}, ErrNotFound
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx,
+		"SELECT "+folderColumns+" FROM folders f WHERE f.id = $1 AND f.environment_id = $2 AND f.deleted_at IS NULL FOR UPDATE",
+		id, environmentID)
+	if err != nil {
+		return FolderInfo{}, "", false, wrapErr(err)
 	}
-	return s.GetFolderByID(ctx, environmentID, id)
+	folder, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Folder])
+	if err != nil {
+		return FolderInfo{}, "", false, wrapErr(err)
+	}
+
+	moved := false
+	if in.Moves() {
+		if folder.IsRoot() {
+			return FolderInfo{}, "", false, ErrRootFolder
+		}
+		name, parent := folder.Name, model.ParentPath(folder.Path)
+		if in.Name != nil {
+			name = *in.Name
+		}
+		if in.ParentPath != nil {
+			parent = *in.ParentPath
+		}
+		// Renaming a folder to the name it already has is not a move; it
+		// leaves the subtree alone rather than rewriting it onto itself.
+		if target := model.JoinPath(parent, name); target != folder.Path {
+			if err := moveFolder(ctx, tx, environmentID, folder, parent, name, target); err != nil {
+				return FolderInfo{}, "", false, err
+			}
+			moved = true
+		}
+	}
+	if in.Description != nil {
+		if _, err := updateDescription(ctx, tx, folder.ID, *in.Description); err != nil {
+			return FolderInfo{}, "", false, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return FolderInfo{}, "", false, wrapErr(err)
+	}
+	info, err := s.GetFolderByID(ctx, environmentID, id)
+	return info, folder.Path, moved, err
+}
+
+// moveFolder puts one folder at target and drags its subtree with it.
+func moveFolder(ctx context.Context, tx pgx.Tx, environmentID uuid.UUID, folder model.Folder, parentPath, name, target string) error {
+	// Into itself, or into something below it: the destination's parent would
+	// be one of the rows this move rewrites, and the subtree would leave the
+	// tree.
+	if model.PathUnder(parentPath, folder.Path) {
+		return ErrFolderIntoSelf
+	}
+	parent, err := resolveFolder(ctx, tx, environmentID, parentPath)
+	if err != nil {
+		return err
+	}
+	var missing *MissingFolderError
+	switch _, err := resolveFolder(ctx, tx, environmentID, target); {
+	case err == nil:
+		return ErrConflict
+	case !errors.As(err, &missing):
+		return err
+	}
+	if err := checkSubtreeFits(ctx, tx, environmentID, folder.Path, target); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE folders SET parent_id = $2, name = $3, path = $4 WHERE id = $1",
+		folder.ID, parent.ID, name, target); err != nil {
+		return wrapErr(err)
+	}
+	// Everything below keeps its parent and its name: only the prefix of the
+	// materialised path changes. Deleted rows keep the path they were deleted
+	// at, which is the location their secrets' history names.
+	args := []any{environmentID, target, utf8.RuneCountInString(folder.Path) + 1}
+	q := "UPDATE folders AS f SET path = $2 || substr(f.path, $3)" +
+		" WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND " + pathBelow("f.path", folder.Path, &args)
+	if _, err := tx.Exec(ctx, q, args...); err != nil {
+		return wrapErr(err)
+	}
+	return nil
+}
+
+// checkSubtreeFits refuses a move that would push the subtree past the path
+// length or depth limits before anything is written, so the caller is told
+// which limit it met instead of meeting a CHECK constraint row by row.
+func checkSubtreeFits(ctx context.Context, q querier, environmentID uuid.UUID, from, to string) error {
+	args := []any{environmentID}
+	rows, err := q.Query(ctx,
+		"SELECT coalesce(max(length(f.path)), 0), coalesce(max(length(f.path) - length(replace(f.path, '/', ''))), 0)"+
+			" FROM folders f WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND "+pathUnder("f.path", from, &args), args...)
+	if err != nil {
+		return wrapErr(err)
+	}
+	type subtree struct{ Length, Depth int }
+	widest, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[subtree])
+	if err != nil {
+		return wrapErr(err)
+	}
+	if widest.Length-utf8.RuneCountInString(from)+utf8.RuneCountInString(to) > model.MaxPathLength {
+		return model.ErrPathTooLong
+	}
+	if widest.Depth-model.PathDepth(from)+model.PathDepth(to) > model.MaxFolderDepth {
+		return model.ErrFolderTooDeep
+	}
+	return nil
 }
 
 // SoftDeleteFolder marks a folder deleted. Without recursive it refuses a

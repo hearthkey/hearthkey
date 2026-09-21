@@ -48,13 +48,13 @@ type createFolderRequest struct {
 	Description string `json:"description"`
 }
 
+// patchFolderRequest renames, moves and describes: Name is the new last
+// segment, ParentPath the folder it moves into, and either may be given
+// alone. A field that is absent is left alone.
 type patchFolderRequest struct {
 	Description *string `json:"description"`
-	// Name and ParentPath are rejected until TB-03: a sealed value is still
-	// bound to the address it was written at, so nothing can be renamed or
-	// moved without opening and re-sealing every version.
-	Name       *string `json:"name"`
-	ParentPath *string `json:"parentPath"`
+	Name        *string `json:"name"`
+	ParentPath  *string `json:"parentPath"`
 }
 
 func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
@@ -115,24 +115,16 @@ func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	// Until TB-03 a folder can only be described. A request that asks for
-	// anything else changes nothing at all, rather than half of what it asked
-	// for; the field it named travels in params so a client can say which.
-	for _, unsupported := range []struct {
-		field string
-		given *string
-	}{{"name", req.Name}, {"parentPath", req.ParentPath}} {
-		if unsupported.given != nil {
-			httpx.Fail(w, http.StatusBadRequest, errNothingToChange.With(map[string]any{"unsupported": unsupported.field}))
-			return
-		}
-	}
-	if req.Description == nil {
+	if req.Name == nil && req.ParentPath == nil && req.Description == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
+	if req.ParentPath != nil {
+		notePath(r.Context(), *req.ParentPath)
+	}
 	c, _ := auth.CallerFrom(r.Context())
-	folder, err := s.secrets.DescribeFolder(r.Context(), c, loc, id, *req.Description)
+	folder, err := s.secrets.UpdateFolder(r.Context(), c, loc, id,
+		store.FolderUpdate{Name: req.Name, ParentPath: req.ParentPath, Description: req.Description})
 	if s.folderError(w, r, err) {
 		return
 	}
@@ -167,6 +159,8 @@ func (s *Server) folderError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, secrets.ErrFolderExists):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, secrets.ErrFolderNotEmpty):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, secrets.ErrFolderIsRoot), errors.Is(err, secrets.ErrFolderIntoSelf):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, secrets.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)

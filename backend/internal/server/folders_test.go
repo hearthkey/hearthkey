@@ -62,22 +62,57 @@ func TestFolderCRUD(t *testing.T) {
 		t.Fatalf("unknown path: %d %+v", res.StatusCode, list)
 	}
 
-	// Describe. Renaming and moving wait for TB-03 and are refused whole.
+	// Describe, rename and move, in any combination; a PATCH that names no
+	// field changes nothing.
 	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"description": "changed"}, &folder)
 	if res.StatusCode != http.StatusOK || folder.Description != "changed" {
 		t.Fatalf("patch: %d %+v", res.StatusCode, folder)
 	}
-	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"name": "renamed"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-	if bad.Error.Params["unsupported"] != "name" {
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"name": "database"}, &folder)
+	if res.StatusCode != http.StatusOK || folder.Path != "/jellyfin/database" || folder.Name != "database" || folder.Description != "changed" {
+		t.Fatalf("rename: %d %+v", res.StatusCode, folder)
+	}
+	if res := s.call(http.MethodPost, dev+"/folders", tok, map[string]string{"path": "/", "name": "media"}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("destination: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/media", "name": "db"}, &folder)
+	if res.StatusCode != http.StatusOK || folder.Path != "/media/db" || folder.Name != "db" {
+		t.Fatalf("move: %d %+v", res.StatusCode, folder)
+	}
+	// The secret moved with the folder and still reads.
+	var value SecretValueResponse
+	res = s.call(http.MethodGet, dev+"/secrets/media/db/PASSWORD", tok, nil, &value)
+	if res.StatusCode != http.StatusOK || value.Value != "x" || value.Path != "/media/db" {
+		t.Fatalf("the secret under it: %d %+v", res.StatusCode, value)
+	}
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/media/db"}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "folder_move_into_self")
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/nothing"}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
+	if bad.Error.Params["path"] != "/nothing" {
 		t.Fatalf("params: %+v", bad.Error.Params)
 	}
-	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/media"}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"name": "bad name"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_whitespace")
 	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-	if got, _ := s.call(http.MethodGet, dev+"/folders?path=/jellyfin", tok, nil, &list), list.Folders[0].Description; got.StatusCode != http.StatusOK || got == nil {
-		t.Fatalf("unchanged: %+v", list)
+	res = s.call(http.MethodGet, dev+"/folders?path=/media", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Folders) != 1 || list.Folders[0].Path != "/media/db" || list.Folders[0].Description != "changed" {
+		t.Fatalf("unchanged by the refusals: %d %+v", res.StatusCode, list)
+	}
+	// The root of an environment has no name and no parent.
+	res = s.call(http.MethodGet, dev+"/folders?path=/", tok, nil, &list)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("list: %d", res.StatusCode)
+	}
+	rootID := *list.Folders[0].ParentID
+	res = s.call(http.MethodPatch, dev+"/folders/"+rootID.String(), tok, map[string]string{"name": "x"}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "folder_is_root")
+
+	// Move it back, so the delete below reads as it did before.
+	res = s.call(http.MethodPatch, dev+"/folders/"+folder.ID.String(), tok, map[string]string{"parentPath": "/jellyfin"}, &folder)
+	if res.StatusCode != http.StatusOK || folder.Path != "/jellyfin/db" {
+		t.Fatalf("move back: %d %+v", res.StatusCode, folder)
 	}
 
 	// Delete: refused while it holds something, then with the subtree.

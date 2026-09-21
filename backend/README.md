@@ -92,7 +92,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `DELETE …/environments/{env}` | user | Soft delete with `?confirm=` the slug; reads of it answer `environment_not_found` at once |
 | `GET …/environments/{env}/folders` | user | The folders inside `?path=` (the root by default), or the whole subtree with `?recursive=true`, each with what it holds |
 | `POST …/environments/{env}/folders` | user | `path`, `name`, optional `description`; the levels above it are created too. 409 `folder_exists` |
-| `PATCH …/environments/{env}/folders/{id}` | user | `description`. `name` and `parentPath` are refused until renaming and moving arrive |
+| `PATCH …/environments/{env}/folders/{id}` | user | Any of `description`, `name` (the new last segment) and `parentPath` (the folder it moves into). A rename or a move rewrites the subtree's paths and touches no value; 409 `folder_exists`, `folder_move_into_self`, `folder_is_root` |
 | `DELETE …/environments/{env}/folders/{id}` | user | Soft delete; 409 `folder_not_empty` unless `?recursive=true`, which takes the subtree and its secrets in one transaction |
 | `GET …/environments/{env}/secrets` | user, identity | Keys with their folder, comment, version, who last wrote them and timestamps, no values. `?path=` and `?recursive=true` select the folder. Identities see only what their allow patterns match |
 | `GET …/environments/{env}/secrets/{path}/{key}` | user, identity | One secret with its value. `?version=N` reads history |
@@ -420,6 +420,8 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `folder_not_found` | no such folder | `path`, the first level of the address that does not exist, on a write that did not ask to create it |
 | 409 | `folder_exists` | a folder with that name is already there |  |
 | 409 | `folder_not_empty` | the folder is not empty; repeat the request with recursive to delete what is in it |  |
+| 409 | `folder_is_root` | the root folder cannot be renamed or moved |  |
+| 409 | `folder_move_into_self` | a folder cannot be moved into itself or into a folder inside it |  |
 | 404 | `identity_not_found` | no such identity |  |
 | 404 | `user_not_found` | no such user |  |
 | 404 | `role_not_found` | no such role |  |
