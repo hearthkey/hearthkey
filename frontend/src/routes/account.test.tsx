@@ -461,6 +461,32 @@ describe('account page', () => {
       )
     })
 
+    it('leaves everything alone, and words no failure, when step-up is cancelled', async () => {
+      const api = fakeApi({
+        signedIn: true,
+        mfa: {
+          totp: { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: null },
+          stepUpRequired: true,
+        },
+      })
+      await openPage(api)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Remove' }))
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+      )
+      const stepUp = await screen.findByRole('dialog', { name: "Confirm it's you" })
+      await user.click(within(stepUp).getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: "Confirm it's you" })).not.toBeInTheDocument(),
+      )
+      expect(api.mfa.totp).not.toBeNull()
+      // Saying no is not a failure, so nothing is worded as one.
+      expect(screen.queryByText(/Confirm it is you/)).not.toBeInTheDocument()
+      expect(api.find('DELETE', '/api/v1/account/mfa/totp')).toHaveLength(1)
+    })
+
     it('adds a passkey, and says so plainly when the prompt is dismissed', async () => {
       const api = fakeApi({ signedIn: true })
       const app = await openPage(api)

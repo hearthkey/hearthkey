@@ -985,6 +985,11 @@ function TotpDialog({
     gcTime: 0,
     mutationFn: () => stepUp.run(m.account_security_step_up_add_authenticator(), startTotpSetup),
     onSuccess: setSetup,
+    // This one runs as the dialog opens, so there is nothing on screen yet: if
+    // the person refuses to step up, close rather than leave an empty dialog.
+    onError: (error) => {
+      if (isStepUpCancelled(error)) dismiss()
+    },
   })
   const confirm = useMutation({
     gcTime: 0,
@@ -1009,17 +1014,15 @@ function TotpDialog({
     confirm.reset()
   }
 
+  function dismiss() {
+    close()
+    onClose()
+  }
+
   const problem = failureOf(start, confirm)
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (open) return
-        close()
-        onClose()
-      }}
-    >
+    <Dialog open={isOpen} onOpenChange={(open) => !open && dismiss()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{m.account_security_totp_title()}</DialogTitle>
@@ -1079,14 +1082,7 @@ function TotpDialog({
               <FieldError>{problem}</FieldError>
             </FieldGroup>
             <DialogFooter>
-              <Button
-                variant="ghost"
-                isDisabled={confirm.isPending}
-                onClick={() => {
-                  close()
-                  onClose()
-                }}
-              >
+              <Button variant="ghost" isDisabled={confirm.isPending} onClick={dismiss}>
                 {m.common_cancel()}
               </Button>
               <Button
@@ -1132,6 +1128,11 @@ function AddPasskeyDialog({
     onSuccess: (made) => {
       setCredential(made)
       setName(suggestedPasskeyName(made, m.account_security_passkey_this_device_name()))
+    },
+    // Asked for as the dialog opens, before there is anything to look at: a
+    // refused step-up closes it rather than leaving an empty dialog behind.
+    onError: (error) => {
+      if (isStepUpCancelled(error)) dismiss()
     },
   })
   const save = useMutation({
