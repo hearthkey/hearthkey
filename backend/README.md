@@ -301,7 +301,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_folders` | | Folders that are not deleted, across every live environment; each environment's root is one of them |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
-| `hearthkey_mfa_attempts_total` | `method` = otp, recovery; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts |
+| `hearthkey_mfa_attempts_total` | `method` = otp, recovery, passkey; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts, the passkey-first sign-in included |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.

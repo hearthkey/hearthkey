@@ -246,7 +246,7 @@ func (m *Metrics) RecordPhotoUpload(outcome string) {
 }
 
 // RecordMFAAttempt implements server.MFAMetrics: it counts one second-step
-// sign-in attempt by method ("otp", "recovery") and outcome ("accepted" or
+// sign-in attempt by method ("otp", "recovery", "passkey") and outcome ("accepted" or
 // the code that refused it), both fixed enumerations; never a person.
 func (m *Metrics) RecordMFAAttempt(method, outcome string) {
 	m.mfaAttempts.Add(context.Background(), 1, metric.WithAttributes(
