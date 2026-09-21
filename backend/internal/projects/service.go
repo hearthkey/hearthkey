@@ -87,6 +87,10 @@ type PatchInput struct {
 	Name        *string
 	Slug        *string
 	Description *string
+	// EnforceMFA turns the project's second-step requirement on or off. It
+	// changes nothing about the sessions that already exist: what it decides
+	// is asked again on every request, like every other access question.
+	EnforceMFA *bool
 }
 
 // EnvironmentInput creates or changes an environment. A nil field is left
@@ -248,7 +252,7 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Patch
 		}
 		in.Description = &description
 	}
-	updated, err := s.st.UpdateProject(ctx, project.ID, in.Name, in.Slug, in.Description)
+	updated, err := s.st.UpdateProject(ctx, project.ID, in.Name, in.Slug, in.Description, in.EnforceMFA)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Project{}, ErrProjectNotFound

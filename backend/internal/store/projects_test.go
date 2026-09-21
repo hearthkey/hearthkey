@@ -83,12 +83,25 @@ func TestUpdateDeleteRestorePurgeProject(t *testing.T) {
 	p, _ := newProject(t, st, by, "homelab")
 
 	name, slug := "Rack", "rack"
-	got, err := st.UpdateProject(ctx, p.ID, &name, &slug, nil)
-	if err != nil || got.Name != "Rack" || got.Slug != "rack" || got.Description != "" {
+	got, err := st.UpdateProject(ctx, p.ID, &name, &slug, nil, nil)
+	if err != nil || got.Name != "Rack" || got.Slug != "rack" || got.Description != "" || got.EnforceMFA {
 		t.Fatalf("update: %+v %v", got, err)
 	}
-	if _, err := st.UpdateProject(ctx, uuid.New(), &name, nil, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateProject(ctx, uuid.New(), &name, nil, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update unknown: %v", err)
+	}
+	// The MFA requirement is a field of its own: setting it leaves the rest
+	// alone, and a nil leaves it alone in turn.
+	enforce := true
+	if got, err := st.UpdateProject(ctx, p.ID, nil, nil, nil, &enforce); err != nil || !got.EnforceMFA || got.Name != "Rack" {
+		t.Fatalf("enforce mfa: %+v %v", got, err)
+	}
+	if got, err := st.UpdateProject(ctx, p.ID, &name, nil, nil, nil); err != nil || !got.EnforceMFA {
+		t.Fatalf("a later update cleared it: %+v %v", got, err)
+	}
+	enforce = false
+	if got, err := st.UpdateProject(ctx, p.ID, nil, nil, nil, &enforce); err != nil || got.EnforceMFA {
+		t.Fatalf("turning it off: %+v %v", got, err)
 	}
 
 	// Soft delete hides it from every read and frees the slug.

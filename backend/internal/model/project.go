@@ -47,6 +47,10 @@ type Project struct {
 	Slug        string    `json:"slug"`
 	Description string    `json:"description"`
 	CreatedBy   uuid.UUID `json:"createdBy"`
+	// EnforceMFA requires the people who open this project to have signed in
+	// with a second step. It is compared against the session's mfa_at once the
+	// caller's membership is settled, and machine identities are exempt.
+	EnforceMFA bool `json:"enforceMfa"`
 	// DeletedAt is set by a soft delete, which frees the slug.
 	DeletedAt *time.Time `json:"deletedAt"`
 	CreatedAt time.Time  `json:"createdAt"`

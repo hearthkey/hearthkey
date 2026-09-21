@@ -73,6 +73,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	for _, col := range [][2]string{
 		{"access_tokens", "kind"}, {"users", "locale"},
 		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
+		{"projects", "enforce_mfa"},
 	} {
 		table, column := col[0], col[1]
 		var n int
