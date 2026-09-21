@@ -341,6 +341,12 @@ func (s *Service) MoveSecrets(ctx context.Context, c auth.Caller, loc Location, 
 		if errors.As(err, &taken) {
 			return 0, ErrSecretExists.With(map[string]any{"path": taken.Path, "key": taken.Key})
 		}
+		if errors.Is(err, store.ErrConflict) {
+			// Somebody wrote one of the keys at the destination between the
+			// check and the move; the unique index is what settles it, and it
+			// does not say which key, so this answer cannot either.
+			return 0, ErrSecretExists.With(map[string]any{"path": destination})
+		}
 		return 0, fmt.Errorf("move secrets: %w", err)
 	}
 	for _, key := range unique {

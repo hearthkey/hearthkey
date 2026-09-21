@@ -419,7 +419,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `environment_not_found` | no such environment |  |
 | 404 | `secret_not_found` | no such secret | `key`, on a move that names a key the source folder does not hold |
 | 404 | `folder_not_found` | no such folder | `path`, the first level of the address that does not exist, on a write that did not ask to create it |
-| 409 | `secret_exists` | a secret with that key is already there | `path` and `key`, the destination of a move and the name already there |
+| 409 | `secret_exists` | a secret with that key is already there | `path` and `key`, the destination of a move and the name already there; `key` is absent when a concurrent write took the name |
 | 409 | `folder_exists` | a folder with that name is already there |  |
 | 409 | `folder_not_empty` | the folder is not empty; repeat the request with recursive to delete what is in it |  |
 | 409 | `folder_is_root` | the root folder cannot be renamed or moved |  |
