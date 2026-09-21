@@ -54,9 +54,9 @@ type ProjectResponse struct {
 	ViaGroups []string    `json:"viaGroups"`
 	IsMember  bool        `json:"isMember"`
 	DeletedAt *httpx.Time `json:"deletedAt"`
-	// Admins is who holds the admin role here, directly or (once TB-13 lands)
-	// through a group: set only on an instance administrator's ?all=true
-	// listing, and omitted everywhere else, which is what a nil pointer says.
+	// Admins is who holds the admin role here, directly or through a group:
+	// set only on an instance administrator's ?all=true listing, and omitted
+	// everywhere else, which is what a nil pointer says.
 	Admins    *[]PersonRefResponse `json:"admins,omitempty"`
 	CreatedAt httpx.Time           `json:"createdAt"`
 	UpdatedAt httpx.Time           `json:"updatedAt"`

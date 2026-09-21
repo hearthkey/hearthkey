@@ -358,3 +358,101 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 		t.Error("a deleted identity still holds its membership")
 	}
 }
+
+// The "admins" of GET /projects?all=true are the active people who hold the
+// role, their own membership's or a group's, and nobody else: a temporary
+// grant, an identity, a disabled account and a group that reaches neither are
+// all people a project cannot be left in the hands of.
+func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	// The creator's own admin membership is written with the project, which is
+	// the direct half of the answer.
+	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by,
+		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}, CreatorRole: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	active := func(email, first string) uuid.UUID {
+		t.Helper()
+		u, err := st.CreateInvitedUser(ctx, email, "member", by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.ActivateUser(ctx, u.ID, first, "Okafor", "$h", now); err != nil {
+			t.Fatal(err)
+		}
+		return u.ID
+	}
+	dana, erik, sam, mo := active("dana@example.com", "Dana"), active("erik@example.com", "Erik"),
+		active("sam@example.com", "Sam"), active("mo@example.com", "Mo")
+
+	platform, err := st.CreateGroup(ctx, NewGroup{Name: "Platform", Slug: "platform"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Dana is in the group and holds the role herself, so she is one person
+	// and not two; Erik reaches it only through the group; the identity in it
+	// is nobody to leave the project to; Mo is in it and cannot sign in.
+	for _, member := range []model.Principal{user(dana), user(erik), user(mo), identity(jellyfin.ID)} {
+		if _, err := st.AddGroupMember(ctx, platform.ID, member); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.DisableUser(ctx, mo, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, GroupSubject(platform.ID), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana), []NewRole{{Role: "admin"}}); err != nil {
+		t.Fatal(err)
+	}
+	// A temporary grant is not somebody the project is administered by.
+	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(sam), []NewRole{{Role: "admin",
+		Temporary: &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h",
+			Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	holders, err := st.ProjectRoleHoldersOf(ctx, []uuid.UUID{p.ID}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(ids []uuid.UUID) string {
+		out := make([]string, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, id.String())
+		}
+		slices.Sort(out)
+		return fmt.Sprint(out)
+	}
+	if got, want := names(holders[p.ID]), names([]uuid.UUID{by, dana, erik}); got != want {
+		t.Fatalf("admins: %s, want the creator, dana once and erik through the group (%s)", got, want)
+	}
+	// Taking Erik out of the group takes the role away with it.
+	members, err := st.ListGroupMembers(ctx, platform.ID, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members {
+		if m.UserID != nil && *m.UserID == erik {
+			if _, err := st.DeleteGroupMember(ctx, platform.ID, m.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	holders, err = st.ProjectRoleHoldersOf(ctx, []uuid.UUID{p.ID}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(holders[p.ID], erik) || len(holders[p.ID]) != 2 {
+		t.Fatalf("after leaving the group: %v", holders[p.ID])
+	}
+}

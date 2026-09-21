@@ -166,13 +166,12 @@ func (s *Service) RolesOf(ctx context.Context, p model.Principal, ids []uuid.UUI
 	return out, nil
 }
 
-// AdminsOf returns, for each of the projects named, the users holding a
-// live, non-temporary admin membership there directly, named as a listing
-// shows a person to a non-administrator. It is for GET /projects?all=true's
-// "admins", an instance administrator's listing; a project with no such
-// holder yet (mid-creation, or never joined) is simply absent from the map.
-// Until TB-13 a group cannot hold a role directly, so the store query gains
-// one clause once it can.
+// AdminsOf returns, for each of the projects named, the active users holding
+// a live, non-temporary admin membership there, their own or one a group of
+// theirs carries, named as a listing shows a person to a non-administrator.
+// It is for GET /projects?all=true's "admins", an instance administrator's
+// listing; a project with no such holder yet (mid-creation, or never joined)
+// is simply absent from the map.
 func (s *Service) AdminsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]model.User, error) {
 	byProject, err := s.st.ProjectRoleHoldersOf(ctx, ids, string(authz.RoleAdmin))
 	if err != nil {

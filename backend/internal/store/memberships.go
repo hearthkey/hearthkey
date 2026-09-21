@@ -789,23 +789,30 @@ func (s *Store) FindProjectMembership(ctx context.Context, projectID uuid.UUID, 
 	return list[0], nil
 }
 
-// ProjectRoleHoldersOf returns, for each of the projects named, the users
-// holding role there directly through a live, non-temporary assignment, for
-// GET /projects?all=true's "admins". A project with no such holder is left
-// out of the map rather than mapped to an empty list. Until TB-13 a group
-// cannot hold a role directly, so joining group_members in beside m.user_id
-// is the one clause this query gains.
+// ProjectRoleHoldersOf returns, for each of the projects named, the active
+// users holding role there through a live, non-temporary assignment, their own
+// or one their group carries, for GET /projects?all=true's "admins". A project
+// with no such holder is left out of the map rather than mapped to an empty
+// list. The group is the one clause this query gains over the direct answer:
+// a join on group_members beside m.user_id, which is why the holder is read
+// through COALESCE rather than from one column.
+//
+// Somebody who holds the role both ways is one person, so a repeat is dropped
+// as the rows are folded; an identity is not a person to leave a project to
+// and never appears, which is what selecting a user column both ways says.
 func (s *Store) ProjectRoleHoldersOf(ctx context.Context, projectIDs []uuid.UUID, role string) (map[uuid.UUID][]uuid.UUID, error) {
 	out := map[uuid.UUID][]uuid.UUID{}
 	if len(projectIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT m.project_id, m.user_id FROM memberships m "+
+		"SELECT m.project_id, COALESCE(m.user_id, gm.user_id) AS user_id FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.project_id = ANY($1) AND m.user_id IS NOT NULL AND mr.role = $2 AND NOT mr.is_temporary "+
+			"LEFT JOIN group_members gm ON gm.group_id = m.group_id AND gm.user_id IS NOT NULL "+
+			"JOIN users u ON u.id = COALESCE(m.user_id, gm.user_id) AND u.status = $3 "+
+			"WHERE m.project_id = ANY($1) AND mr.role = $2 AND NOT mr.is_temporary "+
 			"ORDER BY m.project_id, m.created_at",
-		projectIDs, role)
+		projectIDs, role, model.UserActive)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -817,7 +824,15 @@ func (s *Store) ProjectRoleHoldersOf(ctx context.Context, projectIDs []uuid.UUID
 	if err != nil {
 		return nil, wrapErr(err)
 	}
+	seen := map[uuid.UUID]map[uuid.UUID]bool{}
 	for _, r := range list {
+		if seen[r.ProjectID] == nil {
+			seen[r.ProjectID] = map[uuid.UUID]bool{}
+		}
+		if seen[r.ProjectID][r.UserID] {
+			continue
+		}
+		seen[r.ProjectID][r.UserID] = true
 		out[r.ProjectID] = append(out[r.ProjectID], r.UserID)
 	}
 	return out, nil
