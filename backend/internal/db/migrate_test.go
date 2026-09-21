@@ -81,7 +81,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -157,15 +157,20 @@ func TestSchemaConstraints(t *testing.T) {
 	})
 
 	t.Run("identities", func(t *testing.T) {
-		mustExec(t, "INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ('jellyfin', 'h', '{\"jellyfin/*\",\"shared/TZ\"}')")
+		mustExec(t, "INSERT INTO identities (name, client_secret_hash) VALUES ('jellyfin', 'h')")
 		wantViolation(t, "identities_name_unique", "INSERT INTO identities (name, client_secret_hash) VALUES ('jellyfin', 'h')")
-		var clientID, patterns string
-		mustQuery(t, sqlDB, "SELECT client_id::text, array_to_string(allow_patterns, ',') FROM identities", &clientID, &patterns)
+		var clientID string
+		mustQuery(t, sqlDB, "SELECT client_id::text FROM identities", &clientID)
 		if len(clientID) != 36 {
 			t.Errorf("client_id %q is not a uuid", clientID)
 		}
-		if patterns != "jellyfin/*,shared/TZ" {
-			t.Errorf("allow_patterns round trip: %q", patterns)
+		// An identity's row carries no access of its own: allow patterns went
+		// with the permission engine, and nothing replaced the column.
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()"+
+			" AND table_name = 'identities' AND column_name = 'allow_patterns'", &n)
+		if n != 0 {
+			t.Error("identities still has allow_patterns")
 		}
 	})
 
@@ -262,6 +267,48 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT count(*) FROM membership_roles", &n)
 		if n != 0 {
 			t.Errorf("%d role rows survived the cascade", n)
+		}
+	})
+
+	t.Run("additional privileges", func(t *testing.T) {
+		// A privilege hangs off a membership, whichever principal holds it,
+		// and carries a slug that is unique on that membership.
+		mustExec(t, "INSERT INTO identities (name, client_secret_hash) VALUES ('privileged', 'h')")
+		mustExec(t, "INSERT INTO memberships (project_id, identity_id) SELECT NULL, id FROM identities WHERE name = 'privileged'")
+		const holder = "(SELECT id FROM memberships WHERE identity_id = (SELECT id FROM identities WHERE name = 'privileged'))"
+		const grant = "INSERT INTO additional_privileges (membership_id, slug, permissions) VALUES (" + holder + ", $1, $2)"
+		mustExec(t, grant, "shared-tz", `[{"subject": "secrets", "action": ["readValue"]}]`)
+		wantViolation(t, "additional_privileges_membership_slug_unique", grant, "shared-tz", `[]`)
+		// The slug grammar is model.ValidateSlug's, as a project's is.
+		for _, bad := range []string{"", "-lead", "Upper", "has space", strings.Repeat("s", 65),
+			"3f2504e0-4f89-11d3-9a0c-0305e82c3301"} {
+			wantViolation(t, "additional_privileges_slug_format", grant, bad, `[]`)
+		}
+		// A temporary privilege carries the whole window or none of it, and an
+		// expired one is a row like any other: expiry is a filter in the query
+		// that reads it, never a constraint and never a job.
+		wantViolation(t, "additional_privileges_temporary_window",
+			"INSERT INTO additional_privileges (membership_id, slug, permissions, is_temporary)"+
+				" VALUES ("+holder+", 'half-a-window', '[]'::jsonb, true)")
+		mustExec(t, "INSERT INTO additional_privileges (membership_id, slug, permissions, is_temporary, temporary_mode,"+
+			" temporary_range, temporary_access_start_time, temporary_access_end_time)"+
+			" VALUES ("+holder+", 'lapsed', '[]'::jsonb, true, 'relative', '1m',"+
+			" now() - interval '2 minutes', now() - interval '1 minute')")
+
+		var before, after string
+		mustQuery(t, sqlDB, "SELECT updated_at::text FROM additional_privileges WHERE slug = 'lapsed'", &before)
+		mustExec(t, "UPDATE additional_privileges SET permissions = '[]'::jsonb WHERE slug = 'lapsed'")
+		mustQuery(t, sqlDB, "SELECT updated_at::text FROM additional_privileges WHERE slug = 'lapsed'", &after)
+		if before == after {
+			t.Error("updated_at was not bumped by the trigger")
+		}
+
+		// Removing the principal removes the membership and the privileges on it.
+		mustExec(t, "DELETE FROM identities WHERE name = 'privileged'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM additional_privileges", &n)
+		if n != 0 {
+			t.Errorf("%d privileges survived the cascade", n)
 		}
 	})
 
