@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { Switch } from '@base-ui/react/switch'
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react'
 import {
   AlertDialog,
@@ -27,6 +26,7 @@ import {
   FieldNotice,
   IconButton,
   Input,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -53,7 +53,6 @@ import {
   type UpdateProjectInput,
 } from '@/lib/api'
 import { can } from '@/lib/can'
-import { cn } from '@/lib/cn'
 import { useHeader, type Crumb } from '@/lib/header'
 import { Rich } from '@/lib/i18n'
 import { requireProjectAccess } from '@/lib/project'
@@ -652,17 +651,11 @@ function SecurityCard({ project }: { project: Project }) {
           <p className="text-sm text-accent">{m.project_settings_enforce_mfa_description()}</p>
           <FieldError>{toggle.isError ? describeError(toggle.error) : null}</FieldError>
         </div>
-        <Switch.Root
+        <Switch
           checked={checked}
           onCheckedChange={(value) => toggle.mutate(value)}
           aria-label={m.project_settings_enforce_mfa_label()}
-          className={cn(
-            'relative inline-flex h-6 w-10 shrink-0 cursor-pointer rounded-full border border-border bg-foreground/10 transition-colors outline-0 focus-visible:ring-2 focus-visible:ring-ring/50',
-            'data-[checked]:border-primary data-[checked]:bg-primary',
-          )}
-        >
-          <Switch.Thumb className="pointer-events-none block size-4.5 translate-x-0.5 self-center rounded-full bg-background shadow transition-transform data-[checked]:translate-x-[18px]" />
-        </Switch.Root>
+        />
       </div>
     </Card>
   )
