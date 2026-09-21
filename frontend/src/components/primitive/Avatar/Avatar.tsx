@@ -3,10 +3,14 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/cn'
 
 const avatarVariants = cva(
-  'inline-flex shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground select-none',
+  'inline-flex shrink-0 items-center justify-center bg-primary font-semibold text-primary-foreground select-none',
   {
-    variants: { size: { sm: 'size-6 text-[10px]', md: 'size-8 text-xs', lg: 'size-10 text-sm' } },
-    defaultVariants: { size: 'md' },
+    variants: {
+      size: { sm: 'size-6 text-[10px]', md: 'size-8 text-xs', lg: 'size-10 text-sm' },
+      /** `square` is a machine identity's mark, told apart from a person's `circle` at a glance. */
+      shape: { circle: 'rounded-full', square: 'rounded-md' },
+    },
+    defaultVariants: { size: 'md', shape: 'circle' },
   },
 )
 
@@ -29,9 +33,12 @@ type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
     photoUrl?: string | null
   }
 
-/** A person's photo when they have one, else their initials. The name is
- * always shown as text beside an avatar, so the image itself stays decorative. */
-function Avatar({ name, photoUrl, size, className, ...props }: AvatarProps) {
+/**
+ * A person's photo when they have one, else their initials — or `children` (a
+ * small icon) in their place, for a shape other than a person. The name is
+ * always shown as text beside an avatar, so the image itself stays decorative.
+ */
+function Avatar({ name, photoUrl, size, shape, className, children, ...props }: AvatarProps) {
   if (photoUrl) {
     return (
       <img
@@ -39,7 +46,7 @@ function Avatar({ name, photoUrl, size, className, ...props }: AvatarProps) {
         alt=""
         data-slot="avatar"
         aria-hidden="true"
-        className={cn(avatarVariants({ size }), 'object-cover', className)}
+        className={cn(avatarVariants({ size, shape }), 'object-cover', className)}
         {...props}
       />
     )
@@ -48,10 +55,10 @@ function Avatar({ name, photoUrl, size, className, ...props }: AvatarProps) {
     <span
       data-slot="avatar"
       aria-hidden="true"
-      className={cn(avatarVariants({ size }), className)}
+      className={cn(avatarVariants({ size, shape }), className)}
       {...props}
     >
-      {initialsOf(name)}
+      {children ?? initialsOf(name)}
     </span>
   )
 }

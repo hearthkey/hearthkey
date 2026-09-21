@@ -1,10 +1,11 @@
+import { IdCardIcon } from 'lucide-react'
 import { Avatar } from '@/components/primitive'
 import { Example, Row } from '../gallery/helpers'
 
 export const story = {
   name: 'Avatar',
   description:
-    'Initials on the ember, from a display name or an email, or a photo when the person has one. Three sizes.',
+    'Initials on the ember, from a display name or an email, or a photo when the person has one. Three sizes, and a square shape with an icon in place of initials for a machine identity.',
 }
 
 const photo =
@@ -34,6 +35,14 @@ export default function AvatarStory() {
           <Avatar name="Erin S" size="sm" />
           <Avatar name="Erin S" size="md" />
           <Avatar name="Erin S" size="lg" />
+        </Row>
+      </Example>
+      <Example label="Shape" note="square, with an icon child, for a machine identity">
+        <Row>
+          <Avatar name="Erin S" shape="circle" />
+          <Avatar name="terraform-runner" shape="square">
+            <IdCardIcon className="size-3.5" />
+          </Avatar>
         </Row>
       </Example>
     </>
