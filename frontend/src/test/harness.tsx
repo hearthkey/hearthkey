@@ -353,6 +353,8 @@ export interface FakeApi {
   /** Administration: users beyond the signed-in one, and the instance's own
    * two-step policy and hidden built-in project roles (`TF-07`). */
   users: FakeUser[]
+  /** Null: `GET /users` answers everyone in one page, as most tests want. */
+  usersPageSize: number | null
   requireMfa: 'off' | 'admins' | 'everyone'
   hiddenBuiltInRoles: string[]
   instancePrivileges: FakeInstancePrivilege[]
@@ -526,6 +528,8 @@ export interface FakeApiOptions {
   folderPaths?: string[]
   /** Administration: everyone but the signed-in user, and the instance's own settings. */
   users?: FakeUser[]
+  /** Serves `GET /users` a page at a time instead of everyone at once, to test paging. */
+  usersPageSize?: number
   /** The instance's groups, the same list as `access.groups`. */
   groups?: FakeGroup[]
   /** Whether the server can send mail, which `/status` and the account page also read. */
@@ -622,6 +626,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     },
     folderPaths: opts.folderPaths ?? [],
     users: opts.users ?? [],
+    usersPageSize: opts.usersPageSize ?? null,
     requireMfa: opts.requireMfa ?? 'off',
     hiddenBuiltInRoles: opts.hiddenBuiltInRoles ?? [],
     instancePrivileges: opts.instancePrivileges ?? [],
@@ -2055,7 +2060,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const rows = state.session
       ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
       : []
-    return json(200, { users: rows, nextCursor: null })
+    // `usersPageSize` opts a test into real paging (default: everyone, one
+    // page, as most callers want); the cursor is just the next offset.
+    const pageSize = state.usersPageSize
+    if (pageSize == null) return json(200, { users: rows, nextCursor: null })
+    const offset = Number(q.get('cursor') ?? '0')
+    const page = rows.slice(offset, offset + pageSize)
+    const nextCursor = offset + pageSize < rows.length ? String(offset + pageSize) : null
+    return json(200, { users: page, nextCursor })
   }
   if (p === '/users' && method === 'POST') {
     const email = String(body.email ?? '').trim()

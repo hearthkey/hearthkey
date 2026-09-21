@@ -40,12 +40,28 @@ const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`
  * Every user on the instance. The page filters and searches this list itself
  * (as the secrets page narrows one already-loaded folder): a homelab-scale
  * instance does not need the server's own `status`, `role` and `search` query
- * parameters yet, though they exist in the contract for when it does.
+ * parameters yet, though they exist in the contract for when it does. The
+ * list itself is still paged server-side, so the client-side search would
+ * otherwise miss anyone past the first page; this follows `nextCursor` until
+ * it runs out, capped well past any real instance so a server that never
+ * stops paging fails loudly instead of looping forever.
  */
+const maxUserPages = 50
+
 export const usersQueryOptions = queryOptions({
   queryKey: ['users'],
-  queryFn: () =>
-    api<{ users: AdminUser[]; nextCursor: string | null }>(`${base}/users`).then((r) => r.users),
+  queryFn: async () => {
+    const users: AdminUser[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < maxUserPages; page++) {
+      const qs: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+      const r: { users: AdminUser[]; nextCursor: string | null } = await api(`${base}/users${qs}`)
+      users.push(...r.users)
+      cursor = r.nextCursor
+      if (!cursor) return users
+    }
+    throw new Error(`the user list did not end after ${maxUserPages} pages`)
+  },
 })
 
 export interface InviteProjectGrant {

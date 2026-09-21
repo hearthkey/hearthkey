@@ -87,6 +87,22 @@ describe('admin users', () => {
     expect(screen.getByText('App')).toBeInTheDocument() // Sam's authenticator
   })
 
+  it('follows nextCursor until the whole list has arrived, not just the first page', async () => {
+    const api = seeded({ usersPageSize: 2 })
+    await openPage(api)
+    // Every user (5, the caller included) shows up client-side search would
+    // otherwise be searching only the first page of, same as the unpaged case.
+    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument()
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
+    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument()
+
+    const calls = api.find('GET', '/api/v1/users')
+    expect(calls).toHaveLength(3) // 5 users at 2 per page: 2, 2, 1
+    expect(calls[0].query.get('cursor')).toBeNull()
+    expect(calls[1].query.get('cursor')).toBe('2')
+    expect(calls[2].query.get('cursor')).toBe('4')
+  })
+
   it('leaves "None" a plain dash when nothing requires two-step verification', async () => {
     await openPage(seeded())
     const priyaRow = screen.getByText('Priya Raman').closest('tr')!
