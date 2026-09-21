@@ -173,6 +173,7 @@
   "error_pattern_invalid": "{pattern} is not a valid pattern. Use letters, digits, _ . - and *, with / between segments.",
   "error_permission_denied": "You are not allowed to do that.",
   "error_photo_dimensions_too_large": "That image is too large. Try a smaller one.",
+  "error_photo_not_found": "There is no photo to show.",
   "error_photo_too_large": "That image is larger than 5 MB.",
   "error_photo_type_unsupported": "That file is not a JPEG, PNG or WebP image.",
   "error_photo_unreadable": "That does not look like a valid image.",

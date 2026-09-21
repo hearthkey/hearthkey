@@ -70,6 +70,7 @@ export const errorCodes = [
   'login_request_not_found',
   'login_request_expired',
   'session_not_found',
+  'photo_not_found',
   'route_not_found',
   // 405
   'method_not_allowed',

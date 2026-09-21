@@ -76,6 +76,7 @@ const byCode: Record<string, (p: Params) => string> = {
   login_request_not_found: () => m.error_login_request_not_found(),
   login_request_expired: () => m.error_login_request_expired(),
   session_not_found: () => m.error_session_not_found(),
+  photo_not_found: () => m.error_photo_not_found(),
   route_not_found: () => m.error_route_not_found(),
   method_not_allowed: () => m.error_method_not_allowed(),
   versions_read_only: () => m.error_versions_read_only(),
