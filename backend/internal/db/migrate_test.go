@@ -74,6 +74,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 		{"access_tokens", "kind"}, {"users", "locale"},
 		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
 		{"projects", "enforce_mfa"},
+		{"memberships", "group_id"}, {"instance_privileges", "group_id"},
 	} {
 		table, column := col[0], col[1]
 		var n int
@@ -82,7 +83,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -354,6 +355,74 @@ func TestSchemaConstraints(t *testing.T) {
 			t.Errorf("%d grants outlived their granter with the attribution cleared, want 1", n)
 		}
 		mustExec(t, "DELETE FROM instance_privileges")
+	})
+
+	t.Run("groups", func(t *testing.T) {
+		mustExec(t, "INSERT INTO groups (name, slug) VALUES ('Platform', 'platform')")
+		wantViolation(t, "groups_slug_unique", "INSERT INTO groups (name, slug) VALUES ('Again', 'platform')")
+		for _, bad := range []string{"", "-lead", "Upper", "has space", strings.Repeat("s", 65),
+			"3f2504e0-4f89-11d3-9a0c-0305e82c3301"} {
+			wantViolation(t, "groups_slug_format", "INSERT INTO groups (name, slug) VALUES ('X', $1)", bad)
+		}
+		wantViolation(t, "groups_name_length", "INSERT INTO groups (name, slug) VALUES ('', 'empty-name')")
+		// Only a group made here exists; the directory sources are reserved so
+		// that a synced group can be told apart and refused every write.
+		wantViolation(t, "groups_source", "INSERT INTO groups (name, slug, source) VALUES ('X', 'elsewhere', 'carrier-pigeon')")
+		mustExec(t, "INSERT INTO groups (name, slug, source, external_id) VALUES ('Synced', 'synced', 'oidc', 'abc')")
+
+		// Exactly one principal per member row, one row per pair, and a group
+		// holds users and identities alike.
+		const member = "INSERT INTO group_members (group_id, user_id) SELECT g.id, u.id FROM groups g, users u WHERE g.slug = 'platform' AND u.email = 'admin@example.com'"
+		mustExec(t, member)
+		wantViolation(t, "group_members_group_user_unique", member)
+		wantViolation(t, "group_members_one_principal",
+			"INSERT INTO group_members (group_id) SELECT id FROM groups WHERE slug = 'platform'")
+		wantViolation(t, "group_members_one_principal",
+			"INSERT INTO group_members (group_id, user_id, identity_id) SELECT g.id, u.id, i.id FROM groups g, users u, identities i WHERE g.slug = 'platform' AND u.email = 'admin@example.com'")
+		mustExec(t, "INSERT INTO group_members (group_id, identity_id) SELECT g.id, i.id FROM groups g, identities i WHERE g.slug = 'platform'")
+
+		// Groups do not nest, and the schema is what says so: a member row has
+		// a column for a user and one for an identity, and none for a group.
+		var columns string
+		mustQuery(t, sqlDB, "SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns "+
+			"WHERE table_schema = current_schema() AND table_name = 'group_members'", &columns)
+		if columns != "created_at,group_id,id,identity_id,user_id" {
+			t.Errorf("group_members columns %q: a member is a user or an identity, never a group", columns)
+		}
+
+		// A group joins a project exactly as a principal does, and holds at
+		// most one instance role.
+		const joins = "INSERT INTO memberships (project_id, group_id) SELECT NULL, id FROM groups WHERE slug = 'platform'"
+		mustExec(t, joins)
+		wantViolation(t, "memberships_group_scope_idx", joins)
+		wantViolation(t, "memberships_one_principal",
+			"INSERT INTO memberships (user_id, group_id) SELECT u.id, g.id FROM users u, groups g WHERE u.email = 'admin@example.com' AND g.slug = 'platform'")
+
+		// And can hold an instance privilege, which is the other holder column
+		// the widened check covers.
+		mustExec(t, "INSERT INTO instance_privileges (group_id, permissions) SELECT id, '[]'::jsonb FROM groups WHERE slug = 'platform'")
+		wantViolation(t, "instance_privileges_one_holder",
+			"INSERT INTO instance_privileges (user_id, group_id, permissions) SELECT u.id, g.id, '[]'::jsonb FROM users u, groups g WHERE u.email = 'admin@example.com' AND g.slug = 'platform'")
+
+		// Deleting the group takes its members, its memberships and its grants
+		// with it, and leaves the people and identities themselves alone.
+		mustExec(t, "DELETE FROM groups WHERE slug = 'platform'")
+		var n int
+		for _, table := range []string{"group_members", "instance_privileges"} {
+			mustQuery(t, sqlDB, "SELECT count(*) FROM "+table, &n) //nolint:gosec // table is one of the two literals above
+			if n != 0 {
+				t.Errorf("%d rows left in %s after the group went", n, table)
+			}
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM memberships WHERE group_id IS NOT NULL", &n)
+		if n != 0 {
+			t.Errorf("%d group memberships survived the cascade", n)
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM identities", &n)
+		if n != 1 {
+			t.Errorf("%d identities after the group went, want the one it held", n)
+		}
+		mustExec(t, "DELETE FROM groups")
 	})
 
 	t.Run("kms keys", func(t *testing.T) {
