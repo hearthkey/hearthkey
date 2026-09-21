@@ -188,6 +188,53 @@ func (k TokenKind) Valid() bool {
 // longer is truncated before the write, and the constraint agrees.
 const MaxUserAgentLength = 256
 
+// AuthMethod is one thing a session proved when it was made. A session carries
+// the set of them, which is what a project requiring two steps asks about.
+type AuthMethod string
+
+const (
+	// AuthPassword is a password, and a machine identity's client secret.
+	AuthPassword AuthMethod = "pwd"
+	// AuthTOTP is a code from an authenticator app.
+	AuthTOTP AuthMethod = "otp"
+	// AuthPasskey is a WebAuthn assertion.
+	AuthPasskey AuthMethod = "passkey"
+	// AuthRecovery is one of the single-use recovery codes.
+	AuthRecovery AuthMethod = "recovery"
+)
+
+// Valid reports whether m is one of the known methods; the access_tokens
+// constraint allows exactly these.
+func (m AuthMethod) Valid() bool {
+	switch m {
+	case AuthPassword, AuthTOTP, AuthPasskey, AuthRecovery:
+		return true
+	}
+	return false
+}
+
+// AuthMethods is the set a session carries, in the order they were proved.
+type AuthMethods []AuthMethod
+
+// Has reports whether the session proved m.
+func (a AuthMethods) Has(m AuthMethod) bool {
+	for _, got := range a {
+		if got == m {
+			return true
+		}
+	}
+	return false
+}
+
+// Strings is the set as the wire and the database carry it.
+func (a AuthMethods) Strings() []string {
+	out := make([]string, 0, len(a))
+	for _, m := range a {
+		out = append(out, string(m))
+	}
+	return out
+}
+
 // AccessToken is a session (user) or machine token (identity). The bearer
 // token itself is never stored; TokenHash is its SHA-256. Kind, Label,
 // UserAgent and CreatedFrom describe the session to the person who owns it,
@@ -201,8 +248,15 @@ type AccessToken struct {
 	Label string `json:"label"`
 	// UserAgent is what the login request presented, truncated to
 	// MaxUserAgentLength; CreatedFrom is the address the server saw it from.
-	UserAgent   string     `json:"userAgent"`
-	CreatedFrom string     `json:"createdFrom"`
+	UserAgent   string `json:"userAgent"`
+	CreatedFrom string `json:"createdFrom"`
+	// AuthMethods is what the login that made this session proved; MFAAt is
+	// when the second step of it happened, nil when there was none.
+	AuthMethods AuthMethods `json:"authMethods"`
+	MFAAt       *time.Time  `json:"mfaAt"`
+	// SteppedUpAt is when the session last re-proved itself for a sensitive
+	// change, nil when it never has.
+	SteppedUpAt *time.Time `json:"steppedUpAt"`
 	ExpiresAt   time.Time  `json:"expiresAt"`
 	LastUsedAt  *time.Time `json:"lastUsedAt"`
 	RevokedAt   *time.Time `json:"revokedAt"`

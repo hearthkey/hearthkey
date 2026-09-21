@@ -70,16 +70,18 @@ func TestMigrateUpDownUp(t *testing.T) {
 	}
 	// Every column this milestone adds to an existing table, so that a step
 	// down and up again cannot quietly lose one.
-	for table, column := range map[string]string{
-		"access_tokens": "kind", "users": "locale",
+	for _, col := range [][2]string{
+		{"access_tokens", "kind"}, {"users", "locale"},
+		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
 	} {
+		table, column := col[0], col[1]
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
 			table, column).Scan(&n); err != nil || n != 1 {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos", "instance_privileges"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -533,6 +535,54 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT count(*) FROM user_photos", &n)
 		if n != 0 {
 			t.Errorf("%d photos survived the cascade", n)
+		}
+	})
+
+	// Two-step verification: one authenticator per person, ten recovery codes
+	// replaced together, and challenges that are not sessions. Everything here
+	// goes when the person does.
+	t.Run("second factors", func(t *testing.T) {
+		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('mfa@example.com', 'h', 'M', 'F')")
+		const who = "(SELECT id FROM users WHERE email = 'mfa@example.com')"
+		mustExec(t, "INSERT INTO user_totp (user_id, sealed_secret, kms_key_version) VALUES ("+who+", '\\x00', 1)")
+		// One per person: the primary key is the user.
+		wantViolation(t, "user_totp_pkey",
+			"INSERT INTO user_totp (user_id, sealed_secret, kms_key_version) VALUES ("+who+", '\\x01', 1)")
+		wantViolation(t, "user_totp_last_used_step", "UPDATE user_totp SET last_used_step = 0")
+
+		const code = "INSERT INTO user_recovery_codes (user_id, code_hash) VALUES (" + who + ", $1)"
+		hash := make([]byte, 32)
+		mustExec(t, code, hash)
+		// Only the SHA-256 is ever stored, and a person holds each code once.
+		wantViolation(t, "user_recovery_codes_user_code_unique", code, hash)
+		wantViolation(t, "user_recovery_codes_code_hash_sha256", code, []byte("short"))
+
+		const challenge = "INSERT INTO auth_challenges (user_id, purpose, secret_hash, expires_at) VALUES (" +
+			who + ", $1, $2, now() + interval '5 minutes')"
+		mustExec(t, challenge, "mfa_login", hash)
+		wantViolation(t, "auth_challenges_purpose", challenge, "something_else", make([]byte, 32))
+		wantViolation(t, "auth_challenges_secret_hash_unique", challenge, "mfa_login", hash)
+		wantViolation(t, "auth_challenges_attempts", "UPDATE auth_challenges SET attempts = -1")
+		// A passkey-first sign-in names no user until the credential does.
+		other := make([]byte, 32)
+		other[0] = 1
+		mustExec(t, "INSERT INTO auth_challenges (user_id, purpose, secret_hash, expires_at) "+
+			"VALUES (NULL, 'passkey_login', $1, now() + interval '5 minutes')", other)
+
+		// A session says how it was made, from a fixed vocabulary.
+		wantViolation(t, "access_tokens_auth_methods", "UPDATE access_tokens SET auth_methods = ARRAY['sms']")
+
+		mustExec(t, "DELETE FROM users WHERE email = 'mfa@example.com'")
+		var n int
+		for _, table := range []string{"user_totp", "user_recovery_codes"} {
+			mustQuery(t, sqlDB, "SELECT count(*) FROM "+table, &n)
+			if n != 0 {
+				t.Errorf("%d rows survived the cascade in %s", n, table)
+			}
+		}
+		mustQuery(t, sqlDB, "SELECT count(*) FROM auth_challenges", &n)
+		if n != 1 {
+			t.Errorf("%d challenges left, want the one that names nobody", n)
 		}
 	})
 }

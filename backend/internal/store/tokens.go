@@ -11,7 +11,7 @@ import (
 )
 
 const accessTokenColumns = "id, token_hash, principal_type, principal_id, kind, label, user_agent, created_from, " + //nolint:gosec // column list, not a credential
-	"expires_at, last_used_at, revoked_at, created_at"
+	"auth_methods, mfa_at, stepped_up_at, expires_at, last_used_at, revoked_at, created_at"
 
 // accessTokenRow is the flat shape pgx scans; the model nests the principal.
 type accessTokenRow struct {
@@ -23,6 +23,9 @@ type accessTokenRow struct {
 	Label         string
 	UserAgent     string
 	CreatedFrom   string
+	AuthMethods   []string
+	MFAAt         *time.Time
+	SteppedUpAt   *time.Time
 	ExpiresAt     time.Time
 	LastUsedAt    *time.Time
 	RevokedAt     *time.Time
@@ -30,6 +33,10 @@ type accessTokenRow struct {
 }
 
 func (r accessTokenRow) model() model.AccessToken {
+	methods := make(model.AuthMethods, 0, len(r.AuthMethods))
+	for _, m := range r.AuthMethods {
+		methods = append(methods, model.AuthMethod(m))
+	}
 	return model.AccessToken{
 		ID:          r.ID,
 		TokenHash:   r.TokenHash,
@@ -38,6 +45,9 @@ func (r accessTokenRow) model() model.AccessToken {
 		Label:       r.Label,
 		UserAgent:   r.UserAgent,
 		CreatedFrom: r.CreatedFrom,
+		AuthMethods: methods,
+		MFAAt:       r.MFAAt,
+		SteppedUpAt: r.SteppedUpAt,
 		ExpiresAt:   r.ExpiresAt,
 		LastUsedAt:  r.LastUsedAt,
 		RevokedAt:   r.RevokedAt,
@@ -57,6 +67,11 @@ type NewAccessToken struct {
 	// truncated by the caller to what the columns hold.
 	UserAgent   string
 	CreatedFrom string
+	// AuthMethods is what the login proved, and MFAAt when its second step
+	// happened; both are the login path's to decide and neither is ever taken
+	// from a request.
+	AuthMethods model.AuthMethods
+	MFAAt       *time.Time
 	// CreatedAt is when the token's absolute lifetime starts counting: now for
 	// a login, the approver's own login time for a session issued on their
 	// behalf.
@@ -67,14 +82,29 @@ type NewAccessToken struct {
 // InsertAccessToken stores the hash of a freshly issued token.
 func (s *Store) InsertAccessToken(ctx context.Context, in NewAccessToken) (model.AccessToken, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, label, user_agent, created_from, created_at, expires_at) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+accessTokenColumns,
-		in.TokenHash, in.Principal.Type, in.Principal.ID, in.Kind, in.Label, in.UserAgent, in.CreatedFrom, in.CreatedAt, in.ExpiresAt)
+		"INSERT INTO access_tokens (token_hash, principal_type, principal_id, kind, label, user_agent, created_from, "+
+			"auth_methods, mfa_at, created_at, expires_at) "+
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING "+accessTokenColumns,
+		in.TokenHash, in.Principal.Type, in.Principal.ID, in.Kind, in.Label, in.UserAgent, in.CreatedFrom,
+		in.AuthMethods.Strings(), in.MFAAt, in.CreatedAt, in.ExpiresAt)
 	if err != nil {
 		return model.AccessToken{}, wrapErr(err)
 	}
 	row, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[accessTokenRow])
 	return row.model(), wrapErr(err)
+}
+
+// MarkAccessTokenSteppedUp records that this session has just re-proved
+// itself, which is what the sensitive account routes require to be recent.
+func (s *Store) MarkAccessTokenSteppedUp(ctx context.Context, id uuid.UUID, at time.Time) error {
+	tag, err := s.pool.Exec(ctx, "UPDATE access_tokens SET stepped_up_at = $2 WHERE id = $1 AND revoked_at IS NULL", id, at)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // GetAccessTokenByHash finds the row for a presented token, whatever its
