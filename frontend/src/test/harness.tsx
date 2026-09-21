@@ -2,8 +2,8 @@
  * Test harness: a fake Hearthkey API behind `fetch`, and the real router
  * rendered at a path. Each test gets fresh state; nothing touches the network.
  */
-import type { ReactElement } from 'react'
-import { render } from '@testing-library/react'
+import { Profiler, type ReactElement } from 'react'
+import { act, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   RouterProvider,
@@ -2637,18 +2637,37 @@ export function renderApp(api: FakeApi, path: string) {
     context: { queryClient },
     history: createMemoryHistory({ initialEntries: [path] }),
   })
+  // Every commit the application makes, for a test that asserts a page settles
+  // rather than re-rendering itself forever. A loop that renders on a timer or
+  // an effect never throws, so counting is the only way to see it.
+  let commits = 0
   const result = render(
     (
-      <QueryClientProvider client={queryClient}>
-        <DirectionProvider direction={directionFor('en')}>
-          <RouterProvider router={router} />
-        </DirectionProvider>
-      </QueryClientProvider>
+      <Profiler id="app" onRender={() => (commits += 1)}>
+        <QueryClientProvider client={queryClient}>
+          <DirectionProvider direction={directionFor('en')}>
+            <RouterProvider router={router} />
+          </DirectionProvider>
+        </QueryClientProvider>
+      </Profiler>
     ) as ReactElement,
   )
   // queryClient is exposed so a test can assert on the cache itself — for
   // instance, that a one-time secret never lingers in it after its dialog closes.
-  return { ...result, router, queryClient, location: () => router.state.location }
+  return {
+    ...result,
+    router,
+    queryClient,
+    location: () => router.state.location,
+    commits: () => commits,
+  }
+}
+
+/** Lets anything already scheduled run, so `commits()` reads a settled tree. */
+export async function settle(ms = 60) {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+  })
 }
 
 /**
