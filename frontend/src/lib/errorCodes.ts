@@ -73,7 +73,6 @@ export const errorCodes = [
   'mfa_token_invalid',
   'mfa_code_invalid',
   'recovery_code_invalid',
-  'totp_not_pending',
   'passkey_registration_failed',
   'passkey_assertion_failed',
   // 401
@@ -131,6 +130,7 @@ export const errorCodes = [
   'group_read_only',
   'user_status_invalid',
   'totp_already_enabled',
+  'totp_not_pending',
   'mfa_method_unavailable',
   'mfa_required_by_policy',
   'passkeys_unavailable',

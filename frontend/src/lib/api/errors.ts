@@ -96,7 +96,6 @@ const byCode: Record<string, (p: Params) => string> = {
   // count against and sends no params, which is what the plural of zero says.
   mfa_code_invalid: (p) => m.error_mfa_code_invalid({ count: num(p.attemptsLeft, 0) }),
   recovery_code_invalid: (p) => m.error_recovery_code_invalid({ count: num(p.attemptsLeft, 0) }),
-  totp_not_pending: () => m.error_totp_not_pending(),
   passkey_registration_failed: () => m.error_passkey_registration_failed(),
   passkey_assertion_failed: () => m.error_passkey_assertion_failed(),
   unauthorized: () => m.error_unauthorized(),
@@ -153,6 +152,7 @@ const byCode: Record<string, (p: Params) => string> = {
   group_read_only: () => m.error_group_read_only(),
   user_status_invalid: (p) => m.error_user_status_invalid({ status: str(p.status) }),
   totp_already_enabled: () => m.error_totp_already_enabled(),
+  totp_not_pending: () => m.error_totp_not_pending(),
   mfa_method_unavailable: () => m.error_mfa_method_unavailable(),
   mfa_required_by_policy: () => m.error_mfa_required_by_policy(),
   passkeys_unavailable: () => m.error_passkeys_unavailable(),

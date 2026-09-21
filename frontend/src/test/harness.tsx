@@ -1629,7 +1629,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       const stalled = needStepUp()
       if (stalled) return stalled
       if (!state.mfa.pendingSecret) {
-        return fail(400, 'totp_not_pending', 'no set-up is in progress')
+        return fail(409, 'totp_not_pending', 'no set-up is in progress')
       }
       if (String(body?.code ?? '') !== state.mfa.code) {
         state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
