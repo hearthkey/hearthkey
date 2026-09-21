@@ -87,6 +87,14 @@ const byCode: Record<string, (p: Params) => string> = {
   path_too_long: (p) => m.error_path_too_long({ max: num(p.max, 0) }),
   folder_too_deep: (p) => m.error_folder_too_deep({ max: num(p.max, 32) }),
   setting_invalid: () => m.error_setting_invalid(),
+  // Both second-step codes carry `attemptsLeft`, so one dialog counts down
+  // whichever it is offering. A step-up with no code has no challenge to
+  // count against and sends no params, which is what the plural of zero says.
+  mfa_code_invalid: (p) => m.error_mfa_code_invalid({ count: num(p.attemptsLeft, 0) }),
+  recovery_code_invalid: (p) => m.error_recovery_code_invalid({ count: num(p.attemptsLeft, 0) }),
+  totp_not_pending: () => m.error_totp_not_pending(),
+  passkey_registration_failed: () => m.error_passkey_registration_failed(),
+  passkey_assertion_failed: () => m.error_passkey_assertion_failed(),
   unauthorized: () => m.error_unauthorized(),
   invalid_credentials: () => m.error_invalid_credentials(),
   current_password_incorrect: () => m.error_current_password_incorrect(),
@@ -94,6 +102,9 @@ const byCode: Record<string, (p: Params) => string> = {
   cross_site_request: () => m.error_cross_site_request(),
   user_session_required: () => m.error_user_session_required(),
   permission_denied: () => m.error_permission_denied(),
+  // Raised into a dialog rather than a sentence; the sentence is what shows
+  // if a call reaches a page that has no step-up dialog to open.
+  step_up_required: () => m.error_step_up_required(),
   secret_not_found: () => m.error_secret_not_found(),
   identity_not_found: () => m.error_identity_not_found(),
   project_not_found: () => m.error_project_not_found(),
@@ -106,6 +117,7 @@ const byCode: Record<string, (p: Params) => string> = {
   login_request_not_found: () => m.error_login_request_not_found(),
   login_request_expired: () => m.error_login_request_expired(),
   session_not_found: () => m.error_session_not_found(),
+  passkey_not_found: () => m.error_passkey_not_found(),
   photo_not_found: () => m.error_photo_not_found(),
   route_not_found: () => m.error_route_not_found(),
   instance_privilege_not_found: () => m.error_instance_privilege_not_found(),
@@ -136,6 +148,10 @@ const byCode: Record<string, (p: Params) => string> = {
   group_slug_taken: () => m.error_group_slug_taken(),
   group_read_only: () => m.error_group_read_only(),
   user_status_invalid: (p) => m.error_user_status_invalid({ status: str(p.status) }),
+  totp_already_enabled: () => m.error_totp_already_enabled(),
+  mfa_method_unavailable: () => m.error_mfa_method_unavailable(),
+  mfa_required_by_policy: () => m.error_mfa_required_by_policy(),
+  passkeys_unavailable: () => m.error_passkeys_unavailable(),
   photo_too_large: () => m.error_photo_too_large(),
   rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
   unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),

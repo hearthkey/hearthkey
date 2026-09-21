@@ -543,10 +543,26 @@
   "error_membership_exists": "They already reach this project.",
   "error_membership_not_found": "That membership no longer exists.",
   "error_method_not_allowed": "That action is not allowed here.",
+  "error_mfa_code_invalid": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "That code is not right. One more try before you start again.",
+        "n=other": "That code is not right. {count} tries left."
+      }
+    }
+  ],
+  "error_mfa_method_unavailable": "You have not set that up, so there is nothing to use.",
+  "error_mfa_required_by_policy": "This server requires two-step verification, so you cannot remove your last step.",
   "error_name_empty": "A name is required.",
   "error_name_invalid": "A name must be printable text.",
   "error_name_too_long": "Names are at most {max} characters.",
   "error_nothing_to_change": "Nothing to change: no new value was given.",
+  "error_passkey_assertion_failed": "That passkey was not accepted. Try again, or use your password.",
+  "error_passkey_not_found": "That passkey is already gone.",
+  "error_passkey_registration_failed": "That passkey could not be added. Nothing was changed.",
+  "error_passkeys_unavailable": "Passkeys are off on this server.",
   "error_password_weak": "A password is {min} to {max} characters.",
   "error_path_invalid": "That address is not valid.",
   "error_path_too_long": "A path is at most {max} characters.",
@@ -561,6 +577,16 @@
   "error_project_not_found": "No such project, or you are not a member of it.",
   "error_project_slug_taken": "A project with that slug already exists.",
   "error_rate_limited": "Too many attempts. Try again in {seconds} seconds.",
+  "error_recovery_code_invalid": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "That recovery code is not right. One more try before you start again.",
+        "n=other": "That recovery code is not right. {count} tries left."
+      }
+    }
+  ],
   "error_reset_token_invalid": "That link no longer works.",
   "error_role_cannot_be_hidden": "The Admin role cannot be hidden.",
   "error_role_hidden": "{role} is no longer offered in this project, so it cannot be newly assigned.",
@@ -584,9 +610,12 @@
   "error_setting_invalid": "That is not a valid setting.",
   "error_setup_complete": "The admin account already exists. Sign in instead.",
   "error_slug_invalid": "A slug is lowercase letters, digits and hyphens, 1 to 64 characters, and cannot look like an id.",
+  "error_step_up_required": "Confirm it is you before making this change.",
   "error_temporary_range_invalid": "That is not a length of time. Use a number and a unit, such as 4h or 7d.",
   "error_too_many_environments": "A project can start with at most {max} environments.",
   "error_too_many_paths": "At most {max} paths per export.",
+  "error_totp_already_enabled": "You already have an authenticator app. Remove it before adding another.",
+  "error_totp_not_pending": "Start setting up the authenticator again; this one has expired.",
   "error_unauthorized": "Your session has ended. Sign in again.",
   "error_unavailable": "The server is temporarily unavailable ({reason}). Try again shortly.",
   "error_unknown_code": "Something went wrong ({code}).",
@@ -774,6 +803,19 @@
   "projects_search_placeholder": "Search projects",
   "projects_title": "Projects",
   "projects_via_group": "Through the group",
+  "recovery_codes_close_confirm_action": "Close anyway",
+  "recovery_codes_close_confirm_description": "You can make new codes later.",
+  "recovery_codes_close_confirm_title": "Close without saving?",
+  "recovery_codes_description": "Each code signs you in once if you lose your phone and passkeys. Keep them somewhere other than this computer.",
+  "recovery_codes_done": "Done",
+  "recovery_codes_download": "Download",
+  "recovery_codes_file_heading": "Hearthkey recovery codes",
+  "recovery_codes_list_label": "Recovery codes",
+  "recovery_codes_once": "They will not be shown again.",
+  "recovery_codes_print": "Print",
+  "recovery_codes_print_frame": "Recovery codes to print",
+  "recovery_codes_saved_checkbox": "I have saved these codes",
+  "recovery_codes_title": "Save your recovery codes",
   "reset_password_confirm": "Password again",
   "reset_password_done_button": "Go to sign in",
   "reset_password_done_intro": "Sign in with your new password.",
@@ -1029,5 +1071,12 @@
   "status_version": "Version",
   "status_web_ui": "Web UI",
   "status_web_ui_external": "external at <code>{url}</code>",
+  "step_up_code": "Code from your authenticator app",
+  "step_up_confirm": "Confirm",
+  "step_up_hint": "You will not be asked again for 10 minutes.",
+  "step_up_or": "or",
+  "step_up_passkey": "Use a passkey",
+  "step_up_password": "Password",
+  "step_up_title": "Confirm it's you",
   "time_just_now": "just now"
 }

@@ -70,6 +70,11 @@ export const errorCodes = [
   'path_too_long',
   'folder_too_deep',
   'setting_invalid',
+  'mfa_code_invalid',
+  'recovery_code_invalid',
+  'totp_not_pending',
+  'passkey_registration_failed',
+  'passkey_assertion_failed',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -79,6 +84,7 @@ export const errorCodes = [
   'cross_site_request',
   'user_session_required',
   'permission_denied',
+  'step_up_required',
   // 404
   'secret_not_found',
   'identity_not_found',
@@ -92,6 +98,7 @@ export const errorCodes = [
   'login_request_not_found',
   'login_request_expired',
   'session_not_found',
+  'passkey_not_found',
   'photo_not_found',
   'route_not_found',
   'instance_privilege_not_found',
@@ -122,6 +129,10 @@ export const errorCodes = [
   'group_slug_taken',
   'group_read_only',
   'user_status_invalid',
+  'totp_already_enabled',
+  'mfa_method_unavailable',
+  'mfa_required_by_policy',
+  'passkeys_unavailable',
   // 413
   'photo_too_large',
   // 429
