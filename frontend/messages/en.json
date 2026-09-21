@@ -302,6 +302,7 @@
   "projects_copy_from_label": "Project to copy from",
   "projects_copy_from_placeholder": "Choose a project",
   "projects_create": "Create project",
+  "projects_create_permission_denied": "Ask an instance admin to create a project.",
   "projects_created": "Created {date}",
   "projects_created_today": "Created today",
   "projects_empty_can_create": "Create the first one to start keeping secrets.",

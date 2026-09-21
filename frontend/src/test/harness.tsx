@@ -676,6 +676,12 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     return json(200, { projects: state.projects.map(projectRow), nextCursor: null })
   }
   if (p === '/projects' && method === 'POST') {
+    if (!state.session?.canCreateProjects) {
+      return fail(403, 'permission_denied', 'you are not allowed to do that', {
+        subject: 'project',
+        action: 'create',
+      })
+    }
     const name = String(body.name ?? '').trim()
     if (!name) return fail(400, 'name_empty', 'a name is required')
     const slug = String(body.slug ?? fakeSlugify(name))

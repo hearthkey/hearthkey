@@ -23,6 +23,7 @@ import {
 } from '@/components/primitive'
 import { PageHeader } from '@/components/platform'
 import {
+  ApiError,
   createProject,
   describeError,
   projectsQueryOptions,
@@ -238,6 +239,19 @@ function Segmented<T extends string>({
   )
 }
 
+/**
+ * `permission_denied` from the create call has one cause here, unlike
+ * everywhere else the code is used: the caller is not an instance admin and
+ * holds no live instance privilege letting them create a project (D03, P2
+ * §1). Worded from that, rather than the generic sentence.
+ */
+function describeCreateError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'permission_denied') {
+    return m.projects_create_permission_denied()
+  }
+  return describeError(error)
+}
+
 function NewProjectDialog({
   isOpen,
   onOpenChange,
@@ -374,7 +388,7 @@ function NewProjectDialog({
                   spellCheck={false}
                 />
                 <FieldDescription>{m.projects_field_slug_hint()}</FieldDescription>
-                <FieldError>{create.isError ? describeError(create.error) : null}</FieldError>
+                <FieldError>{create.isError ? describeCreateError(create.error) : null}</FieldError>
               </Field>
               <Field>
                 <FieldLabel

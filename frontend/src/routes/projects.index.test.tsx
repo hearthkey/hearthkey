@@ -121,6 +121,20 @@ describe('the new project dialog', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  it('tells whoever the server refuses to ask an instance admin', async () => {
+    // The button is hidden without canCreateProjects; a request that still
+    // reaches the server (say, from a link) is worded specifically anyway.
+    const api = fakeApi({ signedIn: true, session: { canCreateProjects: false } })
+    renderApp(api, '/projects?new=true')
+    const dialog = await screen.findByRole('dialog')
+    const user = userEvent.setup()
+    await user.type(within(dialog).getByLabelText('Name'), 'Media library')
+    await user.click(within(dialog).getByRole('button', { name: 'Create project' }))
+    expect(
+      await within(dialog).findByText('Ask an instance admin to create a project.'),
+    ).toBeInTheDocument()
+  })
+
   it('switches to Custom by itself when a default environment is removed', async () => {
     const { user, dialog } = await openDialog()
     await user.click(within(dialog).getAllByRole('button', { name: /^Remove /gu })[1])
