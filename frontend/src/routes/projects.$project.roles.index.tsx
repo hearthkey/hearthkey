@@ -286,7 +286,7 @@ function BuiltInRole({
               <Switch
                 aria-label={m.roles_hidden_switch({ role: role.name })}
                 checked={role.hidden}
-                isDisabled={lockedByInstance || hide.isPending}
+                disabled={lockedByInstance || hide.isPending}
                 onCheckedChange={(on) => hide.mutate(on)}
               />
             </span>

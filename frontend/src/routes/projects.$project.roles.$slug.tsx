@@ -16,9 +16,9 @@ import {
   FieldLabel,
   Input,
   Spinner,
-  Tab,
-  TabList,
-  TabPanel,
+  TabsList,
+  TabsPanel,
+  TabsTab,
   Table,
   TableBody,
   TableCell,
@@ -310,19 +310,17 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       <FieldError>{save.isError && !isRuleError ? describeError(save.error) : null}</FieldError>
 
       <Tabs value={tab} onValueChange={(v) => chooseTab(String(v))}>
-        <TabList>
-          <Tab value="rules">
+        <TabsList>
+          <TabsTab value="rules" count={draft.rules.length}>
             {m.roles_tab_rules()}
-            <Badge variant="shaded">{draft.rules.length}</Badge>
-          </Tab>
-          <Tab value="json">{m.roles_tab_json()}</Tab>
-          <Tab value="assigned">
+          </TabsTab>
+          <TabsTab value="json">{m.roles_tab_json()}</TabsTab>
+          <TabsTab value="assigned" count={role.assignedCount}>
             {m.roles_tab_assigned()}
-            <Badge variant="shaded">{role.assignedCount}</Badge>
-          </Tab>
-        </TabList>
+          </TabsTab>
+        </TabsList>
 
-        <TabPanel value="rules" className="space-y-4">
+        <TabsPanel value="rules" className="space-y-4">
           {mayEdit ? (
             <>
               <ul aria-label={m.roles_tab_rules()} className="flex flex-col gap-3">
@@ -356,9 +354,9 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
               folderPaths={folderPaths}
             />
           )}
-        </TabPanel>
+        </TabsPanel>
 
-        <TabPanel value="json" className="space-y-2">
+        <TabsPanel value="json" className="space-y-2">
           <p className="max-w-3xl text-sm leading-relaxed text-accent">{m.roles_json_hint()}</p>
           <TextArea
             aria-label={m.roles_tab_json()}
@@ -371,11 +369,11 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
             onChange={(e) => changeJson(e.target.value)}
           />
           <FieldError>{jsonProblem}</FieldError>
-        </TabPanel>
+        </TabsPanel>
 
-        <TabPanel value="assigned">
+        <TabsPanel value="assigned">
           {tab === 'assigned' ? <AssignedTo project={project} slug={slug} /> : null}
-        </TabPanel>
+        </TabsPanel>
       </Tabs>
 
       {isSaved && !isDirty ? (

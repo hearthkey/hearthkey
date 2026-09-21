@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountRouteImport } from './routes/account'
 import { Route as CliLoginRouteImport } from './routes/cli-login'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as IdentitiesRouteImport } from './routes/identities'
@@ -28,6 +29,7 @@ import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$pr
 import { Route as ProjectsProjectOverviewRouteImport } from './routes/projects.$project.overview'
 import { Route as ProjectsProjectRolesRouteImport } from './routes/projects.$project.roles'
 import { Route as ProjectsProjectSettingsRouteImport } from './routes/projects.$project.settings'
+import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_.email.confirm.$token'
 import { Route as ProjectsProjectRolesIndexRouteImport } from './routes/projects.$project.roles.index'
 import { Route as ProjectsProjectRolesSlugRouteImport } from './routes/projects.$project.roles.$slug'
 import { Route as ProjectsProjectSecretsEnvSplatRouteImport } from './routes/projects.$project.secrets.$env.$'
@@ -35,6 +37,11 @@ import { Route as ProjectsProjectSecretsEnvSplatRouteImport } from './routes/pro
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountRoute = AccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CliLoginRoute = CliLoginRouteImport.update({
@@ -127,6 +134,12 @@ const ProjectsProjectSettingsRoute = ProjectsProjectSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
+const AccountEmailConfirmTokenRoute =
+  AccountEmailConfirmTokenRouteImport.update({
+    id: '/account_/email/confirm/$token',
+    path: '/account/email/confirm/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProjectsProjectRolesIndexRoute =
   ProjectsProjectRolesIndexRouteImport.update({
     id: '/',
@@ -148,6 +161,7 @@ const ProjectsProjectSecretsEnvSplatRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
@@ -166,12 +180,14 @@ export interface FileRoutesByFullPath {
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesRouteWithChildren
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
   '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
@@ -189,6 +205,7 @@ export interface FileRoutesByTo {
   '/projects/$project/access': typeof ProjectsProjectAccessRoute
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
@@ -196,6 +213,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/account': typeof AccountRoute
   '/cli-login': typeof CliLoginRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/identities': typeof IdentitiesRoute
@@ -214,6 +232,7 @@ export interface FileRoutesById {
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesRouteWithChildren
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRoute
   '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
@@ -222,6 +241,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
@@ -240,12 +260,14 @@ export interface FileRouteTypes {
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
+    | '/account/email/confirm/$token'
     | '/projects/$project/roles/$slug'
     | '/projects/$project/roles/'
     | '/projects/$project/secrets/$env/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
@@ -263,12 +285,14 @@ export interface FileRouteTypes {
     | '/projects/$project/access'
     | '/projects/$project/overview'
     | '/projects/$project/settings'
+    | '/account/email/confirm/$token'
     | '/projects/$project/roles/$slug'
     | '/projects/$project/roles'
     | '/projects/$project/secrets/$env/$'
   id:
     | '__root__'
     | '/'
+    | '/account'
     | '/cli-login'
     | '/forgot-password'
     | '/identities'
@@ -287,6 +311,7 @@ export interface FileRouteTypes {
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
+    | '/account_/email/confirm/$token'
     | '/projects/$project/roles/$slug'
     | '/projects/$project/roles/'
     | '/projects/$project/secrets/$env/$'
@@ -294,6 +319,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountRoute: typeof AccountRoute
   CliLoginRoute: typeof CliLoginRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   IdentitiesRoute: typeof IdentitiesRoute
@@ -308,6 +334,7 @@ export interface RootRouteChildren {
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
   ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
+  AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -317,6 +344,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account': {
+      id: '/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cli-login': {
@@ -445,6 +479,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectSettingsRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
+    '/account_/email/confirm/$token': {
+      id: '/account_/email/confirm/$token'
+      path: '/account/email/confirm/$token'
+      fullPath: '/account/email/confirm/$token'
+      preLoaderRoute: typeof AccountEmailConfirmTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$project/roles/': {
       id: '/projects/$project/roles/'
       path: '/'
@@ -504,6 +545,7 @@ const ProjectsProjectRouteWithChildren = ProjectsProjectRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountRoute: AccountRoute,
   CliLoginRoute: CliLoginRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   IdentitiesRoute: IdentitiesRoute,
@@ -518,6 +560,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
   ResetPasswordTokenRoute: ResetPasswordTokenRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
+  AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

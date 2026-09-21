@@ -117,7 +117,7 @@ describe('the roles list', () => {
 
   it('offers a Hidden switch on every built-in but Admin, and locks the instance ones', async () => {
     const api = withRoles()
-    const viewer = api.roles.find((r) => r.slug === 'viewer')!
+    const viewer = api.access.roles.find((r) => r.slug === 'viewer')!
     viewer.hidden = true
     viewer.hiddenBy = 'instance'
     renderApp(api, rolesPath)
