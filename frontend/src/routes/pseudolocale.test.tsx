@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { overwriteGetLocale } from '@/paraglide/runtime'
-import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
+import { fakeApi, groupsPath, renderApp, secretsPath, type FakeApi } from '@/test/harness'
 import en from '../../messages/en.json'
 
 /** The runs of text a message owns, with its parameters and tags taken out. */
@@ -146,6 +146,36 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
 
   it('renders the administration pages from the catalogue', async () => {
     await open(signedIn(), '/admin/users', anyTitle)
+    expectNoEnglish()
+  })
+
+  it('renders a group and its members from the catalogue', async () => {
+    const api = signedIn()
+    api.users.push({ id: 'u1', name: 'Dana Okafor', email: 'dana@example.com', status: 'invited' })
+    api.groups.push({
+      id: 'g1',
+      name: 'Platform',
+      slug: 'platform',
+      description: 'Everyone who runs shared infrastructure.',
+      members: [
+        { type: 'user', id: 'u1' },
+        { type: 'identity', id: 'id-1' },
+      ],
+      projects: [
+        {
+          id: 'p1',
+          slug: 'homelab',
+          name: 'Homelab',
+          roles: [{ id: 'r1', role: 'viewer' }],
+        },
+      ],
+    })
+    // This page carries several headings at once (the list pane, the group,
+    // its Members and Reaches cards), unlike every other page here, so the
+    // shared `open` helper's single-heading wait does not fit; any of them
+    // appearing is enough to know the suspense boundary has resolved.
+    renderApp(api, groupsPath('platform'))
+    await screen.findAllByRole('heading')
     expectNoEnglish()
   })
 
