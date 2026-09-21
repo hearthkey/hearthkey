@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
@@ -34,6 +34,45 @@ function loadCroppedPicture(naturalWidth = 900, naturalHeight = 600) {
   fireEvent.load(image)
   return image
 }
+
+/**
+ * A browser that can do WebAuthn. jsdom cannot, which is the environment the
+ * "controls are absent" test wants; this is the other one, put back by
+ * `unstubWebauthn` so nothing leaks into the next test.
+ */
+function stubWebauthn(create: ReturnType<typeof vi.fn>) {
+  vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {
+    /* only its presence is read */
+  })
+  vi.stubGlobal(
+    'navigator',
+    Object.assign(Object.create(navigator), { credentials: { create, get: vi.fn() } }),
+  )
+}
+
+const unstubWebauthn = () => vi.unstubAllGlobals()
+
+/** Base64url of 37 bytes of authenticator data whose flags byte says the
+ * credential is not backed up, which is what "This device only" reads. */
+function authenticatorData(flags: number): string {
+  const bytes = new Uint8Array(37)
+  bytes[32] = flags
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+/** What a browser hands back: it serialises itself, as a current one does. */
+const fakeCredential = () => ({
+  toJSON: () => ({
+    id: 'cred-1',
+    rawId: 'Y3JlZC0x',
+    type: 'public-key',
+    authenticatorAttachment: 'platform',
+    response: { clientDataJSON: 'e30', authenticatorData: authenticatorData(0x45) },
+  }),
+})
 
 describe('account page', () => {
   it('shows all six sections as in-page anchors', async () => {
@@ -257,12 +296,232 @@ describe('account page', () => {
   })
 
   describe('security', () => {
-    it('is a placeholder, with the two-step badge once it is on', async () => {
-      await openPage(fakeApi({ signedIn: true, account: { mfa: { totp: true } } }))
-      expect(screen.getByText('2-step on')).toBeInTheDocument()
+    const enrolled = () => ({
+      signedIn: true as const,
+      mfa: {
+        totp: { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: '2026-09-19T10:00:00.000Z' },
+        passkeys: [
+          { id: 'pk-1', name: 'ThinkPad', synced: false, lastUsedAt: '2026-09-20T09:58:00.000Z' },
+          { id: 'pk-2', name: 'iCloud Keychain', synced: true },
+        ],
+        recoveryCodesRemaining: 8,
+      },
+    })
+
+    it('lists the authenticator, the passkeys and the codes left', async () => {
+      await openPage(fakeApi(enrolled()))
+      expect(screen.getByText('Two-step verification is on')).toBeInTheDocument()
+      expect(screen.getByText('Authenticator app')).toBeInTheDocument()
+      expect(screen.getByText(/^Added .* · last used/)).toBeInTheDocument()
+      expect(screen.getByText('ThinkPad')).toBeInTheDocument()
+      expect(screen.getByText('This device only')).toBeInTheDocument()
+      expect(screen.getByText('iCloud Keychain')).toBeInTheDocument()
+      expect(screen.getByText('Synced')).toBeInTheDocument()
+      expect(screen.getByText('never used')).toBeInTheDocument()
+      expect(screen.getByText('8 of 10 left')).toBeInTheDocument()
+    })
+
+    it('offers to set one up, with no codes yet, when nothing is enrolled', async () => {
+      await openPage(fakeApi({ signedIn: true }))
+      expect(screen.queryByText('Two-step verification is on')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument()
       expect(
-        screen.getByText('Two-step verification, passkeys and recovery codes will be here soon.'),
+        screen.getByText('You get ten of them when you add your first step.'),
       ).toBeInTheDocument()
+      // Nothing to recover yet, so there is nothing to regenerate either.
+      expect(screen.queryByRole('button', { name: 'Make new codes…' })).not.toBeInTheDocument()
+    })
+
+    it('greys the passkeys row with the reason when the server has them off', async () => {
+      await openPage(fakeApi({ signedIn: true, mfa: { passkeysAvailable: false } }))
+      expect(
+        screen.getByText('Needs HTTPS and a public URL to be set on this server.'),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Add passkey/ })).not.toBeInTheDocument()
+    })
+
+    it('leaves out the passkey control where the browser cannot do WebAuthn', async () => {
+      // jsdom has no WebAuthn, so this is the untouched environment: the
+      // control is absent rather than present and broken.
+      expect(window.PublicKeyCredential).toBeUndefined()
+      await openPage(fakeApi(enrolled()))
+      expect(screen.queryByRole('button', { name: /Add passkey/ })).not.toBeInTheDocument()
+      // The passkeys themselves are still listed and still removable: taking
+      // one away needs no authenticator.
+      expect(screen.getByText('ThinkPad')).toBeInTheDocument()
+    })
+
+    it('sets up an authenticator, shows the codes once, and caches neither', async () => {
+      const api = fakeApi({ signedIn: true })
+      const app = await openPage(api)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Set up…' }))
+
+      const dialog = await screen.findByRole('dialog', { name: 'Set up an authenticator app' })
+      // The QR code is drawn here from the URI; the server renders no image.
+      expect(
+        within(dialog).getByRole('img', { name: 'QR code for your authenticator app' }),
+      ).toBeInTheDocument()
+      expect(within(dialog).getByText(/JBSW Y3DP/)).toBeInTheDocument()
+
+      const code = within(dialog).getByLabelText(/Enter the 6-digit code/)
+      expect(code).toHaveAttribute('inputmode', 'numeric')
+      expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+      expect(code).toHaveAttribute('dir', 'ltr')
+
+      await user.type(code, '000000')
+      await user.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+      await within(dialog).findByText(/That code is not right/)
+
+      await user.clear(code)
+      await user.type(code, '492031')
+      await user.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+
+      const codes = await screen.findByRole('dialog', { name: 'Save your recovery codes' })
+      expect(within(codes).getByText('c0k2-m9qx-c4vd-8rt0')).toBeInTheDocument()
+      // Done waits for the person to say they have them.
+      expect(within(codes).getByRole('button', { name: 'Done' })).toBeDisabled()
+      await user.click(within(codes).getByRole('checkbox', { name: 'I have saved these codes' }))
+      await user.click(within(codes).getByRole('button', { name: 'Done' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+      // Acceptance: neither the secret nor a code is anywhere a later page
+      // could read it back.
+      const cached = JSON.stringify([
+        app.queryClient
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data),
+        app.queryClient
+          .getMutationCache()
+          .getAll()
+          .map((mut) => mut.state.data),
+      ])
+      expect(cached).not.toContain('JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E')
+      expect(cached).not.toContain('c0k2-m9qx-c4vd-8rt0')
+      // Nor in storage, the address bar or what the router remembers of it.
+      expect(JSON.stringify(window.localStorage)).not.toContain('c0k2-')
+      expect(JSON.stringify(window.sessionStorage)).not.toContain('c0k2-')
+      expect(app.location().href).toBe('/account')
+      expect(JSON.stringify(app.location().state)).not.toContain('c0k2-')
+      expect(screen.getByText('10 of 10 left')).toBeInTheDocument()
+    })
+
+    it('asks before closing the codes dialog without the checkbox', async () => {
+      const api = fakeApi({
+        signedIn: true,
+        mfa: { totp: { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: null } },
+      })
+      await openPage(api)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Make new codes…' }))
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Make new codes',
+        }),
+      )
+      const codes = await screen.findByRole('dialog', { name: 'Save your recovery codes' })
+      await user.click(within(codes).getByRole('button', { name: 'Close' }))
+
+      const confirm = await screen.findByRole('alertdialog', { name: 'Close without saving?' })
+      expect(within(confirm).getByText('You can make new codes later.')).toBeInTheDocument()
+      await user.click(within(confirm).getByRole('button', { name: 'Close anyway' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('raises step-up once and finishes the action without asking again', async () => {
+      const api = fakeApi({
+        signedIn: true,
+        mfa: {
+          totp: { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: null },
+          stepUpRequired: true,
+        },
+      })
+      await openPage(api)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Remove' }))
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+      )
+
+      const stepUp = await screen.findByRole('dialog', { name: "Confirm it's you" })
+      expect(
+        within(stepUp).getByText('You are about to remove your authenticator app.'),
+      ).toBeInTheDocument()
+      await user.type(within(stepUp).getByLabelText('Password'), 'correct horse battery')
+      await user.type(within(stepUp).getByLabelText('Code from your authenticator app'), '492031')
+      await user.click(within(stepUp).getByRole('button', { name: 'Confirm' }))
+
+      // The person clicked Remove once; the action ran twice, refused and then
+      // through, with no second trip to the row.
+      await waitFor(() => expect(api.find('DELETE', '/api/v1/account/mfa/totp')).toHaveLength(2))
+      expect(api.mfa.totp).toBeNull()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Set up…' })).toBeInTheDocument(),
+      )
+    })
+
+    it('adds a passkey, and says so plainly when the prompt is dismissed', async () => {
+      const api = fakeApi({ signedIn: true })
+      const app = await openPage(api)
+      const create = vi.fn()
+      stubWebauthn(create)
+      try {
+        // The first attempt is the person dismissing their browser's prompt.
+        create.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+        create.mockResolvedValueOnce(fakeCredential())
+        // Rendered again so the card sees the stubbed browser.
+        app.unmount()
+        await openPage(api)
+        const user = userEvent.setup()
+        await user.click(screen.getByRole('button', { name: /Add passkey/ }))
+
+        const dialog = await screen.findByRole('dialog', { name: 'Add a passkey' })
+        await within(dialog).findByText('That did not work. Nothing was added.')
+        await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
+
+        const naming = await screen.findByRole('dialog', { name: 'Name this passkey' })
+        expect(within(naming).getByLabelText('Name')).toHaveValue('This device')
+        expect(within(naming).getByText('This device only')).toBeInTheDocument()
+        await user.click(within(naming).getByRole('button', { name: 'Save' }))
+
+        await waitFor(() => expect(api.find('POST', '/api/v1/account/passkeys')).toHaveLength(1))
+        expect(api.mfa.passkeys.map((k) => k.name)).toEqual(['This device'])
+        // The first passkey earns the ten codes, shown here and only here.
+        await screen.findByRole('dialog', { name: 'Save your recovery codes' })
+      } finally {
+        unstubWebauthn()
+      }
+    })
+
+    it('renames and removes a passkey', async () => {
+      const api = fakeApi(enrolled())
+      await openPage(api)
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Actions for ThinkPad' }))
+      await screen.findByRole('menu')
+      await user.click(screen.getByRole('menuitem', { name: 'Rename…' }))
+
+      const rename = await screen.findByRole('dialog', { name: 'Rename this passkey' })
+      const field = within(rename).getByLabelText('Name')
+      await user.clear(field)
+      await user.type(field, 'Work laptop')
+      await user.click(within(rename).getByRole('button', { name: 'Save' }))
+      await waitFor(() =>
+        expect(api.find('PATCH', '/api/v1/account/passkeys/pk-1')).toHaveLength(1),
+      )
+      expect(await screen.findByText('Work laptop')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Actions for Work laptop' }))
+      await screen.findByRole('menu')
+      await user.click(screen.getByRole('menuitem', { name: 'Remove' }))
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+      )
+      await waitFor(() =>
+        expect(api.find('DELETE', '/api/v1/account/passkeys/pk-1')).toHaveLength(1),
+      )
+      await waitFor(() => expect(screen.queryByText('Work laptop')).not.toBeInTheDocument())
     })
   })
 

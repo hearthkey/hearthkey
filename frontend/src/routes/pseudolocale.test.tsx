@@ -8,8 +8,9 @@
  * attributes off the DOM as well as the text.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { m } from '@/paraglide/messages'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 import { fakeApi, groupsPath, renderApp, secretsPath, type FakeApi } from '@/test/harness'
 import en from '../../messages/en.json'
@@ -224,7 +225,9 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
       email: 'ada@newdomain.example',
       expiresAt: '2026-09-13T10:00:00.000Z',
     }
-    api.account.mfa = { totp: true, passkeys: 0 }
+    api.mfa.totp = { confirmedAt: '2026-09-12T10:00:00.000Z', lastUsedAt: null }
+    api.mfa.passkeys = [{ id: 'pk-1', name: 'ThinkPad' }]
+    api.mfa.recoveryCodesRemaining = 8
     api.account.projects = [
       { id: 'p1', slug: 'homelab', name: 'Homelab', viaGroups: [], roles: [{ role: 'admin' }] },
     ]
@@ -232,6 +235,26 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     renderApp(api, '/account')
     // Six section cards, each its own heading, unlike every other page here.
     await screen.findAllByRole('heading', { name: anyTitle })
+    expectNoEnglish()
+  })
+
+  it("renders /account's security dialogs from the catalogue", async () => {
+    // The authenticator dialog and the recovery codes, which no other case
+    // reaches: they are the strings a person reads exactly once.
+    renderApp(signedIn(), '/account')
+    await screen.findAllByRole('heading', { name: anyTitle })
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('button', { name: m.account_security_authenticator_set_up() }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    expectNoEnglish()
+
+    await user.type(within(dialog).getByRole('textbox'), '492031')
+    await user.click(
+      within(dialog).getByRole('button', { name: m.account_security_totp_turn_on() }),
+    )
+    await screen.findByRole('dialog', { name: m.recovery_codes_title() })
     expectNoEnglish()
   })
 
