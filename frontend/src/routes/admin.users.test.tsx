@@ -5,8 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
 
 function seeded(opts: Parameters<typeof fakeApi>[0] = {}) {
-  const api = fakeApi({ signedIn: true, ...opts })
-  api.groups.push({ id: 'g1', slug: 'platform', name: 'Platform' })
+  const api = fakeApi({ signedIn: true, mailConfigured: false, ...opts })
+  api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform' })
   api.projects.push({
     id: 'p2',
     name: 'Billing service',
