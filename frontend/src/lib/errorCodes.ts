@@ -102,7 +102,6 @@ export const errorCodes = [
   'project_slug_taken',
   'environment_slug_taken',
   'environment_slug_in_use',
-  'last_admin',
   'folder_exists',
   'folder_not_empty',
   // 413

@@ -57,14 +57,6 @@ export function splitKey(key: string): [string, string] {
   return i < 0 ? ['', key] : [key.slice(0, i + 1), key.slice(i + 1)]
 }
 
-/** A day, without the time: "14 Sep". */
-export function shortDate(iso: string): string {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime())
-    ? ''
-    : d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' })
-}
-
 const unitAmount = (value: number, unit: 'day' | 'hour' | 'minute') =>
   new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'short' }).format(value)
 
