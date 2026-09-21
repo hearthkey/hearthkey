@@ -1,0 +1,181 @@
+package authz
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+)
+
+// fakeGrants is storage as this package sees it: a standing per project and
+// principal, and a count of how often it was asked.
+type fakeGrants struct {
+	standing map[string]Standing
+	err      error
+	asked    int
+}
+
+func (f *fakeGrants) ProjectStanding(_ context.Context, project uuid.UUID, p model.Principal) (Standing, error) {
+	f.asked++
+	if f.err != nil {
+		return Standing{}, f.err
+	}
+	return f.standing[project.String()+"/"+p.ID.String()], nil
+}
+
+func standings(project uuid.UUID, p model.Principal, s Standing) *fakeGrants {
+	return &fakeGrants{standing: map[string]Standing{project.String() + "/" + p.ID.String(): s}}
+}
+
+// A role slug becomes the rules it stands for, and the roles are answered
+// beside them, because that is what a client shows.
+func TestResolveExpandsBuiltInRoles(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleViewer}})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil || !res.Member {
+		t.Fatalf("resolve: %+v %v", res, err)
+	}
+	if !slices.Equal(res.Roles, []RoleSlug{RoleViewer}) {
+		t.Fatalf("roles: %v", res.Roles)
+	}
+	viewer, _ := BuiltInProjectRole(RoleViewer)
+	if len(res.Rules) != len(viewer.Permissions) {
+		t.Fatalf("rules: %d, want the viewer's %d", len(res.Rules), len(viewer.Permissions))
+	}
+	if !res.Allowed(SubjectSecrets, ActionReadValue, SecretResource("prod", "/jellyfin", "TZ")) {
+		t.Error("a viewer may not read a value")
+	}
+	if res.Allowed(SubjectSecrets, ActionEdit, SecretResource("prod", "/jellyfin", "TZ")) {
+		t.Error("a viewer may write")
+	}
+	if g.asked != 1 {
+		t.Errorf("storage was asked %d times for one request", g.asked)
+	}
+}
+
+// Two roles are one rule list, and the order they were read in never changes
+// a verdict.
+func TestResolveConcatenatesEveryRole(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleNoAccess, RoleMember}})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.Roles, []RoleSlug{RoleMember, RoleNoAccess}) {
+		t.Fatalf("roles: %v", res.Roles)
+	}
+	if !res.HasRole(RoleMember) || res.HasRole(RoleAdmin) {
+		t.Errorf("held roles: %v", res.Roles)
+	}
+	// The Developer half allows writing; the No access half takes nothing away,
+	// because granting nothing is not forbidding anything.
+	if err := res.Require(SubjectSecrets, ActionCreate, SecretResource("dev", "/", "TZ")); err != nil {
+		t.Errorf("create: %v", err)
+	}
+	// Developer cannot change who has access, whatever else it carries.
+	if err := res.Require(SubjectMember, ActionGrantPrivileges, nil); !errors.Is(err, ErrPermissionDenied) {
+		t.Errorf("granting: %v", err)
+	}
+}
+
+// A membership that carries nothing is a member who may do nothing. The two
+// are different answers: a stranger is told the project does not exist.
+func TestAMembershipWithNoRoleIsStillAMembership(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil || !res.Member || len(res.Rules) != 0 || len(res.Roles) != 0 {
+		t.Fatalf("no-role member: %+v %v", res, err)
+	}
+	if res.Allowed(SubjectSecrets, ActionDescribeSecret, SecretResource("dev", "/", "TZ")) {
+		t.Error("a membership with no role allowed something")
+	}
+	if !res.Filter(SubjectSecrets, ActionDescribeSecret).AllowsNothing() {
+		t.Error("a membership with no role selects rows")
+	}
+}
+
+// Someone who holds no membership is not a member and holds no rules.
+func TestAStrangerResolvesToNothing(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	res, err := Resolve(context.Background(), &fakeGrants{}, project, caller)
+	if err != nil || res.Member || len(res.Rules) != 0 {
+		t.Fatalf("stranger: %+v %v", res, err)
+	}
+}
+
+// A slug this server has no role for grants nothing rather than everything,
+// which is what a custom role assigned before this server knew it looks like.
+func TestAnUnknownRoleSlugGrantsNothing(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{"jellyfin-operator"}})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil || !res.Member || len(res.Rules) != 0 {
+		t.Fatalf("unknown slug: %+v %v", res, err)
+	}
+	if !slices.Equal(res.Roles, []RoleSlug{"jellyfin-operator"}) {
+		t.Errorf("the slug itself is still answered: %v", res.Roles)
+	}
+}
+
+// A refusal names what was refused, so a client can word it.
+func TestRequireNamesTheSubjectAndAction(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleViewer}})
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = res.Require(SubjectProject, ActionDelete, nil)
+	if !errors.Is(err, ErrPermissionDenied) {
+		t.Fatalf("refusal: %v", err)
+	}
+	if p := paramsOf(t, err); p["subject"] != "project" || p["action"] != "delete" {
+		t.Errorf("params %v", p)
+	}
+}
+
+// An administrator may do everything, including granting.
+func TestAdminMayDoEverything(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{Member: true, Roles: []RoleSlug{RoleAdmin}})
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, subject := range Subjects() {
+		for _, action := range Actions(subject) {
+			resource := Resource(nil)
+			switch subject {
+			case SubjectSecrets:
+				resource = SecretResource("prod", "/jellyfin", "DB_ROOT_PASSWORD")
+			case SubjectSecretFolders:
+				resource = FolderResource("prod", "/jellyfin")
+			}
+			if err := res.Require(subject, action, resource); err != nil {
+				t.Errorf("admin refused %s %s: %v", subject, action, err)
+			}
+		}
+	}
+}
+
+// A storage failure is a failure, not a refusal: answering "no" would turn a
+// database blip into a quiet loss of access.
+func TestResolvePassesStorageErrorsUp(t *testing.T) {
+	boom := errors.New("boom")
+	_, err := Resolve(context.Background(), &fakeGrants{err: boom}, uuid.New(),
+		model.Principal{Type: model.PrincipalUser, ID: uuid.New()})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err %v", err)
+	}
+}
