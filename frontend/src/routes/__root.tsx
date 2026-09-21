@@ -32,14 +32,14 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 })
 
 const publicPaths = ['/login', '/setup', '/forgot-password']
-const publicPathPrefixes = ['/invite/', '/reset-password/']
+const publicPathPrefixes = ['/invite/', '/reset-password/', '/account/email/confirm/']
 
 /**
  * Signed-out routes: no Shell, and a lost session never sends the visitor
  * away from one. A link in an email opens these regardless of who, if
- * anyone, is signed in on this browser, which is why `/invite/$token` and
- * `/reset-password/$token` match by prefix rather than sitting in the plain
- * list above.
+ * anyone, is signed in on this browser, which is why `/invite/$token`,
+ * `/reset-password/$token` and `/account/email/confirm/$token` match by
+ * prefix rather than sitting in the plain list above.
  */
 function isPublicPath(pathname: string): boolean {
   return publicPaths.includes(pathname) || publicPathPrefixes.some((p) => pathname.startsWith(p))

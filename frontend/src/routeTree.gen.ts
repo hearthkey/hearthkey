@@ -29,6 +29,7 @@ import { Route as ProjectsProjectAccessRouteImport } from './routes/projects.$pr
 import { Route as ProjectsProjectOverviewRouteImport } from './routes/projects.$project.overview'
 import { Route as ProjectsProjectRolesRouteImport } from './routes/projects.$project.roles'
 import { Route as ProjectsProjectSettingsRouteImport } from './routes/projects.$project.settings'
+import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_.email.confirm.$token'
 import { Route as ProjectsProjectSecretsEnvSplatRouteImport } from './routes/projects.$project.secrets.$env.$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -131,6 +132,12 @@ const ProjectsProjectSettingsRoute = ProjectsProjectSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ProjectsProjectRoute,
 } as any)
+const AccountEmailConfirmTokenRoute =
+  AccountEmailConfirmTokenRouteImport.update({
+    id: '/account_/email/confirm/$token',
+    path: '/account/email/confirm/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ProjectsProjectSecretsEnvSplatRoute =
   ProjectsProjectSecretsEnvSplatRouteImport.update({
     id: '/secrets/$env/$',
@@ -159,6 +166,7 @@ export interface FileRoutesByFullPath {
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesByTo {
@@ -182,6 +190,7 @@ export interface FileRoutesByTo {
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRoutesById {
@@ -206,6 +215,7 @@ export interface FileRoutesById {
   '/projects/$project/overview': typeof ProjectsProjectOverviewRoute
   '/projects/$project/roles': typeof ProjectsProjectRolesRoute
   '/projects/$project/settings': typeof ProjectsProjectSettingsRoute
+  '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute
   '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRoute
 }
 export interface FileRouteTypes {
@@ -231,6 +241,7 @@ export interface FileRouteTypes {
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
+    | '/account/email/confirm/$token'
     | '/projects/$project/secrets/$env/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -254,6 +265,7 @@ export interface FileRouteTypes {
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
+    | '/account/email/confirm/$token'
     | '/projects/$project/secrets/$env/$'
   id:
     | '__root__'
@@ -277,6 +289,7 @@ export interface FileRouteTypes {
     | '/projects/$project/overview'
     | '/projects/$project/roles'
     | '/projects/$project/settings'
+    | '/account_/email/confirm/$token'
     | '/projects/$project/secrets/$env/$'
   fileRoutesById: FileRoutesById
 }
@@ -297,6 +310,7 @@ export interface RootRouteChildren {
   ProjectsProjectRoute: typeof ProjectsProjectRouteWithChildren
   ResetPasswordTokenRoute: typeof ResetPasswordTokenRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
+  AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -441,6 +455,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectSettingsRouteImport
       parentRoute: typeof ProjectsProjectRoute
     }
+    '/account_/email/confirm/$token': {
+      id: '/account_/email/confirm/$token'
+      path: '/account/email/confirm/$token'
+      fullPath: '/account/email/confirm/$token'
+      preLoaderRoute: typeof AccountEmailConfirmTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/$project/secrets/$env/$': {
       id: '/projects/$project/secrets/$env/$'
       path: '/secrets/$env/$'
@@ -488,6 +509,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsProjectRoute: ProjectsProjectRouteWithChildren,
   ResetPasswordTokenRoute: ResetPasswordTokenRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
+  AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

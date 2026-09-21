@@ -181,4 +181,15 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     await open(api, '/reset-password/hkr_1', anyTitle)
     expectNoEnglish()
   })
+
+  it('renders /account/email/confirm/$token from the catalogue', async () => {
+    const api = fakeApi({
+      account: {
+        pendingEmail: { email: 'ada@newdomain.example', expiresAt: '2026-09-13T10:00:00.000Z' },
+        pendingEmailToken: 'hke_1',
+      },
+    })
+    await open(api, '/account/email/confirm/hke_1', anyTitle)
+    expectNoEnglish()
+  })
 })
