@@ -184,6 +184,27 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
   })
 
+  it('renders /admin/settings from the catalogue', async () => {
+    // Its own open(), not the shared helper: this page's cards add h2s of
+    // their own, so more than one heading starts with the pseudolocale's [.
+    const api = signedIn()
+    api.instanceSettings.usersWithoutMfa = 3
+    api.instanceSettings.hiddenRoleAssignments = { viewer: 2 }
+    renderApp(api, '/admin/settings')
+    await screen.findByRole('heading', { name: anyTitle, level: 1 })
+    expectNoEnglish()
+  })
+
+  it('renders /admin/projects from the catalogue', async () => {
+    const api = signedIn()
+    api.projects[0]!.admins = ['Erik Steinke']
+    api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform', memberCount: 5 })
+    api.instancePrivileges.push({ id: 'priv-1', subject: { type: 'group', id: 'g1' } })
+    renderApp(api, '/admin/projects')
+    await screen.findByRole('heading', { name: anyTitle, level: 1 })
+    expectNoEnglish()
+  })
+
   it('renders the project switcher from the catalogue', async () => {
     await open(signedIn(), secretsPath(), anyTitle)
     const user = userEvent.setup()
