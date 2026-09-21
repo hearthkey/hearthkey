@@ -162,6 +162,13 @@ type MeResponse struct {
 	FirstName   string `json:"firstName,omitempty"`
 	LastName    string `json:"lastName,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
+	// InstanceRole is the role a user holds on the instance; empty for an
+	// identity, which holds none.
+	InstanceRole string `json:"instanceRole,omitempty"`
+	// Locale is the language a user chose, null when they chose none.
+	Locale *string `json:"locale"`
+	// PhotoURL is null until photos exist.
+	PhotoURL *string `json:"photoUrl"`
 	// ClientID and AllowPatterns are set for identities.
 	ClientID       string              `json:"clientId,omitempty"`
 	AllowPatterns  model.AllowPatterns `json:"allowPatterns,omitempty"`
@@ -284,6 +291,15 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case c.User != nil:
 		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
+		res.Locale = c.User.Locale
+		// The instance role answers "may I see the administration at all",
+		// which every client asks straight after signing in.
+		role, err := s.users.InstanceRole(r.Context(), c.User.ID)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		res.InstanceRole = string(role)
 	case c.Identity != nil:
 		res.ClientID, res.AllowPatterns = c.Identity.ClientID.String(), c.Identity.AllowPatterns
 	}

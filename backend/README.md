@@ -60,7 +60,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body |
 | `POST /auth/identity/login` | identity | `clientId` and `clientSecret` → `accessToken`, `expiresIn`, `accessTokenMaxTTL`, `tokenType` (the fields Infisical's universal auth returns). Tokens last one hour and are not extended |
 | `POST /auth/logout` | any token | Revoke the calling token, or every token of the caller with `{"everywhere": true}`; clears the session cookie when that is how the caller arrived |
-| `GET /auth/me` | any token | Principal type, id, name; email and names for users, client id and allow patterns for identities. A user's `name` is their `displayName` when one is set (nothing sets one yet; a directory will), else `firstName` and `lastName` joined, and every client shows a person by that rule |
+| `GET /auth/me` | any token | Principal type, id, name; for users also email, names, `instanceRole`, `locale` and `photoUrl` (null until photos exist); client id and allow patterns for identities. A user's `name` is their `displayName` when one is set, else `firstName` and `lastName` joined, and every client shows a person by that rule |
 | `PUT /auth/password` | user | `currentPassword`, `newPassword`; revokes the user's other sessions. A wrong current password counts as a failed login for the same limit |
 | `POST /auth/cli` | anyone | Start a browser login for the CLI: `{label}` → `id`, `secret`, `userCode`, `expiresAt`, `pollInterval`. At most 100 pending at once |
 | `GET /auth/cli/{id}` | user | Describe a pending login for the approval page: the self-reported `label`, when it started, the address it `startedFrom` and the address this request was `viewedFrom` |
@@ -75,6 +75,8 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST /users/{id}:resend-invite` | instance admin | A fresh invitation link, which voids the one it replaces. Only for someone who has not accepted |
 | `POST /users/{id}:reset-password` | instance admin | Revoke the person's sessions and issue a one-hour reset link. An administrator never types a password for someone else |
 | `GET /directory/users` | user | `?query=`: a name prefix or an exact address, at most ten matches, so someone can be found without the whole list |
+| `GET /account` | user | The caller's own record: the user, their `locale`, the `pendingEmail` waiting to be confirmed, when the password was last changed, and the groups and projects they can reach (both empty until those exist) |
+| `PATCH /account` | user | Any of `firstName`, `lastName`, `displayName`, `locale`. An empty `displayName` clears it and the two names are shown again; an empty `locale` clears it and the browser decides |
 | `GET /account/sessions` | user | Every live session of the caller, with how it came about (`browser`, `cli`), its label, user agent, address and times, and which one is `current`. Never a token or a hash. CLI login requests nobody has approved yet are listed too, with `pending: true`; they are denied through `POST /auth/cli/{id}/deny` |
 | `DELETE /account/sessions/{id}` | user | Sign one session out, the calling one included. Anything that is not a live session of the caller's own is `session_not_found` |
 | `POST /account/sessions:revoke-others` | user | Sign out everywhere else → `{"revoked": 2}`. The calling session is always kept |

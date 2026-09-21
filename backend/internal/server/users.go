@@ -337,7 +337,7 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, auth.ErrInvitationInvalid),
 		errors.Is(err, auth.ErrResetTokenInvalid), errors.Is(err, auth.ErrInvalidEmail),
 		errors.Is(err, auth.ErrWeakPassword), errors.Is(err, model.ErrConfirmationMismatch),
-		isNameError(err):
+		errors.Is(err, model.ErrLocaleInvalid), isNameError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		s.internalError(w, r, err)

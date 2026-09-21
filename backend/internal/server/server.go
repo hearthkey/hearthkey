@@ -166,6 +166,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					// them takes an id saying whose account it is.
 					authed.Group(func(acct chi.Router) {
 						acct.Use(requireUser)
+						acct.Get("/account", s.getAccount)
+						acct.Patch("/account", s.patchAccount)
 						acct.Get("/account/sessions", s.listSessions)
 						acct.Delete("/account/sessions/{id}", s.revokeSession)
 						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)

@@ -26,6 +26,115 @@ var (
 	ErrSessionNotFound = apierr.New("session_not_found", "no such session")
 )
 
+// Account is a person's own record as their account page reads it: the user
+// row with the instance role beside it, and the address they have asked to
+// move to but not yet confirmed. The groups and projects the page also shows
+// arrive with groups and project memberships.
+type Account struct {
+	UserDetails
+	PendingEmail *PendingEmail
+}
+
+// PendingEmail is an address someone has asked to move to and has not
+// confirmed yet. Until they do, nothing about their account has changed.
+type PendingEmail struct {
+	Email     string
+	ExpiresAt time.Time
+}
+
+// AccountPatch changes the caller's own profile. A nil field is left alone;
+// an empty display name or locale clears it, which is how a person goes back
+// to being shown by their first and last name, or to the browser's language.
+type AccountPatch struct {
+	FirstName   *string
+	LastName    *string
+	DisplayName *string
+	Locale      *string
+}
+
+// Account returns the caller's own record.
+func (u *Users) Account(ctx context.Context, c Caller) (Account, error) {
+	if c.User == nil {
+		return Account{}, ErrForbidden
+	}
+	details, err := u.Get(ctx, c.User.ID)
+	if err != nil {
+		return Account{}, err
+	}
+	pending, err := u.pendingEmail(ctx, c.User.ID)
+	if err != nil {
+		return Account{}, err
+	}
+	return Account{UserDetails: details, PendingEmail: pending}, nil
+}
+
+// UpdateAccount changes the caller's own names, display name and language.
+// Everything is checked before anything is written, as a patch of someone
+// else's account is, so a request that is going to be refused changes
+// nothing at all.
+func (u *Users) UpdateAccount(ctx context.Context, c Caller, in AccountPatch) (Account, error) {
+	if c.User == nil {
+		return Account{}, ErrForbidden
+	}
+	patch := store.UserPatch{}
+	if in.FirstName != nil {
+		name, err := model.NormalizeFirstName(*in.FirstName)
+		if err != nil {
+			return Account{}, err
+		}
+		patch.FirstName = &name
+	}
+	if in.LastName != nil {
+		name, err := model.NormalizeLastName(*in.LastName)
+		if err != nil {
+			return Account{}, err
+		}
+		patch.LastName = &name
+	}
+	if in.DisplayName != nil {
+		name, err := model.NormalizeDisplayName(*in.DisplayName)
+		if err != nil {
+			return Account{}, err
+		}
+		patch.DisplayName = &name
+	}
+	if in.Locale != nil {
+		locale, err := model.NormalizeLocale(*in.Locale)
+		if err != nil {
+			return Account{}, err
+		}
+		patch.SetLocale = true
+		if locale != "" {
+			patch.Locale = &locale
+		}
+	}
+	if patch != (store.UserPatch{}) {
+		if _, err := u.st.UpdateUser(ctx, c.User.ID, patch); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return Account{}, ErrUserNotFound
+			}
+			return Account{}, fmt.Errorf("update account: %w", err)
+		}
+		u.record(ctx, c, audit.AccountProfileUpdated, c.User.ID)
+		u.log.Info("account updated", "user", c.User.ID)
+	}
+	return u.Account(ctx, c)
+}
+
+// pendingEmail is the address this person is waiting to confirm, or nil.
+func (u *Users) pendingEmail(ctx context.Context, id uuid.UUID) (*PendingEmail, error) {
+	row, err := u.st.GetLiveActionTokenForUser(ctx, id, model.PurposeEmailChange, u.now())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("pending email: %w", err)
+	case row.NewEmail == nil:
+		return nil, nil
+	}
+	return &PendingEmail{Email: *row.NewEmail, ExpiresAt: row.ExpiresAt}, nil
+}
+
 // SessionInfo describes one live session to the person who holds it. Nothing
 // here is derived from the token: only its SHA-256 is stored, and neither
 // that nor the token ever leaves the server.

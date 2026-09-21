@@ -12,6 +12,70 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
+// The account page's own record: the names and language a person changes
+// about themselves, and what a display name does to how they are shown.
+func TestAccountProfileAndLocale(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup()
+
+	var acct AccountResponse
+	res := s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
+	if res.StatusCode != http.StatusOK || acct.User.Email != "admin@example.com" || acct.User.InstanceRole != "admin" {
+		t.Fatalf("account: %d %+v", res.StatusCode, acct.User)
+	}
+	if acct.Locale != nil || acct.PendingEmail != nil || acct.PasswordChangedAt == nil {
+		t.Fatalf("account %+v", acct)
+	}
+	if len(acct.Groups) != 0 || len(acct.Projects) != 0 {
+		t.Fatalf("access %+v", acct)
+	}
+
+	res = s.call(http.MethodPatch, "/api/v1/account", admin.Token,
+		map[string]any{"firstName": " Ada ", "displayName": "Ada L.", "locale": "pt-BR"}, &acct)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("patch: %d", res.StatusCode)
+	}
+	if acct.User.FirstName != "Ada" || acct.User.DisplayName != "Ada L." || acct.User.Name != "Ada L." {
+		t.Fatalf("patched %+v", acct.User)
+	}
+	if acct.Locale == nil || *acct.Locale != "pt-BR" {
+		t.Fatalf("locale %+v", acct.Locale)
+	}
+	// The language follows the person, not the browser, so it is on /auth/me.
+	var me MeResponse
+	s.call(http.MethodGet, "/api/v1/auth/me", admin.Token, nil, &me)
+	if me.Locale == nil || *me.Locale != "pt-BR" || me.InstanceRole != "admin" || me.PhotoURL != nil {
+		t.Fatalf("me %+v", me)
+	}
+
+	// An empty display name and an empty locale clear them.
+	res = s.call(http.MethodPatch, "/api/v1/account", admin.Token, map[string]any{"displayName": "", "locale": ""}, &acct)
+	if res.StatusCode != http.StatusOK || acct.User.DisplayName != "" || acct.User.Name != "Ada Lovelace" || acct.Locale != nil {
+		t.Fatalf("cleared: %d %+v", res.StatusCode, acct)
+	}
+
+	var bad httpx.ErrorResponse
+	for _, tc := range []struct {
+		body map[string]any
+		code string
+	}{
+		{map[string]any{}, "nothing_to_change"},
+		{map[string]any{"firstName": " "}, "first_name_empty"},
+		{map[string]any{"lastName": strings.Repeat("l", 65)}, "last_name_too_long"},
+		{map[string]any{"displayName": strings.Repeat("d", 65)}, "display_name_too_long"},
+		{map[string]any{"locale": "not a locale"}, "locale_invalid"},
+		{map[string]any{"locale": "en_US"}, "locale_invalid"},
+	} {
+		res = s.call(http.MethodPatch, "/api/v1/account", admin.Token, tc.body, &bad)
+		errorCode(t, res, &bad, http.StatusBadRequest, tc.code)
+	}
+	// A refused patch changed nothing.
+	s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
+	if acct.User.FirstName != "Ada" || acct.User.LastName != "Lovelace" || acct.Locale != nil {
+		t.Fatalf("a refused patch wrote something: %+v", acct.User)
+	}
+}
+
 // sessionKeys is every key a session row may carry. The test below compares
 // the JSON as it goes over the wire against this list, so a field that leaks
 // something derived from the token — the token itself, or its hash — fails
@@ -183,6 +247,8 @@ func TestAccountRoutesRefuseIdentities(t *testing.T) {
 	token := s.identityToken(admin.Token)
 
 	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/account"},
+		{http.MethodPatch, "/api/v1/account"},
 		{http.MethodGet, "/api/v1/account/sessions"},
 		{http.MethodDelete, "/api/v1/account/sessions/" + uuid.NewString()},
 		{http.MethodPost, "/api/v1/account/sessions:revoke-others"},
