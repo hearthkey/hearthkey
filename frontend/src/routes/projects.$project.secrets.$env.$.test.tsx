@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, secretsPath, type FakeApi } from '@/test/harness'
+import { fakeApi, renderApp, secretsPath, settle, type FakeApi } from '@/test/harness'
 import { overviewKey, overviewQueryOptions } from '@/lib/api'
 
 const listPath = '/api/v1/projects/homelab/environments/dev/secrets'
@@ -445,5 +445,26 @@ describe('secrets', () => {
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY')
     expect(within(sheet).getByRole('button', { name: 'Create' })).toBeInTheDocument()
+  })
+
+  // A render, effect or focus loop in the page or in the sheet would leave the
+  // tree committing forever: the panel would be on screen but the tab would be
+  // spinning, which no other assertion here notices. Counting commits does.
+  it('opens the panel in a handful of commits and then stays quiet', async () => {
+    const api = seeded()
+    const app = await openPage(api)
+    await settle()
+    const before = app.commits()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'DB_PASSWORD' }))
+    await screen.findByRole('dialog')
+    await settle()
+    const opened = app.commits()
+    expect(opened - before).toBeLessThan(30)
+
+    // Nothing is waiting to run: an open panel costs no further commits.
+    await settle(150)
+    expect(app.commits()).toBe(opened)
   })
 })
