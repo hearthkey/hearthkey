@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -9,7 +10,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/model/globtest"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
 func TestKeyMatchesAnyBuildsSQL(t *testing.T) {
@@ -241,6 +245,284 @@ func TestAddressCursor(t *testing.T) {
 		t.Errorf("made-up cursor: %q %v", got, args)
 	}
 }
+
+// The glob in a permission rule has two implementations: model.MatchGlob in
+// Go and the predicate compiled here. The table in internal/model/globtest is
+// the specification of both, so it is run through the regular expression the
+// compiler builds as well.
+func TestGlobRegexMatchesTheGoMatcher(t *testing.T) {
+	for _, c := range globtest.Cases {
+		re, err := regexp.Compile(globRegex(c.Pattern))
+		if err != nil {
+			t.Fatalf("glob %q: %v", c.Pattern, err)
+		}
+		if got := re.MatchString(c.Value); got != c.Match {
+			t.Errorf("regex %s of glob %q on %q = %v, want %v", re, c.Pattern, c.Value, got, c.Match)
+		}
+		if got := model.MatchGlob(c.Pattern, c.Value); got != c.Match {
+			t.Errorf("MatchGlob(%q, %q) = %v, want %v", c.Pattern, c.Value, got, c.Match)
+		}
+	}
+}
+
+// The table is a specification, not a proof. This runs the two
+// implementations against each other over a large sample of patterns and
+// values drawn from an alphabet of separators, wildcards, letters to line up
+// on and regular-expression metacharacters. The regular expression is run in
+// Go here; a sample of the same cases goes to Postgres in the test below.
+func TestGlobRegexAgreesWithTheGoMatcherOnRandomGlobs(t *testing.T) {
+	r := newGlobRand(1)
+	for i := 0; i < 20000; i++ {
+		pattern, value := r.pattern(), r.value()
+		checkGlobRegex(t, pattern, value)
+	}
+}
+
+// FuzzGlobRegex is the same property with the fuzzer choosing. Inputs are
+// mapped onto the alphabet, so every input is a glob worth comparing rather
+// than a string of bytes that matches nothing.
+func FuzzGlobRegex(f *testing.F) {
+	for _, c := range globtest.Cases {
+		f.Add(c.Pattern, c.Value)
+	}
+	f.Fuzz(func(t *testing.T, pattern, value string) {
+		checkGlobRegex(t, mapOnto(pattern, globPatternAlphabet), mapOnto(value, globValueAlphabet))
+	})
+}
+
+// checkGlobRegex fails when the compiled regular expression and model.MatchGlob
+// disagree about one pattern and value.
+func checkGlobRegex(t *testing.T, pattern, value string) {
+	t.Helper()
+	re, err := regexp.Compile(globRegex(pattern))
+	if err != nil {
+		t.Fatalf("glob %q: %v", pattern, err)
+	}
+	if got, want := re.MatchString(value), model.MatchGlob(pattern, value); got != want {
+		t.Fatalf("glob %q on %q: regex %s says %v, MatchGlob says %v", pattern, value, re, got, want)
+	}
+}
+
+// The alphabets the random and fuzzed globs are drawn from: two letters to
+// line up on, the separator, the wildcard (a run of which makes **), and
+// three regular-expression metacharacters, which must be matched literally.
+const (
+	globPatternAlphabet = "ab*/.+("
+	globValueAlphabet   = "ab/.+("
+)
+
+// mapOnto folds an arbitrary string onto an alphabet, one character per byte,
+// so a fuzzer's bytes become a glob.
+func mapOnto(s, alphabet string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		out = append(out, alphabet[int(s[i])%len(alphabet)])
+	}
+	return string(out)
+}
+
+// globRand draws patterns and values. It is an xorshift rather than
+// math/rand so that a failure always reproduces from the seed in the test.
+type globRand uint64
+
+func newGlobRand(seed uint64) *globRand {
+	r := globRand(seed*2685821657736338717 + 1)
+	return &r
+}
+
+func (r *globRand) next() uint64 {
+	x := uint64(*r)
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*r = globRand(x)
+	return x
+}
+
+func (r *globRand) draw(alphabet string) string {
+	n := int(r.next() % 9)
+	out := make([]byte, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, alphabet[r.next()%uint64(len(alphabet))])
+	}
+	return string(out)
+}
+
+func (r *globRand) pattern() string { return r.draw(globPatternAlphabet) }
+func (r *globRand) value() string   { return r.draw(globValueAlphabet) }
+
+// The compiled predicate is the third implementation of a glob, and the one
+// that decides what a caller sees, so the same table and a sample of the same
+// random globs run inside Postgres, through the LIKE form of a subtree glob
+// as well as the regular expression.
+func TestGlobPredicateAgreesWithTheGoMatcherInPostgres(t *testing.T) {
+	st := New(testdb.Open(t))
+	cases := slices.Clone(globtest.Cases)
+	r := newGlobRand(2)
+	for i := 0; i < 400; i++ {
+		pattern, value := r.pattern(), r.value()
+		cases = append(cases, globtest.Case{Pattern: pattern, Value: value, Match: model.MatchGlob(pattern, value)})
+	}
+
+	ctx := context.Background()
+	const batch = 100
+	for start := 0; start < len(cases); start += batch {
+		chunk := cases[start:min(start+batch, len(cases))]
+		var args []any
+		exprs := make([]string, 0, len(chunk))
+		for _, c := range chunk {
+			// The value is a bound parameter, as an environment slug is, so a
+			// glob that refers to nothing leaves nothing bound behind it.
+			col := bound(c.Value)
+			pred := globPredicate(col, c.Pattern, &args)
+			if col.expr == "" {
+				// A glob that matches everything never refers to the value, so
+				// there is nothing for Postgres to compare; ask it anyway.
+				pred = "(" + pred + " AND " + col.reference(&args) + " IS NOT NULL)"
+			}
+			exprs = append(exprs, pred)
+		}
+		got := make([]bool, len(chunk))
+		into := make([]any, len(chunk))
+		for i := range got {
+			into[i] = &got[i]
+		}
+		q := "SELECT " + join(exprs, ", ")
+		if err := st.pool.QueryRow(ctx, q, args...).Scan(into...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		for i, c := range chunk {
+			if got[i] != c.Match {
+				t.Errorf("glob %q on %q: sql says %v, go says %v", c.Pattern, c.Value, got[i], c.Match)
+			}
+		}
+	}
+}
+
+func TestGlobPredicateBuildsSQL(t *testing.T) {
+	var args []any
+	// Everything: nothing bound, and the property is not even referred to.
+	if got := globPredicate(column("s.key"), "**", &args); got != "TRUE" || len(args) != 0 {
+		t.Errorf("**: %q %v", got, args)
+	}
+	// A literal prefix and /**: the folder itself or anything below it, so the
+	// path index is used. The LIKE pattern is escaped.
+	args = nil
+	got := globPredicate(column("f.path"), "/a_1/**", &args)
+	if got != `(f.path = $1 OR f.path LIKE $2 ESCAPE '\')` || args[0] != "/a_1" || args[1] != `/a\_1/%` {
+		t.Errorf("subtree: %q %v", got, args)
+	}
+	// Anything else is an anchored regular expression, bound, never written
+	// into the statement.
+	args = nil
+	if got := globPredicate(column("s.key"), "*_ROOT_*", &args); got != "s.key ~ $1" || args[0] != `^[^/]*_ROOT_[^/]*$` {
+		t.Errorf("regex: %q %v", got, args)
+	}
+	// A wildcard in the prefix is not a prefix range.
+	args = nil
+	if got := globPredicate(column("f.path"), "/a*/**", &args); got != "f.path ~ $1" {
+		t.Errorf("wildcard prefix: %q %v", got, args)
+	}
+}
+
+// A property carried as a value is bound the first time the predicate refers
+// to it and not before, because an argument the statement never refers to is
+// a protocol error.
+func TestBoundColumnIsBoundOnceAndOnlyWhenUsed(t *testing.T) {
+	col := bound("dev")
+	var args []any
+	if got := globPredicate(col, "**", &args); got != "TRUE" || len(args) != 0 {
+		t.Errorf("unused: %q %v", got, args)
+	}
+	if got := inPredicate(col, nil, &args); got != "FALSE" || len(args) != 0 {
+		t.Errorf("empty $in: %q %v", got, args)
+	}
+	if got := compileCondition(col, authz.Condition{Eq: ptr("dev"), Neq: ptr("prod")}, &args); got != "($1::text = $2 AND $1::text <> $3)" {
+		t.Errorf("used: %q", got)
+	}
+	if len(args) != 3 || args[0] != "dev" || args[1] != "dev" || args[2] != "prod" {
+		t.Errorf("args %v", args)
+	}
+}
+
+func TestCompileFilterBuildsSQL(t *testing.T) {
+	cols := func() scopeColumns {
+		return scopeColumns{authz.CondEnvironment: bound("dev"), authz.CondSecretPath: column("f.path"), authz.CondSecretName: column("s.key")}
+	}
+	// No allow rule selects nothing, as an empty pattern list does.
+	var args []any
+	if got := compileFilter(authz.Filter{}, cols(), &args); got != "FALSE" || len(args) != 0 {
+		t.Errorf("empty: %q %v", got, args)
+	}
+	// A forbid rule with no conditions refuses every row, whatever allows.
+	args = nil
+	f := authz.Filter{Allow: []authz.Conditions{{}}, Forbid: []authz.Conditions{{}}}
+	if got := compileFilter(f, cols(), &args); got != "FALSE" || len(args) != 0 {
+		t.Errorf("forbid all: %q %v", got, args)
+	}
+	// An allow rule with no conditions holds for every row, so nothing else on
+	// that side is compiled or bound.
+	args = nil
+	f = authz.Filter{Allow: []authz.Conditions{{}, {authz.CondSecretPath: {Eq: ptr("/jellyfin")}}}}
+	if got := compileFilter(f, cols(), &args); got != "TRUE" || len(args) != 0 {
+		t.Errorf("allow all: %q %v", got, args)
+	}
+	// The design's document: environment and path on one side, a forbidden key
+	// on the other. Conditions come out in Keys order whatever the map order,
+	// so one rule always compiles to the same predicate.
+	args = nil
+	f = authz.Filter{
+		Allow: []authz.Conditions{
+			{authz.CondEnvironment: {In: []string{"dev", "staging"}}, authz.CondSecretPath: {Glob: ptr("/jellyfin/**")}},
+			{authz.CondEnvironment: {Eq: ptr("dev")}},
+		},
+		Forbid: []authz.Conditions{{authz.CondSecretName: {Glob: ptr("*_ROOT_*")}}},
+	}
+	want := `((($1::text IN ($2, $3) AND (f.path = $4 OR f.path LIKE $5 ESCAPE '\')) OR $1::text = $6) AND NOT (s.key ~ $7))`
+	if got := compileFilter(f, cols(), &args); got != want {
+		t.Errorf("document:\n got %s\nwant %s", got, want)
+	}
+	if len(args) != 7 || args[0] != "dev" || args[1] != "dev" || args[2] != "staging" || args[3] != "/jellyfin" ||
+		args[4] != "/jellyfin/%" || args[5] != "dev" || args[6] != `^[^/]*_ROOT_[^/]*$` {
+		t.Errorf("args %v", args)
+	}
+	// An empty $in holds for nothing; every operator present must hold.
+	args = nil
+	f = authz.Filter{Allow: []authz.Conditions{{authz.CondSecretName: {In: []string{}, Neq: ptr("TZ")}}}}
+	if got := compileFilter(f, cols(), &args); got != "((s.key <> $1 AND FALSE))" {
+		t.Errorf("empty $in: %q", got)
+	}
+	// A condition on a property these rows do not carry never holds, and
+	// nothing is bound for the rule it is in.
+	args = nil
+	f = authz.Filter{Allow: []authz.Conditions{{authz.CondSecretPath: {Eq: ptr("/a")}, authz.CondSecretName: {Eq: ptr("K")}}}}
+	if got := compileFilter(f, scopeColumns{authz.CondSecretPath: column("f.path")}, &args); got != "(FALSE)" || len(args) != 0 {
+		t.Errorf("missing column: %q %v", got, args)
+	}
+}
+
+// Nothing a rule carries may reach the statement text: a rule is written by
+// whoever may edit a role, and a glob is the closest thing to free text in it.
+func TestCompiledRulesAreOnlyBindParameters(t *testing.T) {
+	nasty := `'; DROP TABLE secrets; --`
+	f := authz.Filter{
+		Allow:  []authz.Conditions{{authz.CondSecretPath: {Eq: ptr(nasty), Glob: ptr(nasty + "/**")}}},
+		Forbid: []authz.Conditions{{authz.CondSecretName: {Glob: ptr(nasty), In: []string{nasty}, Neq: ptr(nasty)}}},
+	}
+	var args []any
+	sql := compileFilter(f, scopeColumns{authz.CondSecretPath: column("f.path"), authz.CondSecretName: column("s.key")}, &args)
+	if strings.Contains(sql, "DROP") || strings.Contains(sql, "'") && !strings.Contains(sql, `ESCAPE '\'`) {
+		t.Fatalf("rule text in the statement: %s", sql)
+	}
+	for _, a := range args {
+		s, ok := a.(string)
+		if !ok || !strings.Contains(s, "DROP") {
+			t.Errorf("argument %v does not carry the rule text", a)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 func mustQuery(t *testing.T, pool interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)

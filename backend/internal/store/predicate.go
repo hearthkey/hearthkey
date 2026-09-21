@@ -2,9 +2,12 @@ package store
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -125,4 +128,240 @@ func splitAddressCursor(after string) (string, string) {
 func escapeLike(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return r.Replace(s)
+}
+
+// scopeColumns says where each property that a rule's conditions test is found
+// in a query. A key that is not in the map is a property these rows do not
+// carry, and a condition on it never holds, exactly as it never holds for an
+// authz.Resource built without it.
+type scopeColumns map[authz.ConditionKey]*scopeColumn
+
+// scopeColumn is one such property: a column of the query, or a value bound
+// into the statement.
+type scopeColumn struct {
+	// expr is the SQL the property is read from, empty for a value that has
+	// not been bound yet.
+	expr string
+	// value is bound on first reference when bind is set; expr is then the
+	// placeholder, reused by every later reference.
+	value string
+	bind  bool
+}
+
+// column is a property the query already selects.
+func column(expr string) *scopeColumn { return &scopeColumn{expr: expr} }
+
+// bound is a property that is the same for every row of the query, carried as
+// a bind parameter instead of a column.
+func bound(value string) *scopeColumn { return &scopeColumn{value: value, bind: true} }
+
+// reference returns the SQL to read the property, binding its value the first
+// time it is asked for. Nothing is bound until the compiled predicate really
+// refers to it, because an argument no placeholder refers to is a protocol
+// error; the cast is what tells Postgres the type of a parameter that is only
+// ever compared with other parameters.
+func (c *scopeColumn) reference(args *[]any) string {
+	if c.bind && c.expr == "" {
+		*args = append(*args, c.value)
+		c.expr = "$" + itoa(len(*args)) + "::text"
+	}
+	return c.expr
+}
+
+// compileFilter turns a caller's rules for one subject and action into one
+// condition: (allow1 OR allow2 …) AND NOT (forbid1 OR …), which is the same
+// verdict as authz.Filter.Matches, and one table-driven test runs both. No
+// allow group is FALSE, as an empty allow-pattern list is.
+//
+// Everything a rule carries is a bind parameter. No part of a rule is ever
+// written into the SQL: a glob becomes a parameter holding a LIKE pattern or a
+// regular expression, never text spliced into the statement.
+func compileFilter(f authz.Filter, cols scopeColumns, args *[]any) string {
+	// Nothing allows, or something forbids outright: no row can pass.
+	if f.AllowsNothing() {
+		return "FALSE"
+	}
+	allow := "TRUE"
+	// An allow rule with no conditions holds for every row, so the other allow
+	// groups need neither compiling nor binding.
+	if !slices.ContainsFunc(f.Allow, func(c authz.Conditions) bool { return len(c) == 0 }) {
+		allow = "(" + join(compileGroups(f.Allow, cols, args), " OR ") + ")"
+	}
+	if len(f.Forbid) == 0 {
+		return allow
+	}
+	return "(" + allow + " AND NOT (" + join(compileGroups(f.Forbid, cols, args), " OR ") + "))"
+}
+
+// compileGroups compiles one side of a filter, one condition per rule.
+func compileGroups(groups []authz.Conditions, cols scopeColumns, args *[]any) []string {
+	parts := make([]string, 0, len(groups))
+	for _, c := range groups {
+		parts = append(parts, compileConditions(c, cols, args))
+	}
+	return parts
+}
+
+// compileConditions is one rule's conditions, all of which must hold. The keys
+// come out in authz.Conditions.Keys order, so one rule always compiles to the
+// same predicate.
+func compileConditions(c authz.Conditions, cols scopeColumns, args *[]any) string {
+	keys := c.Keys()
+	for _, key := range keys {
+		if cols[key] == nil {
+			// These rows carry no such property, so the condition never holds,
+			// for an allow group and a forbid group alike.
+			return "FALSE"
+		}
+	}
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, compileCondition(cols[key], c[key], args))
+	}
+	return conjunction(parts)
+}
+
+// compileCondition is the tests on one property: every operator present must
+// hold, in the order the operators are declared in. The property is referred
+// to only where the operator really needs it, so an operator that compiles to
+// a constant binds nothing.
+func compileCondition(col *scopeColumn, c authz.Condition, args *[]any) string {
+	parts := make([]string, 0, 4)
+	if c.Eq != nil {
+		expr := col.reference(args)
+		*args = append(*args, *c.Eq)
+		parts = append(parts, fmt.Sprintf("%s = $%d", expr, len(*args)))
+	}
+	if c.Neq != nil {
+		expr := col.reference(args)
+		*args = append(*args, *c.Neq)
+		parts = append(parts, fmt.Sprintf("%s <> $%d", expr, len(*args)))
+	}
+	if c.In != nil {
+		parts = append(parts, inPredicate(col, c.In, args))
+	}
+	if c.Glob != nil {
+		parts = append(parts, globPredicate(col, *c.Glob, args))
+	}
+	return conjunction(parts)
+}
+
+// conjunction joins conditions that must all hold. Nothing to require is
+// TRUE, which is what a condition with no operator and a rule with no
+// condition both mean.
+func conjunction(parts []string) string {
+	switch len(parts) {
+	case 0:
+		return "TRUE"
+	case 1:
+		return parts[0]
+	default:
+		return "(" + join(parts, " AND ") + ")"
+	}
+}
+
+// inPredicate is $in: the property is one of the values. An empty list holds
+// for nothing, and an empty IN () is not valid SQL, so it is FALSE.
+func inPredicate(col *scopeColumn, values []string, args *[]any) string {
+	if len(values) == 0 {
+		return "FALSE"
+	}
+	expr := col.reference(args)
+	places := make([]string, 0, len(values))
+	for _, v := range values {
+		*args = append(*args, v)
+		places = append(places, "$"+itoa(len(*args)))
+	}
+	return fmt.Sprintf("%s IN (%s)", expr, join(places, ", "))
+}
+
+// globPredicate is $glob: the property matches the glob under model.MatchGlob's
+// rules. A literal prefix followed by /** is an equality plus a LIKE, so a
+// subtree stays an index range on the path; anything else is an anchored
+// regular expression. The pattern is bound, never written into the statement.
+func globPredicate(col *scopeColumn, pattern string, args *[]any) string {
+	if pattern == globEverything {
+		// Any number of segments, including an empty value: every row.
+		return "TRUE"
+	}
+	expr := col.reference(args)
+	if prefix, ok := globPrefix(pattern); ok {
+		*args = append(*args, prefix)
+		self := fmt.Sprintf("%s = $%d", expr, len(*args))
+		*args = append(*args, escapeLike(prefix+string(model.PathSeparator))+"%")
+		return fmt.Sprintf(`(%s OR %s LIKE $%d ESCAPE '\')`, self, expr, len(*args))
+	}
+	*args = append(*args, globRegex(pattern))
+	return fmt.Sprintf("%s ~ $%d", expr, len(*args))
+}
+
+// globEverything is the glob that matches every value.
+const globEverything = "**"
+
+// globSuffix is the tail of a subtree glob: /jellyfin/** is /jellyfin and
+// everything below it.
+const globSuffix = string(model.PathSeparator) + globEverything
+
+// globPrefix returns the literal prefix of a subtree glob, and whether the
+// pattern is one. Only a prefix with no wildcard in it qualifies, because only
+// then is the glob an equality plus a prefix range.
+func globPrefix(pattern string) (string, bool) {
+	prefix, ok := strings.CutSuffix(pattern, globSuffix)
+	if !ok || strings.Contains(prefix, "*") {
+		return "", false
+	}
+	return prefix, true
+}
+
+// globRegex translates a glob into an anchored regular expression that matches
+// exactly what model.MatchGlob matches, in Postgres and in Go alike: within a
+// segment * is any run of characters other than the separator, and ** as a
+// whole segment is any number of segments, including none. Every other
+// character is escaped, so a rule that says A.B matches the key A.B and not
+// AxB.
+//
+// A ** takes the separator on one side with it: the one before it when it has
+// one, so /a/**/b matches /a/b, and otherwise the one after it, so **/b
+// matches b. A ** at the end with no separator before it is the whole value,
+// which always has at least one segment.
+func globRegex(pattern string) string {
+	var b strings.Builder
+	b.WriteByte('^')
+	segments := strings.Split(pattern, string(model.PathSeparator))
+	// separator says that a literal separator is owed before whatever comes
+	// next, which is true after every segment that matched one of its own.
+	separator := false
+	for i, seg := range segments {
+		if seg == globEverything {
+			switch {
+			case separator:
+				b.WriteString(`(?:/[^/]*)*`)
+			case i == len(segments)-1:
+				b.WriteString(`[^/]*(?:/[^/]*)*`)
+			default:
+				b.WriteString(`(?:[^/]*/)*`)
+			}
+			continue
+		}
+		if separator {
+			b.WriteByte('/')
+		}
+		b.WriteString(segmentRegex(seg))
+		separator = true
+	}
+	b.WriteByte('$')
+	return b.String()
+}
+
+// segmentRegex translates one segment, where * is any run of characters that
+// are not the separator and everything else is literal.
+func segmentRegex(segment string) string {
+	var b strings.Builder
+	for i, part := range strings.Split(segment, "*") {
+		if i > 0 {
+			b.WriteString(`[^/]*`)
+		}
+		b.WriteString(regexp.QuoteMeta(part))
+	}
+	return b.String()
 }
