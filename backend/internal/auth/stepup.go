@@ -34,8 +34,8 @@ type StepUpState struct {
 	// anyone with no second factor at all: there is nothing more to prove
 	// than the current password those routes already ask for.
 	Satisfied bool
-	// Methods is what a re-proof takes, "password" first. Passkeys join it in
-	// TB-08.
+	// Methods is what a re-proof takes: "passkey" when one is registered and
+	// this server can verify it, then always "password".
 	Methods []string
 	// TOTPRequired says the password alone is not enough: this person has an
 	// authenticator and a code goes with it.
@@ -62,7 +62,13 @@ func (s *Service) StepUp(ctx context.Context, c Caller) (StepUpState, error) {
 	if !f.Enabled() {
 		return StepUpState{Satisfied: true}, nil
 	}
-	st := StepUpState{Methods: []string{"password"}, TOTPRequired: f.TOTP != nil && f.TOTP.Confirmed()}
+	st := StepUpState{Methods: make([]string, 0, 2), TOTPRequired: f.TOTP != nil && f.TOTP.Confirmed()}
+	if f.UsablePasskey() {
+		st.Methods = append(st.Methods, "passkey")
+	}
+	// The password is always one of the ways: every guarded route already
+	// takes the current password, so there is nothing more to ask for.
+	st.Methods = append(st.Methods, "password")
 	if at := c.Token.SteppedUpAt; at != nil && s.now().Sub(*at) < StepUpWindow {
 		st.Satisfied = true
 	}

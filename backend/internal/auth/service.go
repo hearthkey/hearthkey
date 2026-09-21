@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
@@ -113,6 +114,11 @@ type Service struct {
 	audit  audit.Sink
 	mail   *mail.Mailer
 	params Argon2Params
+	// rp is what a passkey is bound to, and wa the library that verifies one.
+	// Both are empty on a server with no public HTTPS origin, where passkeys
+	// are off and every route that needs one says so.
+	rp RelyingParty
+	wa *webauthn.WebAuthn
 	// keyPolicy checks allow patterns the way secret writes are checked.
 	keyPolicy model.KeyPolicy
 	// addrLimiter blocks an address that keeps failing, on any credential;
@@ -134,12 +140,14 @@ const hashWait = 5 * time.Second
 
 // NewService builds a service with the production hash parameters. ring may
 // be nil, which disables browser logins from the CLI and two-step
-// verification; sink and mailer may be nil, which sends both to the log.
-func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, policy model.KeyPolicy) *Service {
-	return newService(st, ring, sink, mailer, log, DefaultArgon2Params, policy)
+// verification; sink and mailer may be nil, which sends both to the log. The
+// zero RelyingParty turns passkeys off, which is what a server with no public
+// HTTPS origin has.
+func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, policy model.KeyPolicy, rp RelyingParty) *Service {
+	return newService(st, ring, sink, mailer, log, DefaultArgon2Params, policy, rp)
 }
 
-func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, params Argon2Params, policy model.KeyPolicy) *Service {
+func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, params Argon2Params, policy model.KeyPolicy, rp RelyingParty) *Service {
 	if policy == nil {
 		policy = model.DefaultKeyPolicy()
 	}
@@ -153,6 +161,13 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 	if err != nil {
 		panic(err) // crypto/rand failing at start-up is not recoverable
 	}
+	wa, err := newWebAuthn(rp)
+	if err != nil {
+		// A relying party the library refuses is a misconfiguration, not a
+		// reason to refuse to start: passkeys are off and the rest runs.
+		log.Error("passkeys are off: the relying party is not usable", "rp_id", rp.ID, "err", err)
+		rp, wa = RelyingParty{}, nil
+	}
 	return &Service{
 		st:          st,
 		log:         log,
@@ -161,6 +176,8 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 		mail:        mailer,
 		params:      params,
 		keyPolicy:   policy,
+		rp:          rp,
+		wa:          wa,
 		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
 		credLimiter: newBackoffLimiter(loginFailureLimit, loginFailureWindow, backoffMax, backoffMaxWaiters),
 		hashSlots:   make(chan struct{}, runtime.GOMAXPROCS(0)),

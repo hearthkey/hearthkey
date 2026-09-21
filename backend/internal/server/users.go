@@ -34,8 +34,8 @@ type AdminUserResponse struct {
 	// CanCreateProjects is the resolved answer, so no client evaluates the
 	// rule: today that is exactly the administrators.
 	CanCreateProjects bool `json:"canCreateProjects"`
-	// MFA is what they have set up for two-step verification. The passkey
-	// count is zero until passkeys exist.
+	// MFA is what they have set up for two-step verification: whether there
+	// is an authenticator and how many passkeys, never anything about either.
 	MFA MFASummaryResponse `json:"mfa"`
 	// Groups is empty until groups exist.
 	Groups          []GroupRefResponse `json:"groups"`
@@ -106,7 +106,7 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		Status:            string(d.Status),
 		InstanceRole:      string(d.InstanceRole),
 		CanCreateProjects: d.CanCreateProjects,
-		MFA:               MFASummaryResponse{TOTP: d.TOTP},
+		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
 		Groups:            []GroupRefResponse{},
 		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
 		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),

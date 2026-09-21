@@ -75,6 +75,9 @@ const (
 	// account. A code is never recorded, spent or not; only that one was used.
 	AccountTOTPEnabled              = "account.totp_enabled"
 	AccountTOTPDisabled             = "account.totp_disabled"
+	AccountPasskeyAdded             = "account.passkey_added"
+	AccountPasskeyRenamed           = "account.passkey_renamed"
+	AccountPasskeyRemoved           = "account.passkey_removed"
 	AccountRecoveryCodesRegenerated = "account.recovery_codes_regenerated"
 	AccountRecoveryCodeUsed         = "account.recovery_code_used"
 	AccountSteppedUp                = "account.stepped_up"

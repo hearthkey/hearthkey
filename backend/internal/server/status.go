@@ -27,8 +27,8 @@ type StatusResponse struct {
 	// or displayed link points.
 	PublicURL string `json:"publicUrl"`
 	// PasskeysAvailable says whether this server can register and verify
-	// passkeys. False until they are built; the login page offers the
-	// password only while it is.
+	// passkeys. It is false without a public URL that is HTTPS or localhost,
+	// and the login page then offers the password only.
 	PasskeysAvailable bool `json:"passkeysAvailable"`
 	// WebURL is where the web UI is served when it is not this process;
 	// empty means the same origin as the API. Clients build browser links from it.
@@ -53,12 +53,20 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		Mail:           s.mail.Transport(),
 		MailConfigured: s.mail.Configured(),
 		PublicURL:      s.cfg.PublicURL,
-		// Passkeys are not built yet; this is the field clients read to know.
-		PasskeysAvailable: false,
+		// Passkeys need an origin to bind to: they are available only where
+		// the public URL is HTTPS, or localhost for a developer.
+		PasskeysAvailable: s.passkeysAvailable(),
 		WebURL:            s.cfg.WebURL,
 		SetupRequired:     s.setupRequired(r),
 		DataKeyVersion:    s.dataKeyVersion(),
 	})
+}
+
+// passkeysAvailable is what the credential service made of the configured
+// URLs. A server with no database has no service and answers false, which is
+// also what it could do about a passkey.
+func (s *Server) passkeysAvailable() bool {
+	return s.auth != nil && s.auth.PasskeysAvailable()
 }
 
 // setupRequired asks the store; an unreachable database reads as false so

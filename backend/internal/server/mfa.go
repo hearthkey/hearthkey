@@ -1,22 +1,24 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // The second step of a sign-in, and what a person sets up to have one. The
 // first step is in auth.go: it answers with a challenge and no session at all,
 // and these routes are what turns that challenge into one.
 
-// MFAMetrics counts one second-step attempt by method ("otp", "recovery") and
-// outcome ("accepted", or the code that refused it). internal/metrics
-// implements it; a server built without metrics counts nothing. Neither label
-// carries a person.
+// MFAMetrics counts one second-step attempt by method ("otp", "recovery",
+// "passkey") and outcome ("accepted", or the code that refused it).
+// internal/metrics implements it; a server built without metrics counts
+// nothing. Neither label carries a person.
 type MFAMetrics interface {
 	RecordMFAAttempt(method, outcome string)
 }
@@ -66,6 +68,9 @@ type SecondStepResponse struct {
 type secondStepRequest struct {
 	MFAToken string `json:"mfaToken"`
 	Code     string `json:"code"`
+	// Credential is the WebAuthn assertion, for the passkey second step. It
+	// is passed through untouched: the library parses it, not this package.
+	Credential json.RawMessage `json:"credential"`
 	// Cookie asks for the session as an http-only cookie instead of a token.
 	Cookie bool `json:"cookie"`
 }
@@ -128,12 +133,14 @@ func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method strin
 // MFAStatusResponse is returned by GET /account/mfa.
 type MFAStatusResponse struct {
 	Enabled bool `json:"enabled"`
-	// RequiredByPolicy is false until enforcement exists; PasskeysAvailable
-	// until passkeys do.
+	// RequiredByPolicy is false until enforcement exists. PasskeysAvailable
+	// says whether this server can register and verify one at all.
 	RequiredByPolicy  bool              `json:"requiredByPolicy"`
 	PasskeysAvailable bool              `json:"passkeysAvailable"`
 	TOTP              *TOTPInfoResponse `json:"totp"`
-	// Passkeys is empty until passkeys exist; the field is always present.
+	// Passkeys is what the caller registered; the field is always present.
+	// It is listed even where passkeys are unavailable, so somebody looking
+	// at a moved install sees which credentials were orphaned.
 	Passkeys               []PasskeyResponse `json:"passkeys"`
 	RecoveryCodesRemaining int               `json:"recoveryCodesRemaining"`
 }
@@ -145,14 +152,33 @@ type TOTPInfoResponse struct {
 	LastUsedAt  *httpx.Time `json:"lastUsedAt"`
 }
 
-// PasskeyResponse is the shape passkeys will be listed in (TB-08). Nothing
-// produces one yet; the list is always empty.
+// PasskeyResponse is one registered credential as a person sees it. Nothing
+// here is the credential: the id is this server's row id, and "synced" is the
+// backup state the authenticator reported, which is what lets the UI say
+// "synced" against "this device only".
 type PasskeyResponse struct {
 	ID         string      `json:"id"`
 	Name       string      `json:"name"`
 	Synced     bool        `json:"synced"`
 	CreatedAt  httpx.Time  `json:"createdAt"`
 	LastUsedAt *httpx.Time `json:"lastUsedAt"`
+}
+
+// newPasskeyResponse describes one stored credential.
+func newPasskeyResponse(p model.UserPasskey) PasskeyResponse {
+	return PasskeyResponse{
+		ID: p.ID.String(), Name: p.Name, Synced: p.Synced(),
+		CreatedAt: httpx.NewTime(p.CreatedAt), LastUsedAt: httpx.NewTimePtr(p.LastUsedAt),
+	}
+}
+
+// newPasskeyResponses describes a whole list, never null.
+func newPasskeyResponses(rows []model.UserPasskey) []PasskeyResponse {
+	out := make([]PasskeyResponse, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, newPasskeyResponse(row))
+	}
+	return out
 }
 
 // TOTPSetupResponse is the secret an authenticator is enrolled with, returned
@@ -180,9 +206,11 @@ func (s *Server) getMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := MFAStatusResponse{
-		Enabled: status.Enabled, RequiredByPolicy: status.RequiredByPolicy,
-		PasskeysAvailable: status.PasskeysAvailable,
-		Passkeys:          []PasskeyResponse{}, RecoveryCodesRemaining: status.RecoveryCodesRemaining,
+		Enabled:                status.Enabled,
+		RequiredByPolicy:       status.RequiredByPolicy,
+		PasskeysAvailable:      status.PasskeysAvailable,
+		Passkeys:               newPasskeyResponses(status.Passkeys),
+		RecoveryCodesRemaining: status.RecoveryCodesRemaining,
 	}
 	if status.TOTP != nil {
 		res.TOTP = &TOTPInfoResponse{
@@ -303,10 +331,13 @@ func (s *Server) mfaError(w http.ResponseWriter, r *http.Request, err error) boo
 	case err == nil:
 		return false
 	case errors.Is(err, auth.ErrMFATokenInvalid), errors.Is(err, auth.ErrMFACodeInvalid),
-		errors.Is(err, auth.ErrRecoveryCodeInvalid):
+		errors.Is(err, auth.ErrRecoveryCodeInvalid), errors.Is(err, auth.ErrPasskeyAssertionFailed),
+		errors.Is(err, auth.ErrPasskeyRegistrationFailed), isNameError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)
+	case errors.Is(err, auth.ErrPasskeyNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrMFAMethodUnavailable), errors.Is(err, auth.ErrTOTPNotPending),
-		errors.Is(err, auth.ErrTOTPAlreadyEnabled):
+		errors.Is(err, auth.ErrTOTPAlreadyEnabled), errors.Is(err, auth.ErrPasskeysUnavailable):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrStepUpRequired):
 		httpx.Fail(w, http.StatusForbidden, err)

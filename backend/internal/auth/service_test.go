@@ -36,13 +36,25 @@ func newTestService(t *testing.T) (*Service, *store.Store) {
 	return newTestServiceOver(t, st, nil, nil, nil), st
 }
 
+// testRelyingParty is what passkeys are bound to in tests: an HTTPS origin,
+// which is the only kind a browser would run the ceremony at. A test about a
+// server that cannot host passkeys turns them off with passkeysOff.
+var testRelyingParty = NewRelyingParty(testPublicURL, "")
+
+// testPublicURL is the public URL the test relying party is derived from.
+const testPublicURL = "https://hearthkey.example"
+
+// passkeysOff is the service as a deployment with no public HTTPS origin has
+// it: no relying party, so every passkey route answers passkeys_unavailable.
+func passkeysOff(svc *Service) { svc.rp, svc.wa = RelyingParty{}, nil }
+
 // newTestServiceOver is newTestService over an existing store, with the
 // seams a test may want to look at: a key ring for the things that are
 // sealed, and the sink and mailer the service reports its own changes
 // through. A nil field takes the package default.
 func newTestServiceOver(t *testing.T, st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer) *Service {
 	t.Helper()
-	svc := newService(st, ring, sink, mailer, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params, nil)
+	svc := newService(st, ring, sink, mailer, slog.New(slog.NewTextHandler(io.Discard, nil)), testArgon2Params, nil, testRelyingParty)
 	svc.credLimiter.sleep = func(_ context.Context, d time.Duration) error {
 		recordedDelays.Lock()
 		defer recordedDelays.Unlock()

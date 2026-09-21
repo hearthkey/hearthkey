@@ -32,21 +32,39 @@ var (
 func totpAD(userID uuid.UUID) string { return "hk:totp:" + userID.String() }
 
 // Factors is what one person has set up, as the login and account paths read
-// it together. Passkeys join it in TB-08.
+// it together.
 type Factors struct {
 	// TOTP is the authenticator row, confirmed or not; nil when there is none.
 	TOTP *model.UserTOTP
+	// Passkeys counts the WebAuthn credentials this person registered.
+	Passkeys int
+	// PasskeysAvailable is whether this server can verify one at all. A
+	// credential outlives the public URL it was bound to, so a person can
+	// hold passkeys on a server that can no longer offer them.
+	PasskeysAvailable bool
 	// RecoveryCodesRemaining counts the codes that have not been spent.
 	RecoveryCodesRemaining int
 }
 
-// Enabled reports whether this person signs in in two steps.
-func (f Factors) Enabled() bool { return f.TOTP != nil && f.TOTP.Confirmed() }
+// Enabled reports whether this person signs in in two steps. A registered
+// passkey counts whether or not this server can still verify one: the factor
+// exists, and saying otherwise would turn two-step verification off for
+// somebody who never removed anything.
+func (f Factors) Enabled() bool {
+	return (f.TOTP != nil && f.TOTP.Confirmed()) || f.Passkeys > 0
+}
+
+// UsablePasskey reports whether a passkey is a second step this person can
+// actually take here and now.
+func (f Factors) UsablePasskey() bool { return f.Passkeys > 0 && f.PasskeysAvailable }
 
 // Methods is what the second step may be, in the order the design offers
 // them. It is what the login result and the step-up refusal both name.
 func (f Factors) Methods() []string {
-	methods := make([]string, 0, 2)
+	methods := make([]string, 0, 3)
+	if f.UsablePasskey() {
+		methods = append(methods, "passkey")
+	}
 	if f.TOTP != nil && f.TOTP.Confirmed() {
 		methods = append(methods, "totp")
 	}
@@ -58,7 +76,7 @@ func (f Factors) Methods() []string {
 
 // factors reads what a person has set up.
 func (s *Service) factors(ctx context.Context, userID uuid.UUID) (Factors, error) {
-	var f Factors
+	f := Factors{PasskeysAvailable: s.rp.Available()}
 	totp, err := s.st.GetUserTOTP(ctx, userID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -67,6 +85,11 @@ func (s *Service) factors(ctx context.Context, userID uuid.UUID) (Factors, error
 	default:
 		f.TOTP = &totp
 	}
+	passkeys, err := s.st.CountPasskeys(ctx, userID)
+	if err != nil {
+		return Factors{}, fmt.Errorf("count passkeys: %w", err)
+	}
+	f.Passkeys = passkeys
 	n, err := s.st.CountRecoveryCodes(ctx, userID)
 	if err != nil {
 		return Factors{}, fmt.Errorf("count recovery codes: %w", err)
@@ -106,13 +129,15 @@ func challengeResult(user model.User, token string, methods []string) LoginResul
 // the credential it was given and say what the session should record. It runs
 // inside the challenge's attempt budget and the credential limiter.
 type secondStep struct {
-	// method is "otp" or "recovery", for the log.
+	// method is "otp", "recovery" or "passkey", for the log.
 	method model.AuthMethod
 	// invalid is the code a wrong credential answers with.
 	invalid *apierr.Error
 	// verify reports whether the credential was right. It is what spends a
-	// single-use credential, so that two requests cannot both win.
-	verify func(ctx context.Context, user model.User, now time.Time) (bool, error)
+	// single-use credential, so that two requests cannot both win. It is
+	// given the challenge as well as the person, because a passkey's
+	// ceremony state lives on that row.
+	verify func(ctx context.Context, ch model.AuthChallenge, user model.User, now time.Time) (bool, error)
 }
 
 // complete runs a second step against a challenge token and, when it passes,
@@ -126,7 +151,7 @@ func (s *Service) complete(ctx context.Context, mfaToken string, step secondStep
 	}
 	now := s.now()
 	err = s.checkCredential(ctx, user.Email, o.Addr, func(ctx context.Context) (bool, error) {
-		return step.verify(ctx, user, now)
+		return step.verify(ctx, ch, user, now)
 	})
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
@@ -173,7 +198,7 @@ func (s *Service) issueSecondStep(ctx context.Context, user model.User, method m
 func (s *Service) CompleteTOTP(ctx context.Context, mfaToken, code string, o Origin) (LoginResult, error) {
 	return s.complete(ctx, mfaToken, secondStep{
 		method: model.AuthTOTP, invalid: ErrMFACodeInvalid,
-		verify: func(ctx context.Context, user model.User, now time.Time) (bool, error) {
+		verify: func(ctx context.Context, _ model.AuthChallenge, user model.User, now time.Time) (bool, error) {
 			return s.checkTOTP(ctx, user.ID, code, now)
 		},
 	}, o)
@@ -234,7 +259,7 @@ func (s *Service) openTOTP(ctx context.Context, userID uuid.UUID) ([]byte, model
 func (s *Service) CompleteRecovery(ctx context.Context, mfaToken, code string, o Origin) (LoginResult, error) {
 	res, err := s.complete(ctx, mfaToken, secondStep{
 		method: model.AuthRecovery, invalid: ErrRecoveryCodeInvalid,
-		verify: func(ctx context.Context, user model.User, now time.Time) (bool, error) {
+		verify: func(ctx context.Context, _ model.AuthChallenge, user model.User, now time.Time) (bool, error) {
 			n, err := s.st.CountRecoveryCodes(ctx, user.ID)
 			if err != nil {
 				return false, fmt.Errorf("count recovery codes: %w", err)
@@ -269,11 +294,16 @@ type MFAStatus struct {
 	Enabled bool
 	// RequiredByPolicy is false until enforcement exists (TB-09).
 	RequiredByPolicy bool
-	// PasskeysAvailable is false until passkeys exist (TB-08).
+	// PasskeysAvailable says whether this server can register and verify a
+	// passkey at all, which is what the page hides the controls on.
 	PasskeysAvailable bool
 	// TOTP is set only for a confirmed authenticator: an unfinished set-up is
 	// not a factor and is not shown as one.
-	TOTP                   *model.UserTOTP
+	TOTP *model.UserTOTP
+	// Passkeys is what this person registered, oldest first. It is listed
+	// whether or not this server can still verify one, so somebody looking at
+	// a moved install sees the credentials that were orphaned.
+	Passkeys               []model.UserPasskey
 	RecoveryCodesRemaining int
 }
 
@@ -286,9 +316,20 @@ func (s *Service) MFAStatus(ctx context.Context, c Caller) (MFAStatus, error) {
 	if err != nil {
 		return MFAStatus{}, err
 	}
-	out := MFAStatus{Enabled: f.Enabled(), RecoveryCodesRemaining: f.RecoveryCodesRemaining}
-	if f.Enabled() {
+	out := MFAStatus{
+		Enabled: f.Enabled(), PasskeysAvailable: f.PasskeysAvailable,
+		RecoveryCodesRemaining: f.RecoveryCodesRemaining,
+		Passkeys:               []model.UserPasskey{},
+	}
+	if f.TOTP != nil && f.TOTP.Confirmed() {
 		out.TOTP = f.TOTP
+	}
+	if f.Passkeys > 0 {
+		rows, err := s.st.ListPasskeys(ctx, c.User.ID)
+		if err != nil {
+			return MFAStatus{}, fmt.Errorf("list passkeys: %w", err)
+		}
+		out.Passkeys = rows
 	}
 	return out, nil
 }
@@ -405,14 +446,33 @@ func (s *Service) DeleteTOTP(ctx context.Context, c Caller) error {
 	if !had {
 		return nil
 	}
+	if err := s.dropLastFactor(ctx, c); err != nil {
+		return err
+	}
+	s.record(ctx, c.Principal, c.Name(), audit.AccountTOTPDisabled)
+	s.log.Info("authenticator removed", "user", c.User.ID)
+	return nil
+}
+
+// dropLastFactor turns two-step verification off when what was just removed
+// was the last factor. The recovery codes go with it, because they are the
+// way back to a factor rather than a factor of their own, and so does any
+// half-finished sign-in. A person who still holds another factor keeps both.
+func (s *Service) dropLastFactor(ctx context.Context, c Caller) error {
+	f, err := s.factors(ctx, c.User.ID)
+	if err != nil {
+		return err
+	}
+	if f.Enabled() {
+		return nil
+	}
 	if err := s.st.DeleteRecoveryCodes(ctx, c.User.ID); err != nil {
 		return fmt.Errorf("delete recovery codes: %w", err)
 	}
 	if err := s.st.DeleteUserAuthChallenges(ctx, c.User.ID); err != nil {
 		return fmt.Errorf("delete challenges: %w", err)
 	}
-	s.record(ctx, c.Principal, c.Name(), audit.AccountTOTPDisabled)
-	s.log.Info("authenticator removed", "user", c.User.ID)
+	s.log.Info("two-step verification turned off", "user", c.User.ID)
 	return nil
 }
 

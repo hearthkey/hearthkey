@@ -162,7 +162,8 @@ func run() error {
 func printResetLink(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, mailer *mail.Mailer, log *slog.Logger, email string) error {
 	st := store.New(pool)
 	sink := audit.NewLogSink(log)
-	users := auth.NewUsers(st, auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy), sink, mailer, mail.NewLinks(cfg.PublicURL), log)
+	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL))
+	users := auth.NewUsers(st, svc, sink, mailer, mail.NewLinks(cfg.PublicURL), log)
 	user, link, err := users.ResetLinkFor(ctx, email)
 	if err != nil {
 		return fmt.Errorf("%s: %w", email, err)

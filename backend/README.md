@@ -472,6 +472,8 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `mfa_token_invalid` | this sign-in is no longer valid; start again from the password |  |
 | 400 | `mfa_code_invalid` | that code is not correct | `attemptsLeft`, how many the challenge has left, on the second step of a sign-in |
 | 400 | `recovery_code_invalid` | that recovery code is not correct | `attemptsLeft`, as above |
+| 400 | `passkey_registration_failed` | that passkey could not be registered |  |
+| 400 | `passkey_assertion_failed` | that passkey could not be verified |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
 | 400 | `confirmation_mismatch` | the confirmation does not match |  |
@@ -508,6 +510,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 404 | `role_not_found` | no such role |  |
 | 404 | `membership_not_found` | no such membership |  |
 | 404 | `session_not_found` | no such session |  |
+| 404 | `passkey_not_found` | no such passkey |  |
 | 404 | `instance_privilege_not_found` | no such instance privilege |  |
 | 404 | `login_request_not_found` | no such login request |  |
 | 404 | `login_request_expired` | the login request has expired |  |
@@ -528,6 +531,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `totp_already_enabled` | an authenticator app is already set up |  |
 | 409 | `totp_not_pending` | no authenticator app is waiting to be confirmed |  |
 | 409 | `mfa_method_unavailable` | that second step is not available on this account |  |
+| 409 | `passkeys_unavailable` | this server cannot use passkeys; it needs a public URL over HTTPS |  |
 | 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
 | 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |

@@ -86,7 +86,17 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	}
 	if pool != nil {
 		st := store.New(pool)
-		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy)
+		// A passkey is bound to an origin, so what this server can host comes
+		// from the configured URLs and nothing a request carries. With no
+		// public HTTPS origin the relying party is the zero value, passkeys
+		// are off, and every route that needs one says so.
+		rp := auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL)
+		if !rp.Available() {
+			log.Info("passkeys are off", "reason", "HEARTHKEY_PUBLIC_URL must be set and be https, or localhost")
+		} else {
+			log.Info("passkeys", "rp_id", rp.ID, "origins", rp.Origins)
+		}
+		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp)
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
