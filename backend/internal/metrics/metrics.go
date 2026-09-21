@@ -44,6 +44,7 @@ type Metrics struct {
 	registry     *prometheus.Registry
 	duration     metric.Float64Histogram
 	mailAttempts metric.Int64Counter
+	photoUploads metric.Int64Counter
 	log          *slog.Logger
 }
 
@@ -76,6 +77,12 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 
 	m.mailAttempts, err = meter.Int64Counter("hearthkey.mail.attempts",
 		metric.WithDescription("mail.Mailer send attempts, by template and outcome (sent, failed, not_configured)."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.photoUploads, err = meter.Int64Counter("hearthkey.photo.uploads",
+		metric.WithDescription("Profile photo uploads, by outcome: stored, or the code that refused them."))
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -222,6 +229,13 @@ func (m *Metrics) RecordMailAttempt(template, outcome string) {
 		attribute.String("template", template),
 		attribute.String("outcome", outcome),
 	))
+}
+
+// RecordPhotoUpload implements server.PhotoMetrics: it counts one profile
+// photo upload by outcome, which is "stored" or the code that refused it,
+// both fixed enumerations; never a person.
+func (m *Metrics) RecordPhotoUpload(outcome string) {
+	m.photoUploads.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // Shutdown flushes and stops the provider.
