@@ -70,6 +70,7 @@ export const errorCodes = [
   'path_too_long',
   'folder_too_deep',
   'setting_invalid',
+  'mfa_token_invalid',
   'mfa_code_invalid',
   'recovery_code_invalid',
   'totp_not_pending',

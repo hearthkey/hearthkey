@@ -608,6 +608,7 @@
   ],
   "error_mfa_method_unavailable": "You have not set that up, so there is nothing to use.",
   "error_mfa_required_by_policy": "This server requires two-step verification, so you cannot remove your last step.",
+  "error_mfa_token_invalid": "That sign-in is no longer valid. Start again with your password.",
   "error_name_empty": "A name is required.",
   "error_name_invalid": "A name must be printable text.",
   "error_name_too_long": "Names are at most {max} characters.",

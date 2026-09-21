@@ -87,6 +87,10 @@ const byCode: Record<string, (p: Params) => string> = {
   path_too_long: (p) => m.error_path_too_long({ max: num(p.max, 0) }),
   folder_too_deep: (p) => m.error_folder_too_deep({ max: num(p.max, 32) }),
   setting_invalid: () => m.error_setting_invalid(),
+  // The challenge between the two steps of a sign-in: burnt by five wrong
+  // codes, spent, or expired. One sentence for all of them, as with a dead
+  // link, and it says the only way on: start again from the password.
+  mfa_token_invalid: () => m.error_mfa_token_invalid(),
   // Both second-step codes carry `attemptsLeft`, so one dialog counts down
   // whichever it is offering. A step-up with no code has no challenge to
   // count against and sends no params, which is what the plural of zero says.
