@@ -307,6 +307,51 @@ func TestProjectListPages(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "limit_invalid")
 }
 
+// admins on GET /projects?all=true names who holds the admin role directly,
+// live and non-temporary, and only on that listing: an ordinary GET /projects
+// omits the field entirely, and a non-administrator's ?all=true is silently
+// their own projects (TB-10c), which never carries it either.
+func TestProjectAdminsOnAllTrueListing(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	danaID, dana := s.member(admin)
+	erikID, _ := s.invited(admin, "erik@example.com", "Erik", "Steinke")
+	s.addMember(admin, "homelab", danaID, "admin")
+	s.addMember(admin, "homelab", erikID, "viewer")
+
+	var plain ProjectListResponse
+	res := s.call(http.MethodGet, "/api/v1/projects", admin, nil, &plain)
+	if res.StatusCode != http.StatusOK || len(plain.Projects) != 1 || plain.Projects[0].Admins != nil {
+		t.Fatalf("plain listing carries admins: %+v", plain.Projects[0])
+	}
+
+	var all ProjectListResponse
+	res = s.call(http.MethodGet, "/api/v1/projects?all=true", admin, nil, &all)
+	if res.StatusCode != http.StatusOK || len(all.Projects) != 1 || all.Projects[0].Admins == nil {
+		t.Fatalf("?all=true: %d %+v", res.StatusCode, all)
+	}
+	admins := *all.Projects[0].Admins
+	if len(admins) != 2 {
+		t.Fatalf("admins: %+v, want the creator and dana, not erik", admins)
+	}
+	var names []string
+	for _, a := range admins {
+		names = append(names, a.Name)
+	}
+	if !strings.Contains(strings.Join(names, ","), "Ada Lovelace") || !strings.Contains(strings.Join(names, ","), "Dana Okafor") {
+		t.Fatalf("admins: %+v", admins)
+	}
+
+	// A non-administrator's ?all=true is quietly their own projects (TB-10c),
+	// which is never the listing that carries admins.
+	var danaAll ProjectListResponse
+	res = s.call(http.MethodGet, "/api/v1/projects?all=true", dana, nil, &danaAll)
+	if res.StatusCode != http.StatusOK || len(danaAll.Projects) != 1 || danaAll.Projects[0].Admins != nil {
+		t.Fatalf("a non-administrator's ?all=true: %+v", danaAll.Projects[0])
+	}
+}
+
 // The request log names the project and environment a request resolved to.
 func TestRequestLogCarriesProjectAndEnvironment(t *testing.T) {
 	s := newDBServer(t)
