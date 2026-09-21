@@ -220,12 +220,15 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Name == nil && req.Slug == nil && req.Description == nil {
-		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
-		return
-	}
+	// What the caller may do is settled before the body is judged, so that a
+	// request to a project they may not see answers the same way whatever it
+	// carries.
 	perm, ok := s.require(w, r, authz.SubjectProject, authz.ActionEdit)
 	if !ok {
+		return
+	}
+	if req.Name == nil && req.Slug == nil && req.Description == nil {
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),

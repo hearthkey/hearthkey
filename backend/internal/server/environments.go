@@ -62,12 +62,12 @@ func (s *Server) patchEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Name == nil && req.Slug == nil && req.Position == nil {
-		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
-		return
-	}
 	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionEdit)
 	if !ok {
+		return
+	}
+	if req.Name == nil && req.Slug == nil && req.Position == nil {
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	env, err := s.projects.PatchEnvironment(r.Context(), perm.caller, perm.project.ID.String(), chi.URLParam(r, "env"), projects.EnvironmentInput{

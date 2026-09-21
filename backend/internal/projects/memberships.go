@@ -179,11 +179,14 @@ func (s *Service) Membership(ctx context.Context, projectID, id uuid.UUID) (Memb
 
 // AddMembership attaches a principal to a project with the roles given.
 func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uuid.UUID, in MembershipInput) (Membership, error) {
-	subject, err := s.principal(ctx, in.SubjectType, in.SubjectID)
+	// The roles are checked before the principal is looked up, so a request
+	// this server cannot act on is told which field is the problem rather than
+	// which person could not be found.
+	roles, err := newRoles(in.Roles)
 	if err != nil {
 		return Membership{}, err
 	}
-	roles, err := newRoles(in.Roles)
+	subject, err := s.principal(ctx, in.SubjectType, in.SubjectID)
 	if err != nil {
 		return Membership{}, err
 	}
