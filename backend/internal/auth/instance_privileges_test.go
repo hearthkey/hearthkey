@@ -19,9 +19,6 @@ import (
 // createProjects is the one document a grant may carry.
 const createProjects = `[{"subject": "project", "action": ["create"]}]`
 
-// memberPassword is what every member in these tests picks.
-const memberPassword = "password2"
-
 // principal is how a caller is named to the permission check.
 func principal(id uuid.UUID) model.Principal {
 	return model.Principal{Type: model.PrincipalUser, ID: id}
@@ -213,7 +210,7 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	// They cannot sign in, so the grant does nothing, and it is still theirs.
-	if _, _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testAddr); !errors.Is(err, ErrAccountDisabled) {
+	if _, _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login: %v", err)
 	}
 	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 1 {

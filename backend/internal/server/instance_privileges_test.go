@@ -12,22 +12,6 @@ import (
 // createProjects is the one document a grant may carry.
 var createProjects = []map[string]any{{"subject": "project", "action": []string{"create"}}}
 
-// identityToken creates a machine identity and logs it in.
-func (s *dbServer) identityToken(adminToken string) string {
-	s.t.Helper()
-	var created IdentityCreatedResponse
-	if res := s.call(http.MethodPost, "/api/v1/identities", adminToken,
-		createIdentityRequest{Name: "jellyfin"}, &created); res.StatusCode != http.StatusCreated {
-		s.t.Fatalf("create identity: %d", res.StatusCode)
-	}
-	var login IdentityLoginResponse
-	if res := s.call(http.MethodPost, "/api/v1/auth/identity/login", "",
-		identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login); res.StatusCode != http.StatusOK {
-		s.t.Fatalf("identity login: %d", res.StatusCode)
-	}
-	return login.AccessToken
-}
-
 // grant gives a user the permission to create projects and returns the grant.
 func (s *dbServer) grant(token, userID string, body map[string]any) InstancePrivilegeResponse {
 	s.t.Helper()
