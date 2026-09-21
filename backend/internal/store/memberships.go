@@ -588,6 +588,10 @@ func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.
 // hold a membership of this project and the roles those memberships carry at
 // at. It is what a membership listing shows beside a person's own roles, in
 // one query for the page.
+//
+// A temporary assignment is filtered by its window here, never by a job: the
+// planned cleanup is housekeeping for long-expired rows and this filter stays
+// as the enforcement.
 func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, identities []uuid.UUID, at time.Time) (map[uuid.UUID][]GroupRoles, error) {
 	out := map[uuid.UUID][]GroupRoles{}
 	if len(users) == 0 && len(identities) == 0 {
