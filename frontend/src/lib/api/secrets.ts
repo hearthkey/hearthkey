@@ -75,7 +75,10 @@ const secretPath = (where: SecretsIn, key: string) =>
  * the project, so switching project never shows another project's rows and one
  * project's writes invalidate only its own, and under the filter, which the
  * server applies: a folder may hold more keys than one page carries, so a
- * filter that only looked at what arrived would lie.
+ * filter that only looked at what arrived would lie. A short `staleTime`
+ * keeps the route loader's `ensureQueryData` and the page's own
+ * `useSuspenseQuery` reading the same fetch instead of the mount immediately
+ * refetching what the loader just populated.
  */
 export const secretsQueryOptions = (where: SecretsIn, options: { search?: string } = {}) => {
   const path = where.path ?? rootPath
@@ -83,6 +86,7 @@ export const secretsQueryOptions = (where: SecretsIn, options: { search?: string
   return queryOptions({
     queryKey: projectKey(where.project, 'secrets', where.env, path, search),
     queryFn: () => api<SecretList>(`${secretsPath(where)}?${listQuery(path, search)}`),
+    staleTime: 5_000,
   })
 }
 
