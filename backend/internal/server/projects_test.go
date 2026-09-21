@@ -98,7 +98,7 @@ func TestProjectLifecycle(t *testing.T) {
 
 	// Patch changes what it names and nothing else.
 	res = s.call(http.MethodPatch, "/api/v1/projects/billing-service", tok, map[string]any{"slug": "billing"}, &p)
-	if res.StatusCode != http.StatusOK || p.Slug != "billing" || p.Name != "Billing service" || p.Description != "invoices" {
+	if res.StatusCode != http.StatusOK || p.Slug != "billing" || p.Name != "Billing service" || p.Description != "invoices" || p.EnforceMFA {
 		t.Fatalf("patch: %d %+v", res.StatusCode, p)
 	}
 	res = s.call(http.MethodPatch, "/api/v1/projects/billing", tok, map[string]any{}, &bad)
@@ -150,6 +150,30 @@ func TestProjectLifecycle(t *testing.T) {
 	s.call(http.MethodGet, "/api/v1/projects?all=true", tok, nil, &list)
 	if len(list.Projects) != 1 || list.Projects[0].Slug != "billing-old" {
 		t.Fatalf("after purge: %+v", list)
+	}
+}
+
+// A project's second-step requirement is off until somebody asks for it, and
+// it is a change of its own on PATCH.
+func TestProjectEnforceMfaSetting(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+
+	p := s.project(tok, "homelab")
+	if p.EnforceMFA {
+		t.Fatalf("a new project enforces two-step verification: %+v", p)
+	}
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
+
+	// Turning it on is judged against the project as it stands, so whoever may
+	// edit the project may ask for it; from then on the requirement applies to
+	// them like anybody else.
+	var patched ProjectResponse
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &patched)
+	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.Slug != "homelab" || patched.Name != "homelab" {
+		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
 	}
 }
 

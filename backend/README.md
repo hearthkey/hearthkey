@@ -105,7 +105,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /projects` | any token | The caller's projects, each with its environments inline, with the roles they hold there. An instance administrator may ask for `?all=true`, which is every project including the deleted ones, each with `isMember`; for anybody else it is still their own |
 | `POST /projects` | user with `project: create` | `name`, optional `slug` (suggested from the name), `description`, and the environments to start with: `environments` (a list of `name` and `slug`), `environmentsFrom` (another project's id or slug), or neither, which is `dev`, `staging`, `prod` |
 | `GET /projects/{project}` | member | One project by id or slug, with its environments and the caller's roles in it |
-| `PATCH /projects/{project}` | `project: edit` | `name`, `slug` and/or `description` |
+| `PATCH /projects/{project}` | `project: edit` | `name`, `slug`, `description` and/or `enforceMfa`, the project's second-step requirement |
 | `DELETE /projects/{project}` | `project: delete` | Soft delete with `?confirm=` the slug. Every route answers `project_not_found` at once and the slug is free again; nothing is destroyed |
 | `POST /projects/{project}:join` | instance admin | Give yourself an `admin` membership of a project you can see. Audited as `project.joined_by_admin`, and its other administrators see the membership like any other |
 | `POST /projects/{project}:leave` | member | Give up your own membership. The last administrator may not |

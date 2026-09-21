@@ -35,10 +35,13 @@ func newEnvironmentResponse(e model.Environment) EnvironmentResponse {
 // ProjectResponse is a project with its environments inline, as every
 // project route returns it.
 type ProjectResponse struct {
-	ID           string                `json:"id"`
-	Name         string                `json:"name"`
-	Slug         string                `json:"slug"`
-	Description  string                `json:"description"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	// EnforceMFA is the project's own setting: whoever opens it must have
+	// signed in with a second step.
+	EnforceMFA   bool                  `json:"enforceMfa"`
 	Environments []EnvironmentResponse `json:"environments"`
 	// Roles are the caller's role slugs in this project, ViaGroups the groups
 	// the access comes through and IsMember whether they are a member at all.
@@ -62,6 +65,7 @@ func newProjectResponse(p projects.Project, roles []string, member bool) Project
 	}
 	res := ProjectResponse{
 		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
+		EnforceMFA:   p.EnforceMFA,
 		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
 		Roles:        roles, ViaGroups: []string{}, IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
@@ -103,6 +107,10 @@ type patchProjectRequest struct {
 	Name        *string `json:"name"`
 	Slug        *string `json:"slug"`
 	Description *string `json:"description"`
+	// EnforceMFA turns the second-step requirement on or off. It takes effect
+	// on the next request anybody makes, because what a caller may do here is
+	// resolved per request and cached nowhere.
+	EnforceMFA *bool `json:"enforceMfa"`
 }
 
 type restoreProjectRequest struct {
@@ -227,12 +235,12 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.Name == nil && req.Slug == nil && req.Description == nil {
+	if req.Name == nil && req.Slug == nil && req.Description == nil && req.EnforceMFA == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
-		projects.PatchInput{Name: req.Name, Slug: req.Slug, Description: req.Description})
+		projects.PatchInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA})
 	if s.projectError(w, r, err) {
 		return
 	}
