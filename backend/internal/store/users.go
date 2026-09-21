@@ -31,21 +31,31 @@ const photoVersionExpr = `(SELECT encode(substring(ph.sha256 FROM 1 FOR 4), 'hex
 // A temporary assignment is filtered here by its window, never by a job: the
 // cleanup job planned in the design is housekeeping for long-expired rows, and
 // this filter stays as the enforcement, so access never depends on it running.
-const instanceRoleExpr = `COALESCE((
+// The moment the window is compared against is bound to at (a placeholder such
+// as "$1") rather than read from the database, so that one request sees one
+// clock, here and in every other expiry filter.
+func instanceRoleExpr(at string) string {
+	return `COALESCE((
     SELECT mr.role FROM memberships m
     JOIN membership_roles mr ON mr.membership_id = m.id
-    WHERE m.user_id = u.id AND m.project_id IS NULL
-      AND (NOT mr.is_temporary OR (mr.temporary_access_start_time <= now() AND mr.temporary_access_end_time > now()))
+    WHERE m.user_id = u.id AND m.project_id IS NULL AND ` + liveRole(at) + `
     ORDER BY mr.role LIMIT 1), '')`
+}
 
 // inviteExpiryExpr is when the user's outstanding invitation runs out, or
 // NULL when they have none. Expiry is a filter in the query, as above.
-const inviteExpiryExpr = `(
+func inviteExpiryExpr(at string) string {
+	return `(
     SELECT t.expires_at FROM user_action_tokens t
-    WHERE t.user_id = u.id AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > now())`
+    WHERE t.user_id = u.id AND t.purpose = 'invite' AND t.used_at IS NULL AND t.expires_at > ` + at + `)`
+}
 
-const userWithRoleColumns = userColumns + ", " + instanceRoleExpr + " AS instance_role, " +
-	inviteExpiryExpr + " AS invite_expires_at"
+// userWithRoleColumns is the user row plus the two expiry-filtered columns
+// above, both comparing against the moment bound to at.
+func userWithRoleColumns(at string) string {
+	return userColumns + ", " + instanceRoleExpr(at) + " AS instance_role, " +
+		inviteExpiryExpr(at) + " AS invite_expires_at"
+}
 
 // UserWithRole is a user row with what the administrative views need beside
 // it: the instance role their membership carries ("" for none) and when their
@@ -181,9 +191,9 @@ func (s *Store) GetUsersByID(ctx context.Context, ids []uuid.UUID) ([]model.User
 }
 
 // GetUserWithRole is GetUser plus the instance role and invitation expiry the
-// administrative views show.
-func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID) (UserWithRole, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+userWithRoleColumns+" FROM users u WHERE u.id = $1", id)
+// administrative views show, as they stand at at.
+func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID, at time.Time) (UserWithRole, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+userWithRoleColumns("$2")+" FROM users u WHERE u.id = $1", id, at)
 	if err != nil {
 		return UserWithRole{}, wrapErr(err)
 	}
@@ -193,16 +203,16 @@ func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID) (UserWithRole
 
 // ListUsers returns users in email order, at most limit rows, resuming after
 // the cursor key, narrowed by the filter.
-func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int) ([]UserWithRole, error) {
-	args := []any{after, limit}
-	q := "SELECT " + userWithRoleColumns + " FROM users u WHERE u.email > $1"
+func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int, at time.Time) ([]UserWithRole, error) {
+	args := []any{after, limit, at}
+	q := "SELECT " + userWithRoleColumns("$3") + " FROM users u WHERE u.email > $1"
 	if f.Status != "" {
 		args = append(args, f.Status)
 		q += fmt.Sprintf(" AND u.status = $%d", len(args))
 	}
 	if f.Role != "" {
 		args = append(args, f.Role)
-		q += fmt.Sprintf(" AND %s = $%d", instanceRoleExpr, len(args))
+		q += fmt.Sprintf(" AND %s = $%d", instanceRoleExpr("$3"), len(args))
 	}
 	if f.Search != "" {
 		args = append(args, "%"+escapeLike(f.Search)+"%")
@@ -220,12 +230,12 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit
 
 // SearchUsers is the directory lookup: at most limit users whose name starts
 // with the query or whose email is exactly it, active and invited alike.
-func (s *Store) SearchUsers(ctx context.Context, query string, limit int) ([]UserWithRole, error) {
+func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at time.Time) ([]UserWithRole, error) {
 	rows, err := s.pool.Query(ctx,
-		"SELECT "+userWithRoleColumns+" FROM users u WHERE u.status <> $1 AND ("+
+		"SELECT "+userWithRoleColumns("$5")+" FROM users u WHERE u.status <> $1 AND ("+
 			"u.email = $2 OR u.first_name ILIKE $3 ESCAPE '\\' OR u.last_name ILIKE $3 ESCAPE '\\' OR u.display_name ILIKE $3 ESCAPE '\\') "+
 			"ORDER BY u.email LIMIT $4",
-		model.UserDisabled, strings.ToLower(query), escapeLike(query)+"%", limit)
+		model.UserDisabled, strings.ToLower(query), escapeLike(query)+"%", limit, at)
 	if err != nil {
 		return nil, wrapErr(err)
 	}

@@ -54,7 +54,7 @@ func TestUserPhotos(t *testing.T) {
 
 	// The version in a photoUrl is computed in SQL beside the user row; it
 	// must be exactly what the Go side would produce from the same hash.
-	row, err := st.GetUserWithRole(ctx, user.ID)
+	row, err := st.GetUserWithRole(ctx, user.ID, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +64,11 @@ func TestUserPhotos(t *testing.T) {
 	if plain, err := st.GetUser(ctx, user.ID); err != nil || plain.PhotoVersion == nil || *plain.PhotoVersion != first.Version() {
 		t.Fatalf("version on the plain user row: %+v %v", plain.PhotoVersion, err)
 	}
-	list, err := st.ListUsers(ctx, UserFilter{}, "", 10)
+	list, err := st.ListUsers(ctx, UserFilter{}, "", 10, time.Now())
 	if err != nil || len(list) != 1 || list[0].PhotoVersion == nil || *list[0].PhotoVersion != first.Version() {
 		t.Fatalf("version in a listing: %+v %v", list, err)
 	}
-	found, err := st.SearchUsers(ctx, "admin@example.com", 10)
+	found, err := st.SearchUsers(ctx, "admin@example.com", 10, time.Now())
 	if err != nil || len(found) != 1 || found[0].PhotoVersion == nil {
 		t.Fatalf("version in the directory: %+v %v", found, err)
 	}
@@ -83,7 +83,7 @@ func TestUserPhotos(t *testing.T) {
 	if err != nil || !bytes.Equal(replaced.Bytes, second.Bytes) || !replaced.UpdatedAt.After(got.UpdatedAt) {
 		t.Fatalf("replaced %+v %v", replaced, err)
 	}
-	row, err = st.GetUserWithRole(ctx, user.ID)
+	row, err = st.GetUserWithRole(ctx, user.ID, time.Now())
 	if err != nil || row.PhotoVersion == nil || *row.PhotoVersion != second.Version() {
 		t.Fatalf("version after replacing: %+v %v", row.PhotoVersion, err)
 	}
@@ -126,7 +126,7 @@ func TestAnonymiseRemovesPhoto(t *testing.T) {
 	if _, err := st.GetUserPhoto(ctx, gone.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the photo survived the delete: %v", err)
 	}
-	row, err := st.GetUserWithRole(ctx, gone.ID)
+	row, err := st.GetUserWithRole(ctx, gone.ID, time.Now())
 	if err != nil || row.PhotoVersion != nil {
 		t.Fatalf("photo version after the delete: %+v %v", row.PhotoVersion, err)
 	}

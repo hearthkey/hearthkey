@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,17 +18,24 @@ import (
 // one, never by a job. The cleanup job the design plans is housekeeping for
 // long-expired rows; these filters stay as the enforcement, so access never
 // depends on it having run.
-const liveRoleWindow = "(NOT mr.is_temporary OR (mr.temporary_access_start_time <= now() AND mr.temporary_access_end_time > now()))"
+//
+// liveRole is that filter, comparing against the moment bound to at (a
+// placeholder such as "$2") rather than the database's own clock, so that one
+// request sees one moment wherever it asks.
+func liveRole(at string) string {
+	return "(NOT mr.is_temporary OR (mr.temporary_access_start_time <= " + at +
+		" AND mr.temporary_access_end_time > " + at + "))"
+}
 
-// InstanceRole returns the role a user's instance membership carries, or the
-// empty string when they hold none.
-func (s *Store) InstanceRole(ctx context.Context, userID uuid.UUID) (string, error) {
+// InstanceRole returns the role a user's instance membership carries at at, or
+// the empty string when they hold none.
+func (s *Store) InstanceRole(ctx context.Context, userID uuid.UUID, at time.Time) (string, error) {
 	var role string
 	err := s.pool.QueryRow(ctx,
 		"SELECT COALESCE(("+
 			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.user_id = $1 AND m.project_id IS NULL AND "+liveRoleWindow+" ORDER BY mr.role LIMIT 1), '')",
-		userID).Scan(&role)
+			"WHERE m.user_id = $1 AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
+		userID, at).Scan(&role)
 	return role, wrapErr(err)
 }
 
@@ -60,18 +68,18 @@ func (s *Store) SetInstanceRole(ctx context.Context, userID uuid.UUID, role stri
 	return wrapErr(tx.Commit(ctx))
 }
 
-// CountActiveUsersWithInstanceRole counts the active users holding role,
+// CountActiveUsersWithInstanceRole counts the active users holding role at at,
 // leaving out the one named by excluding (pass uuid.Nil to count them all).
 // It is what the last-administrator guard asks before a change that would
 // take a role away.
-func (s *Store) CountActiveUsersWithInstanceRole(ctx context.Context, role string, excluding uuid.UUID) (int, error) {
+func (s *Store) CountActiveUsersWithInstanceRole(ctx context.Context, role string, excluding uuid.UUID, at time.Time) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
 		"SELECT count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"JOIN users u ON u.id = m.user_id "+
-			"WHERE m.project_id IS NULL AND mr.role = $1 AND u.status = 'active' AND u.id <> $2 AND "+liveRoleWindow,
-		role, excluding).Scan(&n)
+			"WHERE m.project_id IS NULL AND mr.role = $1 AND u.status = 'active' AND u.id <> $2 AND "+liveRole("$3"),
+		role, excluding, at).Scan(&n)
 	return n, wrapErr(err)
 }
 

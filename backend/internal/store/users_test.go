@@ -31,7 +31,7 @@ func TestUsers(t *testing.T) {
 	}
 	// Setup makes an instance administrator; a fresh database gets its
 	// membership here rather than from the migration.
-	if role, err := st.InstanceRole(ctx, u.ID); err != nil || role != "admin" {
+	if role, err := st.InstanceRole(ctx, u.ID, time.Now()); err != nil || role != "admin" {
 		t.Fatalf("instance role %q %v", role, err)
 	}
 	if u.Status != model.UserActive || u.LastLoginAt != nil || u.InvitedBy != nil || u.DisabledAt != nil {
@@ -96,7 +96,7 @@ func TestUserLifecycle(t *testing.T) {
 	if _, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", admin.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second invitation to the same address: %v", err)
 	}
-	if role, _ := st.InstanceRole(ctx, dana.ID); role != "member" {
+	if role, _ := st.InstanceRole(ctx, dana.ID, time.Now()); role != "member" {
 		t.Fatalf("invited role %q", role)
 	}
 
@@ -163,7 +163,7 @@ func TestUserLifecycle(t *testing.T) {
 		gone.PasswordHash != nil || gone.Status != model.UserDisabled {
 		t.Fatalf("anonymised %+v", gone)
 	}
-	if role, _ := st.InstanceRole(ctx, dana.ID); role != "" {
+	if role, _ := st.InstanceRole(ctx, dana.ID, time.Now()); role != "" {
 		t.Fatalf("memberships survived the delete: %q", role)
 	}
 	if err := st.AnonymiseUser(ctx, uuid.New(), "deleted-2@users.invalid", now); !errors.Is(err, ErrNotFound) {
@@ -193,7 +193,7 @@ func TestListAndSearchUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, err := st.ListUsers(ctx, UserFilter{}, "", 10)
+	all, err := st.ListUsers(ctx, UserFilter{}, "", 10, time.Now())
 	if err != nil || len(all) != 3 {
 		t.Fatalf("list: %d %v", len(all), err)
 	}
@@ -205,7 +205,7 @@ func TestListAndSearchUsers(t *testing.T) {
 	}
 
 	// The cursor key is the email, so a page resumes after it.
-	page, err := st.ListUsers(ctx, UserFilter{}, UserCursorKey(all[0]), 10)
+	page, err := st.ListUsers(ctx, UserFilter{}, UserCursorKey(all[0]), 10, time.Now())
 	if err != nil || len(page) != 2 || page[0].Email != "dana@example.com" {
 		t.Fatalf("second page: %+v %v", page, err)
 	}
@@ -221,7 +221,7 @@ func TestListAndSearchUsers(t *testing.T) {
 		{"search by name", UserFilter{Search: "okaf"}, 1},
 		{"search matches nothing", UserFilter{Search: "%"}, 0},
 	} {
-		got, err := st.ListUsers(ctx, tc.filter, "", 10)
+		got, err := st.ListUsers(ctx, tc.filter, "", 10, time.Now())
 		if err != nil || len(got) != tc.want {
 			t.Errorf("%s: %d rows, want %d (%v)", tc.name, len(got), tc.want, err)
 		}
@@ -234,19 +234,19 @@ func TestListAndSearchUsers(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	row, err := st.GetUserWithRole(ctx, erik.ID)
+	row, err := st.GetUserWithRole(ctx, erik.ID, time.Now())
 	if err != nil || row.InviteExpiresAt == nil {
 		t.Fatalf("invite expiry: %+v %v", row, err)
 	}
 
-	found, err := st.SearchUsers(ctx, "Dan", 10)
+	found, err := st.SearchUsers(ctx, "Dan", 10, time.Now())
 	if err != nil || len(found) != 1 || found[0].ID != dana.ID {
 		t.Fatalf("search by prefix: %+v %v", found, err)
 	}
-	if found, _ := st.SearchUsers(ctx, "ADMIN@example.com", 10); len(found) != 1 {
+	if found, _ := st.SearchUsers(ctx, "ADMIN@example.com", 10, time.Now()); len(found) != 1 {
 		t.Fatalf("search by exact address: %+v", found)
 	}
-	if found, _ := st.SearchUsers(ctx, "okafor@example.com", 10); len(found) != 0 {
+	if found, _ := st.SearchUsers(ctx, "okafor@example.com", 10, time.Now()); len(found) != 0 {
 		t.Fatalf("search must not match a partial address: %+v", found)
 	}
 }
@@ -323,34 +323,88 @@ func TestInstanceRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := st.CountActiveUsersWithInstanceRole(ctx, "admin", uuid.Nil); err != nil || n != 1 {
+	if n, err := st.CountActiveUsersWithInstanceRole(ctx, "admin", uuid.Nil, time.Now()); err != nil || n != 1 {
 		t.Fatalf("admins: %d %v", n, err)
 	}
-	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID); n != 0 {
+	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID, time.Now()); n != 0 {
 		t.Fatalf("the last admin must not be counted past themselves: %d", n)
 	}
 	// An invited administrator is not an active one.
 	if err := st.SetInstanceRole(ctx, dana.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID); n != 0 {
+	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID, time.Now()); n != 0 {
 		t.Fatalf("an invited admin was counted: %d", n)
 	}
 	if _, err := st.ActivateUser(ctx, dana.ID, "Dana", "Okafor", "$d", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID); n != 1 {
+	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID, time.Now()); n != 1 {
 		t.Fatalf("a second admin: %d", n)
 	}
 	// Setting a role replaces the one the membership carried.
 	if err := st.SetInstanceRole(ctx, dana.ID, "member"); err != nil {
 		t.Fatal(err)
 	}
-	if role, _ := st.InstanceRole(ctx, dana.ID); role != "member" {
+	if role, _ := st.InstanceRole(ctx, dana.ID, time.Now()); role != "member" {
 		t.Fatalf("role after change: %q", role)
 	}
-	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", uuid.Nil); n != 1 {
+	if n, _ := st.CountActiveUsersWithInstanceRole(ctx, "admin", uuid.Nil, time.Now()); n != 1 {
 		t.Fatalf("admins after the demotion: %d", n)
+	}
+}
+
+// A temporary assignment is judged against the moment the caller passes in,
+// not the database's clock, so that one request sees one moment wherever it
+// asks. The window is written by hand here because granting one is TB-12's.
+func TestATemporaryInstanceRoleIsJudgedAgainstTheMomentPassedIn(t *testing.T) {
+	st := New(testdb.Open(t))
+	ctx := context.Background()
+
+	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ActivateUser(ctx, dana.ID, "Dana", "Okafor", "$d", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetInstanceRole(ctx, dana.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	if _, err := st.pool.Exec(ctx,
+		"UPDATE membership_roles mr SET is_temporary = true, temporary_mode = 'relative', temporary_range = '2h', "+
+			"temporary_access_start_time = $2, temporary_access_end_time = $3 "+
+			"FROM memberships m WHERE m.id = mr.membership_id AND m.user_id = $1 AND m.project_id IS NULL",
+		dana.ID, start, end); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		at     time.Time
+		want   string
+		admins int
+	}{
+		{"inside the window", time.Now(), "admin", 1},
+		{"before it", start.Add(-time.Minute), "", 0},
+		{"after it", end.Add(time.Minute), "", 0},
+	} {
+		role, err := st.InstanceRole(ctx, dana.ID, tc.at)
+		if err != nil || role != tc.want {
+			t.Errorf("%s: role %q, want %q (%v)", tc.name, role, tc.want, err)
+		}
+		n, err := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID, tc.at)
+		if err != nil || n != tc.admins {
+			t.Errorf("%s: %d admins, want %d (%v)", tc.name, n, tc.admins, err)
+		}
+		row, err := st.GetUserWithRole(ctx, dana.ID, tc.at)
+		if err != nil || row.InstanceRole != tc.want {
+			t.Errorf("%s: user row role %q, want %q (%v)", tc.name, row.InstanceRole, tc.want, err)
+		}
 	}
 }
 

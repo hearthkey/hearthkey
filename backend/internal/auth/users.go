@@ -202,7 +202,7 @@ type PatchInput struct {
 
 // Get returns one user with their instance role.
 func (u *Users) Get(ctx context.Context, id uuid.UUID) (UserDetails, error) {
-	row, err := u.st.GetUserWithRole(ctx, id)
+	row, err := u.st.GetUserWithRole(ctx, id, u.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return UserDetails{}, ErrUserNotFound
@@ -225,7 +225,7 @@ func (u *Users) List(ctx context.Context, f store.UserFilter, page httpx.Page) (
 	if f.Role != "" && !authz.InstanceRole(f.Role).Valid() {
 		return nil, "", authz.ErrRoleNotFound
 	}
-	rows, err := u.st.ListUsers(ctx, f, page.After, page.Rows())
+	rows, err := u.st.ListUsers(ctx, f, page.After, page.Rows(), u.now())
 	if err != nil {
 		return nil, "", fmt.Errorf("list users: %w", err)
 	}
@@ -244,7 +244,7 @@ func (u *Users) Directory(ctx context.Context, query string) ([]UserDetails, err
 	if query == "" {
 		return []UserDetails{}, nil
 	}
-	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit)
+	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit, u.now())
 	if err != nil {
 		return nil, fmt.Errorf("search users: %w", err)
 	}
@@ -258,7 +258,7 @@ func (u *Users) Directory(ctx context.Context, query string) ([]UserDetails, err
 // InstanceRole is the role a user holds on the instance, or "" when they hold
 // none. It is what the instance permission check asks.
 func (u *Users) InstanceRole(ctx context.Context, id uuid.UUID) (authz.InstanceRole, error) {
-	role, err := u.st.InstanceRole(ctx, id)
+	role, err := u.st.InstanceRole(ctx, id, u.now())
 	if err != nil {
 		return "", fmt.Errorf("instance role: %w", err)
 	}
@@ -762,14 +762,14 @@ func (u *Users) Delete(ctx context.Context, c Caller, id uuid.UUID, confirm stri
 // isLastAdmin reports whether taking the administrator role away from this
 // user would leave the instance with no active administrator.
 func (u *Users) isLastAdmin(ctx context.Context, id uuid.UUID) (bool, error) {
-	role, err := u.st.InstanceRole(ctx, id)
+	role, err := u.st.InstanceRole(ctx, id, u.now())
 	if err != nil {
 		return false, fmt.Errorf("instance role: %w", err)
 	}
 	if authz.InstanceRole(role) != authz.InstanceAdmin {
 		return false, nil
 	}
-	others, err := u.st.CountActiveUsersWithInstanceRole(ctx, string(authz.InstanceAdmin), id)
+	others, err := u.st.CountActiveUsersWithInstanceRole(ctx, string(authz.InstanceAdmin), id, u.now())
 	if err != nil {
 		return false, fmt.Errorf("count admins: %w", err)
 	}
