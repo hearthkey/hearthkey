@@ -13,7 +13,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
-internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, and the account lifecycle: invitations, single-use links, disabling, deleting and the instance role
+internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
 internal/config/        HEARTHKEY_* environment loading and validation
 internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
