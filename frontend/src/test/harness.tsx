@@ -11,7 +11,7 @@ import { vi } from 'vitest'
 import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
-import type { Rule } from '@/lib/can'
+import { can, type Rule } from '@/lib/can'
 import type { AccountSession } from '@/lib/api'
 
 export interface FakeSecret {
@@ -449,6 +449,72 @@ const fakeSlugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64) || 'x'
+/** A folder path with no leading or trailing slash, `""` for the root. */
+const overviewKey = (path: string) => path.replace(/^\/+|\/+$/g, '')
+
+/**
+ * The overview grid's response: what is directly in `rawPath`, across every
+ * environment of `project`, filtered the same way a real `describeSecret`
+ * check would filter it (D07). Folders are one tree shared by every
+ * environment; only which keys and counts show through differs.
+ */
+function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
+  const perms = project.permissions ?? state.permissions
+  const base = overviewKey(rawPath)
+  const prefix = base ? base + '/' : ''
+  const rows = state.secrets.filter((s) => (s.project ?? state.projects[0]?.slug) === project.slug)
+  const envOf = (s: FakeSecret) => s.env ?? state.projects[0]?.environments[0]?.slug
+
+  const environments = project.environments.map((e) => ({
+    slug: e.slug,
+    name: e.name,
+    access: can(perms, 'secrets', 'describeSecret', { environment: e.slug }),
+  }))
+
+  const folderNames = new Set<string>()
+  const keyNames = new Set<string>()
+  for (const s of rows) {
+    const p = overviewKey(s.path ?? '/')
+    if (p === base) {
+      keyNames.add(s.key)
+    } else if (p.startsWith(prefix)) {
+      folderNames.add(p.slice(prefix.length).split('/')[0])
+    }
+  }
+
+  const folders = [...folderNames].sort().map((name) => {
+    const folderPath = prefix + name
+    const counts: Record<string, number | null> = {}
+    for (const e of project.environments) {
+      counts[e.slug] = can(perms, 'secrets', 'describeSecret', {
+        environment: e.slug,
+        secretPath: '/' + folderPath,
+      })
+        ? rows.filter((s) => overviewKey(s.path ?? '/') === folderPath && envOf(s) === e.slug)
+            .length
+        : null
+    }
+    return { name, counts }
+  })
+
+  const keys = [...keyNames].sort().map((key) => {
+    const present: Record<string, boolean | null> = {}
+    for (const e of project.environments) {
+      present[e.slug] = can(perms, 'secrets', 'describeSecret', {
+        environment: e.slug,
+        secretPath: rawPath,
+        secretName: key,
+      })
+        ? rows.some(
+            (s) => overviewKey(s.path ?? '/') === base && s.key === key && envOf(s) === e.slug,
+          )
+        : null
+    }
+    return { key, present }
+  })
+
+  return { path: rawPath, environments, folders, keys }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function handle(state: FakeApi, method: string, path: string, q: URLSearchParams, body: any) {
@@ -1011,6 +1077,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
     }
 
+    // The overview grid (D07): keys and folders directly in one path, compared
+    // across every environment, filtered by the same permission document a
+    // real describeSecret check would use. Never a value.
+    if (rest === '/secrets:overview' && method === 'GET') {
+      return json(200, overviewRow(state, found, q.get('path') ?? '/'))
+    }
+
     // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
     const inEnv = /^\/environments\/([^/]+)\/secrets(:move)?(?:\/(.+?))?(\/versions)?$/.exec(rest)
     if (inEnv) {
@@ -1191,4 +1264,9 @@ export function renderApp(api: FakeApi, path: string) {
  */
 export function secretsPath(project = 'homelab', env = 'dev', folder = '') {
   return `/projects/${project}/secrets/${env}` + (folder ? `/${folder}` : '')
+}
+
+/** The address of one project's overview grid, its root folder by default. */
+export function overviewPath(project = 'homelab', path = '/') {
+  return `/projects/${project}/overview` + (path === '/' ? '' : `?path=${encodeURIComponent(path)}`)
 }
