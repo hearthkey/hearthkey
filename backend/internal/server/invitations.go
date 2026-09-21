@@ -29,6 +29,9 @@ type acceptInvitationRequest struct {
 // credential.
 func (s *Server) getInvitation(w http.ResponseWriter, r *http.Request) {
 	inv, err := s.users.Invitation(r.Context(), chi.URLParam(r, "token"))
+	// Describing a link neither spends it nor issues one, so only a link
+	// that will not resolve is worth a count here.
+	s.countInvitationSpent("", err)
 	if s.userError(w, r, err) {
 		return
 	}
@@ -48,6 +51,7 @@ func (s *Server) acceptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.users.Accept(r.Context(), chi.URLParam(r, "token"), req.FirstName, req.LastName, req.Password, s.origin(r))
+	s.countInvitationSpent(linkAccepted, err)
 	if s.userError(w, r, err) {
 		return
 	}

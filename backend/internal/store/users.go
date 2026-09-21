@@ -91,6 +91,28 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	return n, wrapErr(err)
 }
 
+// CountUsersByStatus returns how many user rows are in each status. Every
+// status is present, with zero where nobody is in it, so a gauge does not go
+// stale at a value nobody holds any more. It is a plain total per state: no
+// label carries a person.
+func (s *Store) CountUsersByStatus(ctx context.Context) (map[model.UserStatus]int, error) {
+	rows, err := s.pool.Query(ctx, "SELECT status, count(*) FROM users GROUP BY status")
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	defer rows.Close()
+	counts := map[model.UserStatus]int{model.UserInvited: 0, model.UserActive: 0, model.UserDisabled: 0}
+	for rows.Next() {
+		var status model.UserStatus
+		var n int
+		if err := rows.Scan(&status, &n); err != nil {
+			return nil, wrapErr(err)
+		}
+		counts[status] = n
+	}
+	return counts, wrapErr(rows.Err())
+}
+
 // CreateFirstUser inserts the first user, and the instance membership that
 // gives them role, if and only if the table is empty. It returns ErrConflict
 // when a user already exists. A transaction-scoped advisory lock serialises

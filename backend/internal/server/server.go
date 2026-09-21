@@ -54,6 +54,7 @@ type Metrics interface {
 	PhotoMetrics
 	MFAMetrics
 	PermissionMetrics
+	LinkMetrics
 }
 
 // Options are the seams main wires from configuration. A nil field takes

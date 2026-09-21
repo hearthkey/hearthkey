@@ -331,16 +331,19 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_folders` | | Folders that are not deleted, across every live environment; each environment's root is one of them |
 | `hearthkey_groups` | | Groups: named sets of users and identities that join projects as one |
 | `hearthkey_custom_roles` | | Roles projects wrote themselves, across every live project; the built-in ones are code and are not counted |
+| `hearthkey_users` | `status` = invited, active, disabled | People on this instance; every status is reported, with zero where nobody is in it |
 | `hearthkey_permission_decisions_total` | `subject`, `action` (internal/authz's tables), `outcome` = allowed, denied | The flat permission questions the routes ask, one per question; the rules compiled into a query are counted by the request that carried them |
 | `hearthkey_permission_resolution_duration_seconds` (histogram) | | Time to resolve one caller's rules in one project, which is what would say whether the cache this design leaves out is ever needed |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
 | `hearthkey_mfa_attempts_total` | `method` = otp, recovery, passkey; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts, the passkey-first sign-in included |
+| `hearthkey_invitations_total` | `outcome` = issued, resent, accepted, invalid | Invitation links: made, replaced, taken up, or presented after they stopped resolving |
+| `hearthkey_reset_links_total` | `outcome` = issued, requested, used, invalid | Password reset links. `requested` is `POST /auth/password/forgot`, counted whoever was asked about, because that route does not know either |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
 
-For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, and counts of identities, tokens, projects and environments. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
+For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, the counts of identities, tokens, projects, environments, folders, groups, custom roles and people by status, and the rates of photo uploads, mail attempts, second steps, invitation and reset links, and permission decisions with their resolution time. Every metric in the table above has a panel, and a test in `internal/metrics` holds the package, the table and this file together. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
 
 ## Telemetry
 

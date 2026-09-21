@@ -27,6 +27,10 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// Counted whoever was asked about, because this route does not know
+	// either: an outcome that depended on the answer would be the oracle
+	// the body and the timing are careful not to be.
+	s.recordResetLink(linkRequested)
 	if s.userError(w, r, s.users.Forgot(r.Context(), req.Email, s.clientAddr(r))) {
 		return
 	}
@@ -41,7 +45,9 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if s.userError(w, r, s.users.ResetPassword(r.Context(), req.Token, req.NewPassword)) {
+	err := s.users.ResetPassword(r.Context(), req.Token, req.NewPassword)
+	s.countResetSpent(err)
+	if s.userError(w, r, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

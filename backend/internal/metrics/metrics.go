@@ -38,6 +38,9 @@ type Counter interface {
 	CountFolders(ctx context.Context) (int, error)
 	CountGroups(ctx context.Context) (int, error)
 	CountCustomRoles(ctx context.Context) (int, error)
+	// CountUsersByStatus is the one count with a label, and the label is the
+	// state a row is in (invited, active, disabled), never a person.
+	CountUsersByStatus(ctx context.Context) (map[model.UserStatus]int, error)
 }
 
 // Metrics owns the meter provider and the registry the handler serves.
@@ -48,6 +51,8 @@ type Metrics struct {
 	mailAttempts metric.Int64Counter
 	photoUploads metric.Int64Counter
 	mfaAttempts  metric.Int64Counter
+	invitations  metric.Int64Counter
+	resetLinks   metric.Int64Counter
 	decisions    metric.Int64Counter
 	resolution   metric.Float64Histogram
 	log          *slog.Logger
@@ -94,6 +99,18 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 
 	m.mfaAttempts, err = meter.Int64Counter("hearthkey.mfa.attempts",
 		metric.WithDescription("Second-step sign-in attempts, by method and outcome: accepted, or the code that refused them."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.invitations, err = meter.Int64Counter("hearthkey.invitations",
+		metric.WithDescription("Invitation links, by outcome: issued, resent, accepted, or refused because the link would not resolve."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.resetLinks, err = meter.Int64Counter("hearthkey.reset_links",
+		metric.WithDescription("Password reset links, by outcome: issued, used, or refused because the link would not resolve."))
 	if err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
@@ -189,6 +206,10 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
+	users, err := meter.Int64ObservableGauge("hearthkey.users", metric.WithDescription("People on this instance by status: invited, active, disabled."))
+	if err != nil {
+		return err
+	}
 	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		ctx, cancel := context.WithTimeout(ctx, scrapeTimeout)
 		defer cancel()
@@ -231,8 +252,16 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			return nil
 		}
 		o.ObserveInt64(customRoles, int64(n))
+		byStatus, err := counts.CountUsersByStatus(ctx)
+		if err != nil {
+			m.log.Warn("metrics: count users", "err", err)
+			return nil
+		}
+		for status, n := range byStatus {
+			o.ObserveInt64(users, int64(n), metric.WithAttributes(attribute.String("status", string(status))))
+		}
 		return nil
-	}, identities, tokens, projects, environments, folders, groups, customRoles)
+	}, identities, tokens, projects, environments, folders, groups, customRoles, users)
 	return err
 }
 
@@ -289,6 +318,19 @@ func (m *Metrics) RecordMFAAttempt(method, outcome string) {
 		attribute.String("method", method),
 		attribute.String("outcome", outcome),
 	))
+}
+
+// RecordInvitation implements server.LinkMetrics: it counts one thing that
+// happened to an invitation link by outcome, a fixed enumeration; never a
+// person, an address or a token.
+func (m *Metrics) RecordInvitation(outcome string) {
+	m.invitations.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+// RecordResetLink implements server.LinkMetrics: it counts one thing that
+// happened to a password reset link by outcome, on the same terms.
+func (m *Metrics) RecordResetLink(outcome string) {
+	m.resetLinks.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
 // RecordPermissionDecision implements server.PermissionMetrics: it counts one

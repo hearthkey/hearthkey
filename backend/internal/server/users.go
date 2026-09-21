@@ -211,6 +211,9 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, link, err := s.users.Invite(r.Context(), c, in)
+	if err == nil {
+		s.recordInvitation(linkIssued)
+	}
 	if s.userError(w, r, err) {
 		return
 	}
@@ -335,6 +338,9 @@ func (s *Server) resendInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	link, err := s.users.ResendInvite(r.Context(), c, id, req.SendMail)
+	if err == nil {
+		s.recordInvitation(linkResent)
+	}
 	if s.userError(w, r, err) {
 		return
 	}
@@ -352,6 +358,9 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.CallerFrom(r.Context())
 	link, err := s.users.IssueResetLink(r.Context(), c, id, req.SendMail)
+	if err == nil {
+		s.recordResetLink(linkIssued)
+	}
 	if s.userError(w, r, err) {
 		return
 	}
