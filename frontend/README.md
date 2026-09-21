@@ -45,8 +45,8 @@ src/routes/admin.users.tsx             instance admins: the user list, invitatio
 src/routes/*.test.tsx     route tests: the real router rendered in jsdom against a fake API
 src/test/                 the fake API and render harness those tests share, and the jsdom setup
 src/lib/api/              the API client, one file per area (client, errors, auth, account, projects, folders,
-                          secrets, identities, invitations, roles, users, status, instance, overview, access,
-                          mfa); everything is re-exported from '@/lib/api'
+                          secrets, identities, invitations, roles, users, groups, status, instance, overview,
+                          access, mfa); everything is re-exported from '@/lib/api'
 src/lib/api/instance.ts   instance settings, instance privileges, the admin view of every project,
                           and the directory search and group picker the "who can create projects" dialog uses
 src/lib/can.ts            the permission document and its evaluator, for hiding controls
