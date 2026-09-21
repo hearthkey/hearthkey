@@ -404,10 +404,12 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 	}
 	// Nor does the cascade on their second factors, and a credential is the
 	// last thing a deleted account should keep: the sealed authenticator
-	// secret, the registered passkeys, the recovery code hashes and any
-	// half-finished sign-in go with the password.
-	for _, table := range []string{"user_totp", "user_passkeys", "user_recovery_codes", "auth_challenges"} {
-		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE user_id = $1", id); err != nil { //nolint:gosec // table is one of the four literals above
+	// secret, the registered passkeys and the recovery code hashes go with the
+	// password. Any half-finished sign-in goes too, once, in
+	// revokeUserSessions below, which is where a challenge goes on every path
+	// that revokes every session.
+	for _, table := range []string{"user_totp", "user_passkeys", "user_recovery_codes"} {
+		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE user_id = $1", id); err != nil { //nolint:gosec // table is one of the three literals above
 			return wrapErr(err)
 		}
 	}

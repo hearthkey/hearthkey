@@ -242,6 +242,19 @@ func TestRevokeUserSessionsTakesTheChallenges(t *testing.T) {
 	if _, err := st.GetLiveAuthChallenge(ctx, hash, model.ChallengeMFAEnroll, 5, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("challenge after disable: %v", err)
 	}
+	// And so does signing out everywhere, which is the fifth path that
+	// revokes every session of a person rather than every other one.
+	if _, err := st.CreateAuthChallenge(ctx, NewAuthChallenge{
+		UserID: &admin.ID, Purpose: model.ChallengeMFAEnroll, SecretHash: hash, ExpiresAt: now.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RevokeAllPrincipalTokens(ctx, model.Principal{Type: model.PrincipalUser, ID: admin.ID}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetLiveAuthChallenge(ctx, hash, model.ChallengeMFAEnroll, 5, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("challenge after signing out everywhere: %v", err)
+	}
 }
 
 // activeUser invites somebody and accepts for them, so the row is active with

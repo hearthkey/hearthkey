@@ -151,9 +151,18 @@ func TestUserLifecycle(t *testing.T) {
 	}
 
 	// Deleting anonymises in place: the row stays for the history that
-	// points at it, everything identifying goes.
+	// points at it, everything identifying goes — a half-finished sign-in
+	// with it, once, through the same helper every other revocation uses.
+	if _, err := st.CreateAuthChallenge(ctx, NewAuthChallenge{
+		UserID: &dana.ID, Purpose: model.ChallengeMFALogin, SecretHash: hash32(3), ExpiresAt: now.Add(time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.AnonymiseUser(ctx, dana.ID, "deleted-1@users.invalid", now); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := st.GetLiveAuthChallenge(ctx, hash32(3), model.ChallengeMFALogin, 5, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("challenge survived the delete: %v", err)
 	}
 	gone, err := st.GetUser(ctx, dana.ID)
 	if err != nil {

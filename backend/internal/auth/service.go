@@ -519,9 +519,11 @@ func (s *Service) Logout(ctx context.Context, c Caller) error {
 }
 
 // LogoutEverywhere revokes every live token of the caller's principal,
-// including the calling one. It returns how many were revoked.
+// including the calling one, and takes their half-finished sign-ins with them
+// in the same transaction, as every other path that revokes the lot does. It
+// returns how many were revoked.
 func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error) {
-	revoked, err := s.st.RevokePrincipalTokens(ctx, c.Principal, uuid.Nil, s.now())
+	revoked, err := s.st.RevokeAllPrincipalTokens(ctx, c.Principal, s.now())
 	if err != nil {
 		return 0, fmt.Errorf("revoke tokens: %w", err)
 	}

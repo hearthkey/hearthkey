@@ -131,12 +131,43 @@ func (s *Store) RevokeAccessToken(ctx context.Context, id uuid.UUID, at time.Tim
 }
 
 // RevokePrincipalTokens revokes every live token of a principal except the one
-// named by keep (which may be uuid.Nil to revoke all). It returns how many it revoked.
+// named by keep, which must name a session that is staying. It returns how
+// many it revoked. Revoking every one of them is RevokeAllPrincipalTokens,
+// because a half-finished sign-in has to go with them.
 func (s *Store) RevokePrincipalTokens(ctx context.Context, p model.Principal, keep uuid.UUID, at time.Time) (int64, error) {
 	tag, err := s.pool.Exec(ctx,
 		"UPDATE access_tokens SET revoked_at = $4 WHERE principal_type = $1 AND principal_id = $2 AND id <> $3 AND revoked_at IS NULL",
 		p.Type, p.ID, keep, at)
 	if err != nil {
+		return 0, wrapErr(err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RevokeAllPrincipalTokens revokes every live token of a principal, keeping
+// none, and for a person deletes the sign-ins they have half finished, in one
+// transaction. Signing out everywhere is one of the places every session of a
+// person goes, so a challenge started before it must not still be finishable
+// into a session afterwards; an identity has none.
+func (s *Store) RevokeAllPrincipalTokens(ctx context.Context, p model.Principal, at time.Time) (int64, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx,
+		"UPDATE access_tokens SET revoked_at = $3 WHERE principal_type = $1 AND principal_id = $2 AND revoked_at IS NULL",
+		p.Type, p.ID, at)
+	if err != nil {
+		return 0, wrapErr(err)
+	}
+	if p.Type == model.PrincipalUser {
+		if _, err := tx.Exec(ctx, "DELETE FROM auth_challenges WHERE user_id = $1", p.ID); err != nil {
+			return 0, wrapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return 0, wrapErr(err)
 	}
 	return tag.RowsAffected(), nil
