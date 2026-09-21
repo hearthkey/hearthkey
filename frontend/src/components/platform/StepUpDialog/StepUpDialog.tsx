@@ -184,7 +184,7 @@ function StepUpForm({
                 onClick={() => withPasskey.mutate()}
               >
                 <KeyRoundIcon />
-                {m.step_up_passkey()}
+                {m.common_use_a_passkey()}
               </Button>
               <OrDivider label={m.common_or()} />
             </>
@@ -203,7 +203,7 @@ function StepUpForm({
           </Field>
           {prompt.totpRequired ? (
             <Field>
-              <FieldLabel htmlFor="step-up-code">{m.step_up_code()}</FieldLabel>
+              <FieldLabel htmlFor="step-up-code">{m.common_authenticator_code()}</FieldLabel>
               <OtpInput id="step-up-code" value={code} onChange={setCode} />
             </Field>
           ) : null}

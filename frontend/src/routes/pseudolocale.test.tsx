@@ -251,9 +251,7 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
 
     await user.type(within(dialog).getByRole('textbox'), '492031')
-    await user.click(
-      within(dialog).getByRole('button', { name: m.account_security_totp_turn_on() }),
-    )
+    await user.click(within(dialog).getByRole('button', { name: m.totp_setup_turn_on() }))
     await screen.findByRole('dialog', { name: m.recovery_codes_title() })
     expectNoEnglish()
   })

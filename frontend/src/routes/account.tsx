@@ -16,7 +16,6 @@ import {
   Avatar,
   Badge,
   Button,
-  CopyTextButton,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -49,11 +48,10 @@ import {
   AccountCard,
   ConfirmDialog,
   isStepUpCancelled,
-  OtpInput,
   PhotoCropper,
   ProjectChip,
-  QrCode,
   RecoveryCodesDialog,
+  TotpSetupSteps,
   useStepUp,
 } from '@/components/platform'
 import {
@@ -684,16 +682,10 @@ function failureOf(...mutations: { error: unknown }[]): string | null {
  */
 function passkeyFailure(error: unknown): string | null {
   if (quietError(error) === null) return null
-  if (error instanceof PasskeyAbandoned) return m.account_security_passkey_failed()
+  if (error instanceof PasskeyAbandoned) return m.passkey_failed()
   const described = describeError(error)
-  return described === m.error_passkey_registration_failed()
-    ? m.account_security_passkey_failed()
-    : described
+  return described === m.error_passkey_registration_failed() ? m.passkey_failed() : described
 }
-
-/** The base32 secret in groups of four, as M6.1 shows it, so it can be read
- * aloud and typed by hand. */
-const groupSecret = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ')
 
 /** One row of the Security card: an icon, a title with a line under it, and
  * whatever control belongs to it (M5.2). */
@@ -842,9 +834,7 @@ function SecurityCard() {
                 <span className="min-w-0 flex-1">
                   <bdi>{passkey.name}</bdi>{' '}
                   <Badge variant="shaded">
-                    {passkey.synced
-                      ? m.account_security_passkey_synced()
-                      : m.account_security_passkey_this_device()}
+                    {passkey.synced ? m.passkey_synced() : m.passkey_this_device()}
                   </Badge>
                 </span>
                 <span className="text-xs text-accent">
@@ -1028,7 +1018,7 @@ function TotpDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && dismiss()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{m.account_security_totp_title()}</DialogTitle>
+          <DialogTitle>{m.totp_setup_title()}</DialogTitle>
         </DialogHeader>
         {setup === null ? (
           <div className="flex justify-center py-8">
@@ -1042,48 +1032,13 @@ function TotpDialog({
             }}
             className="contents"
           >
-            <div className="space-y-2">
-              <p className="text-sm">
-                <span className="me-2 font-semibold">{m.account_security_totp_step_one_n()}</span>
-                {m.account_security_totp_step_one()}
-              </p>
-              <div className="flex flex-wrap items-start gap-4">
-                <QrCode
-                  value={setup.otpauthUri}
-                  label={m.account_security_totp_qr_label()}
-                  className="size-36"
-                />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="text-sm font-medium text-label">
-                    {m.account_security_totp_key()}
-                  </div>
-                  <code dir="ltr" className="block font-mono text-sm break-all select-all">
-                    {groupSecret(setup.secret)}
-                  </code>
-                  <CopyTextButton
-                    value={setup.secret}
-                    variant="ghost"
-                    label={m.account_security_totp_copy_key()}
-                  />
-                </div>
-              </div>
-            </div>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="totp-code">
-                  <span className="me-2 font-semibold">{m.account_security_totp_step_two_n()}</span>
-                  {m.account_security_totp_step_two()}
-                </FieldLabel>
-                <OtpInput
-                  id="totp-code"
-                  value={code}
-                  onChange={setCode}
-                  autoFocus
-                  isError={confirm.isError}
-                />
-              </Field>
-              <FieldError>{problem}</FieldError>
-            </FieldGroup>
+            <TotpSetupSteps
+              setup={setup}
+              code={code}
+              onCodeChange={setCode}
+              isError={confirm.isError}
+              problem={problem}
+            />
             <DialogFooter>
               <Button variant="ghost" isDisabled={confirm.isPending} onClick={dismiss}>
                 {m.common_cancel()}
@@ -1094,7 +1049,7 @@ function TotpDialog({
                 isPending={confirm.isPending}
                 isDisabled={code.length < 6}
               >
-                {m.account_security_totp_turn_on()}
+                {m.totp_setup_turn_on()}
               </Button>
             </DialogFooter>
           </form>
@@ -1130,7 +1085,7 @@ function AddPasskeyDialog({
       }),
     onSuccess: (made) => {
       setCredential(made)
-      setName(suggestedPasskeyName(made, m.account_security_passkey_this_device_name()))
+      setName(suggestedPasskeyName(made, m.passkey_this_device_name()))
     },
     // Asked for as the dialog opens, before there is anything to look at: a
     // refused step-up closes it rather than leaving an empty dialog behind.
@@ -1175,8 +1130,8 @@ function AddPasskeyDialog({
         {credential === null ? (
           <>
             <DialogHeader>
-              <DialogTitle>{m.account_security_passkey_add_title()}</DialogTitle>
-              <DialogDescription>{m.account_security_passkey_add_description()}</DialogDescription>
+              <DialogTitle>{m.passkey_add_title()}</DialogTitle>
+              <DialogDescription>{m.passkey_add_description()}</DialogDescription>
             </DialogHeader>
             {ask.isError ? (
               <FieldError>{passkeyFailure(ask.error)}</FieldError>
@@ -1184,10 +1139,8 @@ function AddPasskeyDialog({
               <div className="flex items-center gap-3 rounded-md border border-border bg-container p-4">
                 <Spinner className="text-primary" />
                 <div>
-                  <div className="text-sm font-medium">{m.account_security_passkey_waiting()}</div>
-                  <div className="text-xs text-accent">
-                    {m.account_security_passkey_waiting_hint()}
-                  </div>
+                  <div className="text-sm font-medium">{m.passkey_waiting()}</div>
+                  <div className="text-xs text-accent">{m.passkey_waiting_hint()}</div>
                 </div>
               </div>
             )}
@@ -1197,7 +1150,7 @@ function AddPasskeyDialog({
               </Button>
               {ask.isError ? (
                 <Button variant="primary" onClick={() => ask.mutate()}>
-                  {m.account_security_passkey_try_again()}
+                  {m.common_try_again()}
                 </Button>
               ) : null}
             </DialogFooter>
@@ -1211,13 +1164,11 @@ function AddPasskeyDialog({
             className="contents"
           >
             <DialogHeader>
-              <DialogTitle>{m.account_security_passkey_name_title()}</DialogTitle>
+              <DialogTitle>{m.passkey_name_title()}</DialogTitle>
             </DialogHeader>
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="passkey-name">
-                  {m.account_security_passkey_name_label()}
-                </FieldLabel>
+                <FieldLabel htmlFor="passkey-name">{m.passkey_name_label()}</FieldLabel>
                 <Input
                   id="passkey-name"
                   dir="auto"
@@ -1227,12 +1178,10 @@ function AddPasskeyDialog({
                   onChange={(e) => setName(e.target.value)}
                 />
                 <FieldDescription>
-                  {m.account_security_passkey_name_hint()}{' '}
+                  {m.passkey_name_hint()}{' '}
                   {synced === null ? null : (
                     <Badge variant="shaded">
-                      {synced
-                        ? m.account_security_passkey_synced()
-                        : m.account_security_passkey_this_device()}
+                      {synced ? m.passkey_synced() : m.passkey_this_device()}
                     </Badge>
                   )}
                 </FieldDescription>
@@ -1306,9 +1255,7 @@ function RenamePasskeyForm({ passkey, onClose }: { passkey: Passkey; onClose: ()
       >
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="passkey-rename">
-              {m.account_security_passkey_name_label()}
-            </FieldLabel>
+            <FieldLabel htmlFor="passkey-rename">{m.passkey_name_label()}</FieldLabel>
             <Input
               id="passkey-rename"
               dir="auto"
