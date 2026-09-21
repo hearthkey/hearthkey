@@ -370,6 +370,32 @@ func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
 	if _, err := svc.SetRoleHidden(ctx, admin, p.ID, string(authz.RoleMember), true); err != nil {
 		t.Fatalf("hiding another: %v", err)
 	}
+
+	// The same holds in every project, because the list belongs to the
+	// instance and no project's own list is consulted for it.
+	billing, err := svc.Create(ctx, admin, CreateInput{Name: "Billing", Slug: "billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere, err := svc.Role(ctx, billing.ID, string(authz.RoleViewer))
+	if err != nil || !elsewhere.Hidden || elsewhere.HiddenBy != HiddenByInstance {
+		t.Fatalf("in another project: %+v %v", elsewhere, err)
+	}
+	// And a list naming admin hides nothing: the one role that cannot be
+	// hidden is not hidden by a setting either, whatever it says.
+	if _, err := f.pool.Exec(ctx,
+		"UPDATE instance_settings SET value = '[\"admin\"]'::jsonb WHERE key = $1", store.HiddenBuiltInRolesSetting); err != nil {
+		t.Fatal(err)
+	}
+	admins, err := svc.Role(ctx, p.ID, string(authz.RoleAdmin))
+	if err != nil || admins.Hidden {
+		t.Fatalf("admin hidden by a setting: %+v %v", admins, err)
+	}
+	if _, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
+		SubjectType: "user", SubjectID: dana.ID.String(),
+		Roles: []RoleInput{{Role: string(authz.RoleAdmin)}}}); err != nil {
+		t.Fatalf("assigning admin: %v", err)
+	}
 }
 
 // Renaming an environment slug changes what every rule that names it matches,
