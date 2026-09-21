@@ -51,7 +51,13 @@ func (s *Store) ListPendingCLILogins(ctx context.Context, now time.Time) ([]mode
 	return list, wrapErr(err)
 }
 
-// CountPendingCLILogins counts rows still awaiting a decision.
+// CountPendingCLILogins counts rows still awaiting a decision. Expiry is a
+// filter here too, so a dead request is never counted as one somebody could
+// still approve; the sweep that removes those rows is housekeeping, and this
+// filter is the enforcement. It is the one expiry filter compared against the
+// database's own clock rather than a moment passed in, because it answers no
+// question about access: it only tells the sweep whether there is anything to
+// do.
 func (s *Store) CountPendingCLILogins(ctx context.Context) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM cli_logins WHERE status = 'pending' AND expires_at > now()").Scan(&n)

@@ -236,6 +236,10 @@ func (s *Store) GetCaller(ctx context.Context, tokenHash []byte) (model.AccessTo
 
 // CountLiveTokens returns, per principal type, how many tokens are neither
 // revoked nor expired at now. Types with no live token are present with zero.
+//
+// Expiry is a filter here rather than a job, as it is everywhere a token is
+// read: the cleanup job the design plans is housekeeping for long-dead rows,
+// and this filter stays.
 func (s *Store) CountLiveTokens(ctx context.Context, now time.Time) (map[model.PrincipalType]int, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT principal_type, count(*) FROM access_tokens WHERE revoked_at IS NULL AND expires_at > $1 GROUP BY principal_type", now)
