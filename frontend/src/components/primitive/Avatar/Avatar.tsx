@@ -37,15 +37,22 @@ type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
  * A person's photo when they have one, else their initials — or `children` (a
  * small icon) in their place, for a shape other than a person. The name is
  * always shown as text beside an avatar, so the image itself stays decorative.
+ *
+ * A photo that fails to load (the person removed it between this page and the
+ * one that named the URL, so `GET /users/{id}/photo` answers 404) falls back
+ * to the initials rather than leaving a broken image. The URL carries the
+ * photo's hash, so a new photo is a new URL and shows itself again.
  */
 function Avatar({ name, photoUrl, size, shape, className, children, ...props }: AvatarProps) {
-  if (photoUrl) {
+  const [brokenUrl, setBrokenUrl] = React.useState<string | null>(null)
+  if (photoUrl && photoUrl !== brokenUrl) {
     return (
       <img
         src={photoUrl}
         alt=""
         data-slot="avatar"
         aria-hidden="true"
+        onError={() => setBrokenUrl(photoUrl)}
         className={cn(avatarVariants({ size, shape }), 'object-cover', className)}
         {...props}
       />

@@ -30,6 +30,14 @@ export default function AvatarStory() {
           <Avatar name="Erin Steinkerchner" photoUrl={null} size="md" />
         </Row>
       </Example>
+      <Example
+        label="A photo that is gone"
+        note="the URL 404s, so the initials come back rather than a broken image."
+      >
+        <Row>
+          <Avatar name="Erin Steinkerchner" photoUrl="/stories/no-such-photo.jpg" size="lg" />
+        </Row>
+      </Example>
       <Example label="Sizes">
         <Row>
           <Avatar name="Erin S" size="sm" />
