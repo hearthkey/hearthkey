@@ -65,7 +65,7 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 
 	// Full access: every environment named comes back. OverviewKeys orders by
 	// key then environment slug, so alphabetically that is dev, prod, staging.
-	keys, err := st.OverviewKeys(ctx, ids, UserScope, "/api")
+	keys, err := st.OverviewKeys(ctx, ids, Unscoped(), "/api")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 	put(t, st, dev.ID, at("/api/webhooks", "STRIPE"), by, "c:stripe")
 	put(t, st, dev.ID, at("/api/webhooks", "GITHUB"), by, "c:github")
 
-	all, err := st.OverviewFolders(ctx, ids, UserScope, "/api")
+	all, err := st.OverviewFolders(ctx, ids, Unscoped(), "/api")
 	if err != nil {
 		t.Fatal(err)
 	}
