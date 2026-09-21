@@ -310,7 +310,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		if err != nil || string(v.Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("get in %s: %+v %v", env, v, err)
 		}
-		list, err := st.ListSecrets(ctx, env, Unscoped(), model.RootPath, true, "", 100)
+		list, err := st.ListSecrets(ctx, env, Unscoped(), model.RootPath, true, "", "", 100)
 		if err != nil || len(list) != 1 {
 			t.Fatalf("list in %s: %+v %v", env, list, err)
 		}
@@ -318,7 +318,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
-		folders, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, true, "", 100)
+		folders, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, true, "", "", 100)
 		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" {
 			t.Fatalf("folders in %s: %+v %v", env, folders, err)
 		}
@@ -382,7 +382,7 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 		{Scope{}, "/", true, nil},
 	}
 	for _, tc := range cases {
-		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", 100)
+		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", "", 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -436,11 +436,11 @@ func TestListAndExportSecretsPage(t *testing.T) {
 	for i := range 5 {
 		put(t, st, dev, at("/bulk", fmt.Sprintf("k%02d", i)), by, "v")
 	}
-	list, err := st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", 2)
+	list, err := st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", "", 2)
 	if err != nil || len(list) != 2 || list[0].Key != "k00" || list[1].Key != "k01" {
 		t.Fatalf("first page: %+v %v", list, err)
 	}
-	list, err = st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, AddressCursorKey("/bulk", "k03"), 10)
+	list, err = st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", AddressCursorKey("/bulk", "k03"), 10)
 	if err != nil || len(list) != 1 || list[0].Key != "k04" {
 		t.Fatalf("after cursor: %+v %v", list, err)
 	}

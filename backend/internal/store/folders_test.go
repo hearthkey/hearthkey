@@ -26,7 +26,7 @@ func TestEnvironmentsStartWithARoot(t *testing.T) {
 		if err != nil || !folder.IsRoot() || folder.Name != "" || folder.Path != model.RootPath || folder.EnvironmentID != env.ID {
 			t.Fatalf("root of %s: %+v %v", env.Slug, folder, err)
 		}
-		list, err := st.ListFolders(ctx, env.ID, Unscoped(), model.RootPath, true, "", 100)
+		list, err := st.ListFolders(ctx, env.ID, Unscoped(), model.RootPath, true, "", "", 100)
 		if err != nil || len(list) != 0 {
 			t.Fatalf("empty tree of %s: %+v %v", env.Slug, list, err)
 		}
@@ -74,23 +74,23 @@ func TestCreateAndListFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	children, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, false, "", 100)
+	children, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, false, "", "", 100)
 	if err != nil || len(children) != 2 || children[0].Path != "/jellyfin" || children[1].Path != "/jellyfin2" {
 		t.Fatalf("children of the root: %+v %v", children, err)
 	}
 	if children[0].FolderCount != 1 || children[0].SecretCount != 0 {
 		t.Fatalf("counts: %+v", children[0])
 	}
-	subtree, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "", 100)
+	subtree, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "", "", 100)
 	if err != nil || len(subtree) != 2 || subtree[0].Path != "/jellyfin/db" || subtree[1].Path != "/jellyfin/db/backups" {
 		t.Fatalf("subtree: %+v %v", subtree, err)
 	}
 	// A path that names no folder lists nothing rather than failing.
-	if list, err := st.ListFolders(ctx, env, Unscoped(), "/nothing", true, "", 100); err != nil || len(list) != 0 {
+	if list, err := st.ListFolders(ctx, env, Unscoped(), "/nothing", true, "", "", 100); err != nil || len(list) != 0 {
 		t.Fatalf("unknown path: %+v %v", list, err)
 	}
 	// Paging is on the path.
-	page, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "/jellyfin/db", 100)
+	page, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "", "/jellyfin/db", 100)
 	if err != nil || len(page) != 1 || page[0].Path != "/jellyfin/db/backups" {
 		t.Fatalf("after cursor: %+v %v", page, err)
 	}

@@ -173,7 +173,7 @@ func TestScopePredicateAgreesWithTheEvaluator(t *testing.T) {
 
 			var got []string
 			for _, env := range envs {
-				list, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", 1000)
+				list, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", "", 1000)
 				if err != nil {
 					t.Fatalf("list %s: %v", env.Slug, err)
 				}
@@ -210,7 +210,7 @@ func TestTheDesignDocumentSelectsWhatTheDesignSays(t *testing.T) {
 
 	var got []string
 	for _, env := range envs {
-		list, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", 1000)
+		list, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", "", 1000)
 		if err != nil {
 			t.Fatalf("list %s: %v", env.Slug, err)
 		}
@@ -277,7 +277,7 @@ func TestRuleScopeAppliesToEveryRead(t *testing.T) {
 	// name the environment and the scope carries the one the query is pinned
 	// to.
 	other := RuleScope(envs[2].Slug, authz.Reduce(doc, authz.SubjectSecrets, authz.ActionReadValue))
-	list, err := st.ListSecrets(ctx, envs[2].ID, other, model.RootPath, true, "", 100)
+	list, err := st.ListSecrets(ctx, envs[2].ID, other, model.RootPath, true, "", "", 100)
 	if err != nil || len(list) != 0 {
 		t.Errorf("other environment: %v %v", list, err)
 	}
@@ -326,7 +326,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 		slices.Sort(out)
 		return join(out, " ")
 	}
-	all, err := st.ListFolders(ctx, dev.ID, Unscoped(), model.RootPath, true, "", 100)
+	all, err := st.ListFolders(ctx, dev.ID, Unscoped(), model.RootPath, true, "", "", 100)
 	if err != nil || paths(all) != "/café /jellyfin /jellyfin/db /jellyfin2 /shared" {
 		t.Fatalf("every folder: %q %v", paths(all), err)
 	}
@@ -353,7 +353,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scope := folderScope(t, dev.Slug, tc.doc, authz.ActionRead)
-			list, err := st.ListFolders(ctx, dev.ID, scope, model.RootPath, true, "", 100)
+			list, err := st.ListFolders(ctx, dev.ID, scope, model.RootPath, true, "", "", 100)
 			if err != nil || paths(list) != tc.want {
 				t.Errorf("listed %q, want %q (%v)", paths(list), tc.want, err)
 			}
