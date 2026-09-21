@@ -14,6 +14,13 @@ var (
 	// they asked. Its params name the subject and the action, so a client
 	// can word the refusal; use Denied to build one.
 	ErrPermissionDenied = apierr.New("permission_denied", "you do not have permission to do this")
+	// ErrRoleCannotBeHidden answers hiding the admin role, which project
+	// creation, joining and the last-administrator guard all depend on. It
+	// lives here, with Hideable, because both places that raise it — one
+	// project's list and the instance-wide one — are asking Hideable's
+	// question, and a code is registered once. It carries no params: the only
+	// role it can ever name is admin.
+	ErrRoleCannotBeHidden = apierr.New("role_cannot_be_hidden", "the admin role cannot be hidden")
 )
 
 // Denied returns ErrPermissionDenied naming what was refused.

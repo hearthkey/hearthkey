@@ -550,7 +550,6 @@ It prints no credential, because there is none to print: the password still work
 | 400 | `too_many_paths` | at most 32 paths per export | `max` |
 | 400 | `path_too_long` | a path must be at most 1024 characters | `max` |
 | 400 | `folder_too_deep` | a folder must be at most 32 levels below the root | `max` |
-| 400 | `role_cannot_be_hidden` | this role cannot be hidden |  |
 | 400 | `setting_invalid` | that is not a valid value for this setting | `setting`, which one the value was for |
 | 400 | `photo_type_unsupported` | a photo must be a JPEG, PNG or WebP image |  |
 | 400 | `photo_dimensions_too_large` | a photo must be at most 8192 pixels on a side | `max` |

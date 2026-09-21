@@ -106,7 +106,7 @@ func (s *Server) settingsError(w http.ResponseWriter, r *http.Request, err error
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, auth.ErrSettingInvalid), errors.Is(err, auth.ErrRoleCannotBeHidden):
+	case errors.Is(err, auth.ErrSettingInvalid), errors.Is(err, authz.ErrRoleCannotBeHidden):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		return s.userError(w, r, err)

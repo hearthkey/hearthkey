@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -197,19 +198,22 @@ func (s *Store) SetProjectHiddenRoles(ctx context.Context, projectID uuid.UUID, 
 }
 
 // HiddenBuiltInRolesSetting is the instance_settings key holding the built-in
-// roles hidden for every project. The instance settings route writes it; this
-// reads it, and an absent key means none are hidden.
+// roles hidden for every project. It is the one name for that key: the
+// instance settings route writes it through SetInstanceSetting and this reads
+// it through GetInstanceSetting, and an absent key means none are hidden.
 const HiddenBuiltInRolesSetting = "hiddenBuiltInRoles"
 
 // InstanceHiddenRoles returns the built-in role slugs hidden for every project.
 // A missing key, a null and anything that is not a list of strings are all
 // "none hidden": the ceiling is a convenience, and a setting that cannot be
 // read must not take a role away from every project.
+//
+// It reads through GetInstanceSetting (instance.go), which is the one place
+// instance_settings is selected from.
 func (s *Store) InstanceHiddenRoles(ctx context.Context) ([]string, error) {
-	var raw []byte
-	err := s.pool.QueryRow(ctx, "SELECT value FROM instance_settings WHERE key = $1", HiddenBuiltInRolesSetting).Scan(&raw)
+	raw, err := s.GetInstanceSetting(ctx, HiddenBuiltInRolesSetting)
 	switch {
-	case isNoRows(err):
+	case errors.Is(err, ErrNotFound):
 		return nil, nil
 	case err != nil:
 		return nil, wrapErr(err)

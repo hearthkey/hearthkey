@@ -41,9 +41,9 @@ var (
 	// ErrRoleHidden answers assigning a role that is hidden here, and showing
 	// one the instance hides. Its params name the role.
 	ErrRoleHidden = apierr.New("role_hidden", "that role is hidden")
-	// ErrRoleCannotBeHidden answers hiding the admin role, which project
-	// creation, joining and the last-administrator guard all depend on.
-	ErrRoleCannotBeHidden = apierr.New("role_cannot_be_hidden", "the admin role cannot be hidden")
+	// Hiding admin is refused with authz.ErrRoleCannotBeHidden, which is
+	// registered there because the instance-wide list raises the same refusal
+	// and a code is defined once.
 )
 
 // Where a role is hidden, which is what hiddenBy answers.
@@ -338,7 +338,7 @@ func (s *Service) SetRoleHidden(ctx context.Context, c auth.Caller, projectID uu
 		return Role{}, authz.ErrRoleNotFound
 	}
 	if !role.Hideable {
-		return Role{}, ErrRoleCannotBeHidden
+		return Role{}, authz.ErrRoleCannotBeHidden
 	}
 	hid, err := s.hiddenRoles(ctx, projectID)
 	if err != nil {

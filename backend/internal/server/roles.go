@@ -230,7 +230,7 @@ func (s *Server) roleError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, projects.ErrRoleHidden), errors.Is(err, projects.ErrPrivilegeExists),
 		errors.Is(err, projects.ErrEnvironmentSlugInUse):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, projects.ErrRoleSlugReserved), errors.Is(err, projects.ErrRoleCannotBeHidden),
+	case errors.Is(err, projects.ErrRoleSlugReserved), errors.Is(err, authz.ErrRoleCannotBeHidden),
 		errors.Is(err, authz.ErrPermissionsInvalid), errors.Is(err, model.ErrTemporaryRangeInvalid),
 		errors.Is(err, auth.ErrFieldNotSupported):
 		httpx.Fail(w, http.StatusBadRequest, err)

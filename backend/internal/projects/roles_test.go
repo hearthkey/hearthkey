@@ -329,7 +329,7 @@ func TestHidingABuiltInRole(t *testing.T) {
 	}
 
 	// Admin can be hidden at neither level.
-	if _, err := svc.SetRoleHidden(ctx, admin, p.ID, string(authz.RoleAdmin), true); !errors.Is(err, ErrRoleCannotBeHidden) {
+	if _, err := svc.SetRoleHidden(ctx, admin, p.ID, string(authz.RoleAdmin), true); !errors.Is(err, authz.ErrRoleCannotBeHidden) {
 		t.Fatalf("hiding admin: %v", err)
 	}
 	// Showing it again puts the choice back.

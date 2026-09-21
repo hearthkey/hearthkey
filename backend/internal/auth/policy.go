@@ -54,11 +54,10 @@ func (r RequireMFA) Valid() bool {
 
 // The instance_settings keys. They are the field names of the API, because
 // internal/authz's callers read hiddenBuiltInRoles under exactly this name to
-// decide whether a role may still be assigned.
-const (
-	settingRequireMFA         = "requireMfa"
-	settingHiddenBuiltInRoles = "hiddenBuiltInRoles"
-)
+// decide whether a role may still be assigned — which is why that one is
+// store.HiddenBuiltInRolesSetting, named once for both readers, rather than a
+// second spelling here.
+const settingRequireMFA = "requireMfa"
 
 var (
 	// ErrMFARequiredByPolicy refuses taking the last factor away from somebody
@@ -69,9 +68,9 @@ var (
 	// ErrSettingInvalid answers a setting value this server does not have. Its
 	// params name the setting, so a client can say which field was at fault.
 	ErrSettingInvalid = apierr.New("setting_invalid", "that is not a valid value for this setting")
-	// ErrRoleCannotBeHidden refuses hiding admin: project creation, joining a
-	// project and the guard that keeps one administrator all depend on it.
-	ErrRoleCannotBeHidden = apierr.New("role_cannot_be_hidden", "this role cannot be hidden")
+	// Hiding admin is refused with authz.ErrRoleCannotBeHidden, which is
+	// registered there beside Hideable because a project's own list raises the
+	// same refusal and a code is defined once.
 )
 
 // settingInvalid returns ErrSettingInvalid naming the setting.
@@ -108,16 +107,16 @@ func requireMFA(ctx context.Context, st *store.Store) (RequireMFA, error) {
 // otherwise hides a role that does not exist, which takes nothing away from
 // anybody.
 func hiddenBuiltInRoles(ctx context.Context, st *store.Store) ([]string, error) {
-	raw, err := st.GetInstanceSetting(ctx, settingHiddenBuiltInRoles)
+	raw, err := st.GetInstanceSetting(ctx, store.HiddenBuiltInRolesSetting)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return []string{}, nil
 	case err != nil:
-		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
+		return nil, fmt.Errorf("read %s: %w", store.HiddenBuiltInRolesSetting, err)
 	}
 	var slugs []string
 	if err := json.Unmarshal(raw, &slugs); err != nil {
-		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
+		return nil, fmt.Errorf("read %s: %w", store.HiddenBuiltInRolesSetting, err)
 	}
 	if slugs == nil {
 		// A stored null hides nothing, and the field is a list either way.
@@ -271,13 +270,13 @@ func (u *Users) UpdateInstanceSettings(ctx context.Context, c Caller, in Setting
 	if in.HiddenBuiltInRoles != nil {
 		value, err := json.Marshal(hidden)
 		if err != nil {
-			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingHiddenBuiltInRoles, err)
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", store.HiddenBuiltInRolesSetting, err)
 		}
-		if err := u.st.SetInstanceSetting(ctx, settingHiddenBuiltInRoles, value); err != nil {
-			return InstanceSettings{}, fmt.Errorf("write %s: %w", settingHiddenBuiltInRoles, err)
+		if err := u.st.SetInstanceSetting(ctx, store.HiddenBuiltInRolesSetting, value); err != nil {
+			return InstanceSettings{}, fmt.Errorf("write %s: %w", store.HiddenBuiltInRolesSetting, err)
 		}
-		u.recordSetting(ctx, c, settingHiddenBuiltInRoles)
-		u.log.Info("instance setting updated", "setting", settingHiddenBuiltInRoles, "value", hidden, "by", c.Principal.ID)
+		u.recordSetting(ctx, c, store.HiddenBuiltInRolesSetting)
+		u.log.Info("instance setting updated", "setting", store.HiddenBuiltInRolesSetting, "value", hidden, "by", c.Principal.ID)
 	}
 	return u.InstanceSettings(ctx, "")
 }
@@ -295,15 +294,19 @@ func (u *Users) recordSetting(ctx context.Context, c Caller, setting string) {
 // in the order a picker lists the roles. admin is refused by name, because a
 // client can say so; anything else that is not a hideable built-in role is a
 // value this setting does not have.
+//
+// The question is BuiltInRoleSlug and not ReservedRoleSlug: "custom" is
+// reserved and is not a role, so asking to hide it is a value this setting does
+// not have rather than a role that cannot be hidden.
 func hideableSlugs(asked []string) ([]string, error) {
 	for _, slug := range asked {
 		if authz.Hideable(authz.RoleSlug(slug)) {
 			continue
 		}
-		if authz.ReservedRoleSlug(authz.RoleSlug(slug)) {
-			return nil, ErrRoleCannotBeHidden
+		if authz.BuiltInRoleSlug(authz.RoleSlug(slug)) {
+			return nil, authz.ErrRoleCannotBeHidden
 		}
-		return nil, settingInvalid(settingHiddenBuiltInRoles)
+		return nil, settingInvalid(store.HiddenBuiltInRolesSetting)
 	}
 	out := make([]string, 0, len(asked))
 	for _, r := range authz.BuiltInProjectRoles() {
@@ -315,12 +318,15 @@ func hideableSlugs(asked []string) ([]string, error) {
 }
 
 // builtInSlugs is every built-in role slug, for the assignment counts. The
-// slugs come from internal/authz, which is the only place they are named.
+// slugs come from internal/authz, which is the only place they are named. They
+// are the built-in roles and not the reserved slugs: "custom" is reserved and
+// is the marker a membership names a custom role with, so counting it would
+// report custom-role assignments as a built-in role's.
 func builtInSlugs() []string {
-	reserved := authz.ReservedRoleSlugs()
-	out := make([]string, 0, len(reserved))
-	for _, slug := range reserved {
-		out = append(out, string(slug))
+	roles := authz.BuiltInProjectRoles()
+	out := make([]string, 0, len(roles))
+	for _, r := range roles {
+		out = append(out, string(r.Slug))
 	}
 	return out
 }
