@@ -53,12 +53,14 @@ func (s *Server) recordResetLink(outcome string) {
 
 // countInvitationSpent counts a route that resolved an invitation: spent when
 // it worked, invalid when the link would not resolve. Any other failure is
-// about the request rather than the link and is counted as neither.
+// about the request rather than the link and is counted as neither. An empty
+// spent means the route does not spend the link, so only the refusal counts;
+// describing one is not using it.
 func (s *Server) countInvitationSpent(spent string, err error) {
 	switch {
-	case err == nil:
+	case err == nil && spent != "":
 		s.recordInvitation(spent)
-	case errors.Is(err, auth.ErrInvitationInvalid):
+	case err != nil && errors.Is(err, auth.ErrInvitationInvalid):
 		s.recordInvitation(linkInvalid)
 	}
 }
