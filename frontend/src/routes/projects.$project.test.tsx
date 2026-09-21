@@ -142,6 +142,35 @@ describe('the project switcher', () => {
   })
 })
 
+describe('a project that enforces two-step verification', () => {
+  // Every route under such a project answers this to a session that signed in
+  // with a password alone, so it lands on the layout, not on one page.
+  it('says what is wrong and points at the account, instead of a generic error', async () => {
+    const api = fakeApi({ signedIn: true })
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project')
+    renderApp(api, '/projects/homelab/settings')
+
+    expect(
+      await screen.findByRole('heading', { name: 'This project needs two-step verification' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /security settings/ })).toHaveAttribute(
+      'href',
+      '/account#security',
+    )
+    // Not the generic screen: retrying the same sign-in would fail the same way.
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('still shows the generic screen for any other refusal', async () => {
+    const api = fakeApi({ signedIn: true })
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'permission_denied')
+    renderApp(api, '/projects/homelab/settings')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.queryByText('This project needs two-step verification')).not.toBeInTheDocument()
+  })
+})
+
 describe('the sidebar', () => {
   it('heads the first section with the project and lists its pages', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() })

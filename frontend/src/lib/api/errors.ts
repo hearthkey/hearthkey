@@ -62,10 +62,6 @@ const byCode: Record<string, (p: Params) => string> = {
   // itself is shown rather than a sentence that might be wrong.
   permissions_invalid: (p) =>
     m.error_permissions_invalid({ rule: num(p.index, 0) + 1, reason: str(p.reason) }),
-  // The rejected pattern and the key_* code of the check that refused it,
-  // shown as-is like permissions_invalid's own reason: no fixed set to word.
-  pattern_invalid: (p) =>
-    m.error_pattern_invalid({ pattern: str(p.pattern), reason: str(p.reason) }),
   role_cannot_be_hidden: () => m.error_role_cannot_be_hidden(),
   nothing_to_change: () => m.error_nothing_to_change(),
   temporary_range_invalid: () => m.error_temporary_range_invalid(),
@@ -108,6 +104,11 @@ const byCode: Record<string, (p: Params) => string> = {
   // Raised into a dialog rather than a sentence; the sentence is what shows
   // if a call reaches a page that has no step-up dialog to open.
   step_up_required: () => m.error_step_up_required(),
+  mfa_required: () => m.error_mfa_required(),
+  // Every route under a project that enforces it answers this to a session
+  // that signed in with a password alone. The project layout turns it into a
+  // panel that says what to do; this is the sentence anywhere else.
+  mfa_required_for_project: () => m.error_mfa_required_for_project(),
   secret_not_found: () => m.error_secret_not_found(),
   identity_not_found: () => m.error_identity_not_found(),
   project_not_found: () => m.error_project_not_found(),
@@ -115,8 +116,10 @@ const byCode: Record<string, (p: Params) => string> = {
   role_not_found: () => m.error_role_not_found(),
   folder_not_found: (p) => m.error_folder_not_found({ path: str(p.path) }),
   membership_not_found: () => m.error_membership_not_found(),
+  privilege_not_found: () => m.error_privilege_not_found(),
   user_not_found: () => m.error_user_not_found(),
   group_not_found: () => m.error_group_not_found(),
+  group_member_not_found: () => m.error_group_member_not_found(),
   login_request_not_found: () => m.error_login_request_not_found(),
   login_request_expired: () => m.error_login_request_expired(),
   session_not_found: () => m.error_session_not_found(),
@@ -149,6 +152,8 @@ const byCode: Record<string, (p: Params) => string> = {
   folder_is_root: () => m.error_folder_is_root(),
   folder_move_into_self: () => m.error_folder_move_into_self(),
   group_slug_taken: () => m.error_group_slug_taken(),
+  group_member_exists: () => m.error_group_member_exists(),
+  privilege_exists: () => m.error_privilege_exists(),
   group_read_only: () => m.error_group_read_only(),
   user_status_invalid: (p) => m.error_user_status_invalid({ status: str(p.status) }),
   totp_already_enabled: () => m.error_totp_already_enabled(),

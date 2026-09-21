@@ -150,6 +150,14 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
   })
 
+  it('renders the two-step refusal a project enforces from the catalogue', async () => {
+    const api = signedIn()
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project')
+    renderApp(api, '/projects/homelab/settings')
+    await screen.findByRole('heading', { name: anyTitle })
+    expectNoEnglish()
+  })
+
   it("renders a failed page's own error screen from the catalogue", async () => {
     // The router's defaultErrorComponent, which has no page title of its own:
     // its sentence comes from the error's code, and its two buttons from the

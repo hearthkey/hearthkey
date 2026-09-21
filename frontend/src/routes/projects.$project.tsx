@@ -1,13 +1,19 @@
 import { useMemo } from 'react'
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { Link, Outlet, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { Spinner } from '@/components/primitive'
+import { Button, Spinner } from '@/components/primitive'
 import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform'
-import { permissionsQueryOptions, projectQueryOptions, projectsQueryOptions } from '@/lib/api'
+import {
+  ApiError,
+  permissionsQueryOptions,
+  projectQueryOptions,
+  projectsQueryOptions,
+} from '@/lib/api'
 import { requireSession } from '@/lib/guard'
 import { useLeadingCrumb } from '@/lib/header'
 import { rememberProject } from '@/lib/project'
 import { useSession } from '@/lib/session'
+import { m } from '@/paraglide/messages'
 
 /**
  * Everything inside one project. The project, its environments and the
@@ -25,12 +31,36 @@ export const Route = createFileRoute('/projects/$project')({
     rememberProject(project.slug)
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  // Every page inside a project loads through here, so a failure of any of
-  // them lands on this match: the same screen the router shows everywhere
-  // else, rather than a bare sentence with no way on.
-  errorComponent: RouteError,
+  errorComponent: ProjectError,
   component: ProjectLayout,
 })
+
+/**
+ * Every page inside a project loads through this match, so a failure of any of
+ * them lands here. One of them is not a failure of the page at all: a project
+ * that enforces two-step verification answers 403 `mfa_required_for_project`
+ * on every route under it to a session that signed in with a password alone,
+ * and the way out is a second step on the account rather than a retry.
+ * Everything else is the screen the router shows everywhere.
+ */
+function ProjectError(props: ErrorComponentProps) {
+  if (props.error instanceof ApiError && props.error.code === 'mfa_required_for_project') {
+    return <MfaRequiredPanel />
+  }
+  return <RouteError {...props} />
+}
+
+function MfaRequiredPanel() {
+  return (
+    <section className="max-w-xl space-y-3 rounded-lg border border-border bg-container p-6">
+      <h1 className="text-[15px] font-semibold">{m.project_mfa_required_title()}</h1>
+      <p className="text-sm leading-relaxed text-accent">{m.project_mfa_required_body()}</p>
+      <Button variant="primary" render={<Link to="/account" hash="security" />}>
+        {m.project_mfa_required_link()}
+      </Button>
+    </section>
+  )
+}
 
 function ProjectLayout() {
   const { project: ref } = Route.useParams()
