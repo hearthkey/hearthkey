@@ -108,6 +108,12 @@ import { Rich } from '@/lib/i18n'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
+  // `key` names a key another page (the overview grid) already knows the
+  // location of: opened for editing when it exists here, or the new-secret
+  // panel prefilled with it otherwise. Optional, and never required reading.
+  validateSearch: (search: Record<string, unknown>): { key?: string } => ({
+    key: typeof search.key === 'string' ? search.key : undefined,
+  }),
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context, params }) => {
     const where = { project: params.project, env: params.env, path: splatPath(params._splat) }
@@ -122,7 +128,7 @@ export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
 })
 
 /** The side panel: a key being written, or one being looked at. */
-type PanelState = null | { mode: 'new' } | { mode: 'edit'; key: string }
+type PanelState = null | { mode: 'new'; key?: string } | { mode: 'edit'; key: string }
 
 /** The one dialog that can be open over the table. */
 type DialogState =
@@ -143,6 +149,7 @@ const MASK = '••••••••••••'
 
 function SecretsPage() {
   const params = Route.useParams()
+  const { key: openKey } = Route.useSearch()
   const where = useMemo(
     () => ({ project: params.project, env: params.env, path: splatPath(params._splat) }),
     [params.project, params.env, params._splat],
@@ -185,7 +192,13 @@ function SecretsPage() {
   const folderRows = (filtering ? (folders.data ?? allFolders) : allFolders).folders
   const secretRows = (filtering ? (secrets.data ?? allSecrets) : allSecrets).secrets
 
-  const [panel, setPanel] = useState<PanelState>(null)
+  const [panel, setPanel] = useState<PanelState>(() =>
+    openKey
+      ? allSecrets.secrets.some((s) => s.key === openKey)
+        ? { mode: 'edit', key: openKey }
+        : { mode: 'new', key: openKey }
+      : null,
+  )
   const closePanel = useCallback(() => setPanel(null), [])
   const [dialog, setDialog] = useState<DialogState>(null)
   const closeDialog = useCallback(() => setDialog(null), [])
@@ -324,7 +337,7 @@ function SecretsPage() {
           </SheetHeader>
           <SheetBody>
             {panel?.mode === 'new' ? (
-              <SecretForm where={where} onDone={closePanel} />
+              <SecretForm where={where} initialKey={panel.key} onDone={closePanel} />
             ) : panel?.mode === 'edit' && editing ? (
               <SecretForm where={where} secret={editing} onDone={closePanel} />
             ) : null}
@@ -828,10 +841,13 @@ function DeleteFolderDialog({
 function SecretForm({
   where,
   secret,
+  initialKey,
   onDone,
 }: {
   where: SecretsIn & { path: string }
   secret?: Secret
+  /** Prefills a new secret's key, for instance from the overview grid's Missing button. */
+  initialKey?: string
   onDone: () => void
 }) {
   const invalidate = useInvalidate(where.project)
@@ -844,7 +860,7 @@ function SecretForm({
       secretPath: where.path,
       secretName: secret.key,
     })
-  const [key, setKey] = useState(secret?.key ?? '')
+  const [key, setKey] = useState(secret?.key ?? initialKey ?? '')
   const [value, setValue] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [comment, setComment] = useState(secret?.comment ?? '')

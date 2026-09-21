@@ -394,4 +394,22 @@ describe('secrets', () => {
     expect(screen.queryByText('DB_PASSWORD')).not.toBeInTheDocument()
     expect(api.find('GET', listPath).at(-1)?.query.get('path')).toBe('/jellyfin/db')
   })
+
+  // The overview grid links here with `?key=`, so a check or a Missing button
+  // there lands on the key itself rather than just the right folder.
+  it('opens an existing key straight away when the address names it', async () => {
+    const api = seeded()
+    renderApp(api, `${secretsPath()}?key=DB_PASSWORD`)
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument()
+    expect(api.find('GET', `${listPath}/DB_PASSWORD`)).toHaveLength(0)
+  })
+
+  it('prefills the new-secret panel when the address names a key that is not here', async () => {
+    const api = seeded()
+    renderApp(api, `${secretsPath()}?key=NEW_KEY`)
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY')
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toBeInTheDocument()
+  })
 })
