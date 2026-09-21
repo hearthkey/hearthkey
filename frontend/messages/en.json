@@ -527,7 +527,7 @@
   "error_key_too_long": "Keys are at most {max} characters.",
   "error_key_whitespace": "A key cannot contain spaces or tabs.",
   "error_key_wildcard": "A key cannot contain *.",
-  "error_last_admin": "A project must keep at least one administrator.",
+  "error_last_admin": "There must be one active administrator left.",
   "error_last_name_empty": "A last name is required.",
   "error_last_name_invalid": "A last name must be printable text.",
   "error_last_name_too_long": "Last names are at most {max} characters.",
