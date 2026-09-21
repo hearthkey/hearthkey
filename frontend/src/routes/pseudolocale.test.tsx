@@ -126,6 +126,23 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish()
   })
 
+  it('renders /account from the catalogue', async () => {
+    const api = signedIn()
+    api.account.pendingEmail = {
+      email: 'ada@newdomain.example',
+      expiresAt: '2026-09-13T10:00:00.000Z',
+    }
+    api.account.mfa = { totp: true, passkeys: 0 }
+    api.account.projects = [
+      { id: 'p1', slug: 'homelab', name: 'Homelab', viaGroups: [], roles: [{ role: 'admin' }] },
+    ]
+    api.account.groups = [{ id: 'g1', slug: 'ops', name: 'Ops' }]
+    renderApp(api, '/account')
+    // Six section cards, each its own heading, unlike every other page here.
+    await screen.findAllByRole('heading', { name: anyTitle })
+    expectNoEnglish()
+  })
+
   it('renders /cli-login from the catalogue', async () => {
     await open(signedIn(), '/cli-login?id=req-1', anyTitle)
     expectNoEnglish()

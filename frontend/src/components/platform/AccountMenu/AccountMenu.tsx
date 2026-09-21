@@ -1,16 +1,10 @@
-import { useState, type FormEvent } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { CheckIcon, KeyRoundIcon, LogOutIcon, ServerIcon, ShieldOffIcon } from 'lucide-react'
+import { CheckIcon, LogOutIcon, ShieldIcon, UserRoundIcon } from 'lucide-react'
 import {
   Avatar,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
+  Badge,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -18,40 +12,31 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldNotice,
-  Input,
-  Spinner,
 } from '@/components/primitive'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { ApiError, changePassword, describeError, logout, statusQueryOptions } from '@/lib/api'
+import { accountQueryOptions, ApiError, logout } from '@/lib/api'
 import { forgetSession } from '@/lib/guard'
+import { localeNames, pickableLocales } from '@/lib/locale'
 import { userLabel, type Session } from '@/lib/session'
 import { m } from '@/paraglide/messages'
-import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
-import { StatusCard } from '../StatusCard'
+import { getLocale, setLocale, type Locale } from '@/paraglide/runtime'
 
 /**
- * Every shipped locale under its own name, so someone who reads only that
- * language can find it. en-XA is the generated pseudolocale for layout checks
- * and never reaches a production build's picker.
+ * The account menu (M5.1): the photo, a link to the page and to its Security
+ * section with a two-step badge, the language picker kept for speed, and
+ * sign-out. Everything else that used to live here (change password, sign
+ * out everywhere, server status) has a fuller home on `/account` now, or has
+ * simply gone (D05).
  */
-const localeNames: Record<Locale, string> = {
-  en: 'English',
-  'en-XA': 'Pseudolocale',
-}
-
-const pickableLocales = locales.filter((l) => l !== 'en-XA' || !import.meta.env.PROD)
-
-type Open = null | 'password' | 'status' | 'everywhere' | 'retry'
-
-/** The account menu: password, server status and the two ways out. */
 export function AccountMenu({ session }: { session: Session }) {
-  const [open, setOpen] = useState<Open>(null)
+  const [retrying, setRetrying] = useState(false)
   const navigate = useNavigate()
+
+  // Fetched here, not passed in, since the menu sits in the shell of every
+  // signed-in page and the badge should be right wherever it is opened from.
+  const account = useQuery(accountQueryOptions)
+  const twoStepOn =
+    !!account.data && (account.data.user.mfa.totp || account.data.user.mfa.passkeys > 0)
 
   /**
    * The server clears the cookie only when it has revoked the session, so a
@@ -59,9 +44,9 @@ export function AccountMenu({ session }: { session: Session }) {
    * signed-out screen would otherwise promise something that did not happen.
    * A 401 means the session is already gone and only the memory of it remains.
    */
-  async function signOut(everywhere: boolean) {
+  async function signOut() {
     try {
-      await logout(everywhere)
+      await logout()
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e
     }
@@ -69,8 +54,7 @@ export function AccountMenu({ session }: { session: Session }) {
     await navigate({ to: '/login', search: {} })
   }
 
-  const everywhere = useMutation({ mutationFn: () => signOut(true) })
-  const here = useMutation({ mutationFn: () => signOut(false), onError: () => setOpen('retry') })
+  const here = useMutation({ mutationFn: signOut, onError: () => setRetrying(true) })
   const name = userLabel(session.user)
 
   return (
@@ -80,28 +64,33 @@ export function AccountMenu({ session }: { session: Session }) {
           aria-label={m.account_menu_label({ name })}
           className="rounded-full outline-0 focus-visible:ring-2 focus-visible:ring-ring/50"
         >
-          <Avatar name={name} />
+          <Avatar name={name} photoUrl={session.user.photoUrl} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuLabel>
-            <div className="truncate font-medium text-foreground">{name}</div>
-            <div className="truncate">{session.user.email}</div>
+            <div className="truncate font-medium text-foreground">
+              <bdi>{name}</bdi>
+            </div>
+            <div className="truncate" dir="ltr">
+              {session.user.email}
+            </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setOpen('password')}>
-            <KeyRoundIcon />
-            {m.account_change_password()}
+          <DropdownMenuItem render={<Link to="/account" />}>
+            <UserRoundIcon />
+            {m.account_link()}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setOpen('status')}>
-            <ServerIcon />
-            {m.account_server_status()}
+          <DropdownMenuItem render={<Link to="/account" hash="security" />}>
+            <ShieldIcon />
+            {m.account_security_link()}
+            {twoStepOn ? (
+              <Badge variant="success" className="ms-auto">
+                {m.account_two_step_badge()}
+              </Badge>
+            ) : null}
           </DropdownMenuItem>
           <LanguageMenu />
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setOpen('everywhere')}>
-            <ShieldOffIcon />
-            {m.account_sign_out_everywhere()}
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => here.mutate()}>
             <LogOutIcon />
             {m.account_sign_out()}
@@ -109,24 +98,12 @@ export function AccountMenu({ session }: { session: Session }) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <PasswordDialog isOpen={open === 'password'} onClose={() => setOpen(null)} />
-      <StatusDialog isOpen={open === 'status'} onClose={() => setOpen(null)} />
       <ConfirmDialog
-        isOpen={open === 'everywhere'}
-        onOpenChange={(o) => !o && setOpen(null)}
-        onConfirm={() => everywhere.mutate()}
-        title={m.account_sign_out_everywhere_title()}
-        description={m.account_sign_out_everywhere_description({ name })}
-        confirmLabel={m.account_sign_out_everywhere_confirm()}
-        isPending={everywhere.isPending}
-        error={everywhere.error}
-      />
-      <ConfirmDialog
-        isOpen={open === 'retry'}
+        isOpen={retrying}
         onOpenChange={(o) => {
           if (o) return
           here.reset()
-          setOpen(null)
+          setRetrying(false)
         }}
         onConfirm={() => here.mutate()}
         title={m.account_sign_out_failed_title()}
@@ -154,7 +131,7 @@ function LanguageMenu() {
       <DropdownMenuSeparator />
       <DropdownMenuLabel>{m.account_language()}</DropdownMenuLabel>
       <DropdownMenuGroup>
-        {pickableLocales.map((locale) => (
+        {pickableLocales.map((locale: Locale) => (
           <DropdownMenuItem
             key={locale}
             role="menuitemradio"
@@ -167,147 +144,5 @@ function LanguageMenu() {
         ))}
       </DropdownMenuGroup>
     </>
-  )
-}
-
-function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const change = useMutation({
-    mutationFn: changePassword,
-    onSuccess: () => {
-      setCurrent('')
-      setNext('')
-      setConfirm('')
-    },
-  })
-  const mismatch = confirm !== '' && confirm !== next
-
-  // The dialog outlives a close, so the typed passwords are dropped here
-  // rather than left in the fields for whoever opens it next.
-  function close() {
-    setCurrent('')
-    setNext('')
-    setConfirm('')
-    change.reset()
-    onClose()
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    if (mismatch) return
-    change.mutate({ currentPassword: current, newPassword: next })
-  }
-
-  // The server tells a wrong current password apart from a wrong sign-in with
-  // its own code now, so the catalogue words it and nothing compares sentences.
-  const problem = mismatch
-    ? m.account_password_mismatch()
-    : change.isError
-      ? describeError(change.error)
-      : null
-
-  return (
-    <Dialog open={isOpen} onOpenChange={(o) => !o && close()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{m.account_password_title()}</DialogTitle>
-          <DialogDescription>{m.account_password_description()}</DialogDescription>
-        </DialogHeader>
-        {change.isSuccess ? (
-          <>
-            <FieldNotice>{m.account_password_changed()}</FieldNotice>
-            <DialogFooter>
-              <Button variant="primary" onClick={close}>
-                {m.account_done()}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <form onSubmit={submit} className="contents">
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="pw-current">{m.account_current_password()}</FieldLabel>
-                <Input
-                  id="pw-current"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  autoFocus
-                  value={current}
-                  onChange={(e) => setCurrent(e.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="pw-next" hint={m.account_new_password_hint()}>
-                  {m.account_new_password()}
-                </FieldLabel>
-                <Input
-                  id="pw-next"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={next}
-                  onChange={(e) => setNext(e.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="pw-confirm">{m.account_confirm_password()}</FieldLabel>
-                <Input
-                  id="pw-confirm"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  isError={mismatch}
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                />
-              </Field>
-              <FieldError>{problem}</FieldError>
-            </FieldGroup>
-            <DialogFooter>
-              <Button variant="ghost" onClick={close} isDisabled={change.isPending}>
-                {m.common_cancel()}
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                isPending={change.isPending}
-                isDisabled={mismatch}
-              >
-                {m.account_password_submit()}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function StatusDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const status = useQuery({ ...statusQueryOptions, enabled: isOpen })
-  return (
-    <Dialog open={isOpen} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{m.account_status_title()}</DialogTitle>
-        </DialogHeader>
-        {status.data ? (
-          <StatusCard status={status.data} />
-        ) : status.error ? (
-          <FieldError>{describeError(status.error)}</FieldError>
-        ) : (
-          <Spinner className="text-accent" />
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {m.common_close()}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

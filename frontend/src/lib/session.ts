@@ -59,8 +59,11 @@ export function useSession(): Session | null {
 /**
  * What to call the user, the same rule the server applies: the display name
  * when one is set, else first and last name, and the email only if a legacy
- * row has neither.
+ * row has neither. Takes the four name fields alone, so `/account`'s own
+ * `AccountUser` (api/account.ts) can use it too without becoming a `SessionUser`.
  */
-export function userLabel(user: SessionUser): string {
+export function userLabel(
+  user: Pick<SessionUser, 'displayName' | 'firstName' | 'lastName' | 'email'>,
+): string {
   return user.displayName || `${user.firstName} ${user.lastName}`.trim() || user.email
 }

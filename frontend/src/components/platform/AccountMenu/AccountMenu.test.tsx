@@ -62,58 +62,34 @@ describe('sign out', () => {
     await waitFor(() => expect(app.location().pathname).toBe('/login'))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
-
-  it('keeps the sign-out-everywhere dialog open with the error when the server is down', async () => {
-    const api = fakeApi({ signedIn: true })
-    const { app, user } = await openMenu(api)
-    await user.click(screen.getByRole('menuitem', { name: 'Sign out everywhere…' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Sign out everywhere?' })
-    api.outage = true
-    await user.click(within(dialog).getByRole('button', { name: 'Sign out everywhere' }))
-    await within(dialog).findByText('The server could not be reached.')
-    expect(app.location().pathname).toBe(secretsPath())
-    expect(api.session).not.toBeNull()
-  })
 })
 
-describe('change password', () => {
-  it('drops what was typed when the dialog is cancelled', async () => {
+describe('account and security', () => {
+  it('links to the account page and to its security section', async () => {
     const api = fakeApi({ signedIn: true })
-    const { user } = await openMenu(api)
-    await user.click(screen.getByRole('menuitem', { name: 'Change password…' }))
-    let dialog = await screen.findByRole('dialog', { name: 'Change password' })
-    await user.type(within(dialog).getByLabelText('Current password'), 'correct horse battery')
-    await user.type(within(dialog).getByLabelText(/^New password/), 'new password 1')
-    await user.type(within(dialog).getByLabelText('Confirm new password'), 'new password 2')
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-
-    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Change password…' }))
-    dialog = await screen.findByRole('dialog', { name: 'Change password' })
-    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
-    expect(within(dialog).getByLabelText(/^New password/)).toHaveValue('')
-    expect(within(dialog).getByLabelText('Confirm new password')).toHaveValue('')
-    expect(api.find('PUT', '/api/v1/auth/password')).toHaveLength(0)
+    const { app, user } = await openMenu(api)
+    await user.click(screen.getByRole('menuitem', { name: 'Account' }))
+    await waitFor(() => expect(app.location().pathname).toBe('/account'))
   })
 
-  it('drops what was typed after a refused change is dismissed with Escape', async () => {
-    const api = fakeApi({ signedIn: true })
-    const { user } = await openMenu(api)
-    await user.click(screen.getByRole('menuitem', { name: 'Change password…' }))
-    let dialog = await screen.findByRole('dialog', { name: 'Change password' })
-    await user.type(within(dialog).getByLabelText('Current password'), 'wrong')
-    await user.type(within(dialog).getByLabelText(/^New password/), 'new password 1')
-    await user.type(within(dialog).getByLabelText('Confirm new password'), 'new password 1')
-    await user.click(within(dialog).getByRole('button', { name: 'Change password' }))
-    await within(dialog).findByText('The current password is incorrect.')
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  it('shows the two-step badge only once it is on', async () => {
+    const off = fakeApi({ signedIn: true })
+    const { app: appOff } = await openMenu(off)
+    expect(screen.getByRole('menuitem', { name: 'Security' })).toBeInTheDocument()
+    expect(screen.queryByText('2-step on')).not.toBeInTheDocument()
+    appOff.unmount()
 
-    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'Change password…' }))
-    dialog = await screen.findByRole('dialog', { name: 'Change password' })
-    expect(within(dialog).getByLabelText('Current password')).toHaveValue('')
-    expect(within(dialog).queryByText('The current password is incorrect.')).not.toBeInTheDocument()
+    const on = fakeApi({ signedIn: true, account: { mfa: { totp: true } } })
+    await openMenu(on)
+    expect(await screen.findByText('2-step on')).toBeInTheDocument()
+  })
+
+  it('shows the photo in the trigger once one is set', async () => {
+    const api = fakeApi({ signedIn: true, session: { photoUrl: '/api/v1/users/u1/photo' } })
+    const app = renderApp(api, secretsPath())
+    await screen.findByText('No secrets yet.')
+    const trigger = screen.getByRole('button', { name: 'Account: Ada Lovelace' })
+    expect(trigger.querySelector('img')).toHaveAttribute('src', '/api/v1/users/u1/photo')
+    app.unmount()
   })
 })
