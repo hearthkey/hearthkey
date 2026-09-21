@@ -547,6 +547,19 @@ func TestDeleteAnonymises(t *testing.T) {
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
+	// A second factor is a credential, so deleting has to take it too. The
+	// rows go in by hand here: what is sealed does not matter to the delete.
+	if _, err := f.st.StartUserTOTP(ctx, store.NewUserTOTP{UserID: dana.ID, SealedSecret: []byte{1}, KMSKeyVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.ReplaceRecoveryCodes(ctx, dana.ID, [][]byte{HashRecoveryCode("f7k2-m9qx-c4vd-8rtp")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateAuthChallenge(ctx, store.NewAuthChallenge{
+		UserID: &dana.ID, Purpose: model.ChallengeMFALogin, SecretHash: HashToken("x"), ExpiresAt: f.users.now().Add(MFAChallengeTTL),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.users.Delete(ctx, f.admin, dana.ID, "wrong@example.com"); !errors.Is(err, model.ErrConfirmationMismatch) {
 		t.Fatalf("wrong confirmation: %v", err)
@@ -563,6 +576,15 @@ func TestDeleteAnonymises(t *testing.T) {
 	}
 	if gone.InstanceRole != "" {
 		t.Fatalf("memberships survived: %q", gone.InstanceRole)
+	}
+	if _, err := f.st.GetUserTOTP(ctx, dana.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the authenticator survived: %v", err)
+	}
+	if n, err := f.st.CountRecoveryCodes(ctx, dana.ID); err != nil || n != 0 {
+		t.Fatalf("%d recovery codes survived (%v)", n, err)
+	}
+	if _, err := f.st.GetLiveAuthChallenge(ctx, HashToken("x"), model.ChallengeMFALogin, MFAMaxAttempts, f.users.now()); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a half-finished sign-in survived: %v", err)
 	}
 	if _, err := f.auth.Login(ctx, "dana@example.com", "password2", Origin{Addr: testAddr}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("a deleted account still answers: %v", err)
