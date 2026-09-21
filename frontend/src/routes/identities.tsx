@@ -49,7 +49,6 @@ export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context }) => context.queryClient.ensureQueryData(identitiesQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: IdentitiesPage,
 })
 

@@ -209,4 +209,25 @@ describe('admin groups', () => {
     expect(api.find('DELETE', '/api/v1/groups/g1')).toHaveLength(1)
     expect(screen.queryByText('Platform')).not.toBeInTheDocument()
   })
+
+  it('shows the default error screen when the group list fails to load', async () => {
+    const api = fakeApi({ signedIn: true })
+    api.fails('GET', '/api/v1/groups', 403, 'permission_denied')
+    renderApp(api, '/admin/groups')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('shows the default error screen when one group fails to load, leaving the list', async () => {
+    const api = seeded()
+    api.fails('GET', '/api/v1/groups/g1', 403, 'permission_denied')
+    renderApp(api, groupsPath('platform'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    // The list beside it loaded fine and is still there.
+    expect(screen.getByRole('navigation', { name: 'Groups' })).toBeInTheDocument()
+    expect(screen.getByText('Platform')).toBeInTheDocument()
+  })
 })

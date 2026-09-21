@@ -6,7 +6,6 @@ import {
   Avatar,
   Badge,
   Button,
-  FieldError,
   Spinner,
   Table,
   TableBody,
@@ -18,7 +17,6 @@ import { AddGroupMemberDialog, ConfirmDialog, GroupFormDialog } from '@/componen
 import {
   addGroupMember,
   deleteGroup,
-  describeError,
   groupBySlug,
   groupKey,
   groupMembersQueryOptions,
@@ -53,7 +51,6 @@ export const Route = createFileRoute('/admin/groups/$slug')({
     ])
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: GroupDetailRoute,
 })
 

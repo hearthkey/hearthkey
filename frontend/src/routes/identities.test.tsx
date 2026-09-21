@@ -105,4 +105,13 @@ describe('identities', () => {
     await screen.findByText('No identities yet.')
     expect(api.find('DELETE', '/api/v1/identities/id-1')).toHaveLength(1)
   })
+
+  it('shows the default error screen when the list fails to load', async () => {
+    const api = fakeApi({ signedIn: true })
+    api.fails('GET', '/api/v1/identities', 403, 'permission_denied')
+    renderApp(api, '/identities')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
 })

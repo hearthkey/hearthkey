@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, Outlet, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { PlusIcon } from 'lucide-react'
-import { Button, FieldError, Spinner } from '@/components/primitive'
+import { Button, Spinner } from '@/components/primitive'
 import { GroupFormDialog } from '@/components/platform'
-import { createGroup, describeError, groupsQueryOptions, type Group } from '@/lib/api'
+import { createGroup, groupsQueryOptions, type Group } from '@/lib/api'
 import { requireInstanceAdmin } from '@/lib/guard'
 import { useLeadingCrumb } from '@/lib/header'
 import { m } from '@/paraglide/messages'
@@ -19,7 +19,6 @@ export const Route = createFileRoute('/admin/groups')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
   loader: ({ context }) => context.queryClient.ensureQueryData(groupsQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: AdminGroupsLayout,
 })
 

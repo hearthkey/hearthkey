@@ -357,6 +357,15 @@ describe('project access', () => {
     expect(within(menu).queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument()
     expect(within(menu).getByRole('menuitem', { name: 'Effective access' })).toBeInTheDocument()
   })
+
+  it('shows the default error screen when the page fails to load', async () => {
+    const api = seeded()
+    api.fails('GET', '/api/v1/projects/homelab/permissions', 403, 'permission_denied')
+    renderApp(api, accessPath)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
 })
 
 describe('under the pseudolocale', () => {

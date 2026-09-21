@@ -154,7 +154,6 @@ export const Route = createFileRoute('/projects/$project/access')({
     ])
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: AccessPage,
 })
 

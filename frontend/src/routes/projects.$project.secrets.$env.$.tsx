@@ -124,7 +124,6 @@ export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
     ])
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: SecretsPage,
 })
 

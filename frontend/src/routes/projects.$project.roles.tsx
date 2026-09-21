@@ -1,6 +1,6 @@
 import { Outlet, createFileRoute } from '@tanstack/react-router'
-import { FieldError, Spinner } from '@/components/primitive'
-import { describeError, rolesQueryOptions } from '@/lib/api'
+import { Spinner } from '@/components/primitive'
+import { rolesQueryOptions } from '@/lib/api'
 import { requireProjectAccess } from '@/lib/project'
 
 /**
@@ -14,6 +14,5 @@ export const Route = createFileRoute('/projects/$project/roles')({
   loader: ({ context, params }) =>
     context.queryClient.ensureQueryData(rolesQueryOptions(params.project)),
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: () => <Outlet />,
 })

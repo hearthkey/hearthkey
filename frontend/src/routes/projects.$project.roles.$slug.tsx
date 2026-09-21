@@ -65,7 +65,6 @@ export const Route = createFileRoute('/projects/$project/roles/$slug')({
     )
   },
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: RoleEditorRoute,
 })
 

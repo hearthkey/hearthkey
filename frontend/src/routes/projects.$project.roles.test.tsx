@@ -205,9 +205,27 @@ describe('the roles list', () => {
       await screen.findByText('This role cannot be deleted while 2 memberships hold it.'),
     ).toBeInTheDocument()
   })
+
+  it('shows the default error screen when the role list fails to load', async () => {
+    const api = withRoles()
+    api.fails('GET', rolesApi, 403, 'permission_denied')
+    renderApp(api, rolesPath)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
 })
 
 describe('the role editor', () => {
+  it('shows the default error screen when the role fails to load', async () => {
+    const api = withRoles()
+    api.fails('GET', `${rolesApi}/jellyfin-operator`, 403, 'permission_denied')
+    renderApp(api, rolePath('jellyfin-operator'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('shows one card per rule, with its actions and conditions', async () => {
     await openEditor()
     expect(screen.getByLabelText('Name')).toHaveValue('Jellyfin operator')

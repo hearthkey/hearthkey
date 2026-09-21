@@ -4,7 +4,6 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { CheckIcon, ChevronRightIcon, EyeOffIcon, FolderIcon, PlusIcon } from 'lucide-react'
 import {
   Button,
-  FieldError,
   Icon,
   IconButton,
   Label,
@@ -20,7 +19,6 @@ import {
 } from '@/components/primitive'
 import { KeyName, PageHeader } from '@/components/platform'
 import {
-  describeError,
   overviewQueryOptions,
   permissionsQueryOptions,
   type Overview,
@@ -50,7 +48,6 @@ export const Route = createFileRoute('/projects/$project/overview')({
   loader: ({ context, params, deps }) =>
     context.queryClient.ensureQueryData(overviewQueryOptions(params.project, deps.path)),
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: OverviewPage,
 })
 

@@ -75,6 +75,15 @@ const fakeCredential = () => ({
 })
 
 describe('account page', () => {
+  it('shows the default error screen when the account fails to load', async () => {
+    const api = fakeApi({ signedIn: true })
+    api.fails('GET', '/api/v1/account', 403, 'permission_denied')
+    renderApp(api, '/account')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('shows all six sections as in-page anchors', async () => {
     await openPage(fakeApi({ signedIn: true }))
     const anchors: Record<string, string> = {

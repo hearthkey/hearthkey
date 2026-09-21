@@ -54,6 +54,15 @@ describe('secrets', () => {
     expect(document.body.textContent).not.toContain('hunter')
   })
 
+  it('shows the default error screen when the folder fails to load', async () => {
+    const api = seeded()
+    api.fails('GET', foldersPath, 403, 'permission_denied')
+    renderApp(api, secretsPath())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
   it('names the project and the environment in the header', async () => {
     await openPage(seeded())
     const crumbs = screen.getByRole('navigation', { name: 'breadcrumb' })

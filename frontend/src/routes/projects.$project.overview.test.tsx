@@ -211,4 +211,13 @@ describe('overview', () => {
     await screen.findByText('FEATURE_FLAGS')
     expect(screen.getByText('No access to Production')).toBeInTheDocument()
   })
+
+  it('shows the default error screen when the grid fails to load', async () => {
+    const api = seeded()
+    api.fails('GET', overviewUrl, 403, 'permission_denied')
+    renderApp(api, overviewPath())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
 })

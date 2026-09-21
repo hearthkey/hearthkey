@@ -116,7 +116,6 @@ export const Route = createFileRoute('/account')({
       context.queryClient.ensureQueryData(accountMfaQueryOptions),
     ]),
   pendingComponent: () => <Spinner className="text-accent" />,
-  errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
   component: AccountPage,
 })
 
