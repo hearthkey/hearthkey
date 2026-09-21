@@ -409,3 +409,33 @@ func (s *dbServer) invited(adminToken, email, first, last string) (string, strin
 	}
 	return inv.User.ID, sess.Token
 }
+
+// The account page lists what its owner can reach, which is their
+// memberships: the roles they hold in each project, read-only.
+func TestTheAccountListsTheProjectsItsOwnerBelongsTo(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	s.project(admin, "billing")
+	danaID, dana := s.member(admin)
+
+	var account AccountResponse
+	if res := s.call(http.MethodGet, "/api/v1/account", dana, nil, &account); res.StatusCode != http.StatusOK || len(account.Projects) != 0 {
+		t.Fatalf("before any membership: %d %+v", res.StatusCode, account.Projects)
+	}
+	s.addMember(admin, "homelab", danaID, "viewer")
+	s.call(http.MethodGet, "/api/v1/account", dana, nil, &account)
+	if len(account.Projects) != 1 || account.Projects[0].Slug != "homelab" ||
+		len(account.Projects[0].Roles) != 1 || account.Projects[0].Roles[0].Role != "viewer" {
+		t.Fatalf("after one: %+v", account.Projects)
+	}
+	if account.Projects[0].Roles[0].TemporaryAccessEndTime != nil || len(account.Projects[0].ViaGroups) != 0 {
+		t.Fatalf("the shape of a role assignment: %+v", account.Projects[0])
+	}
+	// The administrator sees both of their own, and nobody else's.
+	var theirs AccountResponse
+	s.call(http.MethodGet, "/api/v1/account", admin, nil, &theirs)
+	if len(theirs.Projects) != 2 {
+		t.Fatalf("the creator's projects: %+v", theirs.Projects)
+	}
+}
