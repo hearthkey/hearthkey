@@ -41,6 +41,7 @@ func run() error {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	testMail := flag.String("send-test-mail", "", "send a test message to this `address` through the configured mail transport and exit")
 	resetLink := flag.String("reset-link", "", "print a password reset link for this `address`, revoke its sessions, and exit")
+	resetMFA := flag.String("reset-mfa", "", "remove every second factor from this `address`, revoke its sessions, and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -79,6 +80,9 @@ func run() error {
 
 	if *resetLink != "" {
 		return printResetLink(ctx, pool, cfg, mailer, log, *resetLink)
+	}
+	if *resetMFA != "" {
+		return resetTwoStep(ctx, pool, cfg, mailer, log, *resetMFA)
 	}
 
 	// Refuse to start if the root key cannot open the stored data key; better a
@@ -175,6 +179,30 @@ func printResetLink(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, 
 		fmt.Println()
 	}
 	fmt.Println("All of this user's sessions have been revoked. Two-step verification, if set up, still applies.")
+	return nil
+}
+
+// resetTwoStep is the counterpart of -reset-link, for the only administrator
+// of an instance that requires a second factor and has lost theirs: it removes
+// every factor, revokes their sessions and the half-finished sign-ins with
+// them, records the server itself as the actor, and exits without listening.
+// It never prints a credential, because there is none to print: the person
+// signs in with the password they already have, and enrols again at that
+// sign-in where the instance requires one.
+func resetTwoStep(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, mailer *mail.Mailer, log *slog.Logger, email string) error {
+	st := store.New(pool)
+	sink := audit.NewLogSink(log)
+	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL))
+	users := auth.NewUsers(st, svc, sink, mailer, mail.NewLinks(cfg.PublicURL), log)
+	user, err := users.ResetMFAFor(ctx, email)
+	if err != nil {
+		return fmt.Errorf("%s: %w", email, err)
+	}
+	fmt.Printf("Two-step verification has been reset for %s:\n", user.Email)
+	fmt.Println("the authenticator, every passkey and the recovery codes are gone.")
+	fmt.Println()
+	fmt.Println("All of this user's sessions have been revoked. They sign in with their password,")
+	fmt.Println("and are asked to set a second step up again if this instance requires one.")
 	return nil
 }
 
