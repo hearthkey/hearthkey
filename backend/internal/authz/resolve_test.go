@@ -220,3 +220,64 @@ func TestResolvePassesStorageErrorsUp(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// A caller in a project directly and through two groups holds one rule list,
+// the union of all three, and the resolution says which roles came through a
+// group so that a client can answer "why does this person have access".
+func TestResolveUnitesDirectAndGroupMemberships(t *testing.T) {
+	project, caller := uuid.New(), model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+	g := standings(project, caller, Standing{
+		Member: true,
+		Roles:  []RoleSlug{RoleNoAccess, RoleViewer, RoleMember},
+		Groups: []GroupRoles{
+			{Slug: "oncall", Roles: []RoleSlug{RoleMember}},
+			{Slug: "platform", Roles: []RoleSlug{RoleViewer}},
+		},
+	})
+
+	res, err := Resolve(context.Background(), g, project, caller)
+	if err != nil || !res.Member {
+		t.Fatalf("resolve: %+v %v", res, err)
+	}
+	// The Developer role one group brings is what lets them write; the
+	// no-access role they hold themselves takes nothing away, because a role
+	// that grants nothing is not a forbid.
+	if !res.Allowed(SubjectSecrets, ActionEdit, SecretResource("prod", "/jellyfin", "TZ")) {
+		t.Error("the union does not carry what a group brings")
+	}
+	if len(res.ViaGroups) != 2 || res.ViaGroups[0].Slug != "oncall" {
+		t.Fatalf("viaGroups: %+v", res.ViaGroups)
+	}
+	if !slices.Equal(res.Standing().Roles, res.Roles) {
+		t.Errorf("the standing read back: %+v", res.Standing())
+	}
+}
+
+// Whatever a rule came through, the resolution is one flat list where a
+// forbid wins: rules from a group are not weaker or stronger than a caller's
+// own. A forbid can only be written in a custom role or an additional
+// privilege, which TB-12 loads beside the built-ins; this pins the reading
+// those will get.
+func TestAForbidWinsWhateverItCameThrough(t *testing.T) {
+	member, _ := BuiltInProjectRole(RoleMember)
+	forbidden := SecretResource("prod", "/jellyfin", "DB_ROOT_PASSWORD")
+
+	res := Resolution{Member: true, Roles: []RoleSlug{RoleMember}, Rules: member.Permissions}
+	if !res.Allowed(SubjectSecrets, ActionReadValue, forbidden) {
+		t.Fatal("a Developer may not read a value")
+	}
+	// The same list with one forbid rule appended, as a group's role would
+	// add it, refuses the same question.
+	path := "/jellyfin"
+	res.Rules = append(slices.Clone(res.Rules), Rule{
+		Subject: SubjectSecrets, Action: []Action{ActionReadValue}, Inverted: true,
+		Conditions: Conditions{CondSecretPath: Condition{Eq: &path}},
+	})
+	if res.Allowed(SubjectSecrets, ActionReadValue, forbidden) {
+		t.Error("a forbid rule did not win")
+	}
+	// And leaves everything it does not name alone.
+	if !res.Allowed(SubjectSecrets, ActionReadValue, SecretResource("prod", "/shared", "TZ")) {
+		t.Error("the forbid reached further than it says")
+	}
+}

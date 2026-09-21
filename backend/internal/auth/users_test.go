@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
@@ -51,9 +52,12 @@ func (s *recordingSender) messages() []mail.Message {
 }
 
 type usersFixture struct {
-	users  *Users
-	auth   *Service
-	st     *store.Store
+	users *Users
+	auth  *Service
+	st    *store.Store
+	// pool is the same database the store holds, for the few tests that must
+	// put a row into a state no route can reach — a group a directory owns.
+	pool   *pgxpool.Pool
 	ring   *kms.Ring
 	sink   *audit.Memory
 	sender *recordingSender
@@ -92,7 +96,8 @@ func newTestUsersWithKeys(t *testing.T, transport string) *usersFixture {
 func newUsersFixture(t *testing.T, transport string, withKeys bool) *usersFixture {
 	t.Helper()
 	ctx := context.Background()
-	st := store.New(testdb.Open(t))
+	pool := testdb.Open(t)
+	st := store.New(pool)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sink := &audit.Memory{}
 	sender := &recordingSender{transport: transport}
@@ -109,7 +114,7 @@ func newUsersFixture(t *testing.T, transport string, withKeys bool) *usersFixtur
 	}
 	svc := newTestServiceOver(t, st, ring, sink, mailer)
 	f := &usersFixture{
-		auth: svc, st: st, ring: ring, sink: sink, sender: sender,
+		auth: svc, st: st, pool: pool, ring: ring, sink: sink, sender: sender,
 		users: NewUsers(st, svc, sink, mailer, mail.NewLinks("https://hearthkey.example"), log),
 	}
 	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
