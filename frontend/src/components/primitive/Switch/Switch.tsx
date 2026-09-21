@@ -20,7 +20,7 @@ function Switch({ className, ...props }: SwitchProps) {
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         className={cn(
-          'pointer-events-none block size-3.5 translate-x-0.5 rounded-full bg-background shadow transition-transform',
+          'pointer-events-none block size-3.5 translate-x-0.5 rtl:-translate-x-0.5 rounded-full bg-background shadow transition-transform',
           'data-checked:translate-x-[18px] rtl:data-checked:-translate-x-[18px]',
         )}
       />
