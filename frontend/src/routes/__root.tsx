@@ -7,7 +7,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
-import { DevPanel, Ember, Shell } from '@/components/platform'
+import { DevPanel, Ember, Shell, StepUpProvider } from '@/components/platform'
 import { restoreSession } from '@/lib/guard'
 import { useSession } from '@/lib/session'
 import { m } from '@/paraglide/messages'
@@ -66,15 +66,21 @@ function RootLayout() {
     }
   }, [session, isPublic, location.href, navigate])
 
+  // The step-up dialog (D06, M6.3) sits above every page: any mutation
+  // anywhere that is refused with `step_up_required` raises this one dialog
+  // and runs again by itself once the person has proved who they are.
   if (session && !isPublic) {
     return (
-      <Shell session={session}>
-        <Outlet />
-      </Shell>
+      <StepUpProvider>
+        <Shell session={session}>
+          <Outlet />
+        </Shell>
+      </StepUpProvider>
     )
   }
 
-  // Signed-out screens: a quiet page with only the mark.
+  // Signed-out screens: a quiet page with only the mark, and no step-up —
+  // there is no session to step up, and a refusal there is a 401.
   return (
     <div className="flex min-h-screen flex-col">
       <header className="px-6 py-4">
