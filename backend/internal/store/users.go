@@ -334,7 +334,7 @@ func (s *Store) DisableUser(ctx context.Context, id uuid.UUID, at time.Time) (mo
 	if err != nil {
 		return model.User{}, wrapErr(err)
 	}
-	if err := revokeUserSessions(ctx, tx, id, at); err != nil {
+	if _, err := revokeUserSessions(ctx, tx, id, at); err != nil {
 		return model.User{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -411,24 +411,32 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 			return wrapErr(err)
 		}
 	}
-	if err := revokeUserSessions(ctx, tx, id, at); err != nil {
+	if _, err := revokeUserSessions(ctx, tx, id, at); err != nil {
 		return err
 	}
 	return wrapErr(tx.Commit(ctx))
 }
 
 // revokeUserSessions revokes every live token of a user and drops the CLI
-// logins they approved, inside the caller's transaction.
-func revokeUserSessions(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) error {
-	if _, err := tx.Exec(ctx,
+// logins they approved and the half-finished sign-ins they left behind,
+// inside the caller's transaction. A challenge goes with the sessions
+// wherever every one of them is revoked: whatever the reason — a reset, a
+// changed address, a disable — nothing started before it may still finish.
+// It returns how many tokens it revoked.
+func revokeUserSessions(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time) (int64, error) {
+	tag, err := tx.Exec(ctx,
 		"UPDATE access_tokens SET revoked_at = $3 WHERE principal_type = $1 AND principal_id = $2 AND revoked_at IS NULL",
-		model.PrincipalUser, id, at); err != nil {
-		return wrapErr(err)
+		model.PrincipalUser, id, at)
+	if err != nil {
+		return 0, wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM cli_logins WHERE approved_by = $1", id); err != nil {
-		return wrapErr(err)
+		return 0, wrapErr(err)
 	}
-	return nil
+	if _, err := tx.Exec(ctx, "DELETE FROM auth_challenges WHERE user_id = $1", id); err != nil {
+		return 0, wrapErr(err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // getPrincipal loads the row a principal points at.
