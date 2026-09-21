@@ -96,6 +96,7 @@ export const errorCodes = [
   'membership_exists',
   'role_hidden',
   'last_admin',
+  'cannot_modify_self',
   'role_slug_taken',
   'role_slug_reserved',
   'role_in_use',

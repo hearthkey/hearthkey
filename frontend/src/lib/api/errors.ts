@@ -108,6 +108,7 @@ const byCode: Record<string, (p: Params) => string> = {
   // Only a built-in can be hidden, so the slug always has a name to show.
   role_hidden: (p) => m.error_role_hidden({ role: roleName(str(p.role)) }),
   last_admin: () => m.error_last_admin(),
+  cannot_modify_self: () => m.error_cannot_modify_self(),
   role_slug_taken: () => m.error_role_slug_taken(),
   role_slug_reserved: () => m.error_role_slug_reserved(),
   role_in_use: (p) => m.error_role_in_use({ count: num(p.count, 0) }),
