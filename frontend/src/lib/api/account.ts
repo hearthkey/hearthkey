@@ -1,5 +1,4 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { CliLogin } from './auth'
 import { api, base, send } from './client'
 
 // The signed-in person's own page (D05): profile, sign-in, sessions,
@@ -66,13 +65,15 @@ export const accountQueryOptions = queryOptions({
   queryFn: () => api<Account>(`${base}/account`),
 })
 
+/** Returns the same shape as `GET /account` (P2 §4). An empty string clears
+ * `displayName` or `locale`; omitting a field leaves it as it was. */
 export function updateAccount(input: {
   firstName?: string
   lastName?: string
   displayName?: string
   locale?: string
 }) {
-  return send<AccountUser>('PATCH', `${base}/account`, input)
+  return send<Account>('PATCH', `${base}/account`, input)
 }
 
 /**
@@ -107,6 +108,14 @@ export function confirmEmailChange(token: string) {
   return send<void>('POST', `${base}/account/email:confirm`, { token })
 }
 
+/**
+ * One live session, or a CLI login nobody has approved yet (`pending: true`,
+ * `kind: "cli"`, `lastUsedAt: null`, no token behind it, listed after the
+ * live ones) — P2 §4 folds both into this one list rather than a route of
+ * their own. A pending row belongs to nobody in particular until it is
+ * approved, so it is denied by id alone (`denyCliLogin` in `auth.ts`,
+ * `POST /auth/cli/{id}/deny`), never revoked.
+ */
 export interface AccountSession {
   id: string
   kind: 'browser' | 'cli'
@@ -115,8 +124,9 @@ export interface AccountSession {
   createdFrom: string
   authMethods: string[]
   current: boolean
+  pending: boolean
   createdAt: string
-  lastUsedAt: string
+  lastUsedAt: string | null
   expiresAt: string
 }
 
@@ -128,6 +138,9 @@ export const accountSessionsQueryOptions = queryOptions({
     api<{ sessions: AccountSession[] }>(`${base}/account/sessions`).then((r) => r.sessions),
 })
 
+/** Revoking the caller's own current session is allowed (it signs this
+ * device out); the page never offers that button, since Sign out already
+ * does it (D05, M5.2). */
 export function revokeSession(id: string) {
   return send<void>('DELETE', `${base}/account/sessions/${encodeURIComponent(id)}`)
 }
@@ -135,18 +148,3 @@ export function revokeSession(id: string) {
 export function revokeOtherSessions() {
   return send<{ revoked: number }>('POST', `${base}/account/sessions:revoke-others`)
 }
-
-/**
- * Pending CLI logins waiting on this person, shown in the sessions list with
- * Deny (D05, M5.2). `P2` §4 does not name a route for listing them; §6 already
- * has one login request at a time by id, so this adds the list this page
- * needs and reuses its existing shapes and `denyCliLogin`. Noted under
- * "Contract changes" in the report.
- */
-export const pendingCliLoginsKey = ['account', 'cli-logins']
-
-export const pendingCliLoginsQueryOptions = queryOptions({
-  queryKey: pendingCliLoginsKey,
-  queryFn: () =>
-    api<{ cliLogins: CliLogin[] }>(`${base}/account/cli-logins`).then((r) => r.cliLogins),
-})

@@ -12,6 +12,7 @@ import { routeTree } from '@/routeTree.gen'
 import { directionFor } from '@/lib/direction'
 import { forgetSession } from '@/lib/guard'
 import type { Rule } from '@/lib/can'
+import type { AccountSession } from '@/lib/api'
 
 export interface FakeSecret {
   key: string
@@ -101,8 +102,13 @@ export interface FakeAccountSession {
   authMethods: string[]
   /** Defaults to false; exactly one row should be true, the one this test drives. */
   current?: boolean
+  /** Defaults to false. A pending CLI login (P2 §4) is a row with this true,
+   * not a separate list; `GET /account/sessions` appends the pending ones
+   * from `cliLogins` itself, so this is for a caller that wants one already
+   * mixed into `account.sessions`. */
+  pending?: boolean
   createdAt: string
-  lastUsedAt: string
+  lastUsedAt: string | null
   expiresAt: string
 }
 
@@ -518,22 +524,24 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       instanceRole: me.instanceRole,
       mfa: state.account.mfa,
     })
+    // GET and PATCH answer the same shape (P2 §4).
+    const accountBody = () => ({
+      user: accountUser(),
+      locale: state.account.locale,
+      pendingEmail: state.account.pendingEmail,
+      passwordChangedAt: state.account.passwordChangedAt,
+      groups: state.account.groups,
+      projects: state.account.projects,
+    })
     if (p === '/account' && method === 'GET') {
-      return json(200, {
-        user: accountUser(),
-        locale: state.account.locale,
-        pendingEmail: state.account.pendingEmail,
-        passwordChangedAt: state.account.passwordChangedAt,
-        groups: state.account.groups,
-        projects: state.account.projects,
-      })
+      return json(200, accountBody())
     }
     if (p === '/account' && method === 'PATCH') {
       if (body.firstName !== undefined) me.firstName = body.firstName
       if (body.lastName !== undefined) me.lastName = body.lastName
       if (body.displayName !== undefined) me.displayName = body.displayName
-      if (body.locale !== undefined) state.account.locale = body.locale
-      return json(200, accountUser())
+      if (body.locale !== undefined) state.account.locale = body.locale || null
+      return json(200, accountBody())
     }
     if (p === '/account/photo' && method === 'PUT') {
       me.photoUrl = `/api/v1/users/${me.id}/photo?v=test${nextId++}`
@@ -559,7 +567,28 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204)
     }
     if (p === '/account/sessions' && method === 'GET') {
-      return json(200, { sessions: state.account.sessions })
+      // Pending CLI logins are rows in this same list (P2 §4: pending: true,
+      // kind "cli", lastUsedAt null), not a route of their own.
+      const pendingRows: AccountSession[] = state.cliLogins
+        .filter((r) => r.status === 'pending')
+        .map((r) => ({
+          id: r.id,
+          kind: 'cli',
+          label: r.label,
+          userAgent: '',
+          createdFrom: r.startedFrom,
+          authMethods: [],
+          current: false,
+          pending: true,
+          createdAt: now,
+          lastUsedAt: null,
+          expiresAt: '2026-09-12T10:10:00.000Z',
+        }))
+      const sessions: AccountSession[] = [
+        ...state.account.sessions.map((s) => ({ current: false, pending: false, ...s })),
+        ...pendingRows,
+      ]
+      return json(200, { sessions })
     }
     if (p === '/account/sessions:revoke-others' && method === 'POST') {
       const before = state.account.sessions.length
@@ -575,23 +604,6 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         return fail(404, 'session_not_found', 'no such session')
       }
       return json(204)
-    }
-    // Not in P2 §4; added here for the sessions card (see the report's
-    // "Contract changes"). Reuses the shape `/auth/cli/{id}` already answers.
-    if (p === '/account/cli-logins' && method === 'GET') {
-      return json(200, {
-        cliLogins: state.cliLogins
-          .filter((r) => r.status === 'pending')
-          .map((r) => ({
-            id: r.id,
-            label: r.label,
-            startedFrom: r.startedFrom,
-            viewedFrom: '192.0.2.20',
-            status: r.status,
-            createdAt: now,
-            expiresAt: '2026-09-12T10:10:00.000Z',
-          })),
-      })
     }
   }
 

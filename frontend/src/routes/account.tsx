@@ -41,8 +41,6 @@ import {
   deleteAccountPhoto,
   denyCliLogin,
   describeError,
-  pendingCliLoginsKey,
-  pendingCliLoginsQueryOptions,
   revokeOtherSessions,
   revokeSession,
   statusQueryOptions,
@@ -50,7 +48,6 @@ import {
   uploadAccountPhoto,
   type Account,
   type AccountSession,
-  type CliLogin,
   type ServerStatus,
 } from '@/lib/api'
 import { requireSession } from '@/lib/guard'
@@ -70,7 +67,6 @@ export const Route = createFileRoute('/account')({
     Promise.all([
       context.queryClient.ensureQueryData(accountQueryOptions),
       context.queryClient.ensureQueryData(accountSessionsQueryOptions),
-      context.queryClient.ensureQueryData(pendingCliLoginsQueryOptions),
     ]),
   pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: ({ error }) => <FieldError>{describeError(error)}</FieldError>,
@@ -155,9 +151,9 @@ function ProfileCard({ account }: { account: Account }) {
     },
     onSuccess: async (updated) => {
       patchSessionUser({
-        firstName: updated.firstName,
-        lastName: updated.lastName,
-        displayName: updated.displayName,
+        firstName: updated.user.firstName,
+        lastName: updated.user.lastName,
+        displayName: updated.user.displayName,
       })
       await invalidate()
     },
@@ -590,14 +586,16 @@ function authMethodLabel(method: string): string {
 
 function SessionsCard() {
   const queryClient = useQueryClient()
-  const { data: sessions } = useSuspenseQuery(accountSessionsQueryOptions)
-  const { data: pending } = useSuspenseQuery(pendingCliLoginsQueryOptions)
+  const { data: allSessions } = useSuspenseQuery(accountSessionsQueryOptions)
+  // Pending CLI logins are rows in the same list (P2 §4), not a route of
+  // their own; split them out for the two different row shapes and actions.
+  const sessions = allSessions.filter((s) => !s.pending)
+  const pending = allSessions.filter((s) => s.pending)
   const [confirmEverywhere, setConfirmEverywhere] = useState(false)
   const session = useSession()
   const name = session ? userLabel(session.user) : ''
 
   const invalidateSessions = () => queryClient.invalidateQueries({ queryKey: accountSessionsKey })
-  const invalidatePending = () => queryClient.invalidateQueries({ queryKey: pendingCliLoginsKey })
 
   const revokeOne = useMutation({
     mutationFn: (id: string) => revokeSession(id),
@@ -612,7 +610,7 @@ function SessionsCard() {
   })
   const deny = useMutation({
     mutationFn: (id: string) => denyCliLogin(id),
-    onSuccess: invalidatePending,
+    onSuccess: invalidateSessions,
   })
 
   const problem = revokeOne.isError
@@ -638,7 +636,7 @@ function SessionsCard() {
     >
       <Table containerClassName="rounded-none border-0 bg-transparent">
         <TableBody>
-          {sessions.length === 0 && pending.length === 0 ? (
+          {allSessions.length === 0 ? (
             <TableEmpty colSpan={4}>{m.account_page_access_no_projects()}</TableEmpty>
           ) : (
             <>
@@ -730,9 +728,11 @@ function SessionRow({
         </div>
       </TableCell>
       <TableCell variant="numeric" className="whitespace-nowrap text-xs text-accent">
-        <time dateTime={session.lastUsedAt} title={fullTime(session.lastUsedAt)}>
-          {timeAgo(session.lastUsedAt)}
-        </time>
+        {session.lastUsedAt ? (
+          <time dateTime={session.lastUsedAt} title={fullTime(session.lastUsedAt)}>
+            {timeAgo(session.lastUsedAt)}
+          </time>
+        ) : null}
       </TableCell>
       <TableCell variant="action">
         {session.current ? null : (
@@ -750,7 +750,7 @@ function PendingCliLoginRow({
   onDeny,
   isDenying,
 }: {
-  login: CliLogin
+  login: AccountSession
   onDeny: () => void
   isDenying: boolean
 }) {
@@ -770,7 +770,7 @@ function PendingCliLoginRow({
           <Badge variant="warning">{m.account_page_cli_pending_badge()}</Badge>
         </div>
         <div className="text-xs text-accent" dir="ltr">
-          {login.startedFrom}
+          {login.createdFrom}
         </div>
       </TableCell>
       <TableCell variant="numeric" className="whitespace-nowrap text-xs text-accent">
