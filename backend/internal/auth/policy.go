@@ -115,9 +115,13 @@ func hiddenBuiltInRoles(ctx context.Context, st *store.Store) ([]string, error) 
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
 	}
-	slugs := []string{}
+	var slugs []string
 	if err := json.Unmarshal(raw, &slugs); err != nil {
 		return nil, fmt.Errorf("read %s: %w", settingHiddenBuiltInRoles, err)
+	}
+	if slugs == nil {
+		// A stored null hides nothing, and the field is a list either way.
+		slugs = []string{}
 	}
 	return slugs, nil
 }
