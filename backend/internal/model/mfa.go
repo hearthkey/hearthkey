@@ -75,6 +75,37 @@ type UserTOTP struct {
 // Confirmed reports whether this authenticator counts as a factor.
 func (t UserTOTP) Confirmed() bool { return t.ConfirmedAt != nil }
 
+// UserPasskey is one WebAuthn credential a person registered. Nothing here
+// is secret: a public key, what the authenticator says about itself, and the
+// counters the specification asks a relying party to keep. The user handle
+// the authenticator holds is UserID's bytes, so no column repeats it.
+type UserPasskey struct {
+	ID           uuid.UUID `json:"-"`
+	UserID       uuid.UUID `json:"-"`
+	CredentialID []byte    `json:"-"`
+	PublicKey    []byte    `json:"-"`
+	// SignCount is the authenticator's own counter, which only ever moves
+	// forward: a value that does not is the clone signal, and the assertion
+	// carrying it is refused.
+	SignCount int64  `json:"-"`
+	AAGUID    []byte `json:"-"`
+	// Transports is how the authenticator said it can be reached, which a
+	// browser uses to offer the right prompt.
+	Transports []string `json:"-"`
+	// BackupEligible says the credential may be copied off the device;
+	// BackupState says it currently is, which is what "synced" means to a
+	// person reading their own list.
+	BackupEligible bool       `json:"-"`
+	BackupState    bool       `json:"-"`
+	Name           string     `json:"name"`
+	LastUsedAt     *time.Time `json:"lastUsedAt"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// Synced reports whether this credential is backed up somewhere beyond the
+// device it was made on.
+func (p UserPasskey) Synced() bool { return p.BackupState }
+
 // RecoveryCode is one of the ten single-use codes. Only the SHA-256 is
 // stored; the code itself is shown once.
 type RecoveryCode struct {

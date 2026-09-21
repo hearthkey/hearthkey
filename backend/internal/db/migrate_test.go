@@ -82,7 +82,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -620,12 +620,27 @@ func TestSchemaConstraints(t *testing.T) {
 		mustExec(t, "INSERT INTO auth_challenges (user_id, purpose, secret_hash, expires_at) "+
 			"VALUES (NULL, 'passkey_login', $1, now() + interval '5 minutes')", other)
 
+		// Passkeys hold public keys and counters, nothing secret. The
+		// credential id is unique across the instance rather than per person,
+		// because a passkey-first sign-in finds the person from it.
+		const passkey = "INSERT INTO user_passkeys (user_id, credential_id, public_key, name) VALUES (" +
+			who + ", $1, '\\x01', 'ThinkPad')"
+		mustExec(t, passkey, []byte("cred-1"))
+		wantViolation(t, "user_passkeys_credential_id_unique", passkey, []byte("cred-1"))
+		wantViolation(t, "user_passkeys_credential_id_length", passkey, []byte{})
+		wantViolation(t, "user_passkeys_public_key_present",
+			"INSERT INTO user_passkeys (user_id, credential_id, public_key, name) VALUES ("+who+", $1, '\\x', 'x')",
+			[]byte("cred-2"))
+		wantViolation(t, "user_passkeys_aaguid_length", "UPDATE user_passkeys SET aaguid = '\\x0102'")
+		wantViolation(t, "user_passkeys_sign_count", "UPDATE user_passkeys SET sign_count = -1")
+		wantViolation(t, "user_passkeys_name_present", "UPDATE user_passkeys SET name = ''")
+
 		// A session says how it was made, from a fixed vocabulary.
 		wantViolation(t, "access_tokens_auth_methods", "UPDATE access_tokens SET auth_methods = ARRAY['sms']")
 
 		mustExec(t, "DELETE FROM users WHERE email = 'mfa@example.com'")
 		var n int
-		for _, table := range []string{"user_totp", "user_recovery_codes"} {
+		for _, table := range []string{"user_totp", "user_recovery_codes", "user_passkeys"} {
 			mustQuery(t, sqlDB, "SELECT count(*) FROM "+table, &n)
 			if n != 0 {
 				t.Errorf("%d rows survived the cascade in %s", n, table)

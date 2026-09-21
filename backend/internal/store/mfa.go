@@ -242,6 +242,66 @@ func (s *Store) GetLiveAuthChallenge(ctx context.Context, secretHash []byte, pur
 	return row, wrapErr(err)
 }
 
+// GetLiveAuthChallengeByID resolves a challenge the client named by its id
+// rather than by a token: a passkey-first sign-in has no person to key on and
+// no secret of its own, because the WebAuthn challenge inside it is what the
+// authenticator signs. The filters are GetLiveAuthChallenge's, and so is the
+// reason every failure answers ErrNotFound.
+//
+// Expiry and the attempt budget are filters here rather than a job: the
+// planned cleanup job is housekeeping for long-dead rows and these filters
+// stay as the enforcement.
+func (s *Store) GetLiveAuthChallengeByID(ctx context.Context, id uuid.UUID, purpose model.ChallengePurpose, maxAttempts int, now time.Time) (model.AuthChallenge, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+challengeColumns+" FROM auth_challenges "+
+			"WHERE id = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3 AND attempts < $4",
+		id, purpose, now, maxAttempts)
+	if err != nil {
+		return model.AuthChallenge{}, wrapErr(err)
+	}
+	row, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.AuthChallenge])
+	return row, wrapErr(err)
+}
+
+// GetLiveAuthChallengeForUser resolves the challenge a person holds for one
+// purpose. It is how the ceremonies a session owns — registering a passkey,
+// stepping up with one — find the state they left behind, since the client
+// carries no token for either: the session is who they are, and issuing a
+// challenge for the same person and purpose voids the one before it, so there
+// is at most one. The filters are GetLiveAuthChallenge's.
+//
+// Expiry and the attempt budget are filters here rather than a job: the
+// planned cleanup job is housekeeping for long-dead rows and these filters
+// stay as the enforcement.
+func (s *Store) GetLiveAuthChallengeForUser(ctx context.Context, userID uuid.UUID, purpose model.ChallengePurpose, maxAttempts int, now time.Time) (model.AuthChallenge, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+challengeColumns+" FROM auth_challenges "+
+			"WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3 AND attempts < $4",
+		userID, purpose, now, maxAttempts)
+	if err != nil {
+		return model.AuthChallenge{}, wrapErr(err)
+	}
+	row, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.AuthChallenge])
+	return row, wrapErr(err)
+}
+
+// SetAuthChallengeWebauthnSession attaches the library's in-flight state to a
+// challenge that already exists, which is what asking for passkey options
+// inside a sign-in that is already half done does. Starting the ceremony again
+// replaces the state rather than adding a second challenge, so the attempt
+// budget and the expiry of the sign-in are the ones the password step set.
+func (s *Store) SetAuthChallengeWebauthnSession(ctx context.Context, id uuid.UUID, session []byte) error {
+	tag, err := s.pool.Exec(ctx,
+		"UPDATE auth_challenges SET webauthn_session = $2 WHERE id = $1 AND used_at IS NULL", id, session)
+	if err != nil {
+		return wrapErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // FailAuthChallenge counts one wrong code against a challenge and returns how
 // many attempts are left. The fifth failure leaves none, which burns it.
 func (s *Store) FailAuthChallenge(ctx context.Context, id uuid.UUID, maxAttempts int) (int, error) {
