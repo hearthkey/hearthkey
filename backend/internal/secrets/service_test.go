@@ -42,6 +42,13 @@ type fixture struct {
 	dev, prod, other Location
 }
 
+// as is the fixture's administrator with somebody else's permissions: the
+// principal is a real person, because a write records who made it, and what
+// they may do is the document under test.
+func (f *fixture) as(access Access) Caller {
+	return Caller{Caller: f.admin.Caller, Access: access}
+}
+
 // accessFor is what internal/server builds from a resolution: one scope per
 // subject and action, all pinned to one environment. The tests build it from a
 // document directly, which is the same thing with the resolution left out.
@@ -886,6 +893,7 @@ func everythingBut(t *testing.T, environment string, forbidden []string, glob st
 		`,"conditions":{"secretName":{"$glob":"` + glob + `"}}}]`
 	return Caller{Caller: auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: uuid.New()}},
 		Access: documentAccess(t, environment, doc)}
+
 }
 
 // A forbid rule about a key's name bites on every route that reaches a
@@ -1011,5 +1019,97 @@ func TestAScopeCarriesTheEnvironmentItWasResolvedIn(t *testing.T) {
 	if !blank.Read.Allows(f.dev.resource(at("/jellyfin", "DB_PASSWORD"))) ||
 		inProd.Read.Allows(f.prod.resource(at("/jellyfin", "DB_PASSWORD"))) {
 		t.Error("a single-address question reads the environment from the resource")
+	}
+}
+
+// Moving or renaming a folder changes which rules apply to everything
+// underneath, so it is checked as what it is: the caller needs edit on the
+// folder, delete on the subtree where it is and create on it where it is
+// going. A recursive delete asks the first half of the same question.
+func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")
+	f.put(t, f.dev, at("/media", "TZ"), "UTC")
+	db, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Everything inside /jellyfin, and nothing outside it.
+	inside := f.as(documentAccess(t, "dev", `[
+		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
+		{"subject":"secret-folders","action":["read","create","edit","delete"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`))
+
+	// Out of the subtree they hold: the destination refuses it.
+	_, err = f.svc.UpdateFolder(ctx, inside, f.dev, db.ID, store.FolderUpdate{ParentPath: field("/media")})
+	if !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("moving a subtree somewhere they may not create: %v", err)
+	}
+	// Inside it, both ends are theirs.
+	if _, err := f.svc.UpdateFolder(ctx, inside, f.dev, db.ID, store.FolderUpdate{Name: field("database")}); err != nil {
+		t.Fatalf("renaming inside the subtree: %v", err)
+	}
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/jellyfin/database", "PORT"), 0); err != nil || v.Value != "5432" {
+		t.Fatalf("the rename did not happen: %+v %v", v, err)
+	}
+
+	// A recursive delete needs delete on every secret and folder inside.
+	readOnlyInside := f.as(documentAccess(t, "dev", `[
+		{"subject":"secrets","action":["describeSecret","readValue"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
+		{"subject":"secret-folders","action":["read","delete"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`))
+	jellyfin, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeleteFolder(ctx, readOnlyInside, f.dev, jellyfin.ID, true); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("a recursive delete without delete on the secrets: %v", err)
+	}
+	if err := f.svc.DeleteFolder(ctx, inside, f.dev, jellyfin.ID, true); err != nil {
+		t.Fatalf("a recursive delete of what they hold: %v", err)
+	}
+	if list, _, _ := f.svc.List(ctx, f.admin, f.dev, "/jellyfin", true, page); len(list) != 0 {
+		t.Fatalf("the subtree is still there: %+v", list)
+	}
+}
+
+// A write that asks to create the folders of its address needs create on each
+// level it would create, and creates nothing when it may not.
+func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	// May write anywhere, and may create folders only under /jellyfin.
+	narrow := f.as(documentAccess(t, "dev", `[
+		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"]},
+		{"subject":"secret-folders","action":["read","create"],
+		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`))
+
+	if _, err := f.svc.Put(ctx, narrow, f.dev, at("/jellyfin/db", "PORT"), PutInput{Value: "5432", CreateFolders: true}); err != nil {
+		t.Fatalf("creating folders they may create: %v", err)
+	}
+	_, err := f.svc.Put(ctx, narrow, f.dev, at("/media/video", "TZ"), PutInput{Value: "UTC", CreateFolders: true})
+	if !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("creating folders they may not: %v", err)
+	}
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page); len(folders) != 2 {
+		t.Fatalf("a refused write created a folder: %+v", folders)
+	}
+	// The same question on the folder route itself.
+	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.dev, "/", "media", ""); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("creating a folder they may not: %v", err)
+	}
+	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.dev, "/jellyfin", "plugins", ""); err != nil {
+		t.Fatalf("creating a folder they may: %v", err)
+	}
+	// Writing into a folder that is already there needs no folder permission
+	// at all: nothing would be created.
+	plain := f.as(documentAccess(t, "dev", `[
+		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"]}]`))
+	if _, err := f.svc.Put(ctx, plain, f.dev, at("/jellyfin/db", "HOST"), PutInput{Value: "db", CreateFolders: true}); err != nil {
+		t.Fatalf("writing into a folder that exists: %v", err)
 	}
 }
