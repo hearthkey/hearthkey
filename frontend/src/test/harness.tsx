@@ -179,10 +179,31 @@ export interface FakePasskey {
  * come from `account.mfa`, so a fixture that only wants the two-step badge
  * keeps working and gets a card that agrees with it.
  */
+/**
+ * The half-finished sign-in between the password step and the second one
+ * (D06): a token that is not a session and cannot be presented as one. It is
+ * created by `/auth/login` or by accepting an invitation, spent by the call
+ * that succeeds, and burnt by five wrong codes.
+ */
+export interface FakeChallenge {
+  token: string
+  purpose: 'mfa_login' | 'mfa_enroll'
+  /** The session this becomes once the second step goes through. */
+  session: FakeSession
+  /** The password the account was created with, kept for the same reason. */
+  password: string
+}
+
 export interface FakeMfaState {
   totp: { confirmedAt: string; lastUsedAt: string | null } | null
   passkeys: FakePasskey[]
   recoveryCodesRemaining: number
+  /** The one recovery code `/auth/mfa/recovery` accepts. */
+  recoveryCode: string
+  /** Internal: the live sign-in challenge, put there by signing in. */
+  challenge: FakeChallenge | null
+  /** Internal: the live `POST /auth/passkey/options` challenge. */
+  passkeyChallengeId: string | null
   /** False makes the page grey the passkeys row with the server's reason. */
   passkeysAvailable: boolean
   requiredByPolicy: boolean
@@ -582,6 +603,47 @@ function syncMfaSummary(state: FakeApi) {
 }
 
 /**
+ * What the password step answers when a session is not the whole answer
+ * (P2 §6): `mfaRequired` for an account that has a factor, `mfaEnrollmentRequired`
+ * where policy asks for one and the account has none, and null when the
+ * session is the answer. Either way it creates the challenge and sets nothing
+ * else: no session exists until the step that finishes it.
+ *
+ * The fake keeps one set of factors, `state.mfa`, so they are this account's
+ * whoever is signing in — which is all one signed-in person needs.
+ */
+function loginResult(
+  state: FakeApi,
+  who: FakeSession,
+  password: string,
+  enrolmentRequired = false,
+) {
+  const hasFactor = state.mfa.totp !== null || state.mfa.passkeys.length > 0
+  const enforced =
+    enrolmentRequired ||
+    state.requireMfa === 'everyone' ||
+    (state.requireMfa === 'admins' && who.instanceRole === 'admin')
+  if (!hasFactor && !enforced) return null
+
+  state.mfa.challenge = {
+    token: `hkm_${nextId++}`,
+    purpose: hasFactor ? 'mfa_login' : 'mfa_enroll',
+    session: who,
+    password,
+  }
+  // Strongest first, and never a method the account has not got (D06).
+  const methods: string[] = []
+  if (state.mfa.passkeysAvailable && (!hasFactor || state.mfa.passkeys.length > 0)) {
+    methods.push('passkey')
+  }
+  if (!hasFactor || state.mfa.totp !== null) methods.push('totp')
+  if (hasFactor && state.mfa.recoveryCodesRemaining > 0) methods.push('recovery')
+
+  const answer = { mfaToken: state.mfa.challenge.token, methods, expiresIn: 300 }
+  return hasFactor ? { mfaRequired: true, ...answer } : { mfaEnrollmentRequired: true, ...answer }
+}
+
+/**
  * What a test may set up, one field per area of the API, so a later page adds
  * its own area rather than changing what other tests rely on. Everything has a
  * working default: one signed-out visitor, one project with three
@@ -716,6 +778,9 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
           name: `Passkey ${i + 1}`,
         })),
       recoveryCodesRemaining: opts.mfa?.recoveryCodesRemaining ?? 0,
+      recoveryCode: opts.mfa?.recoveryCode ?? fakeRecoveryCodes()[0]!,
+      challenge: null,
+      passkeyChallengeId: null,
       passkeysAvailable: opts.mfa?.passkeysAvailable ?? opts.serverFacts?.passkeysAvailable ?? true,
       requiredByPolicy: opts.mfa?.requiredByPolicy ?? false,
       code: opts.mfa?.code ?? '492031',
@@ -1400,8 +1465,156 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (body.email !== user.email || body.password !== state.password) {
       return fail(401, 'invalid_credentials', 'the credentials are incorrect')
     }
+    // One of three shapes (P2 §6). A second step or a required set-up sets no
+    // cookie and no session: only the call that finishes it does.
+    const pending = loginResult(state, user, state.password)
+    if (pending) return json(200, pending)
     state.session = user
     return json(200, session())
+  }
+  // The second step, and the set-up a server that requires two-step
+  // verification asks for inside the sign-in (D06, P2 §6). None of these is
+  // behind a session: each carries the `mfaToken` the password step answered
+  // with, and the one that succeeds is what makes the session.
+  if (p.startsWith('/auth/mfa/') || p === '/auth/passkey' || p === '/auth/passkey/options') {
+    const held = (purpose: FakeChallenge['purpose']) => {
+      const challenge = state.mfa.challenge
+      return challenge?.purpose === purpose && challenge.token === String(body?.mfaToken ?? '')
+        ? challenge
+        : null
+    }
+    const invalidToken = () =>
+      fail(400, 'mfa_token_invalid', 'that sign-in can no longer be finished')
+    /** A wrong code counts against the challenge; the fifth burns it, and
+     * every answer after that is `mfa_token_invalid`. */
+    const wrongCode = (code: 'mfa_code_invalid' | 'recovery_code_invalid') => {
+      state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
+      if (state.mfa.attemptsLeft === 0) state.mfa.challenge = null
+      return fail(400, code, 'that code is not right', { attemptsLeft: state.mfa.attemptsLeft })
+    }
+    /** The session the first step withheld. The challenge is spent by it. */
+    const signIn = (challenge: FakeChallenge) => {
+      state.mfa.challenge = null
+      state.session = challenge.session
+      state.password = challenge.password
+      return session()
+    }
+    const passkeyOptions = (email: string) => ({
+      challenge: 'Y2hhbGxlbmdl',
+      rpId: 'hearthkey.example',
+      userVerification: 'required',
+      allowCredentials: [],
+      user: { id: 'dTE', name: email, displayName: email },
+    })
+    const unavailable = () => fail(409, 'passkeys_unavailable', 'passkeys are off on this server')
+
+    if (p === '/auth/mfa/totp' && method === 'POST') {
+      const challenge = held('mfa_login')
+      if (!challenge) return invalidToken()
+      if (state.mfa.totp === null) {
+        return fail(409, 'mfa_method_unavailable', 'there is no authenticator to use')
+      }
+      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid')
+      return json(200, signIn(challenge))
+    }
+    if (p === '/auth/mfa/recovery' && method === 'POST') {
+      const challenge = held('mfa_login')
+      if (!challenge) return invalidToken()
+      if (state.mfa.recoveryCodesRemaining === 0) {
+        return fail(409, 'mfa_method_unavailable', 'there are no recovery codes left')
+      }
+      if (String(body?.code ?? '') !== state.mfa.recoveryCode) {
+        return wrongCode('recovery_code_invalid')
+      }
+      state.mfa.recoveryCodesRemaining -= 1
+      return json(200, {
+        ...signIn(challenge),
+        recoveryCodesRemaining: state.mfa.recoveryCodesRemaining,
+      })
+    }
+    if (p === '/auth/mfa/passkey/options' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      const challenge = held('mfa_login')
+      if (!challenge) return invalidToken()
+      return json(200, { publicKey: passkeyOptions(challenge.session.email) })
+    }
+    if (p === '/auth/mfa/passkey' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      const challenge = held('mfa_login')
+      if (!challenge) return invalidToken()
+      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed')
+      return json(200, signIn(challenge))
+    }
+    // Passkey first: no email, no password, no second step. Its `challengeId`
+    // is the counterpart of an `mfaToken` and fails the same way.
+    if (p === '/auth/passkey/options' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      state.mfa.passkeyChallengeId = `pkc-${nextId++}`
+      return json(200, {
+        challengeId: state.mfa.passkeyChallengeId,
+        publicKey: passkeyOptions(user.email),
+      })
+    }
+    if (p === '/auth/passkey' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      if (!state.mfa.passkeyChallengeId || body?.challengeId !== state.mfa.passkeyChallengeId) {
+        return invalidToken()
+      }
+      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed')
+      state.mfa.passkeyChallengeId = null
+      state.session = user
+      return json(200, session())
+    }
+
+    // Enrolment inside the sign-in: the same two flows the account page has,
+    // against a challenge instead of a session, ending in the session and the
+    // ten recovery codes at once.
+    if (p === '/auth/mfa/enroll/totp' && method === 'POST') {
+      const challenge = held('mfa_enroll')
+      if (!challenge) return invalidToken()
+      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E'
+      return json(200, {
+        secret: state.mfa.pendingSecret,
+        otpauthUri: `otpauth://totp/Hearthkey:${encodeURIComponent(challenge.session.email)}?secret=${state.mfa.pendingSecret}&issuer=Hearthkey`,
+      })
+    }
+    if (p === '/auth/mfa/enroll/totp:confirm' && method === 'POST') {
+      const challenge = held('mfa_enroll')
+      if (!challenge) return invalidToken()
+      if (!state.mfa.pendingSecret) {
+        return fail(409, 'totp_not_pending', 'no set-up is in progress')
+      }
+      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid')
+      state.mfa.pendingSecret = null
+      state.mfa.totp = { confirmedAt: now, lastUsedAt: null }
+      state.mfa.recoveryCodesRemaining = 10
+      const signedIn = signIn(challenge)
+      syncMfaSummary(state)
+      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() })
+    }
+    if (p === '/auth/mfa/enroll/passkey/options' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      const challenge = held('mfa_enroll')
+      if (!challenge) return invalidToken()
+      return json(200, { publicKey: passkeyOptions(challenge.session.email) })
+    }
+    if (p === '/auth/mfa/enroll/passkey' && method === 'POST') {
+      if (!state.mfa.passkeysAvailable) return unavailable()
+      const challenge = held('mfa_enroll')
+      if (!challenge) return invalidToken()
+      if (!body?.credential) {
+        return fail(400, 'passkey_registration_failed', 'that passkey could not be added')
+      }
+      state.mfa.passkeys.push({
+        id: `pk-${nextId++}`,
+        name: String(body.name ?? ''),
+        synced: false,
+      })
+      state.mfa.recoveryCodesRemaining = 10
+      const signedIn = signIn(challenge)
+      syncMfaSummary(state)
+      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() })
+    }
   }
   if (p === '/auth/password' && method === 'PUT') {
     if (!state.session) return fail(401, 'unauthorized', 'a session cookie is required')
@@ -1441,10 +1654,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         return fail(400, 'last_name_empty', 'last name must not be empty')
       }
       invite.status = 'used'
-      if (invite.mfaEnrollmentRequired) {
-        return json(200, { mfaEnrollmentRequired: true, mfaToken: 'hkm_x', methods: ['totp'] })
-      }
-      state.session = {
+      const joined: FakeSession = {
         ...user,
         id: `u-${nextId++}`,
         email: invite.email,
@@ -1454,6 +1664,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         instanceRole: 'member',
         canCreateProjects: false,
       }
+      // Accepting answers a login result like any other (P2 §3), so a server
+      // that requires a second factor asks for it here too.
+      const pending = loginResult(state, joined, body.password, invite.mfaEnrollmentRequired)
+      if (pending) return json(200, pending)
+      state.session = joined
       state.password = body.password
       return json(200, session())
     }
@@ -2715,6 +2930,53 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
     ) as ReactElement,
   )
   return { ...result, router, queryClient, history, location: () => router.state.location }
+}
+
+/**
+ * A browser that can do WebAuthn, for the pages that offer a passkey. jsdom
+ * has none, which is how the controls are absent everywhere else; this is the
+ * other half of that test. The credential it hands back carries `toJSON`, as
+ * a current browser's does, so `src/lib/webauthn.ts` serialises it the way it
+ * would there.
+ *
+ * Returns the two spies (a test reads the `mediation` autofill asks for, and
+ * can make either of them refuse) and `restore`, for an `afterEach`.
+ */
+export function stubPasskeys(options: { conditionalMediation?: boolean } = {}) {
+  const credential = {
+    id: 'cred-1',
+    type: 'public-key',
+    rawId: 'cred-1',
+    response: { clientDataJSON: 'e30' },
+    clientExtensionResults: {},
+  }
+  const made = { ...credential, toJSON: () => credential }
+  const get = vi.fn<(init?: CredentialRequestOptions) => Promise<typeof made>>(() =>
+    Promise.resolve(made),
+  )
+  const create = vi.fn<(init?: CredentialCreationOptions) => Promise<typeof made>>(() =>
+    Promise.resolve(made),
+  )
+  // A function, because that is what the feature detection looks for; the
+  // statics hang off it as they do on the real constructor.
+  const constructor = function PublicKeyCredential() {} as unknown as {
+    isConditionalMediationAvailable: () => Promise<boolean>
+  }
+  constructor.isConditionalMediationAvailable = () =>
+    Promise.resolve(options.conditionalMediation ?? false)
+  vi.stubGlobal('PublicKeyCredential', constructor)
+  const had = Object.getOwnPropertyDescriptor(navigator, 'credentials')
+  Object.defineProperty(navigator, 'credentials', { value: { get, create }, configurable: true })
+  return {
+    get,
+    create,
+    credential,
+    restore() {
+      vi.unstubAllGlobals()
+      if (had) Object.defineProperty(navigator, 'credentials', had)
+      else delete (navigator as { credentials?: unknown }).credentials
+    },
+  }
 }
 
 /**
