@@ -240,7 +240,7 @@ func TestLoginLogoutMe(t *testing.T) {
 
 	var me MeResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &me)
-	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Ada Lovelace" || me.Email != "admin@example.com" || me.AllowPatterns != nil {
+	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Ada Lovelace" || me.Email != "admin@example.com" || me.ClientID != "" {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)
 	}
 
@@ -444,7 +444,7 @@ func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
 	ctx := context.Background()
 	var identityID string
 	err := s.pool.QueryRow(ctx,
-		"INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ('jellyfin', '$h', '{jellyfin/*,shared/TZ}') RETURNING id::text").Scan(&identityID)
+		"INSERT INTO identities (name, client_secret_hash) VALUES ('jellyfin', '$h') RETURNING id::text").Scan(&identityID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
 
 	var me MeResponse
 	res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &me)
-	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalIdentity || me.Name != "jellyfin" || me.Email != "" || len(me.AllowPatterns) != 2 || me.ClientID == "" {
+	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalIdentity || me.Name != "jellyfin" || me.Email != "" || me.ClientID == "" {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)
 	}
 	var body httpx.ErrorResponse

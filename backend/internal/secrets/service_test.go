@@ -166,13 +166,13 @@ func field(s string) *string { return &s }
 func (f *fixture) blobs(t *testing.T, addr model.Address) [][]byte {
 	t.Helper()
 	ctx := context.Background()
-	sec, err := f.st.GetSecret(ctx, f.dev.EnvironmentID, store.UserScope, addr)
+	sec, err := f.st.GetSecret(ctx, f.dev.EnvironmentID, store.Unscoped(), addr)
 	if err != nil {
 		t.Fatalf("read %s: %v", addr, err)
 	}
 	out := make([][]byte, 0, sec.CurrentVersion)
 	for version := 1; version <= sec.CurrentVersion; version++ {
-		sv, err := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, addr, version)
+		sv, err := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.Unscoped(), addr, version)
 		if err != nil {
 			t.Fatalf("read %s v%d: %v", addr, version, err)
 		}
@@ -814,7 +814,7 @@ func TestValueBoundToItsRow(t *testing.T) {
 	f.put(t, f.dev, a, "secret-a")
 	f.put(t, f.dev, b, "secret-b")
 
-	stored, _ := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.UserScope, a, 0)
+	stored, _ := f.st.GetSecretValue(ctx, f.dev.EnvironmentID, store.Unscoped(), a, 0)
 	// steal writes A's blob as the next version of another address, which is
 	// what an attacker with write access to the database can do.
 	steal := func(addr model.Address) {

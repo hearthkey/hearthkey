@@ -10,7 +10,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const identityColumns = "id, name, client_id, client_secret_hash, allow_patterns, last_login_at, created_at, updated_at" //nolint:gosec // column list, not a credential
+const identityColumns = "id, name, client_id, client_secret_hash, last_login_at, created_at, updated_at" //nolint:gosec // column list, not a credential
 
 // GetIdentity looks an identity up by id.
 func (s *Store) GetIdentity(ctx context.Context, id uuid.UUID) (model.Identity, error) {
@@ -59,13 +59,10 @@ func (s *Store) GetIdentitiesByID(ctx context.Context, ids []uuid.UUID) ([]model
 
 // CreateIdentity inserts an identity; the database assigns its client id.
 // A taken name is ErrConflict.
-func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string, patterns model.AllowPatterns) (model.Identity, error) {
-	if patterns == nil {
-		patterns = model.AllowPatterns{}
-	}
+func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string) (model.Identity, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO identities (name, client_secret_hash, allow_patterns) VALUES ($1, $2, $3) RETURNING "+identityColumns,
-		name, secretHash, patterns)
+		"INSERT INTO identities (name, client_secret_hash) VALUES ($1, $2) RETURNING "+identityColumns,
+		name, secretHash)
 	if err != nil {
 		return model.Identity{}, wrapErr(err)
 	}
@@ -73,20 +70,12 @@ func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string, pat
 	return i, wrapErr(err)
 }
 
-// UpdateIdentity changes the name and/or the allow patterns; a nil argument
-// leaves that field alone. ErrNotFound if the identity is gone, ErrConflict
-// if the new name is taken.
-func (s *Store) UpdateIdentity(ctx context.Context, id uuid.UUID, name *string, patterns *model.AllowPatterns) (model.Identity, error) {
-	var pats []string
-	if patterns != nil {
-		pats = *patterns
-		if pats == nil {
-			pats = []string{}
-		}
-	}
+// UpdateIdentity renames an identity; a nil name leaves it alone. ErrNotFound
+// if the identity is gone, ErrConflict if the new name is taken.
+func (s *Store) UpdateIdentity(ctx context.Context, id uuid.UUID, name *string) (model.Identity, error) {
 	rows, err := s.pool.Query(ctx,
-		"UPDATE identities SET name = COALESCE($2, name), allow_patterns = COALESCE($3, allow_patterns) WHERE id = $1 RETURNING "+identityColumns,
-		id, name, pats)
+		"UPDATE identities SET name = COALESCE($2, name) WHERE id = $1 RETURNING "+identityColumns,
+		id, name)
 	if err != nil {
 		return model.Identity{}, wrapErr(err)
 	}

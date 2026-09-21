@@ -59,11 +59,11 @@ func TestSensitiveFieldsAreNotMarshalled(t *testing.T) {
 }
 
 func TestJSONFieldNamesAreCamelCase(t *testing.T) {
-	b, err := json.Marshal(Identity{AllowPatterns: AllowPatterns{"a/*"}})
+	b, err := json.Marshal(Identity{Name: "jellyfin"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"clientId"`, `"allowPatterns"`, `"lastLoginAt"`, `"createdAt"`} {
+	for _, want := range []string{`"clientId"`, `"lastLoginAt"`, `"createdAt"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("identity JSON lacks %s: %s", want, b)
 		}

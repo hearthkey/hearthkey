@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -15,26 +14,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model/globtest"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
-
-func TestKeyMatchesAnyBuildsSQL(t *testing.T) {
-	var args []any
-	if got := keyMatchesAny("key", nil, &args); got != "FALSE" || len(args) != 0 {
-		t.Errorf("empty: %q %v", got, args)
-	}
-	args = []any{"already"}
-	got := keyMatchesAny("s.key", model.AllowPatterns{"jellyfin/*", "shared/TZ"}, &args)
-	want := `(s.key LIKE $2 ESCAPE '\' OR s.key LIKE $3 ESCAPE '\')`
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if len(args) != 3 || args[1] != "jellyfin/%" || args[2] != "shared/TZ" {
-		t.Errorf("args %v", args)
-	}
-	args = nil
-	if got := keyMatchesAny("key", model.AllowPatterns{"*"}, &args); got != `key LIKE $1 ESCAPE '\'` {
-		t.Errorf("single: %q", got)
-	}
-}
 
 func TestPathPredicatesBuildSQL(t *testing.T) {
 	var args []any
@@ -111,88 +90,6 @@ func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s of %q\n sql %v\n  go %v", tc.name, of, got, want)
 			}
-		}
-	}
-}
-
-// The SQL address expression and model.Address.Name are two spellings of one
-// string, and the allow patterns are matched against it in both.
-func TestAddressPredicateAgreesWithGoMatcher(t *testing.T) {
-	st, by := projectsFixture(t)
-	ctx := context.Background()
-	_, envs := newProject(t, st, by, "homelab", "dev")
-	env := envs[0].ID
-	principal := model.Principal{Type: model.PrincipalUser, ID: by}
-	if _, err := st.InsertKMSKey(ctx, 1, []byte("wrapped"), true); err != nil {
-		t.Fatal(err)
-	}
-
-	addresses := []model.Address{
-		{Path: "/", Key: "TZ"},
-		{Path: "/shared", Key: "TZ"},
-		{Path: "/shared", Key: "TZ2"},
-		{Path: "/shared", Key: "tz"},
-		{Path: "/shared", Key: "DB_PASSWORD"},
-		{Path: "/jellyfin", Key: "DB_PASSWORD"},
-		{Path: "/jellyfin", Key: "API_KEY"},
-		{Path: "/jellyfin/nested", Key: "deeper"},
-		{Path: "/jellyfin2", Key: "DB_PASSWORD"},
-		{Path: "/homeassistant", Key: "TOKEN"},
-		{Path: "/a/b", Key: "TZ"},
-		{Path: "/", Key: "abc"},
-		{Path: "/", Key: "aXXbYYc"},
-		{Path: "/", Key: "under_score"},
-		{Path: "/dot.dash-key", Key: "x.y-z"},
-	}
-	for _, addr := range addresses {
-		if _, _, _, _, err := st.PutSecret(ctx, env, addr, true, nil, principal, sealing("c", 1)); err != nil {
-			t.Fatalf("put %s: %v", addr, err)
-		}
-	}
-	// A soft-deleted duplicate must never be returned.
-	if err := st.DeleteSecret(ctx, env, model.Address{Path: "/jellyfin2", Key: "DB_PASSWORD"}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	var live []model.Address
-	for _, addr := range addresses {
-		if addr.Path != "/jellyfin2" {
-			live = append(live, addr)
-		}
-	}
-
-	lists := []model.AllowPatterns{
-		nil,
-		{"*"},
-		{"shared/TZ"},
-		{"jellyfin/*"},
-		{"jellyfin/*", "shared/TZ"},
-		{"*/TZ"},
-		{"jellyfin/DB_*"},
-		{"a*b*c"},
-		{"under_score"},
-		{"under*"},
-		{"**"},
-		{"TZ"},
-		{"nomatch/*", "also/none"},
-	}
-	for _, patterns := range lists {
-		args := []any{env}
-		q := "SELECT " + addressExpr("f.path", "s.key") + " FROM secrets s JOIN folders f ON f.id = s.folder_id" +
-			" WHERE f.environment_id = $1 AND s.deleted_at IS NULL AND " + keyMatchesAny(addressExpr("f.path", "s.key"), patterns, &args) +
-			" ORDER BY 1"
-		got, err := pgx.CollectRows(mustQuery(t, st.pool, q, args...), pgx.RowTo[string])
-		if err != nil {
-			t.Fatalf("%v: %v", patterns, err)
-		}
-		var want []string
-		for _, addr := range live {
-			if patterns.Allows(addr.Name()) {
-				want = append(want, addr.Name())
-			}
-		}
-		slices.Sort(want)
-		if !slices.Equal(got, want) {
-			t.Errorf("patterns %v\n sql %v\n  go %v", patterns, got, want)
 		}
 	}
 }

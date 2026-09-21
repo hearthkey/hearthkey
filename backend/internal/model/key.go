@@ -32,8 +32,9 @@ var (
 			With(map[string]any{"max": MaxKeyLength})
 	// ErrKeyNotText is returned for a key that is not valid UTF-8 or contains NUL.
 	ErrKeyNotText = apierr.New("key_not_text", "key must be valid UTF-8 without NUL")
-	// ErrKeyWildcard is returned for a key containing *, which allow patterns use.
-	ErrKeyWildcard = apierr.New("key_wildcard", "key must not contain *, the allow-pattern wildcard")
+	// ErrKeyWildcard is returned for a key containing *, the glob wildcard a
+	// rule's conditions are written with.
+	ErrKeyWildcard = apierr.New("key_wildcard", "key must not contain *, the glob wildcard")
 	// ErrKeySlash is returned for a key containing /, which now separates a
 	// key from the folder it lives in.
 	ErrKeySlash = apierr.New("key_slash", "key must not contain /, which separates a key from its folder")
@@ -195,33 +196,14 @@ func (p KeyPolicy) Validate(key string) (warnings []*apierr.Error, err error) {
 	return p.run(key, modeKey)
 }
 
-// ValidatePattern checks an allow pattern the same way, with * exempt from
-// the wildcard rule and / still allowed: a pattern is matched against a whole
-// address, not one segment. Warn-level findings are accepted silently, since
-// an identity's patterns are written by the operator who set the levels.
-func (p KeyPolicy) ValidatePattern(pattern string) error {
-	if pattern == "" {
-		return ErrKeyEmpty
-	}
-	if !utf8.ValidString(pattern) || strings.IndexByte(pattern, 0) >= 0 {
-		return ErrKeyNotText
-	}
-	if utf8.RuneCountInString(pattern) > MaxKeyLength {
-		return ErrKeyTooLong
-	}
-	_, err := p.run(pattern, modePattern)
-	return err
-}
-
-// mode says what a run of the checks is looking at: a key, a folder name, or
-// an allow pattern, which is the only one of the three that spans segments
-// and may hold the wildcard.
+// mode says what a run of the checks is looking at: a key or a folder name.
+// Both are one segment; the difference is that the uppercase convention is
+// about key names alone.
 type mode int
 
 const (
 	modeKey mode = iota
 	modeFolder
-	modePattern
 )
 
 func (p KeyPolicy) run(key string, m mode) ([]*apierr.Error, error) {
@@ -248,9 +230,8 @@ func (p KeyPolicy) run(key string, m mode) ([]*apierr.Error, error) {
 
 // findings runs every check and returns, per check that fired, the distinct
 // offending characters in order of appearance (empty for the structural
-// checks, which have no character to show). A key and a folder name are one
-// segment; only a pattern is split on the separator. The uppercase
-// convention is about key names, so it is not applied to a folder name.
+// checks, which have no character to show). The uppercase convention is about
+// key names, so it is not applied to a folder name.
 func findings(key string, m mode) map[Check]string {
 	out := map[Check]string{}
 	seen := map[rune]bool{}
@@ -262,10 +243,7 @@ func findings(key string, m mode) map[Check]string {
 		out[c] += string(r)
 	}
 	for _, r := range key {
-		switch c := classify(r); {
-		case c == "":
-		case r == '*' && m == modePattern:
-		default:
+		if c := classify(r); c != "" {
 			add(c, r)
 		}
 	}
@@ -288,8 +266,9 @@ func findings(key string, m mode) map[Check]string {
 }
 
 // classify says which check a character belongs to, or "" for the base set
-// of letters, digits, _ . - and the separator, which only a pattern reaches:
-// CheckKey and CheckFolderName have refused it in a key or a name already.
+// of letters, digits, _ . and -. The separator is in that set only for
+// completeness: CheckKey and CheckFolderName refuse it in a key or a name
+// before any of this runs.
 func classify(r rune) Check {
 	switch {
 	case r == '_' || r == '.' || r == '-' || r == '/',

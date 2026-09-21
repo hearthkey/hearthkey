@@ -60,7 +60,7 @@ func (s *Service) GetIdentity(ctx context.Context, id uuid.UUID) (model.Identity
 
 // CreateIdentity creates an identity and returns its client secret, the only
 // time the secret is available in clear. Only its Argon2id hash is stored.
-func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, patterns model.AllowPatterns) (model.Identity, string, error) {
+func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (model.Identity, string, error) {
 	if !c.IsUser() {
 		return model.Identity{}, "", ErrForbidden
 	}
@@ -68,14 +68,11 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, pat
 	if err != nil {
 		return model.Identity{}, "", err
 	}
-	if err := patterns.Validate(s.keyPolicy); err != nil {
-		return model.Identity{}, "", err
-	}
 	secret, hash, err := s.newSecretAndHash(ctx)
 	if err != nil {
 		return model.Identity{}, "", err
 	}
-	i, err := s.st.CreateIdentity(ctx, name, hash, patterns)
+	i, err := s.st.CreateIdentity(ctx, name, hash)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return model.Identity{}, "", ErrIdentityNameTaken
@@ -86,10 +83,10 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, pat
 	return i, secret, nil
 }
 
-// UpdateIdentity renames an identity and/or replaces its allow patterns; a
-// nil argument leaves that field alone. Tokens already issued see the new
-// patterns on their next request because the identity row is read each time.
-func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, name *string, patterns *model.AllowPatterns) (model.Identity, error) {
+// UpdateIdentity renames an identity; a nil name leaves it alone. What the
+// identity may do is its project memberships' answer, resolved on every
+// request, so a change of access lands on its next one.
+func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, name *string) (model.Identity, error) {
 	if !c.IsUser() {
 		return model.Identity{}, ErrForbidden
 	}
@@ -100,12 +97,7 @@ func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, na
 		}
 		name = &n
 	}
-	if patterns != nil {
-		if err := patterns.Validate(s.keyPolicy); err != nil {
-			return model.Identity{}, err
-		}
-	}
-	i, err := s.st.UpdateIdentity(ctx, id, name, patterns)
+	i, err := s.st.UpdateIdentity(ctx, id, name)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return model.Identity{}, ErrIdentityNotFound
@@ -221,5 +213,5 @@ func (s *Service) newSecretAndHash(ctx context.Context) (secret, hash string, er
 // logIdentity is the audit line for identity changes: who did it, to which identity.
 func (s *Service) logIdentity(c Caller, msg string, i model.Identity) {
 	s.log.Info(msg, "actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(),
-		"identity_id", i.ID, "identity", i.Name, "allow", []string(i.AllowPatterns))
+		"identity_id", i.ID, "identity", i.Name)
 }

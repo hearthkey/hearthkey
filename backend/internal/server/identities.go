@@ -16,28 +16,22 @@ import (
 // IdentityResponse is a machine identity as the API returns it. The client
 // secret is never part of it; see IdentityCreatedResponse.
 type IdentityResponse struct {
-	ID            string              `json:"id"`
-	Name          string              `json:"name"`
-	ClientID      string              `json:"clientId"`
-	AllowPatterns model.AllowPatterns `json:"allowPatterns"`
-	LastLoginAt   *httpx.Time         `json:"lastLoginAt"`
-	CreatedAt     httpx.Time          `json:"createdAt"`
-	UpdatedAt     httpx.Time          `json:"updatedAt"`
+	ID          string      `json:"id"`
+	Name        string      `json:"name"`
+	ClientID    string      `json:"clientId"`
+	LastLoginAt *httpx.Time `json:"lastLoginAt"`
+	CreatedAt   httpx.Time  `json:"createdAt"`
+	UpdatedAt   httpx.Time  `json:"updatedAt"`
 }
 
 func newIdentityResponse(i model.Identity) IdentityResponse {
-	patterns := i.AllowPatterns
-	if patterns == nil {
-		patterns = model.AllowPatterns{}
-	}
 	return IdentityResponse{
-		ID:            i.ID.String(),
-		Name:          i.Name,
-		ClientID:      i.ClientID.String(),
-		AllowPatterns: patterns,
-		LastLoginAt:   httpx.NewTimePtr(i.LastLoginAt),
-		CreatedAt:     httpx.NewTime(i.CreatedAt),
-		UpdatedAt:     httpx.NewTime(i.UpdatedAt),
+		ID:          i.ID.String(),
+		Name:        i.Name,
+		ClientID:    i.ClientID.String(),
+		LastLoginAt: httpx.NewTimePtr(i.LastLoginAt),
+		CreatedAt:   httpx.NewTime(i.CreatedAt),
+		UpdatedAt:   httpx.NewTime(i.UpdatedAt),
 	}
 }
 
@@ -70,13 +64,11 @@ type identityLoginRequest struct {
 }
 
 type createIdentityRequest struct {
-	Name          string              `json:"name"`
-	AllowPatterns model.AllowPatterns `json:"allowPatterns"`
+	Name string `json:"name"`
 }
 
 type patchIdentityRequest struct {
-	Name          *string              `json:"name"`
-	AllowPatterns *model.AllowPatterns `json:"allowPatterns"`
+	Name *string `json:"name"`
 }
 
 // identityLogin exchanges a client id and secret for a one-hour token.
@@ -121,7 +113,7 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	i, secret, err := s.auth.CreateIdentity(r.Context(), c, req.Name, req.AllowPatterns)
+	i, secret, err := s.auth.CreateIdentity(r.Context(), c, req.Name)
 	if s.identityError(w, r, err) {
 		return
 	}
@@ -161,12 +153,12 @@ func (s *Server) patchIdentity(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if req.Name == nil && req.AllowPatterns == nil {
+	if req.Name == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	i, err := s.auth.UpdateIdentity(r.Context(), c, id, req.Name, req.AllowPatterns)
+	i, err := s.auth.UpdateIdentity(r.Context(), c, id, req.Name)
 	if s.identityError(w, r, err) {
 		return
 	}
@@ -210,8 +202,7 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
-	case errors.Is(err, model.ErrIdentityNameEmpty), errors.Is(err, model.ErrIdentityNameTooLong), errors.Is(err, model.ErrIdentityNameInvalid),
-		errors.Is(err, model.ErrPatternInvalid), errors.Is(err, model.ErrKeyEmpty), errors.Is(err, model.ErrKeyTooLong):
+	case errors.Is(err, model.ErrIdentityNameEmpty), errors.Is(err, model.ErrIdentityNameTooLong), errors.Is(err, model.ErrIdentityNameInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		s.internalError(w, r, err)

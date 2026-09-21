@@ -26,7 +26,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/photos"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
@@ -346,7 +345,7 @@ func TestPhotoRouteAccess(t *testing.T) {
 	// photo, because one is drawn beside a name wherever a name appears.
 	var created IdentityCreatedResponse
 	s.call(http.MethodPost, "/api/v1/identities", admin.Token,
-		createIdentityRequest{Name: "jellyfin", AllowPatterns: model.AllowPatterns{"*"}}, &created)
+		createIdentityRequest{Name: "jellyfin"}, &created)
 	var login IdentityLoginResponse
 	s.call(http.MethodPost, "/api/v1/auth/identity/login", "",
 		identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)

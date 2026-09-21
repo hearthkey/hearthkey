@@ -289,15 +289,25 @@ func TestRuleScopeAppliesToEveryRead(t *testing.T) {
 	}
 }
 
-// folderScope is the caller's rules for one action on folders, in the
-// environment named.
+// ruleScope is the caller's rules for one action on secrets, in the
+// environment named, and folderScope the same for folders.
+func ruleScope(t *testing.T, environment, doc string, action authz.Action) Scope {
+	t.Helper()
+	return subjectScope(t, environment, doc, authz.SubjectSecrets, action)
+}
+
 func folderScope(t *testing.T, environment, doc string, action authz.Action) Scope {
+	t.Helper()
+	return subjectScope(t, environment, doc, authz.SubjectSecretFolders, action)
+}
+
+func subjectScope(t *testing.T, environment, doc string, subject authz.Subject, action authz.Action) Scope {
 	t.Helper()
 	var parsed authz.Document
 	if err := json.Unmarshal([]byte(doc), &parsed); err != nil {
 		t.Fatalf("document: %v", err)
 	}
-	return RuleScope(environment, authz.Reduce(parsed, authz.SubjectSecretFolders, action))
+	return RuleScope(environment, authz.Reduce(parsed, subject, action))
 }
 
 // A folder query carries the same rules as a secret query, read from the
@@ -316,7 +326,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 		slices.Sort(out)
 		return join(out, " ")
 	}
-	all, err := st.ListFolders(ctx, dev.ID, UserScope, model.RootPath, true, "", 100)
+	all, err := st.ListFolders(ctx, dev.ID, Unscoped(), model.RootPath, true, "", 100)
 	if err != nil || paths(all) != "/café /jellyfin /jellyfin/db /jellyfin2 /shared" {
 		t.Fatalf("every folder: %q %v", paths(all), err)
 	}

@@ -307,7 +307,7 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 	// The current value is read past the caller's scope so that writing what
 	// is already there stays a no-op for everyone who may write it; the value
 	// is compared here and never returned.
-	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.UserScope, addr, 0)
+	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.Unscoped(), addr, 0)
 	switch {
 	case err == nil:
 		if err := require(c.Edit, resource, authz.ActionEdit); err != nil {
@@ -575,7 +575,7 @@ func (s *Service) CreateFolder(ctx context.Context, c Caller, loc Location, path
 	// Read back past the caller's scope: they have just made this folder, and
 	// whether they may also read it is a different question from whether the
 	// answer to their own request is the row they created.
-	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, created[len(created)-1].ID, store.UserScope)
+	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, created[len(created)-1].ID, store.Unscoped())
 	if err != nil {
 		return store.FolderInfo{}, nil, fmt.Errorf("get folder: %w", err)
 	}

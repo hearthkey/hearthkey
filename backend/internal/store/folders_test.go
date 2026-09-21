@@ -26,7 +26,7 @@ func TestEnvironmentsStartWithARoot(t *testing.T) {
 		if err != nil || !folder.IsRoot() || folder.Name != "" || folder.Path != model.RootPath || folder.EnvironmentID != env.ID {
 			t.Fatalf("root of %s: %+v %v", env.Slug, folder, err)
 		}
-		list, err := st.ListFolders(ctx, env.ID, UserScope, model.RootPath, true, "", 100)
+		list, err := st.ListFolders(ctx, env.ID, Unscoped(), model.RootPath, true, "", 100)
 		if err != nil || len(list) != 0 {
 			t.Fatalf("empty tree of %s: %+v %v", env.Slug, list, err)
 		}
@@ -74,28 +74,28 @@ func TestCreateAndListFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	children, err := st.ListFolders(ctx, env, UserScope, model.RootPath, false, "", 100)
+	children, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, false, "", 100)
 	if err != nil || len(children) != 2 || children[0].Path != "/jellyfin" || children[1].Path != "/jellyfin2" {
 		t.Fatalf("children of the root: %+v %v", children, err)
 	}
 	if children[0].FolderCount != 1 || children[0].SecretCount != 0 {
 		t.Fatalf("counts: %+v", children[0])
 	}
-	subtree, err := st.ListFolders(ctx, env, UserScope, "/jellyfin", true, "", 100)
+	subtree, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "", 100)
 	if err != nil || len(subtree) != 2 || subtree[0].Path != "/jellyfin/db" || subtree[1].Path != "/jellyfin/db/backups" {
 		t.Fatalf("subtree: %+v %v", subtree, err)
 	}
 	// A path that names no folder lists nothing rather than failing.
-	if list, err := st.ListFolders(ctx, env, UserScope, "/nothing", true, "", 100); err != nil || len(list) != 0 {
+	if list, err := st.ListFolders(ctx, env, Unscoped(), "/nothing", true, "", 100); err != nil || len(list) != 0 {
 		t.Fatalf("unknown path: %+v %v", list, err)
 	}
 	// Paging is on the path.
-	page, err := st.ListFolders(ctx, env, UserScope, "/jellyfin", true, "/jellyfin/db", 100)
+	page, err := st.ListFolders(ctx, env, Unscoped(), "/jellyfin", true, "/jellyfin/db", 100)
 	if err != nil || len(page) != 1 || page[0].Path != "/jellyfin/db/backups" {
 		t.Fatalf("after cursor: %+v %v", page, err)
 	}
 
-	folder, err := st.GetFolderByID(ctx, env, created[1].ID, UserScope)
+	folder, err := st.GetFolderByID(ctx, env, created[1].ID, Unscoped())
 	if err != nil || folder.Path != "/jellyfin/db" || folder.FolderCount != 1 {
 		t.Fatalf("by id: %+v %v", folder, err)
 	}
@@ -109,7 +109,7 @@ func TestCreateAndListFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetFolderByID(ctx, other.ID, created[1].ID, UserScope); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetFolderByID(ctx, other.ID, created[1].ID, Unscoped()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("across environments: %v", err)
 	}
 	if _, _, _, err := st.UpdateFolder(ctx, other.ID, created[1].ID, FolderUpdate{Description: field("x")}); !errors.Is(err, ErrNotFound) {
@@ -137,7 +137,7 @@ func TestDeleteFolder(t *testing.T) {
 	if _, _, err := st.SoftDeleteFolder(ctx, dev, jellyfin.ID, false, now); !errors.Is(err, ErrNotEmpty) {
 		t.Fatalf("non-empty: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "DB_PASSWORD")); err != nil {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "DB_PASSWORD")); err != nil {
 		t.Fatalf("the refusal deleted something: %v", err)
 	}
 	// An empty one goes on its own.
@@ -165,11 +165,11 @@ func TestDeleteFolder(t *testing.T) {
 	if _, err := st.GetFolder(ctx, dev, "/jellyfin/db"); !errors.As(err, &missing) {
 		t.Fatalf("subtree still there: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("secret still readable: %v", err)
 	}
 	// Everything outside it is untouched, and the path is free again.
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/shared", "TZ")); err != nil {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/shared", "TZ")); err != nil {
 		t.Fatalf("a delete reached outside the subtree: %v", err)
 	}
 	if _, err := st.CreateFolder(ctx, dev, "/jellyfin", ""); err != nil {
@@ -216,7 +216,7 @@ func TestUpdateFolderRenamesAndMoves(t *testing.T) {
 	if err != nil || below.Name != "db" || *below.ParentID != folder.ID {
 		t.Fatalf("subtree: %+v %v", below, err)
 	}
-	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/video/db", "PORT"), 0); err != nil ||
+	if v, err := st.GetSecretValue(ctx, dev, Unscoped(), at("/video/db", "PORT"), 0); err != nil ||
 		string(v.Version.Ciphertext) != "c:jellyfin/db/PORT" {
 		t.Fatalf("the secret under it: %+v %v", v, err)
 	}
@@ -226,7 +226,7 @@ func TestUpdateFolderRenamesAndMoves(t *testing.T) {
 	}
 	// A deleted folder keeps the path it was deleted at: it is the location
 	// its secrets' history names.
-	if gone, err := st.GetFolderByID(ctx, dev, deleted[0].ID, UserScope); !errors.Is(err, ErrNotFound) {
+	if gone, err := st.GetFolderByID(ctx, dev, deleted[0].ID, Unscoped()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a deleted folder came back: %+v %v", gone, err)
 	}
 	var path string
@@ -242,7 +242,7 @@ func TestUpdateFolderRenamesAndMoves(t *testing.T) {
 	if _, err := st.GetFolder(ctx, dev, "/media/video/db"); err != nil {
 		t.Fatalf("subtree after the move: %v", err)
 	}
-	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
+	if v, err := st.GetSecretValue(ctx, dev, Unscoped(), at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
 		t.Fatalf("the destination's own secret: %+v %v", v, err)
 	}
 	// Renaming to the name it already has changes nothing at all.

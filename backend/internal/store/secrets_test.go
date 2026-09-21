@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
@@ -107,27 +108,27 @@ func TestPutGetDeleteSecret(t *testing.T) {
 		t.Fatal("unknown environment accepted")
 	}
 
-	cur, err := st.GetSecretValue(ctx, dev, UserScope, addr, 0)
+	cur, err := st.GetSecretValue(ctx, dev, Unscoped(), addr, 0)
 	if err != nil || cur.Version.Version != 2 || string(cur.Version.Ciphertext) != "c2" ||
 		cur.Secret.Key != "DB_PASSWORD" || cur.Secret.Path != "/jellyfin" || cur.Secret.UpdatedBy != by || cur.Secret.UpdatedByName != "Ada Lovelace" {
 		t.Fatalf("current: %+v %v", cur, err)
 	}
-	old, err := st.GetSecretValue(ctx, dev, UserScope, addr, 1)
+	old, err := st.GetSecretValue(ctx, dev, Unscoped(), addr, 1)
 	if err != nil || old.Version.Version != 1 || string(old.Version.Ciphertext) != "c1" || old.Secret.CurrentVersion != 2 {
 		t.Fatalf("v1: %+v %v", old, err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, addr, 3); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, Unscoped(), addr, 3); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("v3: %v", err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, root("nope"), 0); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, Unscoped(), root("nope"), 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
 	// The same key in another folder is another secret, and one in a folder
 	// that does not exist is simply not found.
-	if _, err := st.GetSecret(ctx, dev, UserScope, root("DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), root("DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("same key at the root: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/nothing", "DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/nothing", "DB_PASSWORD")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("key in a missing folder: %v", err)
 	}
 
@@ -166,10 +167,10 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if err := st.DeleteSecret(ctx, dev, addr, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, addr); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), addr); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted still readable: %v", err)
 	}
-	if _, err := st.GetSecretValue(ctx, dev, UserScope, addr, 1); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecretValue(ctx, dev, Unscoped(), addr, 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted history readable by address: %v", err)
 	}
 	// The address can be used again as a fresh secret; the old row keeps its history.
@@ -190,7 +191,7 @@ func TestMoveSecrets(t *testing.T) {
 	for _, addr := range []model.Address{at("/jellyfin", "API_KEY"), at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "TZ"), at("/media", "TZ")} {
 		put(t, st, dev, addr, by, "c:"+addr.Name())
 	}
-	before, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "API_KEY"))
+	before, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "API_KEY"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,22 +201,22 @@ func TestMoveSecrets(t *testing.T) {
 	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"API_KEY", "DB_PASSWORD"}); err != nil {
 		t.Fatal(err)
 	}
-	moved, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "API_KEY"), 0)
+	moved, err := st.GetSecretValue(ctx, dev, Unscoped(), at("/media", "API_KEY"), 0)
 	if err != nil || moved.Secret.ID != before.ID || moved.Version.Version != 2 || string(moved.Version.Ciphertext) != "c2" {
 		t.Fatalf("moved: %+v %v", moved, err)
 	}
 	if history, err := st.ListSecretVersions(ctx, before.ID); err != nil || len(history) != 2 {
 		t.Fatalf("history: %+v %v", history, err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "API_KEY")); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "API_KEY")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("still at the old address: %v", err)
 	}
 	// The key left behind stays where it is, and so does the one at the
 	// destination that was already there.
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "TZ")); err != nil {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "TZ")); err != nil {
 		t.Fatalf("a key that was not named moved: %v", err)
 	}
-	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
+	if v, err := st.GetSecretValue(ctx, dev, Unscoped(), at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
 		t.Fatalf("the destination's own key: %+v %v", v, err)
 	}
 
@@ -239,7 +240,7 @@ func TestMoveSecrets(t *testing.T) {
 	if err := st.MoveSecrets(ctx, dev, "/media", "/media", []string{"TZ"}); !errors.As(err, &exists) {
 		t.Errorf("same folder: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "TZ")); err != nil {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "TZ")); err != nil {
 		t.Fatalf("a refused move took something with it: %v", err)
 	}
 	// Another environment's folders are not reachable from this one.
@@ -285,10 +286,10 @@ func TestPutSecretSealsAgainstTheRow(t *testing.T) {
 	}); !errors.Is(err, refuse) {
 		t.Fatalf("seal failure: %v", err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, fresh); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), fresh); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a failed seal left a row: %v", err)
 	}
-	if v, err := st.GetSecretValue(ctx, dev, UserScope, addr, 0); err != nil || v.Version.Version != 2 {
+	if v, err := st.GetSecretValue(ctx, dev, Unscoped(), addr, 0); err != nil || v.Version.Version != 2 {
 		t.Fatalf("the existing secret changed: %+v %v", v, err)
 	}
 }
@@ -305,25 +306,25 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		}
 	}
 	for _, env := range []uuid.UUID{dev, prod, other} {
-		v, err := st.GetSecretValue(ctx, env, UserScope, addr, 0)
+		v, err := st.GetSecretValue(ctx, env, Unscoped(), addr, 0)
 		if err != nil || string(v.Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("get in %s: %+v %v", env, v, err)
 		}
-		list, err := st.ListSecrets(ctx, env, UserScope, model.RootPath, true, "", 100)
+		list, err := st.ListSecrets(ctx, env, Unscoped(), model.RootPath, true, "", 100)
 		if err != nil || len(list) != 1 {
 			t.Fatalf("list in %s: %+v %v", env, list, err)
 		}
-		exp, err := st.ExportSecrets(ctx, env, UserScope, nil, true, "", 100)
+		exp, err := st.ExportSecrets(ctx, env, Unscoped(), nil, true, "", 100)
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
-		folders, err := st.ListFolders(ctx, env, UserScope, model.RootPath, true, "", 100)
+		folders, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, true, "", 100)
 		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" {
 			t.Fatalf("folders in %s: %+v %v", env, folders, err)
 		}
 	}
 	put(t, st, dev, root("ONLY_DEV"), by, "x")
-	if _, err := st.GetSecret(ctx, prod, UserScope, root("ONLY_DEV")); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetSecret(ctx, prod, Unscoped(), root("ONLY_DEV")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another environment's key is visible: %v", err)
 	}
 	if err := st.DeleteSecret(ctx, prod, root("ONLY_DEV"), time.Now()); !errors.Is(err, ErrNotFound) {
@@ -335,7 +336,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 	if err := st.DeleteSecret(ctx, other, addr, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetSecret(ctx, dev, UserScope, addr); err != nil {
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), addr); err != nil {
 		t.Fatalf("a delete in another project reached this one: %v", err)
 	}
 }
@@ -356,7 +357,11 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 	if err := st.DeleteSecret(ctx, dev, gone, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	jellyfin := IdentityScope(model.AllowPatterns{"jellyfin/*", "shared/TZ"})
+	// The rules milestone 1's identity patterns became: a subtree and one key.
+	jellyfin := ruleScope(t, "dev", `[{"subject":"secrets","action":["describeSecret","readValue"],
+		"conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
+		{"subject":"secrets","action":["describeSecret","readValue"],
+		 "conditions":{"secretPath":"/shared","secretName":"TZ"}}]`, authz.ActionReadValue)
 
 	cases := []struct {
 		scope     Scope
@@ -364,16 +369,17 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 		recursive bool
 		want      []string
 	}{
-		{UserScope, "/", true, []string{"TOP", "homeassistant/TOKEN", "jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT", "shared/TZ", "shared/TZ2"}},
-		{UserScope, "/", false, []string{"TOP"}},
-		{UserScope, "/jellyfin", false, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD"}},
-		{UserScope, "/jellyfin", true, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT"}},
-		{UserScope, "/nothing", true, nil},
-		// A milestone 1 pattern is a LIKE, so jellyfin/* reaches below the folder too.
+		{Unscoped(), "/", true, []string{"TOP", "homeassistant/TOKEN", "jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT", "shared/TZ", "shared/TZ2"}},
+		{Unscoped(), "/", false, []string{"TOP"}},
+		{Unscoped(), "/jellyfin", false, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD"}},
+		{Unscoped(), "/jellyfin", true, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT"}},
+		{Unscoped(), "/nothing", true, nil},
+		// A /** glob reaches the folder and everything below it.
 		{jellyfin, "/", true, []string{"jellyfin/API_KEY", "jellyfin/DB_PASSWORD", "jellyfin/db/PORT", "shared/TZ"}},
 		{jellyfin, "/shared", false, []string{"shared/TZ"}},
 		{jellyfin, "/homeassistant", true, nil},
-		{IdentityScope(nil), "/", true, nil},
+		// A scope nothing was handed down for allows nothing, never everything.
+		{Scope{}, "/", true, nil},
 	}
 	for _, tc := range cases {
 		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", 100)
@@ -403,20 +409,20 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 	if err != nil || len(exp) != 4 || exp[3].Secret.Address().Name() != "shared/TZ" || string(exp[3].Version.Ciphertext) != "v2:shared/TZ" {
 		t.Fatalf("export all in scope: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/jellyfin", "/shared"}, false, "", 100)
+	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin", "/shared"}, false, "", 100)
 	if err != nil || len(exp) != 4 || exp[0].Secret.Key != "API_KEY" || exp[3].Secret.Key != "TZ2" {
 		t.Fatalf("export paths: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/jellyfin"}, true, "", 100)
+	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin"}, true, "", 100)
 	if err != nil || len(exp) != 3 || exp[2].Secret.Path != "/jellyfin/db" {
 		t.Fatalf("export recursive: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, []string{"/nothing"}, true, "", 100)
+	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/nothing"}, true, "", 100)
 	if err != nil || len(exp) != 0 {
 		t.Fatalf("export none: %+v %v", exp, err)
 	}
 	// No paths is everything readable in the environment.
-	exp, err = st.ExportSecrets(ctx, dev, UserScope, nil, false, "", 100)
+	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), nil, false, "", 100)
 	if err != nil || len(exp) != 7 {
 		t.Fatalf("export everything: %d %v", len(exp), err)
 	}
@@ -430,15 +436,15 @@ func TestListAndExportSecretsPage(t *testing.T) {
 	for i := range 5 {
 		put(t, st, dev, at("/bulk", fmt.Sprintf("k%02d", i)), by, "v")
 	}
-	list, err := st.ListSecrets(ctx, dev, UserScope, "/bulk", false, "", 2)
+	list, err := st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", 2)
 	if err != nil || len(list) != 2 || list[0].Key != "k00" || list[1].Key != "k01" {
 		t.Fatalf("first page: %+v %v", list, err)
 	}
-	list, err = st.ListSecrets(ctx, dev, UserScope, "/bulk", false, AddressCursorKey("/bulk", "k03"), 10)
+	list, err = st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, AddressCursorKey("/bulk", "k03"), 10)
 	if err != nil || len(list) != 1 || list[0].Key != "k04" {
 		t.Fatalf("after cursor: %+v %v", list, err)
 	}
-	exp, err := st.ExportSecrets(ctx, dev, UserScope, nil, true, AddressCursorKey("/bulk", "k02"), 10)
+	exp, err := st.ExportSecrets(ctx, dev, Unscoped(), nil, true, AddressCursorKey("/bulk", "k02"), 10)
 	if err != nil || len(exp) != 2 || exp[0].Secret.Key != "k03" {
 		t.Fatalf("export after cursor: %+v %v", exp, err)
 	}

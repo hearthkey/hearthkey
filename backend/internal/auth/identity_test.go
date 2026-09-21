@@ -31,7 +31,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
 
-	jf, secret, err := svc.CreateIdentity(ctx, admin, " jellyfin ", model.AllowPatterns{"jellyfin/*", "shared/TZ"})
+	jf, secret, err := svc.CreateIdentity(ctx, admin, " jellyfin ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,14 +41,11 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, _ := VerifyPassword(jf.ClientSecretHash, secret); !ok {
 		t.Fatal("stored hash does not verify the returned secret")
 	}
-	if _, _, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil); !errors.Is(err, ErrIdentityNameTaken) {
+	if _, _, err := svc.CreateIdentity(ctx, admin, "jellyfin"); !errors.Is(err, ErrIdentityNameTaken) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	if _, _, err := svc.CreateIdentity(ctx, admin, "", nil); !errors.Is(err, model.ErrIdentityNameEmpty) {
+	if _, _, err := svc.CreateIdentity(ctx, admin, ""); !errors.Is(err, model.ErrIdentityNameEmpty) {
 		t.Fatalf("blank name: %v", err)
-	}
-	if _, _, err := svc.CreateIdentity(ctx, admin, "bad", model.AllowPatterns{"no spaces"}); !errors.Is(err, model.ErrPatternInvalid) {
-		t.Fatalf("bad pattern: %v", err)
 	}
 
 	// Login with the secret, then with wrong and unknown credentials.
@@ -77,27 +74,23 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 
 	// An identity may not manage identities.
-	if _, _, err := svc.CreateIdentity(ctx, c, "x", nil); !errors.Is(err, ErrForbidden) {
+	if _, _, err := svc.CreateIdentity(ctx, c, "x"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity create: %v", err)
 	}
 	if err := svc.DeleteIdentity(ctx, c, jf.ID); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity delete: %v", err)
 	}
 
-	// Patch: existing tokens see new patterns on their next request.
-	pats := model.AllowPatterns{"homeassistant/*"}
-	upd, err := svc.UpdateIdentity(ctx, admin, jf.ID, nil, &pats)
-	if err != nil || len(upd.AllowPatterns) != 1 || upd.Name != "jellyfin" {
-		t.Fatalf("update: %+v %v", upd, err)
-	}
-	if c, _ = svc.Authenticate(ctx, sess.Token); c.Identity.AllowPatterns[0] != "homeassistant/*" {
-		t.Fatalf("token did not pick up new patterns: %v", c.Identity.AllowPatterns)
-	}
+	// Patch: a token already issued sees the new name on its next request.
 	name := "Jellyfin Server"
-	if upd, err = svc.UpdateIdentity(ctx, admin, jf.ID, &name, nil); err != nil || upd.Name != name || len(upd.AllowPatterns) != 1 {
+	upd, err := svc.UpdateIdentity(ctx, admin, jf.ID, &name)
+	if err != nil || upd.Name != name || upd.ClientID != jf.ClientID {
 		t.Fatalf("rename: %+v %v", upd, err)
 	}
-	if _, err := svc.UpdateIdentity(ctx, admin, uuid.New(), &name, nil); !errors.Is(err, ErrIdentityNotFound) {
+	if c, _ = svc.Authenticate(ctx, sess.Token); c.Identity.Name != name {
+		t.Fatalf("token did not pick up the new name: %v", c.Identity.Name)
+	}
+	if _, err := svc.UpdateIdentity(ctx, admin, uuid.New(), &name); !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("update missing: %v", err)
 	}
 
@@ -135,7 +128,7 @@ func TestIdentityLoginBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
-	jf, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil)
+	jf, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +164,7 @@ func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
-	jf, _, err := svc.CreateIdentity(ctx, admin, "jellyfin", model.AllowPatterns{"jellyfin/*"})
+	jf, _, err := svc.CreateIdentity(ctx, admin, "jellyfin")
 	if err != nil {
 		t.Fatal(err)
 	}

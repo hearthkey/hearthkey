@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,8 +27,8 @@ func TestIdentitiesCRUD(t *testing.T) {
 
 	// Create returns the secret once; nothing else ever does.
 	var created IdentityCreatedResponse
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*", "shared/TZ"}}, &created)
-	if res.StatusCode != http.StatusCreated || created.Name != "jellyfin" || created.ClientSecret == "" || created.LastLoginAt != nil || len(created.AllowPatterns) != 2 {
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &created)
+	if res.StatusCode != http.StatusCreated || created.Name != "jellyfin" || created.ClientSecret == "" || created.LastLoginAt != nil {
 		t.Fatalf("create: %d %+v", res.StatusCode, created)
 	}
 	if _, err := uuid.Parse(created.ClientID); err != nil {
@@ -36,16 +38,19 @@ func TestIdentitiesCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusConflict, "identity_name_taken")
 	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: " "}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "identity_name_empty")
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "x", AllowPatterns: model.AllowPatterns{"bad pattern"}}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "pattern_invalid")
-	if bad.Error.Params["pattern"] != "bad pattern" {
-		t.Fatalf("pattern_invalid params %+v", bad.Error.Params)
-	}
 
-	raw := map[string]json.RawMessage{}
-	s.call(http.MethodGet, "/api/v1/identities", tok, nil, &raw)
-	if body := string(raw["identities"]); strings.Contains(body, "clientSecret") || strings.Contains(body, created.ClientSecret) || !strings.Contains(body, `"allowPatterns":["jellyfin/*","shared/TZ"]`) {
-		t.Fatalf("list: %s", body)
+	// An identity's record carries no access of its own: it is a name, a
+	// client id and when it last signed in, and the secret is never in it.
+	var listed struct {
+		Identities []map[string]json.RawMessage `json:"identities"`
+	}
+	s.call(http.MethodGet, "/api/v1/identities", tok, nil, &listed)
+	if len(listed.Identities) != 1 {
+		t.Fatalf("list: %+v", listed)
+	}
+	fields := slices.Sorted(maps.Keys(listed.Identities[0]))
+	if strings.Join(fields, ",") != "clientId,createdAt,id,lastLoginAt,name,updatedAt" {
+		t.Fatalf("identity fields: %v", fields)
 	}
 	var one IdentityResponse
 	res = s.call(http.MethodGet, "/api/v1/identities/"+created.ID, tok, nil, &one)
@@ -75,28 +80,18 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatal("last login not recorded")
 	}
 
-	// Patch: rename, then replace patterns; a token issued earlier sees them.
+	// Patch: the name is the only field there is; a token issued earlier sees it.
 	name := "Jellyfin"
 	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, patchIdentityRequest{Name: &name}, &one)
-	if res.StatusCode != http.StatusOK || one.Name != "Jellyfin" || len(one.AllowPatterns) != 2 {
+	if res.StatusCode != http.StatusOK || one.Name != "Jellyfin" || one.ClientID != created.ClientID {
 		t.Fatalf("rename: %d %+v", res.StatusCode, one)
 	}
-	pats := model.AllowPatterns{"shared/*"}
-	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, patchIdentityRequest{AllowPatterns: &pats}, &one)
-	if res.StatusCode != http.StatusOK || one.Name != "Jellyfin" || len(one.AllowPatterns) != 1 || one.AllowPatterns[0] != "shared/*" {
-		t.Fatalf("patterns: %d %+v", res.StatusCode, one)
-	}
 	s.call(http.MethodGet, "/api/v1/auth/me", login.AccessToken, nil, &me)
-	if len(me.AllowPatterns) != 1 || me.AllowPatterns[0] != "shared/*" || me.Name != "Jellyfin" {
+	if me.Name != "Jellyfin" {
 		t.Fatalf("token did not see the patch: %+v", me)
 	}
 	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, map[string]any{}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-	empty := model.AllowPatterns{}
-	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, patchIdentityRequest{AllowPatterns: &empty}, &one)
-	if res.StatusCode != http.StatusOK || len(one.AllowPatterns) != 0 {
-		t.Fatalf("clear patterns: %d %+v", res.StatusCode, one)
-	}
 
 	// Rotate: old secret fails, new one works, the earlier token still lives.
 	var rotated IdentityCreatedResponse
@@ -127,8 +122,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 }
 
 // An identity reaches a project through its memberships, like every other
-// principal: what it holds there decides what it sees, and the allow patterns
-// on its record are consulted nowhere.
+// principal: what it holds there is the whole of what it may do.
 func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -139,21 +133,19 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 		}
 	}
 	var created IdentityCreatedResponse
-	s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin", AllowPatterns: model.AllowPatterns{"jellyfin/*"}}, &created)
+	s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &created)
 	var login IdentityLoginResponse
 	s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
 	itok := login.AccessToken
 	var bad httpx.ErrorResponse
 
-	// Before it is a member the project is not there, whatever its patterns
-	// say, and whichever route it asks.
+	// Before it is a member the project is not there, whichever route it asks.
 	for _, path := range []string{dev + "/secrets?recursive=true", dev + "/folders", "/api/v1/projects/homelab"} {
 		res := s.call(http.MethodGet, path, itok, nil, &bad)
 		errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 	}
 
-	// As a viewer it reads everything in the project, patterns and all: the
-	// column is ignored from here on.
+	// As a viewer it reads everything in the project.
 	s.addMemberOfKind(tok, "homelab", "identity", created.ID, "viewer")
 	var list SecretListResponse
 	s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)

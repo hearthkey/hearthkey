@@ -11,33 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// keyMatchesAny returns a SQL condition that holds when column matches at
-// least one allow pattern, as an OR of LIKE predicates so prefix-anchored
-// patterns stay cheap. Bind values are appended to args and referenced by
-// position. An empty list yields FALSE: no patterns, no rows.
-func keyMatchesAny(column string, patterns model.AllowPatterns, args *[]any) string {
-	if len(patterns) == 0 {
-		return "FALSE"
-	}
-	parts := make([]string, 0, len(patterns))
-	for _, p := range patterns {
-		*args = append(*args, model.ToLike(p))
-		parts = append(parts, fmt.Sprintf(`%s LIKE $%d ESCAPE '\'`, column, len(*args)))
-	}
-	if len(parts) == 1 {
-		return parts[0]
-	}
-	return "(" + strings.Join(parts, " OR ") + ")"
-}
-
-// addressExpr rebuilds a secret's full address, without its leading slash,
-// from the folder path and the key: "jellyfin/db/PASSWORD", or just the key
-// at the root. It is model.Address.Name in SQL, and it is what an identity's
-// allow patterns are matched against until roles replace them (TB-10c).
-func addressExpr(pathColumn, keyColumn string) string {
-	return fmt.Sprintf("(CASE WHEN %[1]s = '/' THEN %[2]s ELSE substr(%[1]s, 2) || '/' || %[2]s END)", pathColumn, keyColumn)
-}
-
 // pathIs returns a SQL condition that holds for exactly one folder path.
 func pathIs(column, path string, args *[]any) string {
 	*args = append(*args, path)

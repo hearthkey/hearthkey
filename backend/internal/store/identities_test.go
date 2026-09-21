@@ -21,21 +21,21 @@ func TestIdentityCRUD(t *testing.T) {
 		t.Fatalf("empty list: %v %v", list, err)
 	}
 
-	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h1", model.AllowPatterns{"jellyfin/*", "shared/TZ"})
+	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if jf.Name != "jellyfin" || jf.ClientID == uuid.Nil || jf.ClientSecretHash != "$h1" || len(jf.AllowPatterns) != 2 || jf.LastLoginAt != nil {
+	if jf.Name != "jellyfin" || jf.ClientID == uuid.Nil || jf.ClientSecretHash != "$h1" || jf.LastLoginAt != nil {
 		t.Fatalf("created %+v", jf)
 	}
-	if _, err := st.CreateIdentity(ctx, "jellyfin", "$h2", nil); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateIdentity(ctx, "jellyfin", "$h2"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate name: %v", err)
 	}
-	ha, err := st.CreateIdentity(ctx, "homeassistant", "$h3", nil)
+	ha, err := st.CreateIdentity(ctx, "homeassistant", "$h3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ha.AllowPatterns == nil || len(ha.AllowPatterns) != 0 || ha.ClientID == jf.ClientID {
+	if ha.ClientID == jf.ClientID {
 		t.Fatalf("second identity %+v", ha)
 	}
 
@@ -51,25 +51,19 @@ func TestIdentityCRUD(t *testing.T) {
 		t.Fatalf("list: %+v %v", list, err)
 	}
 
-	// Patch one field at a time.
+	// A rename leaves everything else alone; a nil name changes nothing.
 	name := "jellyfin-2"
-	upd, err := st.UpdateIdentity(ctx, jf.ID, &name, nil)
-	if err != nil || upd.Name != name || len(upd.AllowPatterns) != 2 {
+	upd, err := st.UpdateIdentity(ctx, jf.ID, &name)
+	if err != nil || upd.Name != name || upd.ClientID != jf.ClientID {
 		t.Fatalf("rename: %+v %v", upd, err)
 	}
-	pats := model.AllowPatterns{"*"}
-	upd, err = st.UpdateIdentity(ctx, jf.ID, nil, &pats)
-	if err != nil || upd.Name != name || len(upd.AllowPatterns) != 1 || upd.AllowPatterns[0] != "*" {
-		t.Fatalf("patterns: %+v %v", upd, err)
+	if upd, err = st.UpdateIdentity(ctx, jf.ID, nil); err != nil || upd.Name != name {
+		t.Fatalf("no field named: %+v %v", upd, err)
 	}
-	none := model.AllowPatterns{}
-	if upd, err = st.UpdateIdentity(ctx, jf.ID, nil, &none); err != nil || len(upd.AllowPatterns) != 0 {
-		t.Fatalf("clear patterns: %+v %v", upd, err)
-	}
-	if _, err := st.UpdateIdentity(ctx, jf.ID, &ha.Name, nil); !errors.Is(err, ErrConflict) {
+	if _, err := st.UpdateIdentity(ctx, jf.ID, &ha.Name); !errors.Is(err, ErrConflict) {
 		t.Fatalf("rename onto taken name: %v", err)
 	}
-	if _, err := st.UpdateIdentity(ctx, uuid.New(), &name, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdateIdentity(ctx, uuid.New(), &name); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update missing: %v", err)
 	}
 

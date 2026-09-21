@@ -2,7 +2,6 @@ package store
 
 import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // Scope is what a caller may see. It becomes a condition in the WHERE clause
@@ -14,32 +13,28 @@ import (
 // subject and one action, as the condition groups that allow and the groups
 // that forbid. predicate.go compiles them into a condition over the
 // environment slug, the folder path and the key. An empty filter allows
-// nothing, which is why this is a pointer: nil means no rules were handed
-// down, not that they were empty.
-//
-// All and Patterns are milestone 1's form, an identity's allow patterns
-// matched against the whole address. Nothing builds a pattern scope any more —
-// an identity's access is its memberships — and UserScope is left for the one
-// read that is deliberately past the caller's rules, comparing the value a
-// write is about to replace. TB-11 removes the pattern half with the column.
+// nothing, and so does the zero Scope: nothing handed down is nothing
+// allowed, never everything.
 type Scope struct {
-	All      bool
-	Patterns model.AllowPatterns
-
 	// Environment is the slug of the environment the query is pinned to. It is
 	// what a rule's environment condition is compared against; see
 	// secretColumns for why it is a bound value rather than a column.
 	Environment string
-	// Rules is the caller's rules for one subject and action, or nil for the
-	// allow-pattern form above.
+	// Rules is the caller's rules for one subject and action.
 	Rules *authz.Filter
 }
 
-// UserScope reads every secret.
-var UserScope = Scope{All: true}
+// everything is the filter that allows every row: one allow group with no
+// conditions, which is what a rule with no conditions is.
+var everything = authz.Filter{Allow: []authz.Conditions{{}}}
 
-// IdentityScope reads the secrets whose address matches patterns.
-func IdentityScope(patterns model.AllowPatterns) Scope { return Scope{Patterns: patterns} }
+// Unscoped selects every row of the environment a query is pinned to. It is
+// not anybody's answer and no route builds one: it is the read that is
+// deliberately past the caller's rules, and there are two, both of which hand
+// the caller nothing they have not been judged for — reading back the folder
+// they have just created, and asking whether a secret is already at an address
+// before deciding whether the write creates or edits.
+func Unscoped() Scope { return Scope{Rules: &everything} }
 
 // RuleScope reads the secrets that the caller's rules for one subject and
 // action allow, inside the environment named by slug. Build filter with
@@ -56,17 +51,12 @@ func RuleScope(environment string, filter authz.Filter) Scope {
 // authz.FolderResource, never by hand.
 func (sc Scope) Allows(resource authz.Resource) bool {
 	if sc.Rules == nil {
-		// Milestone 1's form, which no route builds any more: an allow-pattern
-		// scope says nothing about anything but a whole address.
-		return sc.All
+		return false
 	}
 	return sc.Rules.Matches(resource)
 }
 
-// predicate is the scope as a condition on the joined secret and folder. In
-// the allow-pattern form a pattern is matched against the whole address,
-// folder path included, which is how it was written when a key carried its
-// path.
+// predicate is the scope as a condition on the joined secret and folder.
 func (sc Scope) predicate(args *[]any) string {
 	return sc.predicateAt(queryColumn("f.path"), args)
 }
@@ -76,13 +66,10 @@ func (sc Scope) predicate(args *[]any) string {
 // they are going" is asked of the destination rather than of where the rows
 // are now.
 func (sc Scope) predicateAt(path *scopeColumn, args *[]any) string {
-	if sc.Rules != nil {
-		return compileFilter(*sc.Rules, sc.secretColumns(path), args)
+	if sc.Rules == nil {
+		return "FALSE"
 	}
-	if sc.All {
-		return "TRUE"
-	}
-	return keyMatchesAny(addressExpr(path.reference(args), "s.key"), sc.Patterns, args)
+	return compileFilter(*sc.Rules, sc.secretColumns(path), args)
 }
 
 // folderPredicate is the scope as a condition on a folder row, and folderAt
@@ -92,16 +79,10 @@ func (sc Scope) folderPredicate(args *[]any) string {
 }
 
 func (sc Scope) folderPredicateAt(path *scopeColumn, args *[]any) string {
-	if sc.Rules != nil {
-		return compileFilter(*sc.Rules, sc.folderColumns(path), args)
+	if sc.Rules == nil {
+		return "FALSE"
 	}
-	if sc.All {
-		return "TRUE"
-	}
-	// Allow patterns were matched against a secret's address and say nothing
-	// about a folder, so the milestone 1 form selects no folder at all. No
-	// route builds one for a folder query; TB-11 removes the form entirely.
-	return "FALSE"
+	return compileFilter(*sc.Rules, sc.folderColumns(path), args)
 }
 
 // secretColumns says where a secret query carries each property a rule's
@@ -109,7 +90,7 @@ func (sc Scope) folderPredicateAt(path *scopeColumn, args *[]any) string {
 //
 // The environment slug is not among the columns those queries select: every
 // one of them is already pinned to the single environment that
-// projects.Service.Locate resolved, so the slug is carried as a bind parameter
+// projects.Service.Environment resolved, so the slug is carried as a bind parameter
 // instead of joining environments on every read. A query that spans
 // environments passes e.slug here instead.
 func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {

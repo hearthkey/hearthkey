@@ -172,9 +172,8 @@ type MeResponse struct {
 	// PhotoURL is a user's photo, null when they have none and for an
 	// identity, which has no profile.
 	PhotoURL *string `json:"photoUrl"`
-	// ClientID and AllowPatterns are set for identities.
-	ClientID      string              `json:"clientId,omitempty"`
-	AllowPatterns model.AllowPatterns `json:"allowPatterns,omitempty"`
+	// ClientID is set for identities.
+	ClientID string `json:"clientId,omitempty"`
 	// CanCreateProjects is the resolved answer to whether this caller may
 	// create a project, so a client offers the control rather than working the
 	// rule out. Always false for an identity.
@@ -322,7 +321,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 		res.InstanceRole = string(role)
 	case c.Identity != nil:
-		res.ClientID, res.AllowPatterns = c.Identity.ClientID.String(), c.Identity.AllowPatterns
+		res.ClientID = c.Identity.ClientID.String()
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }

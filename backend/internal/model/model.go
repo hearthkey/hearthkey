@@ -152,12 +152,10 @@ type Identity struct {
 	// ClientID is a UUID because Infisical validates it as one.
 	ClientID uuid.UUID `json:"clientId"`
 	// ClientSecretHash is the Argon2id hash of the current client secret.
-	ClientSecretHash string `json:"-"`
-	// AllowPatterns are the key globs this identity may read.
-	AllowPatterns AllowPatterns `json:"allowPatterns"`
-	LastLoginAt   *time.Time    `json:"lastLoginAt"`
-	CreatedAt     time.Time     `json:"createdAt"`
-	UpdatedAt     time.Time     `json:"updatedAt"`
+	ClientSecretHash string     `json:"-"`
+	LastLoginAt      *time.Time `json:"lastLoginAt"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 // TokenKind says how a token came about, which is what the account page

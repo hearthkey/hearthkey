@@ -28,7 +28,7 @@ func TestCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h")
 	if err != nil {
 		t.Fatal(err)
 	}

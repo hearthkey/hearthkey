@@ -617,16 +617,4 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete relaxed key: %d", res.StatusCode)
 	}
-
-	// Identity patterns follow the same policy.
-	var ident IdentityCreatedResponse
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, map[string]any{"name": "db", "allowPatterns": []string{"db:*"}}, &ident)
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("relaxed pattern: %d", res.StatusCode)
-	}
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, map[string]any{"name": "shell", "allowPatterns": []string{"x=*"}}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "pattern_invalid")
-	if bad.Error.Params["reason"] != "key_shell_chars" || bad.Error.Params["pattern"] != "x=*" {
-		t.Fatalf("pattern_invalid params %+v", bad.Error.Params)
-	}
 }
