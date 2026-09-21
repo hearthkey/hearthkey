@@ -25,6 +25,7 @@ import {
 } from '@/lib/api'
 import { getCredential, webauthnAvailable } from '@/lib/webauthn'
 import { m } from '@/paraglide/messages'
+import { OrDivider } from '../OrDivider'
 import { OtpInput } from '../OtpInput'
 
 /**
@@ -128,18 +129,6 @@ export function StepUpProvider({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** A rule with "or" in the middle, between the passkey button and the fields
- * (M6.3). Local to this dialog until a second screen needs one. */
-function OrDivider() {
-  return (
-    <div className="flex items-center gap-3 text-xs text-accent">
-      <span className="h-px flex-1 bg-border" />
-      {m.step_up_or()}
-      <span className="h-px flex-1 bg-border" />
-    </div>
-  )
-}
-
 function StepUpForm({
   prompt,
   onCancel,
@@ -197,7 +186,7 @@ function StepUpForm({
                 <KeyRoundIcon />
                 {m.step_up_passkey()}
               </Button>
-              <OrDivider />
+              <OrDivider label={m.common_or()} />
             </>
           ) : null}
           <Field>
