@@ -40,6 +40,9 @@ var (
 	// ErrFolderNotEmpty is returned when a folder that still holds a folder
 	// or a secret is deleted without recursive.
 	ErrFolderNotEmpty = apierr.New("folder_not_empty", "the folder is not empty; repeat the request with recursive to delete what is in it")
+	// ErrSecretExists is returned when a move would put a key where a live
+	// secret of that name already is; params name the key and the folder.
+	ErrSecretExists = apierr.New("secret_exists", "a secret with that key is already there")
 	// ErrFolderIsRoot is returned when an environment's root folder is
 	// renamed or moved; it has no name and no parent.
 	ErrFolderIsRoot = apierr.New("folder_is_root", "the root folder cannot be renamed or moved")
@@ -294,6 +297,56 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, loc Location, addr 
 	}
 	s.record(ctx, c, loc, audit.SecretDeleted, addr, 0)
 	return nil
+}
+
+// MoveSecrets moves keys from one folder of an environment to another and
+// returns how many moved. The whole call fails if a key is not in the source
+// or its name is already taken at the destination, so a half-moved set cannot
+// happen, and it creates no folder: the destination must be there already
+// (ErrFolderNotFound names the first level that is not). No value is opened
+// or sealed again; only the folder the secret hangs on changes.
+func (s *Service) MoveSecrets(ctx context.Context, c auth.Caller, loc Location, from, to string, keys []string) (int, error) {
+	if !c.IsUser() {
+		return 0, ErrForbidden
+	}
+	source, err := model.NormalizePath(from)
+	if err != nil {
+		return 0, err
+	}
+	destination, err := model.NormalizePath(to)
+	if err != nil {
+		return 0, err
+	}
+	// The same key twice is one secret, and is moved and recorded once.
+	unique, seen := make([]string, 0, len(keys)), make(map[string]bool, len(keys))
+	for _, key := range keys {
+		if err := model.CheckKey(key); err != nil {
+			return 0, err
+		}
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, key)
+		}
+	}
+	err = s.st.MoveSecrets(ctx, loc.EnvironmentID, source, destination, unique)
+	if err != nil {
+		if missing := folderNotFound(err); missing != nil {
+			return 0, missing
+		}
+		var absent *store.MissingSecretError
+		if errors.As(err, &absent) {
+			return 0, ErrNotFound.With(map[string]any{"key": absent.Key})
+		}
+		var taken *store.SecretExistsError
+		if errors.As(err, &taken) {
+			return 0, ErrSecretExists.With(map[string]any{"path": taken.Path, "key": taken.Key})
+		}
+		return 0, fmt.Errorf("move secrets: %w", err)
+	}
+	for _, key := range unique {
+		s.recordMove(ctx, c, loc, audit.SecretMoved, source, model.Address{Path: destination, Key: key})
+	}
+	return len(unique), nil
 }
 
 // Export returns one page of the current values of every readable secret in

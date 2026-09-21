@@ -182,6 +182,76 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	}
 }
 
+// A move changes the folder a secret hangs on and nothing else, all the keys
+// or none of them.
+func TestMoveSecrets(t *testing.T) {
+	st, by, dev, prod, _ := secretsFixture(t)
+	ctx := context.Background()
+	for _, addr := range []model.Address{at("/jellyfin", "API_KEY"), at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "TZ"), at("/media", "TZ")} {
+		put(t, st, dev, addr, by, "c:"+addr.Name())
+	}
+	before, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "API_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second version, so the history can be shown to come along.
+	put(t, st, dev, at("/jellyfin", "API_KEY"), by, "c2")
+
+	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"API_KEY", "DB_PASSWORD"}); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "API_KEY"), 0)
+	if err != nil || moved.Secret.ID != before.ID || moved.Version.Version != 2 || string(moved.Version.Ciphertext) != "c2" {
+		t.Fatalf("moved: %+v %v", moved, err)
+	}
+	if history, err := st.ListSecretVersions(ctx, before.ID); err != nil || len(history) != 2 {
+		t.Fatalf("history: %+v %v", history, err)
+	}
+	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "API_KEY")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("still at the old address: %v", err)
+	}
+	// The key left behind stays where it is, and so does the one at the
+	// destination that was already there.
+	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "TZ")); err != nil {
+		t.Fatalf("a key that was not named moved: %v", err)
+	}
+	if v, err := st.GetSecretValue(ctx, dev, UserScope, at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "c:media/TZ" {
+		t.Fatalf("the destination's own key: %+v %v", v, err)
+	}
+
+	// The refusals, each leaving everything where it is.
+	var missingFolder *MissingFolderError
+	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/nope", []string{"TZ"}); !errors.As(err, &missingFolder) || missingFolder.Path != "/nope" {
+		t.Errorf("missing destination: %v", err)
+	}
+	if err := st.MoveSecrets(ctx, dev, "/nope", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
+		t.Errorf("missing source: %v", err)
+	}
+	var absent *MissingSecretError
+	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"TZ", "GONE"}); !errors.As(err, &absent) || absent.Key != "GONE" {
+		t.Errorf("missing key: %v", err)
+	}
+	var exists *SecretExistsError
+	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &exists) || exists.Key != "TZ" || exists.Path != "/media" {
+		t.Errorf("collision: %v", err)
+	}
+	// Moving a folder onto itself is that same collision.
+	if err := st.MoveSecrets(ctx, dev, "/media", "/media", []string{"TZ"}); !errors.As(err, &exists) {
+		t.Errorf("same folder: %v", err)
+	}
+	if _, err := st.GetSecret(ctx, dev, UserScope, at("/jellyfin", "TZ")); err != nil {
+		t.Fatalf("a refused move took something with it: %v", err)
+	}
+	// Another environment's folders are not reachable from this one.
+	if err := st.MoveSecrets(ctx, prod, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
+		t.Errorf("across environments: %v", err)
+	}
+	// Nothing to move is nothing to do, once both folders are known.
+	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", nil); err != nil {
+		t.Errorf("no keys: %v", err)
+	}
+}
+
 // The value is sealed inside the transaction, against the row that is about
 // to hold it: the callback is handed the secret's id and the version number,
 // and a value that cannot be sealed leaves nothing behind.

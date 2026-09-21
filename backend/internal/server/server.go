@@ -206,6 +206,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						sec.With(requireUser).Delete(env+"/folders/{id}", s.deleteFolder)
 						sec.Get(env+"/secrets", s.listSecrets)
 						sec.Post(env+"/secrets:export", s.exportSecrets)
+						sec.With(requireUser).Post(env+"/secrets:move", s.moveSecrets)
 						sec.Get(env+"/secrets/*", s.secretByKey)
 						sec.With(requireUser).Put(env+"/secrets/*", s.putSecret)
 						sec.With(requireUser).Delete(env+"/secrets/*", s.deleteSecret)

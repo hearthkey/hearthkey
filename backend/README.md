@@ -99,6 +99,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET …/secrets/{path}/{key}/versions` | user, identity | Who wrote each version and when, no values |
 | `PUT …/environments/{env}/secrets/{path}/{key}` | user | `value`, optional `comment`, `createFolders` (false by default). 201 on create, 200 on update. Writing the current value again is a no-op. A missing folder answers `folder_not_found` naming the first level that is not there, unless `createFolders` is set, and the response then lists what it created in `createdFolders`. A key that fires a check at warn level (see Key policy) is refused with `key_acknowledgement_required` and the `warnings` in its params until the write is repeated with `acknowledgeWarnings: true`; the response then carries the same `warnings` |
 | `DELETE …/environments/{env}/secrets/{path}/{key}` | user | Soft delete; the key can be created again |
+| `POST …/environments/{env}/secrets:move` | user | `{"from": "/jellyfin", "to": "/media", "keys": [...]}` → `{"moved": 1}`. Both folders must exist, a key already at the destination is 409 `secret_exists` and one that is not at the source 404 `secret_not_found`, and either way nothing moves. No value is opened or sealed again |
 | `POST …/environments/{env}/secrets:export` | user, identity | `{"paths": [...], "recursive": false}` (no paths means everything readable in that environment; at most 32) → current values in one round trip. It pages on the query string, like every other listing |
 | `GET /identities` | user | Every identity with its client id, allow patterns and last login |
 | `POST /identities` | user | `name`, `allowPatterns` → the identity plus `clientSecret`, the only time it is returned |
@@ -416,8 +417,9 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 403 | `identity_cannot_write` | identities may not write secrets |  |
 | 404 | `project_not_found` | no such project |  |
 | 404 | `environment_not_found` | no such environment |  |
-| 404 | `secret_not_found` | no such secret |  |
+| 404 | `secret_not_found` | no such secret | `key`, on a move that names a key the source folder does not hold |
 | 404 | `folder_not_found` | no such folder | `path`, the first level of the address that does not exist, on a write that did not ask to create it |
+| 409 | `secret_exists` | a secret with that key is already there | `path` and `key`, the destination of a move and the name already there |
 | 409 | `folder_exists` | a folder with that name is already there |  |
 | 409 | `folder_not_empty` | the folder is not empty; repeat the request with recursive to delete what is in it |  |
 | 409 | `folder_is_root` | the root folder cannot be renamed or moved |  |

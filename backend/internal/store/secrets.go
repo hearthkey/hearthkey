@@ -357,6 +357,96 @@ func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID
 	return sec, wrapErr(err)
 }
 
+// MissingSecretError is returned for a key a move names that is not a live
+// secret of the folder it reads from: the first one missing, in the order the
+// caller asked for them.
+type MissingSecretError struct{ Key string }
+
+func (e *MissingSecretError) Error() string { return "store: no secret called " + e.Key }
+
+// SecretExistsError is returned when the destination of a move already holds
+// one of the keys. Path is the destination and Key the first collision.
+type SecretExistsError struct{ Path, Key string }
+
+func (e *SecretExistsError) Error() string { return "store: " + e.Key + " is already in " + e.Path }
+
+// MoveSecrets moves keys from one folder of an environment to another in one
+// transaction: every key moves, or none does. Both folders must already
+// exist, because a move creates none; a path whose folders do not all exist
+// is a *MissingFolderError naming the first missing level. A key that is not
+// live in the source is a *MissingSecretError and one that is already at the
+// destination a *SecretExistsError, both naming the first that is wrong, and
+// both leave everything where it was.
+//
+// Only folder_id changes: the secret keeps its id, its history and its
+// sealed values, which are bound to that id and to the version numbers rather
+// than to the address.
+func (s *Store) MoveSecrets(ctx context.Context, environmentID uuid.UUID, from, to string, keys []string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	source, err := resolveFolder(ctx, tx, environmentID, from)
+	if err != nil {
+		return err
+	}
+	destination, err := resolveFolder(ctx, tx, environmentID, to)
+	if err != nil {
+		return err
+	}
+
+	// The source rows are locked before the destination is read, so two moves
+	// of the same key cannot both pass the collision check.
+	present, err := liveKeys(ctx, tx, source.ID, keys, true)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if !present[key] {
+			return &MissingSecretError{Key: key}
+		}
+	}
+	taken, err := liveKeys(ctx, tx, destination.ID, keys, false)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if taken[key] {
+			return &SecretExistsError{Path: to, Key: key}
+		}
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE secrets SET folder_id = $2 WHERE folder_id = $1 AND key = ANY($3) AND deleted_at IS NULL",
+		source.ID, destination.ID, keys); err != nil {
+		return wrapErr(err)
+	}
+	return wrapErr(tx.Commit(ctx))
+}
+
+// liveKeys reports which of keys are live secrets of a folder, locking those
+// rows when the caller is about to move them.
+func liveKeys(ctx context.Context, q querier, folderID uuid.UUID, keys []string, lock bool) (map[string]bool, error) {
+	sql := "SELECT s.key FROM secrets s WHERE s.folder_id = $1 AND s.key = ANY($2) AND s.deleted_at IS NULL"
+	if lock {
+		sql += " FOR UPDATE"
+	}
+	rows, err := q.Query(ctx, sql, folderID, keys)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	live := make(map[string]bool, len(found))
+	for _, key := range found {
+		live[key] = true
+	}
+	return live, nil
+}
+
 // DeleteSecret soft-deletes a live secret. Its versions stay readable through
 // history; the key can be created again as a new secret in the same folder.
 func (s *Store) DeleteSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, at time.Time) error {

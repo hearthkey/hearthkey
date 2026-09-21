@@ -146,6 +146,19 @@ type ExportResponse struct {
 	NextCursor *string                `json:"nextCursor"`
 }
 
+// moveSecretsRequest names the keys to move and the two folders. Both must
+// exist: a move creates neither.
+type moveSecretsRequest struct {
+	From string   `json:"from"`
+	To   string   `json:"to"`
+	Keys []string `json:"keys"`
+}
+
+// MoveSecretsResponse is returned by POST …/secrets:move.
+type MoveSecretsResponse struct {
+	Moved int `json:"moved"`
+}
+
 type putSecretRequest struct {
 	Value   *string `json:"value"`
 	Comment *string `json:"comment"`
@@ -348,6 +361,35 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 	default:
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) moveSecrets(w http.ResponseWriter, r *http.Request) {
+	loc, ok := s.locate(w, r)
+	if !ok {
+		return
+	}
+	var req moveSecretsRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	notePath(r.Context(), req.From)
+	c, _ := auth.CallerFrom(r.Context())
+	moved, err := s.secrets.MoveSecrets(r.Context(), c, loc, req.From, req.To, req.Keys)
+	switch {
+	case errors.Is(err, secrets.ErrForbidden):
+		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.Is(err, secrets.ErrFolderNotFound), errors.Is(err, secrets.ErrNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
+	case errors.Is(err, secrets.ErrSecretExists):
+		httpx.Fail(w, http.StatusConflict, err)
+	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
+		httpx.Fail(w, http.StatusBadRequest, err)
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusOK, MoveSecretsResponse{Moved: moved})
 	}
 }
 

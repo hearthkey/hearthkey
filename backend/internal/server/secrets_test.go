@@ -345,6 +345,61 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 }
 
+// secrets:move moves keys between two folders of one environment, all of
+// them or none, and creates no folder.
+func TestMoveSecrets(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	s.project(tok, "homelab")
+	for _, address := range []string{"jellyfin/DB_PASSWORD", "jellyfin/TZ", "media/TZ"} {
+		if res := s.call(http.MethodPut, dev+"/secrets/"+address, tok, map[string]any{"value": "v:" + address, "createFolders": true}, nil); res.StatusCode != http.StatusCreated {
+			t.Fatalf("put %s: %d", address, res.StatusCode)
+		}
+	}
+
+	var moved MoveSecretsResponse
+	res := s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"DB_PASSWORD"}}, &moved)
+	if res.StatusCode != http.StatusOK || moved.Moved != 1 {
+		t.Fatalf("move: %d %+v", res.StatusCode, moved)
+	}
+	var val SecretValueResponse
+	res = s.call(http.MethodGet, dev+"/secrets/media/DB_PASSWORD", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/DB_PASSWORD" || val.Path != "/media" {
+		t.Fatalf("after the move: %d %+v", res.StatusCode, val)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
+
+	// A name already taken at the destination fails the whole call.
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "secret_exists")
+	if bad.Error.Params["key"] != "TZ" || bad.Error.Params["path"] != "/media" {
+		t.Fatalf("params: %+v", bad.Error.Params)
+	}
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"GONE"}}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
+	// It creates no folder: the destination must be there already.
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/new", Keys: []string{"TZ"}}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
+	if bad.Error.Params["path"] != "/new" {
+		t.Fatalf("params: %+v", bad.Error.Params)
+	}
+	var list FolderListResponse
+	res = s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &list)
+	if res.StatusCode != http.StatusOK || len(list.Folders) != 2 {
+		t.Fatalf("a move created a folder: %d %+v", res.StatusCode, list)
+	}
+	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/TZ", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || val.Value != "v:jellyfin/TZ" {
+		t.Fatalf("a refused move took it anyway: %d %+v", res.StatusCode, val)
+	}
+	// Another environment's folders are not reachable from this one.
+	res = s.call(http.MethodPost, "/api/v1/projects/homelab/environments/prod/secrets:move", tok,
+		moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
+	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
+}
+
 // A listing pages with limit and cursor and never repeats or skips a secret.
 func TestSecretListPages(t *testing.T) {
 	s := newDBServer(t)
@@ -457,8 +512,11 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	res = s.call(http.MethodDelete, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	// The folder tree stays closed to an identity until roles decide it.
+	// The folder tree stays closed to an identity until roles decide it, and
+	// so does moving anything in it.
 	res = s.call(http.MethodGet, dev+"/folders", itok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
+	res = s.call(http.MethodPost, dev+"/secrets:move", itok, moveSecretsRequest{From: "/jellyfin", To: "/shared", Keys: []string{"DB_PASSWORD"}}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	// The project routes themselves stay closed to an identity.
 	res = s.call(http.MethodGet, "/api/v1/projects", itok, nil, &bad)

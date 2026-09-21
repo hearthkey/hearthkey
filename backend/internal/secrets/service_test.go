@@ -592,6 +592,83 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	}
 }
 
+// The acceptance of the task on the secret side: moving a secret changes no
+// ciphertext byte, every version still opens, and the call is all or nothing.
+func TestMoveSecretsKeepsEveryValue(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	addr := at("/jellyfin", "API_KEY")
+	f.put(t, f.dev, addr, "one")
+	f.put(t, f.dev, addr, "two")
+	f.put(t, f.dev, at("/jellyfin", "TZ"), "Europe/Berlin")
+	f.put(t, f.dev, at("/media", "TZ"), "UTC")
+	before := f.blobs(t, f.dev, addr, 2)
+
+	f.audit.Events = nil
+	moved, err := f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"API_KEY", "API_KEY"})
+	if err != nil || moved != 1 {
+		t.Fatalf("move: %d %v", moved, err)
+	}
+	if n := len(f.audit.Events); n != 1 {
+		t.Fatalf("audit: %+v", f.audit.Events)
+	}
+	if e := f.audit.Events[0]; e.Action != audit.SecretMoved || e.FromPath != "/jellyfin" || e.Path != "/media" ||
+		e.Key != "API_KEY" || e.Environment != "dev" || e.ProjectID != f.dev.ProjectID {
+		t.Fatalf("move event: %+v", e)
+	}
+	after := f.blobs(t, f.dev, at("/media", "API_KEY"), 2)
+	for i := range before {
+		if !bytes.Equal(before[i], after[i]) {
+			t.Fatalf("version %d was rewritten", i+1)
+		}
+	}
+	for version, want := range map[int]string{1: "one", 2: "two"} {
+		if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/media", "API_KEY"), version); err != nil || v.Value != want {
+			t.Fatalf("v%d after the move: %+v %v", version, v, err)
+		}
+	}
+	if _, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old address still reads: %v", err)
+	}
+
+	// A collision fails the whole call: the key that would have moved stays.
+	f.audit.Events = nil
+	_, err = f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"TZ"})
+	if !errors.Is(err, ErrSecretExists) {
+		t.Fatalf("collision: %v", err)
+	}
+	if params := errParams(t, err); params["key"] != "TZ" || params["path"] != "/media" {
+		t.Fatalf("params: %+v", params)
+	}
+	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/jellyfin", "TZ"), 0); err != nil || v.Value != "Europe/Berlin" {
+		t.Fatalf("a refused move took it anyway: %+v %v", v, err)
+	}
+	// A key that is not there names itself, and a folder that is not there
+	// is not created.
+	_, err = f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"TZ", "GONE"})
+	if !errors.Is(err, ErrNotFound) || errParams(t, err)["key"] != "GONE" {
+		t.Fatalf("missing key: %v", err)
+	}
+	_, err = f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/new", []string{"TZ"})
+	if !errors.Is(err, ErrFolderNotFound) || errParams(t, err)["path"] != "/new" {
+		t.Fatalf("missing destination: %v", err)
+	}
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, page); len(folders) != 2 {
+		t.Fatalf("a move created a folder: %+v", folders)
+	}
+	// A move names keys that already exist, so it checks only the rules no
+	// policy can turn off, as a read and a delete do.
+	if _, err := f.svc.MoveSecrets(ctx, f.admin, f.dev, "/jellyfin", "/media", []string{"a/b"}); !errors.Is(err, model.ErrKeySlash) {
+		t.Fatalf("bad key: %v", err)
+	}
+	if _, err := f.svc.MoveSecrets(ctx, f.jellyfin, f.dev, "/jellyfin", "/media", []string{"TZ"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("identity move: %v", err)
+	}
+	if len(f.audit.Events) != 0 {
+		t.Fatalf("a refusal was audited: %+v", f.audit.Events)
+	}
+}
+
 // The refusals a rename or a move answers, each leaving the tree alone.
 func TestFolderMoveRefusals(t *testing.T) {
 	f := newFixture(t)
