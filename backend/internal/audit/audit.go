@@ -51,9 +51,11 @@ const (
 	UserPasswordResetIssued = "user.password_reset_issued"
 	UserDeleted             = "user.deleted"
 
-	AccountProfileUpdated = "account.profile_updated"
-	AccountPasswordReset  = "account.password_reset"
-	AccountSessionRevoked = "account.session_revoked"
+	AccountProfileUpdated       = "account.profile_updated"
+	AccountPasswordReset        = "account.password_reset"
+	AccountSessionRevoked       = "account.session_revoked"
+	AccountEmailChangeRequested = "account.email_change_requested"
+	AccountEmailChanged         = "account.email_changed"
 
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP

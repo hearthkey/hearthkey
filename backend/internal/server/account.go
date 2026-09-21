@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -102,6 +103,72 @@ func (s *Server) patchAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, newAccountResponse(account))
+}
+
+// PendingEmailChangeResponse is returned by POST /account/email: the address
+// now waiting to be confirmed. Until it is, nothing has changed.
+type PendingEmailChangeResponse struct {
+	PendingEmail PendingEmailResponse `json:"pendingEmail"`
+}
+
+type startEmailChangeRequest struct {
+	NewEmail        string `json:"newEmail"`
+	CurrentPassword string `json:"currentPassword"`
+}
+
+type confirmEmailChangeRequest struct {
+	Token string `json:"token"`
+}
+
+// startEmailChange sends a confirmation link to a new address and a notice to
+// the old one. 409 mail_not_configured where there is no relay: an
+// administrator changes the address instead.
+func (s *Server) startEmailChange(w http.ResponseWriter, r *http.Request) {
+	var req startEmailChangeRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	pending, err := s.users.StartEmailChange(r.Context(), c, req.NewEmail, req.CurrentPassword, s.clientAddr(r))
+	var limited *auth.RateLimitedError
+	switch {
+	case errors.As(err, &limited):
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		httpx.Fail(w, http.StatusUnauthorized, errCurrentPasswordWrong)
+	case err != nil:
+		s.userError(w, r, err)
+	default:
+		httpx.JSON(w, http.StatusAccepted, PendingEmailChangeResponse{PendingEmail: PendingEmailResponse{
+			Email: pending.Email, ExpiresAt: httpx.NewTime(pending.ExpiresAt),
+		}})
+	}
+}
+
+// confirmEmailChange spends the link. The token in the body is the whole
+// credential, as it is for an invitation or a reset, so the route is outside
+// requireAuth: the person may be reading the message anywhere.
+func (s *Server) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
+	var req confirmEmailChangeRequest
+	if err := httpx.Decode(r, &req); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if s.userError(w, r, s.users.ConfirmEmailChange(r.Context(), req.Token)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// cancelEmailChange withdraws an outstanding request. Having none answers the
+// same way, so the control can always be offered.
+func (s *Server) cancelEmailChange(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.CallerFrom(r.Context())
+	if s.userError(w, r, s.users.CancelEmailChange(r.Context(), c)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // SessionResponseItem is one row of GET /account/sessions. It carries the

@@ -328,14 +328,16 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 		errors.Is(err, auth.ErrSessionNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLastAdmin),
-		errors.Is(err, auth.ErrCannotModifySelf), errors.Is(err, auth.ErrUserStatusInvalid):
+		errors.Is(err, auth.ErrCannotModifySelf), errors.Is(err, auth.ErrUserStatusInvalid),
+		errors.Is(err, auth.ErrMailNotConfigured):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrForbidden):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.As(err, &limited):
 		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, auth.ErrInvitationInvalid),
-		errors.Is(err, auth.ErrResetTokenInvalid), errors.Is(err, auth.ErrInvalidEmail),
+		errors.Is(err, auth.ErrResetTokenInvalid), errors.Is(err, auth.ErrEmailChangeInvalid),
+		errors.Is(err, auth.ErrInvalidEmail),
 		errors.Is(err, auth.ErrWeakPassword), errors.Is(err, model.ErrConfirmationMismatch),
 		errors.Is(err, model.ErrLocaleInvalid), isNameError(err):
 		httpx.Fail(w, http.StatusBadRequest, err)

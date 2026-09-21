@@ -1,15 +1,21 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 )
 
 // The account page's own record: the names and language a person changes
@@ -74,6 +80,141 @@ func TestAccountProfileAndLocale(t *testing.T) {
 	if acct.User.FirstName != "Ada" || acct.User.LastName != "Lovelace" || acct.Locale != nil {
 		t.Fatalf("a refused patch wrote something: %+v", acct.User)
 	}
+}
+
+// recordingSender keeps what it was handed instead of touching a relay, and
+// calls itself SMTP, which is what makes the Mailer consider itself
+// configured.
+type recordingSender struct {
+	mu   sync.Mutex
+	sent []mail.Message
+}
+
+func (s *recordingSender) Send(_ context.Context, m mail.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = append(s.sent, m)
+	return nil
+}
+
+func (s *recordingSender) Transport() string { return "smtp" }
+
+func (s *recordingSender) messages() []mail.Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]mail.Message(nil), s.sent...)
+}
+
+// newMailDBServer is newDBServer on an install that can send mail.
+func newMailDBServer(t *testing.T) (*dbServer, *recordingSender) {
+	t.Helper()
+	sender := &recordingSender{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg := config.Config{PublicURL: "https://hearthkey.example"}
+	return newDBServerOpts(t, cfg, Options{Mail: mail.NewMailer(sender, nil, log)}), sender
+}
+
+// The change-of-address routes over the wire: asked for with the current
+// password, confirmed at the new address, withdrawn, and the old address
+// signing in until the link is followed and not after.
+func TestAccountEmailChangeRoutes(t *testing.T) {
+	s, sender := newMailDBServer(t)
+	admin := s.setup()
+
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/account/email", admin.Token,
+		map[string]any{"newEmail": "new@example.com", "currentPassword": "wrong"}, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "current_password_incorrect")
+
+	var pending PendingEmailChangeResponse
+	res = s.call(http.MethodPost, "/api/v1/account/email", admin.Token,
+		map[string]any{"newEmail": "new@example.com", "currentPassword": "password1"}, &pending)
+	if res.StatusCode != http.StatusAccepted || pending.PendingEmail.Email != "new@example.com" {
+		t.Fatalf("start: %d %+v", res.StatusCode, pending)
+	}
+	// The account says what is outstanding, and the address is unchanged.
+	var acct AccountResponse
+	s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
+	if acct.User.Email != "admin@example.com" || acct.PendingEmail == nil || acct.PendingEmail.Email != "new@example.com" {
+		t.Fatalf("account %+v", acct)
+	}
+	// The old address still signs in while the change is only pending.
+	if _, res := s.login("password1"); res.StatusCode != http.StatusOK {
+		t.Fatalf("old address before confirming: %d", res.StatusCode)
+	}
+
+	// A link that will not resolve says only that.
+	res = s.call(http.MethodPost, "/api/v1/account/email:confirm", "", map[string]any{"token": "hke_nope"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "email_change_invalid")
+
+	// Withdrawing voids the link the message carried.
+	token := tokenInMessage(t, sender.messages(), "hke_")
+	res = s.call(http.MethodDelete, "/api/v1/account/email", admin.Token, nil, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("cancel: %d", res.StatusCode)
+	}
+	s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
+	if acct.PendingEmail != nil {
+		t.Fatalf("still pending after the cancel: %+v", acct.PendingEmail)
+	}
+	res = s.call(http.MethodPost, "/api/v1/account/email:confirm", "", map[string]any{"token": token}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "email_change_invalid")
+	// Cancelling again answers the same way, so the control can always be there.
+	if res := s.call(http.MethodDelete, "/api/v1/account/email", admin.Token, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("second cancel: %d", res.StatusCode)
+	}
+
+	// Asked for again and confirmed this time. The link needs no session of
+	// its own: whoever opens the message may be signed in nowhere.
+	res = s.call(http.MethodPost, "/api/v1/account/email", admin.Token,
+		map[string]any{"newEmail": "new@example.com", "currentPassword": "password1"}, &pending)
+	if res.StatusCode != http.StatusAccepted {
+		t.Fatalf("second start: %d", res.StatusCode)
+	}
+	token = tokenInMessage(t, sender.messages(), "hke_")
+	res = s.call(http.MethodPost, "/api/v1/account/email:confirm", "", map[string]any{"token": token}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("confirm: %d", res.StatusCode)
+	}
+	// The address is the login name, so every session signs in again.
+	res = s.call(http.MethodGet, "/api/v1/auth/me", admin.Token, nil, &bad)
+	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
+	var sess SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "new@example.com", Password: "password1"}, &sess)
+	if res.StatusCode != http.StatusOK || sess.User.Email != "new@example.com" {
+		t.Fatalf("new address after confirming: %d %+v", res.StatusCode, sess.User)
+	}
+	if _, res := s.login("password1"); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old address after confirming: %d", res.StatusCode)
+	}
+}
+
+// tokenInMessage pulls the token with this prefix out of the last message
+// that carries one.
+func tokenInMessage(t *testing.T, msgs []mail.Message, prefix string) string {
+	t.Helper()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if j := strings.Index(msgs[i].Text, prefix); j >= 0 {
+			token := msgs[i].Text[j:]
+			if k := strings.IndexAny(token, " \n\t"); k >= 0 {
+				token = token[:k]
+			}
+			return token
+		}
+	}
+	t.Fatalf("no %s token in %d messages", prefix, len(msgs))
+	return ""
+}
+
+// With no SMTP host the field is read-only: there is no way to prove a new
+// address, and an administrator changes it instead.
+func TestAccountEmailChangeNeedsMail(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup()
+	var bad httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/account/email", admin.Token,
+		map[string]any{"newEmail": "new@example.com", "currentPassword": "password1"}, &bad)
+	errorCode(t, res, &bad, http.StatusConflict, "mail_not_configured")
 }
 
 // sessionKeys is every key a session row may carry. The test below compares

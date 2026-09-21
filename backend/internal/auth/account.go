@@ -10,6 +10,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -19,11 +20,25 @@ import (
 // the lifecycle in Users because it turns on the same two things — the tokens
 // a session is, and the single-use links that prove an address.
 
+// EmailChangeTTL is how long the link confirming a new address lasts. The
+// address is the login name, so the link is the proof that the person asking
+// can read mail there.
+const EmailChangeTTL = 24 * time.Hour
+
 var (
 	// ErrSessionNotFound answers a session id that is not a live session of
 	// the caller's own: unknown, someone else's, already revoked or expired
 	// alike, so nobody learns anything about another person's sessions.
 	ErrSessionNotFound = apierr.New("session_not_found", "no such session")
+	// ErrEmailChangeInvalid answers an email-change link that will not
+	// resolve. Like the other link errors it never says why — used,
+	// superseded, expired or never valid — and never confirms that an
+	// account exists.
+	ErrEmailChangeInvalid = apierr.New("email_change_invalid", "this email change link is no longer valid")
+	// ErrMailNotConfigured refuses a flow that cannot work without a relay:
+	// there is no way to prove a new address on an install with no mail, so
+	// an administrator changes it instead (PATCH /users/{id}).
+	ErrMailNotConfigured = apierr.New("mail_not_configured", "this server cannot send mail, so an address cannot be confirmed")
 )
 
 // Account is a person's own record as their account page reads it: the user
@@ -119,6 +134,158 @@ func (u *Users) UpdateAccount(ctx context.Context, c Caller, in AccountPatch) (A
 		u.log.Info("account updated", "user", c.User.ID)
 	}
 	return u.Account(ctx, c)
+}
+
+// StartEmailChange asks to move the account to a new address. Nothing changes
+// until the link that goes to that address is followed: the old one stays the
+// login name, and gets a notice with no link in it so that a change nobody
+// asked for is visible where it would be noticed.
+//
+// The current password is required and goes through the same limits as a
+// password change, under the caller's own address, so this route is not a way
+// around them.
+func (u *Users) StartEmailChange(ctx context.Context, c Caller, newEmail, currentPassword, addr string) (PendingEmail, error) {
+	if c.User == nil || c.User.PasswordHash == nil {
+		return PendingEmail{}, ErrForbidden
+	}
+	// With no relay there is nothing to prove the address with, so the route
+	// says so before it asks for anything.
+	if !u.mail.Configured() {
+		return PendingEmail{}, ErrMailNotConfigured
+	}
+	email, err := NormalizeEmail(newEmail)
+	if err != nil {
+		return PendingEmail{}, err
+	}
+	err = u.auth.checkCredential(ctx, c.User.Email, addr, func(ctx context.Context) (bool, error) {
+		ok, err := u.auth.verifyPassword(ctx, *c.User.PasswordHash, currentPassword)
+		if err != nil {
+			return false, fmt.Errorf("verify password: %w", err)
+		}
+		if !ok {
+			u.log.Warn("email change refused on the current password", "user", c.User.ID, "addr", addr)
+		}
+		return ok, nil
+	})
+	if err != nil {
+		return PendingEmail{}, err
+	}
+	// Only after the password, so the route says nothing about which
+	// addresses have an account to anyone who does not hold the credentials.
+	switch _, err := u.st.GetUserByEmail(ctx, email); {
+	case err == nil:
+		return PendingEmail{}, ErrEmailTaken
+	case !errors.Is(err, store.ErrNotFound):
+		return PendingEmail{}, fmt.Errorf("look up address: %w", err)
+	}
+
+	token, expires, err := u.issueEmailChangeToken(ctx, c.User.ID, email)
+	if err != nil {
+		return PendingEmail{}, err
+	}
+	// The link goes to the address being proved; the notice, with no link,
+	// to the one that would lose the account.
+	u.mail.Send(ctx, mail.Recipient{Address: email, UserID: c.User.ID},
+		mail.EmailConfirmParams{Link: u.links.EmailConfirm(token), ExpiresAt: expires})
+	u.mail.Send(ctx, mail.Recipient{Address: c.User.Email, UserID: c.User.ID},
+		mail.EmailChangeRequestedParams{NewEmail: email})
+	u.record(ctx, c, audit.AccountEmailChangeRequested, c.User.ID)
+	u.log.Info("email change requested", "user", c.User.ID)
+	return PendingEmail{Email: email, ExpiresAt: expires}, nil
+}
+
+// ConfirmEmailChange spends the link: the address becomes the login name and
+// every session of that person is revoked, because the credential they sign
+// in with has changed. The link is the whole credential here, so there is no
+// caller and nothing to keep — whoever confirms signs in again.
+//
+// Every reason the link will not resolve answers one code, as invitations and
+// resets do.
+func (u *Users) ConfirmEmailChange(ctx context.Context, token string) error {
+	if _, err := u.liveToken(ctx, token, model.PurposeEmailChange, ErrEmailChangeInvalid); err != nil {
+		return err
+	}
+	now := u.now()
+	row, err := u.st.ConsumeActionToken(ctx, HashToken(token), model.PurposeEmailChange, now)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return ErrEmailChangeInvalid
+	case err != nil:
+		return fmt.Errorf("consume email change: %w", err)
+	case row.NewEmail == nil:
+		return ErrEmailChangeInvalid
+	}
+	user, err := u.st.GetUser(ctx, row.UserID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return ErrEmailChangeInvalid
+	case err != nil:
+		return fmt.Errorf("get user: %w", err)
+	case !user.CanSignIn():
+		// Disabled or anonymised since the change was asked for. The link
+		// says as little about that as about anything else.
+		return ErrEmailChangeInvalid
+	}
+	oldEmail := user.Email
+	switch _, err := u.st.UpdateUser(ctx, user.ID, store.UserPatch{Email: row.NewEmail}); {
+	case errors.Is(err, store.ErrConflict):
+		// Somebody took the address between the request and the link.
+		return ErrEmailTaken
+	case errors.Is(err, store.ErrNotFound):
+		return ErrEmailChangeInvalid
+	case err != nil:
+		return fmt.Errorf("update address: %w", err)
+	}
+	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}
+	revoked, err := u.st.RevokePrincipalTokens(ctx, principal, uuid.Nil, now)
+	if err != nil {
+		return fmt.Errorf("revoke sessions: %w", err)
+	}
+	u.audit.Record(ctx, audit.Event{
+		Action: audit.AccountEmailChanged, Actor: principal, ActorName: user.Name(),
+		Target: &principal, At: now,
+	})
+	// Both addresses are told: the new one that it now signs in, the old one
+	// that it no longer does.
+	u.mail.Send(ctx, mail.Recipient{Address: *row.NewEmail, UserID: user.ID}, mail.EmailChangedParams{NewEmail: *row.NewEmail})
+	u.mail.Send(ctx, mail.Recipient{Address: oldEmail, UserID: user.ID}, mail.EmailChangedParams{NewEmail: *row.NewEmail})
+	u.log.Info("email changed", "user", user.ID, "sessions_revoked", revoked)
+	return nil
+}
+
+// CancelEmailChange withdraws an outstanding request, which voids the link.
+// Having none is not an error: the answer is the same either way, so a
+// client can always offer the cancel.
+func (u *Users) CancelEmailChange(ctx context.Context, c Caller) error {
+	if c.User == nil {
+		return ErrForbidden
+	}
+	had, err := u.st.DeleteActionToken(ctx, c.User.ID, model.PurposeEmailChange)
+	if err != nil {
+		return fmt.Errorf("cancel email change: %w", err)
+	}
+	if had {
+		u.log.Info("email change cancelled", "user", c.User.ID)
+	}
+	return nil
+}
+
+// issueEmailChangeToken makes the single-use link that confirms newEmail,
+// voiding whatever one this person held before. The address it names lives on
+// the token row, not on the user, so nothing about the account changes until
+// the link is followed.
+func (u *Users) issueEmailChangeToken(ctx context.Context, userID uuid.UUID, newEmail string) (string, time.Time, error) {
+	token, hash, err := NewActionToken(model.PurposeEmailChange)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("generate token: %w", err)
+	}
+	expires := u.now().Add(EmailChangeTTL)
+	if _, err := u.st.IssueActionToken(ctx, store.NewActionToken{
+		UserID: userID, Purpose: model.PurposeEmailChange, TokenHash: hash, NewEmail: &newEmail, ExpiresAt: expires,
+	}); err != nil {
+		return "", time.Time{}, fmt.Errorf("store token: %w", err)
+	}
+	return token, expires, nil
 }
 
 // pendingEmail is the address this person is waiting to confirm, or nil.

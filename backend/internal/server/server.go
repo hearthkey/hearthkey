@@ -136,6 +136,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 				db.Post("/invitations/{token}:accept", s.acceptInvitation)
 				db.Post("/auth/password/forgot", s.forgotPassword)
 				db.Post("/auth/password/reset", s.resetPassword)
+				// Confirming a new address is a link like the two above:
+				// the token is the whole credential, and whoever opens the
+				// message may not be signed in anywhere.
+				db.Post("/account/email:confirm", s.confirmEmailChange)
 
 				db.Group(func(authed chi.Router) {
 					authed.Use(s.requireAuth)
@@ -168,6 +172,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						acct.Use(requireUser)
 						acct.Get("/account", s.getAccount)
 						acct.Patch("/account", s.patchAccount)
+						acct.Post("/account/email", s.startEmailChange)
+						acct.Delete("/account/email", s.cancelEmailChange)
 						acct.Get("/account/sessions", s.listSessions)
 						acct.Delete("/account/sessions/{id}", s.revokeSession)
 						acct.Post("/account/sessions:revoke-others", s.revokeOtherSessions)

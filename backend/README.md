@@ -77,6 +77,9 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `GET /directory/users` | user | `?query=`: a name prefix or an exact address, at most ten matches, so someone can be found without the whole list |
 | `GET /account` | user | The caller's own record: the user, their `locale`, the `pendingEmail` waiting to be confirmed, when the password was last changed, and the groups and projects they can reach (both empty until those exist) |
 | `PATCH /account` | user | Any of `firstName`, `lastName`, `displayName`, `locale`. An empty `displayName` clears it and the two names are shown again; an empty `locale` clears it and the browser decides |
+| `POST /account/email` | user | `newEmail`, `currentPassword` → 202 with the `pendingEmail`. A confirmation link goes to the new address and a notice with no link to the old one; nothing changes until the link is followed. 409 `mail_not_configured` where there is no relay, since nothing could prove the address — an administrator changes it with `PATCH /users/{id}` instead |
+| `POST /account/email:confirm` | the link | `{"token": "hke_…"}` → 204. The address becomes the login name and every session of that person is revoked. A link that will not resolve is `email_change_invalid`, whatever the reason |
+| `DELETE /account/email` | user | Withdraw an outstanding change, which voids the link. 204 whether or not there was one |
 | `GET /account/sessions` | user | Every live session of the caller, with how it came about (`browser`, `cli`), its label, user agent, address and times, and which one is `current`. Never a token or a hash. CLI login requests nobody has approved yet are listed too, with `pending: true`; they are denied through `POST /auth/cli/{id}/deny` |
 | `DELETE /account/sessions/{id}` | user | Sign one session out, the calling one included. Anything that is not a live session of the caller's own is `session_not_found` |
 | `POST /account/sessions:revoke-others` | user | Sign out everywhere else → `{"revoked": 2}`. The calling session is always kept |
@@ -408,6 +411,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 400 | `email_invalid` | invalid email address |  |
 | 400 | `invitation_invalid` | this invitation link is no longer valid |  |
 | 400 | `reset_token_invalid` | this password reset link is no longer valid |  |
+| 400 | `email_change_invalid` | this email change link is no longer valid |  |
 | 400 | `password_weak` | password must be 8 to 1024 characters | `min`, `max` |
 | 400 | `user_code_mismatch` | the code does not match this login request |  |
 | 400 | `confirmation_mismatch` | the confirmation does not match |  |
@@ -452,6 +456,7 @@ It prints the link on standard output (the log goes to standard error), revokes 
 | 409 | `user_status_invalid` | this action does not apply to a user in that state | `status`, the one they are in |
 | 409 | `setup_complete` | setup has already been completed |  |
 | 409 | `already_decided` | this login request has already been decided |  |
+| 409 | `mail_not_configured` | this server cannot send mail, so an address cannot be confirmed |  |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
 | 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |
 | 500 | `internal_error` | internal server error |  |

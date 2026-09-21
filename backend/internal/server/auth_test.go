@@ -68,6 +68,13 @@ func newDBServer(t *testing.T) *dbServer {
 // newDBServerWith is newDBServer under a specific configuration.
 func newDBServerWith(t *testing.T, cfg config.Config) *dbServer {
 	t.Helper()
+	return newDBServerOpts(t, cfg, Options{})
+}
+
+// newDBServerOpts is newDBServerWith plus the seams main wires: an audit
+// sink, a mailer, request metrics.
+func newDBServerOpts(t *testing.T, cfg config.Config, opts Options) *dbServer {
+	t.Helper()
 	pool := testdb.Open(t)
 	logs := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
@@ -79,7 +86,7 @@ func newDBServerWith(t *testing.T, cfg config.Config) *dbServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(cfg, pool, ring, log, Options{})
+	h := New(cfg, pool, ring, log, opts)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t, logs: logs}
