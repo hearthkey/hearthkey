@@ -221,8 +221,11 @@ function LoginPage() {
               name="email"
               size="lg"
               // "webauthn" is what puts a saved passkey in the autofill list
-              // beside the saved addresses.
-              autoComplete={passkeysOffered ? 'username webauthn' : 'username'}
+              // beside the saved addresses. It follows the server's answer
+              // rather than this browser's support: a browser that cannot do
+              // WebAuthn ignores the token, and one that can may still be
+              // offered a credential this server would refuse to verify.
+              autoComplete={facts.passkeysAvailable ? 'username webauthn' : 'username'}
               autoFocus
               required
               value={email}
