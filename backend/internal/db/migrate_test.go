@@ -79,7 +79,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "user_photos"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
@@ -458,6 +458,41 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT count(*) FROM secret_versions", &n)
 		if n != 0 {
 			t.Errorf("%d versions survived the purge", n)
+		}
+	})
+
+	// A profile photo is one row per person, holding only what the server
+	// re-encoded, and it goes when the row it belongs to really does.
+	t.Run("user photos", func(t *testing.T) {
+		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('photo@example.com', 'h', 'P', 'Q')")
+		const q = "INSERT INTO user_photos (user_id, content_type, bytes, sha256) " +
+			"SELECT id, $1, $2, $3 FROM users WHERE email = 'photo@example.com'"
+		hash := make([]byte, 32)
+		jpg := []byte{0xff, 0xd8, 0xff}
+		mustExec(t, q, "image/jpeg", jpg, hash)
+		// One photo per person: a second one replaces it, it does not join it.
+		wantViolation(t, "user_photos_pkey", q, "image/jpeg", jpg, hash)
+
+		const other = "INSERT INTO user_photos (user_id, content_type, bytes, sha256) " +
+			"SELECT id, $1, $2, $3 FROM users WHERE email = 'admin@example.com'"
+		// Only the server's own re-encoding is ever stored.
+		wantViolation(t, "user_photos_content_type", other, "image/png", jpg, hash)
+		wantViolation(t, "user_photos_sha256", other, "image/jpeg", jpg, []byte("short"))
+		wantViolation(t, "user_photos_bytes_present", other, "image/jpeg", []byte{}, hash)
+
+		var before, after string
+		mustQuery(t, sqlDB, "SELECT updated_at::text FROM user_photos", &before)
+		mustExec(t, "UPDATE user_photos SET bytes = '\\xffd8ffdb'")
+		mustQuery(t, sqlDB, "SELECT updated_at::text FROM user_photos", &after)
+		if before == after {
+			t.Error("updated_at was not bumped by the trigger")
+		}
+
+		mustExec(t, "DELETE FROM users WHERE email = 'photo@example.com'")
+		var n int
+		mustQuery(t, sqlDB, "SELECT count(*) FROM user_photos", &n)
+		if n != 0 {
+			t.Errorf("%d photos survived the cascade", n)
 		}
 	})
 }
