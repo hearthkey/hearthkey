@@ -219,7 +219,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 	if named, err := f.users.Group(ctx, ops.ID); err != nil || !named.CanCreateProjects {
 		t.Fatalf("the group's own answer: %+v %v", named, err)
 	}
-	identity, _, err := f.auth.CreateIdentity(ctx, f.admin, "jellyfin", nil)
+	identity, _, err := f.auth.CreateIdentity(ctx, f.admin, "jellyfin")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "no-access"}})
+	m, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "no-access"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.CreateProjectMembership(ctx, p.ID, user(dana.ID), []NewRole{{Role: "no-access"}})
+	m, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "no-access"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,10 +129,11 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 		}
 	}
 
-	member, roles, docs, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now)
-	if err != nil || !member || !slices.Equal(roles, []string{"no-access"}) {
-		t.Fatalf("standing: %v %v %v", member, roles, err)
+	standing, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now)
+	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []string{"no-access"}) {
+		t.Fatalf("standing: %+v %v", standing, err)
 	}
+	docs := standing.Privileges
 	// The two in force, whole; the lapsed one grants nothing.
 	if len(docs) != 2 {
 		t.Fatalf("documents: %d %s", len(docs), docs)
@@ -153,7 +154,8 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	// It is judged against the moment passed in, never the database's clock:
 	// an hour and a half ago the lapsed one was in force and the shared one
 	// had not started yet.
-	_, _, then, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-90*time.Minute))
+	earlier, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(-90*time.Minute))
+	then := earlier.Privileges
 	if err != nil || len(then) != 2 {
 		t.Fatalf("earlier: %d %v", len(then), err)
 	}
@@ -161,8 +163,8 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 		t.Errorf("the window that was open then did not resolve: %s", then)
 	}
 	// Once every window has closed the permanent one is all that is left.
-	if _, _, later, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(4*time.Hour)); err != nil || len(later) != 1 {
-		t.Fatalf("later: %d %v", len(later), err)
+	if later, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(4*time.Hour)); err != nil || len(later.Privileges) != 1 {
+		t.Fatalf("later: %d %v", len(later.Privileges), err)
 	}
 	// And the row it stopped returning is still stored, for the listing.
 	if list, err := st.ListAdditionalPrivileges(ctx, m.ID); err != nil || len(list) != 3 {
@@ -170,7 +172,7 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	}
 	// A stranger's standing carries nothing at all: the privileges are read
 	// through the membership, so no membership is no document.
-	if member, _, docs, err := st.ProjectStanding(ctx, p.ID, user(by), now); err != nil || member || len(docs) != 0 {
-		t.Fatalf("a stranger: %v %d %v", member, len(docs), err)
+	if stranger, err := st.ProjectStanding(ctx, p.ID, user(by), now); err != nil || stranger.Member || len(stranger.Privileges) != 0 {
+		t.Fatalf("a stranger: %v %d %v", stranger.Member, len(stranger.Privileges), err)
 	}
 }
