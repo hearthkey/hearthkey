@@ -384,6 +384,16 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 	return list[0], nil
 }
 
+// ValidateRoles answers whether the roles of a membership that does not exist
+// yet could be assigned, writing nothing. It is the half of AddMembership that
+// decides, from the same code, so that a caller who must write something else
+// first — an invitation creates the account before the memberships — can refuse
+// before it does rather than halfway through.
+func (s *Service) ValidateRoles(ctx context.Context, projectID uuid.UUID, in []RoleInput) error {
+	_, err := s.newRoles(ctx, projectID, in, nil)
+	return err
+}
+
 // SetMembershipRoles replaces the roles a membership carries, which is what a
 // PATCH means: the request sends the set rather than a change to it. It is
 // refused when it would leave the project without an administrator.

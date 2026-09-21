@@ -192,10 +192,11 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // inviteUser creates an invited person and, where the request asks for them,
-// their first memberships. Every project is resolved and every role checked
-// against the inviter's own grant-privileges there before the account is
-// made, so a refusal leaves nothing behind; a project the inviter is not a
-// member of is project_not_found, as it is everywhere else.
+// their first memberships. Every project is resolved, the inviter's own
+// grant-privileges there checked and every role validated by the projects
+// service itself before the account is made, so a refusal leaves nothing
+// behind: no row, no link, no message and nothing counted. A project the
+// inviter is not a member of is project_not_found, as it is everywhere else.
 func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	var req inviteUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -241,9 +242,14 @@ type invitedProject struct {
 // invitedProjects resolves the projects an invitation names and refuses the
 // ones the inviter may not grant access to. Being an instance administrator is
 // not enough: administering the instance is not membership of a project, so
-// the inviter has to hold grant-privileges there like anybody else.
+// the inviter has to hold grant-privileges there like anybody else. The roles
+// are put to projects.Service.ValidateRoles, the same code AddMembership
+// decides with, so that nothing it would refuse is discovered after the
+// account exists; the same project twice is the one refusal left that is about
+// the membership rather than the roles.
 func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []projectAssignmentBody) ([]invitedProject, bool) {
 	out := make([]invitedProject, 0, len(asked))
+	seen := make(map[uuid.UUID]bool, len(asked))
 	for _, a := range asked {
 		project, err := s.projects.Project(r.Context(), a.Project)
 		if s.projectError(w, r, err) {
@@ -268,9 +274,18 @@ func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.
 			httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 			return nil, false
 		}
+		if seen[project.ID] {
+			httpx.Fail(w, http.StatusConflict, projects.ErrMembershipExists)
+			return nil, false
+		}
+		seen[project.ID] = true
 		roles := make([]projects.RoleInput, 0, len(a.Roles))
 		for _, role := range a.Roles {
 			roles = append(roles, projects.RoleInput{Role: role})
+		}
+		if err := s.projects.ValidateRoles(r.Context(), project.ID, roles); err != nil {
+			s.membershipError(w, r, err)
+			return nil, false
 		}
 		out = append(out, invitedProject{project: project.ID, roles: roles})
 	}

@@ -3,15 +3,22 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/mail"
+	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -152,6 +159,129 @@ func TestInviteValidation(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "user_not_found")
 	res = s.call(http.MethodGet, "/api/v1/users?status=nonsense", admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "user_status_invalid")
+}
+
+// A refused invitation leaves nothing behind. Everything the projects service
+// would refuse a membership for is refused before the account is made, so an
+// administrator who is told no is not also left with a half-made person, a
+// link they never saw and a message that went out to it.
+func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
+	m, err := metrics.New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
+	sender := &recordingSender{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := newDBServerOpts(t, config.Config{PublicURL: "https://hearthkey.example"},
+		Options{Mail: mail.NewMailer(sender, nil, log), Metrics: m})
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	s.project(admin, "billing")
+
+	// refused asks for an invitation that cannot be granted and checks what it
+	// left: the answer, no account at that address, no message at all, and no
+	// audit line saying somebody was invited.
+	refused := func(name, email string, body map[string]any, status int, code string) {
+		t.Helper()
+		s.logs.Reset()
+		var bad httpx.ErrorResponse
+		res := s.call(http.MethodPost, "/api/v1/users", admin, body, &bad)
+		if res.StatusCode != status || bad.Error.Code != code {
+			t.Fatalf("%s: status %d code %q, want %d %q", name, res.StatusCode, bad.Error.Code, status, code)
+		}
+		if strings.Contains(s.logs.String(), "action="+audit.UserInvited) {
+			t.Fatalf("%s: an audit event says somebody was invited", name)
+		}
+		var users UserListResponse
+		s.call(http.MethodGet, "/api/v1/users?search="+email, admin, nil, &users)
+		if len(users.Users) != 0 {
+			t.Fatalf("%s: the account was made anyway: %+v", name, users.Users)
+		}
+		if sent := sender.messages(); len(sent) != 0 {
+			t.Fatalf("%s: %d messages went out", name, len(sent))
+		}
+	}
+
+	// A role the project itself hides.
+	if res := s.call(http.MethodPatch, "/api/v1/projects/billing/roles/viewer", admin,
+		map[string]any{"hidden": true}, &RoleResponse{}); res.StatusCode != http.StatusOK {
+		t.Fatalf("hide viewer in billing: %d", res.StatusCode)
+	}
+	refused("a role this project hides", "a@example.com", map[string]any{
+		"email":    "a@example.com",
+		"projects": []map[string]any{{"project": "billing", "roles": []string{"viewer"}}},
+	}, http.StatusConflict, "role_hidden")
+
+	// And one the instance hides for every project.
+	s.setSettings(admin, map[string]any{"hiddenBuiltInRoles": []string{"member"}})
+	refused("a role the instance hides", "b@example.com", map[string]any{
+		"email":    "b@example.com",
+		"projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}},
+	}, http.StatusConflict, "role_hidden")
+	s.setSettings(admin, map[string]any{"hiddenBuiltInRoles": []string{}})
+
+	refused("a slug that is no role", "c@example.com", map[string]any{
+		"email":    "c@example.com",
+		"projects": []map[string]any{{"project": "homelab", "roles": []string{"superuser"}}},
+	}, http.StatusNotFound, "role_not_found")
+
+	// The second of two projects, the first of which could have been granted:
+	// it is not written either.
+	refused("the second of two projects", "d@example.com", map[string]any{
+		"email": "d@example.com",
+		"projects": []map[string]any{
+			{"project": "homelab", "roles": []string{"member"}},
+			{"project": "billing", "roles": []string{"viewer"}},
+		},
+	}, http.StatusConflict, "role_hidden")
+	var members MembershipListResponse
+	s.call(http.MethodGet, homelab+"/memberships?type=user", admin, nil, &members)
+	if len(members.Memberships) != 1 {
+		t.Fatalf("the first project was written after the second was refused: %+v", members)
+	}
+
+	// The same project twice is the membership the second entry would collide
+	// with, answered before the first one is written.
+	refused("the same project twice", "e@example.com", map[string]any{
+		"email": "e@example.com",
+		"projects": []map[string]any{
+			{"project": "homelab", "roles": []string{"member"}},
+			{"project": "homelab", "roles": []string{"viewer"}},
+		},
+	}, http.StatusConflict, "membership_exists")
+
+	// A group that is not one is refused where it always was, before the row
+	// exists, and the projects beside it are grantable.
+	refused("a group that is not one", "f@example.com", map[string]any{
+		"email":    "f@example.com",
+		"groups":   []string{uuid.New().String()},
+		"projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}},
+	}, http.StatusNotFound, "group_not_found")
+
+	// What the administrator may grant still goes through, memberships,
+	// message and all.
+	inv := s.invite(admin, map[string]any{
+		"email": "dana@example.com",
+		"projects": []map[string]any{
+			{"project": "homelab", "roles": []string{"member"}},
+			{"project": "billing", "roles": []string{"admin"}},
+		},
+	})
+	if !inv.MailSent || len(sender.messages()) != 1 {
+		t.Fatalf("mailSent %v after %d messages", inv.MailSent, len(sender.messages()))
+	}
+	s.call(http.MethodGet, homelab+"/memberships?type=user", admin, nil, &members)
+	if len(members.Memberships) != 2 {
+		t.Fatalf("memberships after the invitation: %+v", members)
+	}
+
+	// One link was issued here, by the one invitation that was granted.
+	rec := httptest.NewRecorder()
+	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if out := rec.Body.String(); !strings.Contains(out, `hearthkey_invitations_total{outcome="issued"} 1`) {
+		t.Fatalf("a refused invitation was counted:\n%s", out)
+	}
 }
 
 // No action token of any kind may pass as a session, whatever the bearer
