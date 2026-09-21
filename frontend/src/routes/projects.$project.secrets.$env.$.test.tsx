@@ -233,6 +233,36 @@ describe('secrets', () => {
     expect(api.find('DELETE', `${listPath}/API_KEY`)).toHaveLength(1)
   })
 
+  it("deletes a key from its row menu, through the panel's own confirmation", async () => {
+    const api = seeded()
+    await openPage(api)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Actions for API_KEY' }))
+    const menu = await screen.findByRole('menu')
+    // M2.1 gives a key's row Move and Delete; there is no Rename, since the
+    // server has no route for one.
+    expect(within(menu).queryByRole('menuitem', { name: 'Rename' })).not.toBeInTheDocument()
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }))
+
+    const confirm = await screen.findByRole('alertdialog')
+    expect(confirm).toHaveTextContent('Delete API_KEY?')
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('API_KEY')).not.toBeInTheDocument())
+    expect(api.find('DELETE', `${listPath}/API_KEY`)).toHaveLength(1)
+  })
+
+  it('leaves Delete off a key the caller may not remove', async () => {
+    const api = seeded()
+    // May read, and may add a key, but never take one away.
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue', 'create'] },
+      { subject: 'secret-folders', action: ['read'] },
+    ]
+    await openPage(api)
+    // No rule offers anything in a key's menu, so there is no menu at all.
+    expect(screen.queryByRole('button', { name: 'Actions for API_KEY' })).not.toBeInTheDocument()
+  })
+
   it('invalidates the overview grid on save and on delete', async () => {
     const api = seeded()
     const app = await openPage(api)

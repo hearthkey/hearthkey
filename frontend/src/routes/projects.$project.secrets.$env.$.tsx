@@ -139,6 +139,7 @@ type DialogState =
   | { kind: 'move-folder'; folder: Folder }
   | { kind: 'delete-folder'; folder: Folder }
   | { kind: 'move-secret'; secret: Secret }
+  | { kind: 'delete-secret'; secret: Secret }
 
 /** A click on the row itself, never one that landed on a control inside it. */
 const onRow = (open: () => void) => (e: MouseEvent) => {
@@ -324,6 +325,7 @@ function SecretsPage() {
               rules={rules}
               onOpen={() => setPanel({ mode: 'edit', key: secret.key })}
               onMove={() => setDialog({ kind: 'move-secret', secret })}
+              onDelete={() => setDialog({ kind: 'delete-secret', secret })}
             />
           ))}
         </TableBody>
@@ -360,6 +362,20 @@ function SecretsPage() {
       ) : null}
       {dialog?.kind === 'delete-folder' ? (
         <DeleteFolderDialog where={where} folder={dialog.folder} onDone={closeDialog} />
+      ) : null}
+      {dialog?.kind === 'delete-secret' ? (
+        <DeleteSecretDialog
+          where={where}
+          secret={dialog.secret}
+          isOpen
+          onOpenChange={(open) => !open && closeDialog()}
+          onDeleted={() => {
+            closeDialog()
+            // The panel is looking at the key that just went; nothing is left
+            // in it to read or write.
+            if (panel?.mode === 'edit' && panel.key === dialog.secret.key) closePanel()
+          }}
+        />
       ) : null}
     </section>
   )
@@ -495,16 +511,20 @@ function SecretRow({
   rules,
   onOpen,
   onMove,
+  onDelete,
 }: {
   secret: Secret
   where: SecretsIn & { path: string }
   rules: Rule[]
   onOpen: () => void
   onMove: () => void
+  onDelete: () => void
 }) {
-  // Moving a key is checked as a delete here and a create there (D08), so it
-  // is offered to whoever may take it away from this folder.
-  const mayMove = can(rules, 'secrets', 'delete', {
+  // Moving a key is checked as a delete here and a create there (D08), and
+  // deleting one is the same check, so the whole menu is offered to whoever
+  // may take this key away from this folder. There is no Rename: the server
+  // has no route for it.
+  const mayDelete = can(rules, 'secrets', 'delete', {
     environment: where.env,
     secretPath: where.path,
     secretName: secret.key,
@@ -542,11 +562,15 @@ function SecretRow({
         ) : null}
       </TableCell>
       <TableCell variant="action" onClick={(e) => e.stopPropagation()}>
-        {mayMove ? (
+        {mayDelete ? (
           <RowMenu label={m.secrets_key_menu({ key: secret.key })}>
             <DropdownMenuItem onClick={onMove}>
               <FolderInputIcon />
               {m.secrets_move()}
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="danger" onClick={onDelete}>
+              <Trash2Icon />
+              {m.common_delete()}
             </DropdownMenuItem>
           </RowMenu>
         ) : null}
@@ -835,6 +859,49 @@ function DeleteFolderDialog({
 }
 
 /**
+ * The one confirmation a key's deletion goes through, asked for from the row
+ * menu and from the side panel's own Delete. Both need `secrets: delete` at
+ * this address, which is what offers either of them.
+ */
+function DeleteSecretDialog({
+  where,
+  secret,
+  isOpen,
+  onOpenChange,
+  onDeleted,
+}: {
+  where: SecretsIn & { path: string }
+  secret: Secret
+  isOpen: boolean
+  onOpenChange: (open: boolean) => void
+  onDeleted: () => void
+}) {
+  const invalidate = useInvalidate(where.project)
+  const remove = useMutation({
+    mutationFn: () => deleteSecret(where, secret.key),
+    onSuccess: async () => {
+      await invalidate()
+      onDeleted()
+    },
+  })
+
+  return (
+    <ConfirmDialog
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      onConfirm={() => remove.mutate()}
+      title={
+        <Rich text={m.secrets_delete_confirm_title({ key: secret.key })} tags={{ key: (s) => s }} />
+      }
+      description={m.secrets_delete_confirm_description()}
+      confirmLabel={m.common_delete()}
+      isPending={remove.isPending}
+      error={remove.error}
+    />
+  )
+}
+
+/**
  * Create or edit. When editing, the value stays unfetched until the field is
  * focused; saving only a comment fetches the current value at that moment,
  * since a write always carries one. A key whose value is hidden from the
@@ -894,14 +961,6 @@ function SecretForm({
       if (warnings) setFlagged(warnings)
     },
   })
-  const remove = useMutation({
-    mutationFn: () => deleteSecret(where, secret!.key),
-    onSuccess: async () => {
-      await invalidate()
-      onDone()
-    },
-  })
-
   async function load() {
     if (!secret || loaded) return
     setLoading(true)
@@ -1056,20 +1115,12 @@ function SecretForm({
       ) : null}
 
       {secret ? (
-        <ConfirmDialog
+        <DeleteSecretDialog
+          where={where}
+          secret={secret}
           isOpen={confirmDelete}
           onOpenChange={setConfirmDelete}
-          onConfirm={() => remove.mutate()}
-          title={
-            <Rich
-              text={m.secrets_delete_confirm_title({ key: secret.key })}
-              tags={{ key: (s) => s }}
-            />
-          }
-          description={m.secrets_delete_confirm_description()}
-          confirmLabel={m.common_delete()}
-          isPending={remove.isPending}
-          error={remove.error}
+          onDeleted={onDone}
         />
       ) : null}
     </form>
