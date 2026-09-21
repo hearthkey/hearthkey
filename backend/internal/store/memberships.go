@@ -417,8 +417,14 @@ const liveRoleColumns = "COALESCE(cr.slug, mr.role) AS role, cr.permissions AS p
 const liveRoleSlugColumns = "COALESCE(cr.slug, mr.role) AS role, NULL::jsonb AS permissions, " +
 	"mr.temporary_access_end_time AS ends_at"
 
-// joinCustomRole attaches the custom role an assignment names, if it names one.
-const joinCustomRole = " LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id"
+// joinCustomRole attaches the custom role an assignment names, if it names one,
+// pinned to the project that assignment is in: project is the expression that
+// names it, a bound parameter or a column. A role of another project would be a
+// row the write path cannot produce, and if one ever existed it would resolve
+// to the bare marker, which grants nothing, rather than to that project's rules.
+func joinCustomRole(project string) string {
+	return " LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND cr.project_id = " + project
+}
 
 // MembershipCursorKey is the sort key a membership listing pages on. Two
 // memberships made in the same instant are ordinary — one request attaches a
@@ -489,7 +495,7 @@ func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p mode
 			"LEFT JOIN groups g ON g.id = m.group_id "+
 			"WHERE m.project_id = $1 AND "+held+") "+
 			"SELECT held.group_slug AS group_slug, "+liveRoleColumns+", NULL::text AS privilege FROM held "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+joinCustomRole+" "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+joinCustomRole("$1")+" "+
 			"UNION ALL "+
 			"SELECT held.group_slug AS group_slug, NULL::text AS role, ap.permissions AS permissions, "+
 			"ap.temporary_access_end_time AS ends_at, ap.slug AS privilege FROM held "+
@@ -519,7 +525,7 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 	rows, err := s.pool.Query(ctx,
 		"SELECT m.project_id AS project_id, g.slug AS group_slug, "+liveRoleSlugColumns+" FROM memberships m "+
 			"LEFT JOIN groups g ON g.id = m.group_id "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+joinCustomRole+" "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+joinCustomRole("m.project_id")+" "+
 			"WHERE m.project_id = ANY($1) AND "+held,
 		projectIDs, p.ID, at)
 	if err != nil {
@@ -554,7 +560,7 @@ func (s *Store) ProjectRolesOfPrincipal(ctx context.Context, p model.Principal, 
 	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT DISTINCT COALESCE(cr.slug, mr.role) AS slug, cr.permissions AS permissions FROM memberships m "+
-			"JOIN membership_roles mr ON mr.membership_id = m.id"+joinCustomRole+" "+
+			"JOIN membership_roles mr ON mr.membership_id = m.id"+joinCustomRole("m.project_id")+" "+
 			"JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL "+
 			"WHERE "+held+" AND "+liveRole("$2")+" ORDER BY slug",
 		p.ID, at)
@@ -637,7 +643,8 @@ func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.
 		return byMembership, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT "+membershipRoleColumns+" FROM membership_roles mr"+joinCustomRole+
+		"SELECT "+membershipRoleColumns+" FROM membership_roles mr "+
+			"JOIN memberships m ON m.id = mr.membership_id"+joinCustomRole("m.project_id")+
 			" WHERE mr.membership_id = ANY($1) ORDER BY mr.role, cr.slug", ids)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -670,7 +677,7 @@ func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, ident
 			"FROM group_members gm "+
 			"JOIN groups g ON g.id = gm.group_id "+
 			"JOIN memberships m ON m.group_id = gm.group_id AND m.project_id = $1 "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$4")+joinCustomRole+" "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$4")+joinCustomRole("m.project_id")+" "+
 			"WHERE gm.user_id = ANY($2) OR gm.identity_id = ANY($3) "+
 			"ORDER BY g.slug, mr.role",
 		projectID, users, identities, at)
