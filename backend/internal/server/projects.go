@@ -263,6 +263,14 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
+	// Turning the requirement on from a session it would refuse would lock the
+	// caller out of the project at once, turning it off again included, so it
+	// is refused with the answer that session would get on its next request.
+	// Turning it off, or asking for what is already set, never is.
+	if req.EnforceMFA != nil && *req.EnforceMFA && authz.MfaRequired(true, perm.caller.Token) {
+		httpx.Fail(w, http.StatusForbidden, authz.ErrMfaRequiredForProject)
+		return
+	}
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
 		projects.PatchInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA})
 	if s.projectError(w, r, err) {

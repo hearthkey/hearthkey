@@ -167,12 +167,29 @@ func TestProjectEnforceMfaSetting(t *testing.T) {
 	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
 
-	// Turning it on is judged against the project as it stands, so whoever may
-	// edit the project may ask for it; from then on the requirement applies to
-	// them like anybody else.
+	// A session the requirement would refuse may not turn it on, because it
+	// would be locked out at once, turning it off included; the project is
+	// left as it was. Turning it off, and sending what is already set, are
+	// not refused.
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "mfa_required_for_project")
+	var seen ProjectResponse
+	res = s.call(http.MethodGet, "/api/v1/projects/homelab", tok, nil, &seen)
+	if res.StatusCode != http.StatusOK || seen.EnforceMFA {
+		t.Fatalf("after the refusal: %d %+v", res.StatusCode, seen)
+	}
 	var patched ProjectResponse
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &patched)
-	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.Slug != "homelab" || patched.Name != "homelab" {
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": false}, &patched)
+	if res.StatusCode != http.StatusOK || patched.EnforceMFA {
+		t.Fatalf("enforceMfa false from a password-only session: %d %+v", res.StatusCode, patched)
+	}
+
+	// A session that signed in with a second step may turn it on, and the
+	// requirement then applies to everybody, that session included.
+	secret, _ := s.enrolTOTP(tok)
+	stepped := s.signInWithTOTP("password1", secret)
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", stepped, map[string]any{"enforceMfa": true}, &patched)
+	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.MFARequired || patched.Slug != "homelab" || patched.Name != "homelab" {
 		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
 	}
 }

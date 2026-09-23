@@ -298,11 +298,14 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 	s.addMemberOfKind(admin.Token, "homelab", "identity", identityID, "member")
 	_, stranger := s.member(admin.Token)
 
-	// Turning it on is judged against the project as it stands, so the
-	// administrator's own password-only session may still ask for it.
+	// Turning it on takes a session that has taken a second step, since a
+	// password-only one would lock itself out; the administrator enrols an
+	// authenticator and signs in with it, keeping the password-only session.
+	secret, _ := s.enrolTOTP(admin.Token)
+	stepped := s.signInWithTOTP("password1", secret)
 	var patched ProjectResponse
-	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", admin.Token, map[string]any{"enforceMfa": true}, &patched)
-	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || !patched.MFARequired {
+	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", stepped, map[string]any{"enforceMfa": true}, &patched)
+	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.MFARequired {
 		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
 	}
 
@@ -347,9 +350,7 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 	}
 
 	// The way in is the second step itself: the same person, signed in with an
-	// authenticator, is a member again.
-	secret, _ := s.enrolTOTP(admin.Token)
-	stepped := s.signInWithTOTP("password1", secret)
+	// authenticator, is a member.
 	res = s.call(http.MethodGet, "/api/v1/projects/homelab", stepped, nil, &seen)
 	if res.StatusCode != http.StatusOK || !seen.EnforceMFA || seen.MFARequired {
 		t.Fatalf("after the second step: %d %+v", res.StatusCode, seen)
