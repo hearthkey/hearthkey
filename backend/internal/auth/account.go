@@ -316,29 +316,22 @@ type SessionInfo struct {
 	// issued the session — for a CLI one, at the approval.
 	UserAgent   string
 	CreatedFrom string
-	// AuthMethods is what the login that made this session proved. Empty for
-	// a pending CLI login, which is not a session yet.
+	// AuthMethods is what the login that made this session proved.
 	AuthMethods model.AuthMethods
 	// Current marks the session this request came in on. It is the one
 	// revoke-others keeps.
-	Current bool
-	// Pending marks a login the CLI has started that nobody has approved
-	// yet. It is not a session: there is no token behind it, and it is denied
-	// through the CLI login route rather than revoked.
-	Pending    bool
+	Current    bool
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	ExpiresAt  time.Time
 }
 
-// Sessions lists the caller's live sessions, newest first, followed by the
-// browser logins the CLI has started that are still waiting for a decision.
+// Sessions lists the caller's live sessions, newest first.
 //
-// A pending login belongs to nobody yet — approving one takes the user code
-// the CLI printed, which is what ties it to the terminal that asked — so the
-// pending rows are the instance's and everyone with a session sees the same
-// ones. They carry no token, no secret and no user code, and denying one is
-// what any signed-in person could already do with its id.
+// A CLI login nobody has approved yet is not among them: it belongs to nobody
+// until it is approved — approving takes the user code the CLI printed, not
+// ownership — so it is listed to nobody, and its id is known only from the
+// link the CLI printed, which is where it is approved or denied.
 func (u *Users) Sessions(ctx context.Context, c Caller) ([]SessionInfo, error) {
 	if c.User == nil {
 		return nil, ErrForbidden
@@ -348,11 +341,7 @@ func (u *Users) Sessions(ctx context.Context, c Caller) ([]SessionInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
 	}
-	pending, err := u.st.ListPendingCLILogins(ctx, now)
-	if err != nil {
-		return nil, fmt.Errorf("list pending cli logins: %w", err)
-	}
-	list := make([]SessionInfo, 0, len(tokens)+len(pending))
+	list := make([]SessionInfo, 0, len(tokens))
 	for _, tok := range tokens {
 		list = append(list, SessionInfo{
 			ID: tok.ID, Kind: tok.Kind, Label: tok.Label,
@@ -360,13 +349,6 @@ func (u *Users) Sessions(ctx context.Context, c Caller) ([]SessionInfo, error) {
 			AuthMethods: tok.AuthMethods,
 			Current:     tok.ID == c.Token.ID,
 			CreatedAt:   tok.CreatedAt, LastUsedAt: tok.LastUsedAt, ExpiresAt: tok.ExpiresAt,
-		})
-	}
-	for _, login := range pending {
-		list = append(list, SessionInfo{
-			ID: login.ID, Kind: model.TokenCLI, Label: login.Label,
-			CreatedFrom: login.StartedFrom, AuthMethods: model.AuthMethods{}, Pending: true,
-			CreatedAt: login.CreatedAt, ExpiresAt: login.ExpiresAt,
 		})
 	}
 	return list, nil

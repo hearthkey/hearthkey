@@ -223,7 +223,7 @@ func TestAccountEmailChangeNeedsMail(t *testing.T) {
 // here rather than in someone's browser.
 var sessionKeys = []string{
 	"authMethods", "createdAt", "createdFrom", "current", "expiresAt",
-	"id", "kind", "label", "lastUsedAt", "pending", "userAgent",
+	"id", "kind", "label", "lastUsedAt", "userAgent",
 }
 
 // sessionRows returns the sessions as raw JSON objects, so the test can look
@@ -276,7 +276,7 @@ func TestAccountSessionsListAndRevoke(t *testing.T) {
 			other = row
 		}
 	}
-	if current.ID == "" || other.ID == "" || current.Kind != "browser" || current.Pending {
+	if current.ID == "" || other.ID == "" || current.Kind != "browser" {
 		t.Fatalf("sessions %+v", list.Sessions)
 	}
 	// The user agent and address of the login are what describes a session,
@@ -342,42 +342,59 @@ func TestAccountSessionsAreNotAnotherPersonsBusiness(t *testing.T) {
 	}
 }
 
-// A CLI login waiting for a decision is listed beside the sessions, marked
-// pending, and is denied through the route that already exists rather than
-// revoked: there is no token behind it yet.
-func TestAccountSessionsListPendingCLILogins(t *testing.T) {
+// A CLI login waiting for a decision belongs to nobody, so it is listed to
+// nobody: not to the instance's administrator, not to anyone else. It is not
+// a session, so revoking its id says there is none, and it is denied by the id
+// the CLI's link carries. Once approved it is a session of the approver's, and
+// is listed as one.
+func TestAccountSessionsNeverListPendingCLILogins(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()
+	_, member := s.member(admin.Token)
 
-	var start CLILoginStartResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/cli", "", map[string]any{"label": "erik@thinkpad"}, &start)
-	if res.StatusCode != http.StatusCreated {
-		t.Fatalf("start cli login: %d", res.StatusCode)
+	start := func(label string) CLILoginStartResponse {
+		t.Helper()
+		var out CLILoginStartResponse
+		if res := s.call(http.MethodPost, "/api/v1/auth/cli", "", map[string]any{"label": label}, &out); res.StatusCode != http.StatusCreated {
+			t.Fatalf("start cli login: %d", res.StatusCode)
+		}
+		return out
 	}
-	var list SessionListResponse
-	s.call(http.MethodGet, "/api/v1/account/sessions", admin.Token, nil, &list)
-	var pending SessionResponseItem
-	for _, row := range list.Sessions {
-		if row.Pending {
-			pending = row
+	denied, approved := start("erik@thinkpad"), start("dana@laptop")
+	for name, token := range map[string]string{"admin": admin.Token, "member": member} {
+		for _, row := range s.sessionRows(token) {
+			if row["id"] == denied.ID || row["id"] == approved.ID {
+				t.Fatalf("%s is shown a pending login: %+v", name, row)
+			}
 		}
 	}
-	if pending.ID != start.ID || pending.Kind != "cli" || pending.Label != "erik@thinkpad" {
-		t.Fatalf("pending row %+v", list.Sessions)
-	}
+
 	// It is not a session: revoking it says so.
 	var bad httpx.ErrorResponse
-	res = s.call(http.MethodDelete, "/api/v1/account/sessions/"+pending.ID, admin.Token, nil, &bad)
+	res := s.call(http.MethodDelete, "/api/v1/account/sessions/"+denied.ID, admin.Token, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "session_not_found")
-
-	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+pending.ID+"/deny", admin.Token, nil, nil)
+	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+denied.ID+"/deny", admin.Token, nil, nil)
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("deny: %d", res.StatusCode)
 	}
-	s.call(http.MethodGet, "/api/v1/account/sessions", admin.Token, nil, &list)
-	for _, row := range list.Sessions {
-		if row.Pending {
-			t.Fatalf("a denied login is still listed: %+v", row)
+
+	// Approving it makes it the approver's session, and only theirs.
+	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+approved.ID+"/approve", member, map[string]any{"userCode": approved.UserCode}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("approve: %d", res.StatusCode)
+	}
+	var cli map[string]any
+	for _, row := range s.sessionRows(member) {
+		if row["kind"] == "cli" {
+			cli = row
+		}
+	}
+	if cli == nil || cli["label"] != "dana@laptop" || cli["current"] != false {
+		t.Fatalf("the approved login in the approver's list: %+v", s.sessionRows(member))
+	}
+	for _, row := range s.sessionRows(admin.Token) {
+		if row["kind"] == "cli" {
+			t.Fatalf("somebody else's approved login is listed: %+v", row)
 		}
 	}
 }

@@ -248,13 +248,10 @@ type SessionResponseItem struct {
 	UserAgent   string `json:"userAgent"`
 	CreatedFrom string `json:"createdFrom"`
 	// AuthMethods is how this session signed in: "pwd", and whatever second
-	// step went with it. Empty only for a login request nobody has approved
-	// yet, which is not a session.
+	// step went with it.
 	AuthMethods []string `json:"authMethods"`
-	// Current marks the session this request came in on; Pending marks a CLI
-	// login nobody has approved yet, which is denied rather than revoked.
+	// Current marks the session this request came in on.
 	Current    bool        `json:"current"`
-	Pending    bool        `json:"pending"`
 	CreatedAt  httpx.Time  `json:"createdAt"`
 	LastUsedAt *httpx.Time `json:"lastUsedAt"`
 	ExpiresAt  httpx.Time  `json:"expiresAt"`
@@ -275,14 +272,13 @@ func newSessionResponseItem(s auth.SessionInfo) SessionResponseItem {
 		ID: s.ID.String(), Kind: string(s.Kind), Label: s.Label,
 		UserAgent: s.UserAgent, CreatedFrom: s.CreatedFrom,
 		AuthMethods: s.AuthMethods.Strings(),
-		Current:     s.Current, Pending: s.Pending,
-		CreatedAt: httpx.NewTime(s.CreatedAt), LastUsedAt: httpx.NewTimePtr(s.LastUsedAt),
+		Current:     s.Current,
+		CreatedAt:   httpx.NewTime(s.CreatedAt), LastUsedAt: httpx.NewTimePtr(s.LastUsedAt),
 		ExpiresAt: httpx.NewTime(s.ExpiresAt),
 	}
 }
 
-// listSessions answers with every live session of the caller, plus the CLI
-// login requests still waiting for a decision.
+// listSessions answers with every live session of the caller.
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
 	list, err := s.users.Sessions(r.Context(), c)
