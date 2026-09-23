@@ -568,6 +568,61 @@ func TestPasswordResetOverHTTP(t *testing.T) {
 	}
 }
 
+// A reset link is worth nothing once the password has been set another way:
+// changing it from a session deletes the link that was outstanding, and only
+// one link is ever outstanding, so issuing another voids the one before and
+// spending it leaves none behind.
+func TestPasswordChangeRevokesResetLinks(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	id, _ := s.member(admin)
+
+	issue := func() string {
+		t.Helper()
+		var link LinkResponse
+		res := s.call(http.MethodPost, "/api/v1/users/"+id+":reset-password", admin, map[string]any{"sendMail": false}, &link)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("reset link: %d %+v", res.StatusCode, link)
+		}
+		return tokenFrom(link.Link)
+	}
+	var bad httpx.ErrorResponse
+
+	// Issuing the link signed Dana out; she signs in with the password she
+	// still has and changes it, and the link mailed before is then refused.
+	mailed := issue()
+	var sess SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: memberPassword}, &sess)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPut, "/api/v1/auth/password", sess.Token,
+		map[string]any{"currentPassword": memberPassword, "newPassword": "password3"}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("password change: %d", res.StatusCode)
+	}
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": mailed, "newPassword": "password4"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
+
+	// Two links issued: the first is dead as soon as the second exists, the
+	// second works once, and neither works after that.
+	first, second := issue(), issue()
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": first, "newPassword": "password4"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
+	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": second, "newPassword": "password5"}, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Fatalf("reset with the second link: %d", res.StatusCode)
+	}
+	for _, token := range []string{first, second} {
+		res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "password6"}, &bad)
+		errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
+	}
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password5"}, &sess)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("login with the password the second link set: %d", res.StatusCode)
+	}
+}
+
 // Resending an invitation voids the previous link and only applies to
 // someone who has not accepted.
 func TestResendInviteOverHTTP(t *testing.T) {

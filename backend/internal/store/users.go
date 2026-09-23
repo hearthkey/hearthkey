@@ -271,10 +271,15 @@ func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at tim
 	return list, wrapErr(err)
 }
 
-// UpdateUserPassword replaces the stored hash and records when. ErrNotFound
-// if the user is gone.
+// UpdateUserPassword replaces the stored hash and records when, and in the
+// same statement deletes the password-reset link the user holds, spent or
+// not, so that a link mailed before the password was set cannot set it again
+// after. ErrNotFound if the user is gone.
 func (s *Store) UpdateUserPassword(ctx context.Context, id uuid.UUID, passwordHash string, at time.Time) error {
-	tag, err := s.pool.Exec(ctx, "UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1", id, passwordHash, at)
+	tag, err := s.pool.Exec(ctx,
+		"WITH links AS (DELETE FROM user_action_tokens WHERE user_id = $1 AND purpose = $4) "+
+			"UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1",
+		id, passwordHash, at, model.PurposePasswordReset)
 	if err != nil {
 		return wrapErr(err)
 	}

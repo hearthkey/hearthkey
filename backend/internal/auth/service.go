@@ -532,7 +532,9 @@ func (s *Service) LogoutEverywhere(ctx context.Context, c Caller) (int64, error)
 }
 
 // ChangePassword verifies the current password, stores the new one and
-// revokes every other session of the user, keeping the calling one. A wrong
+// revokes every other session of the user, keeping the calling one. Storing
+// it deletes any outstanding reset link (store.UpdateUserPassword), so a link
+// mailed before the change cannot undo it. A wrong
 // current password counts against the same limits as a failed login, under
 // the user's email and the client address addr.
 //

@@ -583,6 +583,8 @@ func (u *Users) Forgot(ctx context.Context, email, addr string) error {
 
 // ResetPassword spends a reset link: it sets the password, revokes every
 // session the user had, and tells the address that its password changed.
+// Setting the password deletes the user's reset link, the spent one included,
+// so none is left behind that another request could race for.
 func (u *Users) ResetPassword(ctx context.Context, token, password string) error {
 	if err := ValidatePassword(password); err != nil {
 		return err
