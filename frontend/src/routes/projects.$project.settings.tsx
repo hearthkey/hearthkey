@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react'
 import {
@@ -642,6 +642,14 @@ function SecurityCard({ project }: { project: Project }) {
   // once it settles, the project's own value is the truth again, reverted
   // by itself if the server refused the change.
   const checked = toggle.isPending ? (toggle.variables ?? false) : (project.enforceMfa ?? false)
+  // Turning this on would lock the caller's own session out (it would no
+  // longer meet the requirement it is about to set), so the server refuses
+  // with the same code a project that already enforces it answers anywhere
+  // else; the switch reverts on its own, and the hint says the two ways on.
+  const refusedByOwnMfa =
+    toggle.isError &&
+    toggle.error instanceof ApiError &&
+    toggle.error.code === 'mfa_required_for_project'
 
   return (
     <Card title={m.project_settings_security_title()}>
@@ -650,6 +658,20 @@ function SecurityCard({ project }: { project: Project }) {
           <p className="font-medium">{m.project_settings_enforce_mfa_label()}</p>
           <p className="text-sm text-accent">{m.project_settings_enforce_mfa_description()}</p>
           <FieldError>{toggle.isError ? describeError(toggle.error) : null}</FieldError>
+          {refusedByOwnMfa ? (
+            <p className="mt-1 text-sm text-accent">
+              <Rich
+                text={m.project_settings_enforce_mfa_refused_hint()}
+                tags={{
+                  link: (s) => (
+                    <Link className="text-primary underline" to="/account" hash="security">
+                      {s}
+                    </Link>
+                  ),
+                }}
+              />
+            </p>
+          ) : null}
         </div>
         <Switch
           checked={checked}

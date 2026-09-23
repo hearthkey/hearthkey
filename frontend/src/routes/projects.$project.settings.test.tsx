@@ -213,6 +213,30 @@ describe('project settings: security', () => {
     const [patch] = api.find('PATCH', '/api/v1/projects/homelab')
     expect(patch.body).toEqual({ enforceMfa: true })
   })
+
+  it('shows why turning it on was refused, and leaves the switch off', async () => {
+    const projects = defaultProjects()
+    projects[0].enforceMfa = false
+    const api = fakeApi({ signedIn: true, projects })
+    api.fails('PATCH', '/api/v1/projects/homelab', 403, 'mfa_required_for_project')
+    openPage(api)
+    const user = userEvent.setup()
+    const toggle = await screen.findByRole('switch', { name: 'Require two-step verification' })
+    await user.click(toggle)
+
+    await screen.findByText(
+      'This project requires two-step verification, and you signed in with a password only.',
+    )
+    expect(
+      screen.getByText('Sign in again if you already have a second step, or', { exact: false }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'set one up on your account' })).toHaveAttribute(
+      'href',
+      '/account#security',
+    )
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(1)
+  })
 })
 
 describe('project settings: danger zone', () => {

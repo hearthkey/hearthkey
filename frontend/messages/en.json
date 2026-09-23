@@ -803,6 +803,7 @@
   "project_settings_delete_title": "Delete project",
   "project_settings_enforce_mfa_description": "People who signed in without a second step cannot open this project. Machine identities are not affected.",
   "project_settings_enforce_mfa_label": "Require two-step verification",
+  "project_settings_enforce_mfa_refused_hint": "Sign in again if you already have a second step, or <link>set one up on your account</link> first.",
   "project_settings_environment_delete_description": "Anything reading from it starts getting an error at once. Secrets and history stay until the project is purged.",
   "project_settings_environment_delete_title": "Delete <name>{name}</name>?",
   "project_settings_environment_dialog_add_title": "Add environment",
