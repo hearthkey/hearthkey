@@ -103,6 +103,34 @@ func TestLoadRequiresPublicURLWithSMTP(t *testing.T) {
 	}
 }
 
+func TestSetupToken(t *testing.T) {
+	key := mustKey(t)
+	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
+	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", key)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RequireSetupToken || cfg.SetupToken() != "" {
+		t.Fatalf("setup is not open by default: %v %q", cfg.RequireSetupToken, cfg.SetupToken())
+	}
+
+	t.Setenv("HEARTHKEY_REQUIRE_SETUP_TOKEN", "true")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.RequireSetupToken || cfg.SetupToken() != crypto.SetupToken(cfg.RootKey) {
+		t.Fatalf("token %q from key %v", cfg.SetupToken(), cfg.RequireSetupToken)
+	}
+
+	t.Setenv("HEARTHKEY_REQUIRE_SETUP_TOKEN", "maybe")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "REQUIRE_SETUP_TOKEN") {
+		t.Fatalf("a value that is not a boolean was accepted: %v", err)
+	}
+}
+
 func TestLoadTrustedProxies(t *testing.T) {
 	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
 	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))

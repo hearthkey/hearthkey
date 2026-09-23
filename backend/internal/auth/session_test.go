@@ -97,7 +97,7 @@ func TestCLISessionTakesItsLabelFromTheLoginRequest(t *testing.T) {
 func TestIdentityTokenKind(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}

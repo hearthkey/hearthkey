@@ -55,8 +55,8 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, active `dataKeyVersion` |
-| `POST /setup` | nobody yet | Create the first user (`email`, `password`, `firstName`, `lastName`, all required), who is the instance administrator; 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
+| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, `setupTokenRequired`, active `dataKeyVersion` |
+| `POST /setup` | nobody yet | Create the first user (`email`, `password`, `firstName`, `lastName`, all required, plus `setupToken` where the server asks for one), who is the instance administrator; 401 without the token it asks for, 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body. For someone who has a second factor the answer is `{mfaRequired, mfaToken, methods, expiresIn}` instead, with no cookie and no session: the second step is what issues one. For someone the instance policy applies to who has no factor at all it is `{mfaEnrollmentRequired, mfaToken, methods, expiresIn}`, and the enrolment routes below are what issues one |
 | `POST /auth/mfa/totp` | the `mfaToken` | `mfaToken`, `code` → the session the password step withheld. A wrong code is `mfa_code_invalid` with `attemptsLeft`; five wrong ones burn the challenge and the next request is `mfa_token_invalid` |
 | `POST /auth/mfa/recovery` | the `mfaToken` | `mfaToken`, `code` → the session, plus `recoveryCodesRemaining`. A code works once |
@@ -200,6 +200,8 @@ The CLI logs in through the browser the way a device flow does: it starts a logi
 ### People
 
 An instance has as many people as it is given. The first is created by setup and is the instance administrator; everyone else is invited. An invitation creates the user row straight away, as `invited`, so access can be given to it before the person has ever signed in, and issues a single-use link that lasts 72 hours. The groups and the project memberships it asks for are resolved and validated first — by the same code that would write them, so a role that is hidden (`role_hidden`), a slug that is no role (`role_not_found`) and the same project named twice (`membership_exists`) are all answered before anything exists — because the administrator who is told no must not also be left with an account, a link they never saw and a message already gone. Accepting it asks for a first name, a last name and a password under the usual policy, sets the account `active` and answers with a session, so nobody is sent to the login page to type what they just chose. The address was fixed by the invitation, so it is verified by the fact that the link arrived.
+
+**Claiming a fresh instance.** Setup is open to whoever reaches the server first, which is fine on a private network and is not once the hostname resolves and the certificate is issued before anybody opens the page. `HEARTHKEY_REQUIRE_SETUP_TOKEN=true` closes that window: `POST /setup` then also asks for a token, and nothing else about the first run changes. The token is derived from the root key rather than generated and stored — `HMAC-SHA256(root key, "hk:setup:v1")`, printed as `hks_…` — so there is no row, every replica of one deployment agrees on it, and whoever provisioned the root key can compute it without reading a log. The server logs it at start-up while the instance is unclaimed, and `hearthkey-server -setup-token` prints it again from the key alone, with no database and no listener. `GET /status` reports `setupTokenRequired`, so a client asks for the token instead of collecting a password the server will refuse; a missing or wrong one is 401 `setup_token_invalid`, compared in constant time and counted by the same per-address budget and per-credential backoff a password goes through. It opens nothing after setup: the route is closed for good once a user exists, whatever is presented.
 
 Those links live in `user_action_tokens`, never in `access_tokens`, and carry a prefix that says what they are: `hki_` invitation, `hkr_` password reset, `hke_` email change. Thirty-two random bytes of which only the SHA-256 is stored, usable once, and issuing a new one for the same person and purpose voids the one it replaces. The table is separate on purpose: `access_tokens` is what the bearer middleware resolves, and a link that arrives by email must never be able to pass as a session, whatever that middleware is later written to do. Every reason a link will not resolve — used, superseded, expired, never valid — answers one code (`invitation_invalid`, `reset_token_invalid`), which never says which and never confirms that an account exists.
 
@@ -376,6 +378,8 @@ docker compose logs hearthkey      # ends with "hearthkey-server listening"
 ```
 
 Open `https://<HEARTHKEY_HOST>`: with no user yet, the setup page creates the admin account. Caddy issues the certificate from its own CA (`tls internal` in the Caddyfile), so install that CA's root on the machines that must trust it, or remove the line for a public hostname and Caddy uses Let's Encrypt.
+
+A hostname that resolves and a certificate that is already issued mean the setup page is reachable before you open it. Where that matters, set `HEARTHKEY_REQUIRE_SETUP_TOKEN=true` in `.env` before the first start, and the page asks for a token as well (see People). It is in the start-up log the command above already tails, and `docker compose exec hearthkey /hearthkey-server -setup-token` prints it again.
 
 The root key is the whole system. In `.env` it is `ROOT_ENCRYPTION_KEY`; compose turns that into the Docker secret `/run/secrets/root_key`, a root-owned read-only file inside the container that the non-root server reads through `HEARTHKEY_ROOT_ENCRYPTION_KEY_FILE`. It is not in the container's environment and does not appear in `docker inspect`. Compose cannot do the same with a file-backed secret, because the host file's owner and mode carry into the container and a 0600 key is then unreadable by the server's uid.
 
@@ -561,6 +565,7 @@ It prints no credential, because there is none to print: the password still work
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |
 | 401 | `account_disabled` | this account is disabled |  |
+| 401 | `setup_token_invalid` | the setup token is missing or incorrect |  |
 | 403 | `cross_site_request` | cross-site request rejected |  |
 | 403 | `user_session_required` | this action requires a user session |  |
 | 403 | `permission_denied` | you do not have permission to do this | `subject` and `action`, what was refused |

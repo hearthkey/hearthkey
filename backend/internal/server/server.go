@@ -98,7 +98,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		} else {
 			log.Info("passkeys", "rp_id", rp.ID, "origins", rp.Origins)
 		}
-		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp)
+		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp, cfg.SetupToken())
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)

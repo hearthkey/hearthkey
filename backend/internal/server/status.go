@@ -36,6 +36,11 @@ type StatusResponse struct {
 	// SetupRequired is true until the admin user has been created; the UI
 	// and CLI send first-run callers to setup instead of login.
 	SetupRequired bool `json:"setupRequired"`
+	// SetupTokenRequired says that setup also asks for the token this server
+	// derived from its root key, so a client asks for it rather than
+	// collecting a password the server will refuse. It says nothing about
+	// what the token is.
+	SetupTokenRequired bool `json:"setupTokenRequired"`
 	// DataKeyVersion is the active data key. A restore onto the wrong root
 	// key never gets this far, but a client can use it to tell installs apart.
 	DataKeyVersion int `json:"dataKeyVersion"`
@@ -55,10 +60,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		PublicURL:      s.cfg.PublicURL,
 		// Passkeys need an origin to bind to: they are available only where
 		// the public URL is HTTPS, or localhost for a developer.
-		PasskeysAvailable: s.passkeysAvailable(),
-		WebURL:            s.cfg.WebURL,
-		SetupRequired:     s.setupRequired(r),
-		DataKeyVersion:    s.dataKeyVersion(),
+		PasskeysAvailable:  s.passkeysAvailable(),
+		WebURL:             s.cfg.WebURL,
+		SetupRequired:      s.setupRequired(r),
+		SetupTokenRequired: s.auth != nil && s.auth.SetupTokenRequired(),
+		DataKeyVersion:     s.dataKeyVersion(),
 	})
 }
 

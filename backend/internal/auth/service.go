@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,6 +42,10 @@ const (
 var (
 	// ErrSetupComplete means a user already exists, so setup is closed.
 	ErrSetupComplete = apierr.New("setup_complete", "setup has already been completed")
+	// ErrSetupTokenInvalid covers a missing and a wrong setup token alike, on
+	// a server that requires one. It carries no params: a caller learns
+	// nothing from it but that this instance cannot be claimed without it.
+	ErrSetupTokenInvalid = apierr.New("setup_token_invalid", "the setup token is missing or incorrect")
 	// ErrInvalidCredentials covers unknown principal and wrong secret alike.
 	ErrInvalidCredentials = apierr.New("invalid_credentials", "the credentials are incorrect")
 	// ErrUnauthenticated means the bearer token is missing, unknown, expired or revoked.
@@ -121,6 +126,10 @@ type Service struct {
 	wa *webauthn.WebAuthn
 	// keyPolicy checks allow patterns the way secret writes are checked.
 	keyPolicy model.KeyPolicy
+	// setupToken is what Setup asks for before it will create the first user.
+	// Empty leaves setup open to whoever reaches the server first, which is
+	// the default; config.Config.SetupToken decides which it is.
+	setupToken string
 	// addrLimiter blocks an address that keeps failing, on any credential;
 	// credLimiter serialises and slows attempts on one credential. See limiter.go.
 	addrLimiter *failureLimiter
@@ -142,12 +151,12 @@ const hashWait = 5 * time.Second
 // be nil, which disables browser logins from the CLI and two-step
 // verification; sink and mailer may be nil, which sends both to the log. The
 // zero RelyingParty turns passkeys off, which is what a server with no public
-// HTTPS origin has.
-func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, policy model.KeyPolicy, rp RelyingParty) *Service {
-	return newService(st, ring, sink, mailer, log, DefaultArgon2Params, policy, rp)
+// HTTPS origin has. An empty setupToken leaves setup open to the first caller.
+func NewService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, policy model.KeyPolicy, rp RelyingParty, setupToken string) *Service {
+	return newService(st, ring, sink, mailer, log, DefaultArgon2Params, policy, rp, setupToken)
 }
 
-func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, params Argon2Params, policy model.KeyPolicy, rp RelyingParty) *Service {
+func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.Mailer, log *slog.Logger, params Argon2Params, policy model.KeyPolicy, rp RelyingParty, setupToken string) *Service {
 	if policy == nil {
 		policy = model.DefaultKeyPolicy()
 	}
@@ -176,6 +185,7 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 		mail:        mailer,
 		params:      params,
 		keyPolicy:   policy,
+		setupToken:  setupToken,
 		rp:          rp,
 		wa:          wa,
 		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
@@ -284,11 +294,41 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	return n == 0, err
 }
 
+// SetupTokenRequired reports whether Setup will ask for a setup token. The
+// status route answers with it, so a client knows to ask for one before it
+// collects a password nobody can use.
+func (s *Service) SetupTokenRequired() bool { return s.setupToken != "" }
+
+// checkSetupToken compares an offered token with the one this server was
+// built with, in constant time and through the same limiters a password goes
+// through: a guesser is slowed on the token and cut off by address, and a
+// correct token is never refused. A server that asks for none accepts any.
+func (s *Service) checkSetupToken(ctx context.Context, offered string, o Origin) error {
+	if s.setupToken == "" {
+		return nil
+	}
+	err := s.checkCredential(ctx, "setup", o.Addr, func(context.Context) (bool, error) {
+		return subtle.ConstantTimeCompare([]byte(offered), []byte(s.setupToken)) == 1, nil
+	})
+	if errors.Is(err, ErrInvalidCredentials) {
+		return ErrSetupTokenInvalid
+	}
+	return err
+}
+
 // Setup creates the first user, as an instance administrator, and logs them
 // in. It returns ErrSetupComplete once any user exists. Both names are
 // required; no display name is set. o describes the request for the session
 // list, as it does at every other login path.
-func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName string, o Origin) (model.User, Session, error) {
+//
+// The setup token is checked before anything else is even parsed, so a server
+// that asks for one does no work at all for a caller who has not got it. A
+// wrong token is answered the same way after setup is complete as before it,
+// which tells a stranger nothing the status route does not already say.
+func (s *Service) Setup(ctx context.Context, email, password, firstName, lastName, setupToken string, o Origin) (model.User, Session, error) {
+	if err := s.checkSetupToken(ctx, setupToken, o); err != nil {
+		return model.User{}, Session{}, err
+	}
 	email, err := NormalizeEmail(email)
 	if err != nil {
 		return model.User{}, Session{}, err

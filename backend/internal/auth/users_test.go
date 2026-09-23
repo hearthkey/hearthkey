@@ -117,7 +117,7 @@ func newUsersFixture(t *testing.T, transport string, withKeys bool) *usersFixtur
 		auth: svc, st: st, pool: pool, ring: ring, sink: sink, sender: sender,
 		users: NewUsers(st, svc, sink, mailer, mail.NewLinks("https://hearthkey.example"), log),
 	}
-	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
+	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -174,6 +174,50 @@ func TestAuthRoutesWithoutDatabase(t *testing.T) {
 	}
 }
 
+// A server started with HEARTHKEY_REQUIRE_SETUP_TOKEN says so on the status
+// route and refuses to make the first account without the token, so no
+// stranger claims an instance that is reachable before its owner opens it.
+func TestSetupTokenRequired(t *testing.T) {
+	root, err := crypto.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{RootKey: root, RequireSetupToken: true}
+	s := newDBServerWith(t, cfg)
+
+	var st StatusResponse
+	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
+	if !st.SetupRequired || !st.SetupTokenRequired {
+		t.Fatalf("status %+v", st)
+	}
+
+	req := setupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}
+	var denied httpx.ErrorResponse
+	res := s.call(http.MethodPost, "/api/v1/setup", "", req, &denied)
+	errorCode(t, res, &denied, http.StatusUnauthorized, "setup_token_invalid")
+	req.SetupToken = "hks_wrong"
+	res = s.call(http.MethodPost, "/api/v1/setup", "", req, &denied)
+	errorCode(t, res, &denied, http.StatusUnauthorized, "setup_token_invalid")
+	if denied.Error.Params != nil {
+		t.Fatalf("the refusal carries params: %v", denied.Error.Params)
+	}
+
+	req.SetupToken = cfg.SetupToken()
+	if req.SetupToken != crypto.SetupToken(root) {
+		t.Fatalf("SetupToken() = %q, not the derivation an operator computes", req.SetupToken)
+	}
+	var sess SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/setup", "", req, &sess)
+	if res.StatusCode != http.StatusCreated || sess.User.Email != "admin@example.com" {
+		t.Fatalf("setup with the right token: %d %+v", res.StatusCode, sess)
+	}
+
+	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
+	if st.SetupRequired {
+		t.Fatal("setupRequired still true")
+	}
+}
+
 func TestSetupOnceAndStatus(t *testing.T) {
 	s := newDBServer(t)
 

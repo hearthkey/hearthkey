@@ -193,6 +193,9 @@ type setupRequest struct {
 	Password  string `json:"password"`
 	FirstName string `json:"firstName"`
 	LastName  string `json:"lastName"`
+	// SetupToken is what a server started with HEARTHKEY_REQUIRE_SETUP_TOKEN
+	// asks for; it is ignored by one that does not.
+	SetupToken string `json:"setupToken"`
 	// Cookie asks for the session as an http-only cookie instead of a token.
 	Cookie bool `json:"cookie"`
 }
@@ -207,15 +210,21 @@ func isNameError(err error) bool {
 	return false
 }
 
-// setup creates the admin user. 409 once any user exists.
+// setup creates the admin user. 409 once any user exists, and 401 on a server
+// that requires a setup token when the request does not carry it.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	var req setupRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.FirstName, req.LastName, s.origin(r))
+	user, sess, err := s.auth.Setup(r.Context(), req.Email, req.Password, req.FirstName, req.LastName, req.SetupToken, s.origin(r))
+	var limited *auth.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
+	case errors.Is(err, auth.ErrSetupTokenInvalid):
+		httpx.Fail(w, http.StatusUnauthorized, err)
 	case errors.Is(err, auth.ErrSetupComplete):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, auth.ErrWeakPassword), isNameError(err):

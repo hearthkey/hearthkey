@@ -15,7 +15,7 @@ import (
 func adminCaller(t *testing.T, svc *Service) Caller {
 	t.Helper()
 	ctx := context.Background()
-	_, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", testOrigin)
+	_, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)
 	if err != nil {
 		t.Fatal(err)
 	}

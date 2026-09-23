@@ -30,6 +30,11 @@ type Config struct {
 	RootKey *crypto.Key
 	// AutoMigrate applies pending migrations on startup.
 	AutoMigrate bool
+	// RequireSetupToken makes POST /setup ask for the token derived from the
+	// root key, from HEARTHKEY_REQUIRE_SETUP_TOKEN. Off by default, which
+	// leaves a fresh instance to whoever reaches it first; on, the instance
+	// can only be claimed by someone who has the root key or the server log.
+	RequireSetupToken bool
 	// LogLevel is one of debug, info, warn, error.
 	LogLevel string
 	// LogFormat is text or json.
@@ -101,6 +106,12 @@ func Load() (Config, error) {
 	}
 	cfg.AutoMigrate = autoMigrate
 
+	requireSetupToken, err := strconv.ParseBool(getenv("REQUIRE_SETUP_TOKEN", "false"))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("%sREQUIRE_SETUP_TOKEN: %w", envPrefix, err))
+	}
+	cfg.RequireSetupToken = requireSetupToken
+
 	switch cfg.LogLevel {
 	case "debug", "info", "warn", "error":
 	default:
@@ -145,6 +156,17 @@ func Load() (Config, error) {
 	}
 
 	return cfg, errors.Join(errs...)
+}
+
+// SetupToken is what POST /setup asks for, or "" when it asks for nothing.
+// It is derived from the root key rather than generated and stored, so it
+// needs no row, every replica of one deployment agrees on it, and whoever
+// provisioned the key can compute it without reading the server log.
+func (c Config) SetupToken() string {
+	if !c.RequireSetupToken || c.RootKey == nil {
+		return ""
+	}
+	return crypto.SetupToken(c.RootKey)
 }
 
 func getenv(name, fallback string) string {

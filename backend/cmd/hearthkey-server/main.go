@@ -18,6 +18,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/db"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
 	"github.com/hearthkey/hearthkey-backend/internal/logging"
@@ -42,6 +43,7 @@ func run() error {
 	testMail := flag.String("send-test-mail", "", "send a test message to this `address` through the configured mail transport and exit")
 	resetLink := flag.String("reset-link", "", "print a password reset link for this `address`, revoke its sessions, and exit")
 	resetMFA := flag.String("reset-mfa", "", "remove every second factor from this `address`, revoke its sessions, and exit")
+	printToken := flag.Bool("setup-token", false, "print the setup token derived from the root key and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -54,6 +56,13 @@ func run() error {
 		return err
 	}
 	log := logging.New(cfg.LogLevel, cfg.LogFormat)
+
+	// The token comes from the root key alone, so this answers before the
+	// database is touched: it is what an operator runs on a host that has the
+	// key file, and it works while the server is down.
+	if *printToken {
+		return printSetupToken(cfg)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -97,6 +106,8 @@ func run() error {
 	} else {
 		log.Info("mail", "transport", "log", "hint", "set HEARTHKEY_SMTP_HOST to send mail")
 	}
+
+	announceSetupToken(ctx, store.New(pool), cfg, log)
 
 	opts := server.Options{Mail: mailer}
 	errCh := make(chan error, 2)
@@ -158,6 +169,46 @@ func run() error {
 	return err
 }
 
+// printSetupToken writes the token POST /setup asks for to standard output,
+// for an operator who has the root key but not the server log. It prints one
+// even when the requirement is off, saying so, because the answer to "what
+// would it be" is the same either way and a silent exit looks like a failure.
+func printSetupToken(cfg config.Config) error {
+	token := cfg.SetupToken()
+	if token == "" {
+		fmt.Println(crypto.SetupToken(cfg.RootKey))
+		fmt.Println()
+		fmt.Println("This server does not ask for it: setup is open to whoever reaches it first.")
+		fmt.Println("Set HEARTHKEY_REQUIRE_SETUP_TOKEN=true to require it.")
+		return nil
+	}
+	fmt.Println(token)
+	fmt.Println()
+	fmt.Println("The setup page asks for this. It is derived from the root key, so it does not")
+	fmt.Println("change and nothing stores it; setup closes for good once the admin account exists.")
+	return nil
+}
+
+// announceSetupToken puts the token in the log at start-up, where the operator
+// who just ran docker compose is already looking. It is logged only while the
+// instance is unclaimed: once a user exists the token opens nothing, and a
+// credential that grants nothing is still not worth repeating every restart.
+func announceSetupToken(ctx context.Context, st *store.Store, cfg config.Config, log *slog.Logger) {
+	token := cfg.SetupToken()
+	if token == "" {
+		return
+	}
+	n, err := st.CountUsers(ctx)
+	if err != nil {
+		log.Warn("setup token not announced: counting users failed", "err", err)
+		return
+	}
+	if n > 0 {
+		return
+	}
+	log.Info("setup token", "token", token, "hint", "the setup page asks for this; run with -setup-token to print it again")
+}
+
 // printResetLink is the recovery path for an operator who can reach the
 // database but cannot sign in: it prints a one-hour link, revokes that
 // user's sessions, records who it was for, and exits without listening. It
@@ -166,7 +217,7 @@ func run() error {
 func printResetLink(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, mailer *mail.Mailer, log *slog.Logger, email string) error {
 	st := store.New(pool)
 	sink := audit.NewLogSink(log)
-	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL))
+	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL), "")
 	users := auth.NewUsers(st, svc, sink, mailer, mail.NewLinks(cfg.PublicURL), log)
 	user, link, err := users.ResetLinkFor(ctx, email)
 	if err != nil {
@@ -192,7 +243,7 @@ func printResetLink(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, 
 func resetTwoStep(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, mailer *mail.Mailer, log *slog.Logger, email string) error {
 	st := store.New(pool)
 	sink := audit.NewLogSink(log)
-	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL))
+	svc := auth.NewService(st, nil, sink, mailer, log, cfg.KeyPolicy, auth.NewRelyingParty(cfg.PublicURL, cfg.WebURL), "")
 	users := auth.NewUsers(st, svc, sink, mailer, mail.NewLinks(cfg.PublicURL), log)
 	user, err := users.ResetMFAFor(ctx, email)
 	if err != nil {
