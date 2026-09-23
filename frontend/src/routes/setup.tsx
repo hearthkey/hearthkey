@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import {
   Button,
   Field,
@@ -42,11 +42,13 @@ function SetupPage() {
   const { redirect } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { data: status } = useSuspenseQuery(statusQueryOptions)
   const [email, setEmail] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [setupToken, setSetupToken] = useState('')
   const create = useMutation({
     mutationFn: setup,
     onSuccess: (session) => {
@@ -62,13 +64,39 @@ function SetupPage() {
   function submit(e: FormEvent) {
     e.preventDefault()
     if (mismatch) return
-    create.mutate({ email, password, firstName, lastName })
+    create.mutate({
+      email,
+      password,
+      firstName,
+      lastName,
+      ...(status.setupTokenRequired ? { setupToken } : {}),
+    })
   }
 
   return (
     <AuthPanel title={m.setup_title()} intro={m.setup_intro()}>
       <form onSubmit={submit}>
         <FieldGroup>
+          {status.setupTokenRequired ? (
+            <Field>
+              <FieldLabel htmlFor="setup-token" hint={m.setup_token_hint()}>
+                {m.setup_token()}
+              </FieldLabel>
+              <Input
+                id="setup-token"
+                type="text"
+                name="setupToken"
+                size="lg"
+                dir="ltr"
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                required
+                value={setupToken}
+                onChange={(e) => setSetupToken(e.target.value)}
+              />
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel htmlFor="email">{m.setup_email()}</FieldLabel>
             <Input
@@ -77,7 +105,7 @@ function SetupPage() {
               name="email"
               size="lg"
               autoComplete="username"
-              autoFocus
+              autoFocus={!status.setupTokenRequired}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}

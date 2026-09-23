@@ -19,6 +19,12 @@ export interface ServerStatus {
   webUrl?: string
   /** True until the admin account exists. */
   setupRequired: boolean
+  /**
+   * Whether setup also asks for the token the server derived from its root
+   * key, so the page asks for it rather than collecting a password the server
+   * will refuse. It never carries the token itself.
+   */
+  setupTokenRequired: boolean
   dataKeyVersion: number
   /** The address links in mail are built from; empty when none is set. */
   publicUrl: string

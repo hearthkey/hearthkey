@@ -402,6 +402,8 @@ export interface FakeApi {
   session: FakeSession | null
   password: string
   setupRequired: boolean
+  /** The token POST /setup asks for; empty means it asks for none. */
+  setupToken: string
   projects: FakeProject[]
   /** The caller's own resolved rules, the same set in every project. */
   permissions: Rule[]
@@ -657,6 +659,8 @@ function loginResult(
 export interface FakeApiOptions {
   signedIn?: boolean
   setupRequired?: boolean
+  /** Makes setup ask for this token, as HEARTHKEY_REQUIRE_SETUP_TOKEN does. */
+  setupToken?: string
   /** Overrides for the signed-in user, for instance `{instanceRole: 'member'}`. */
   session?: Partial<FakeSession>
   projects?: FakeProject[]
@@ -747,6 +751,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     session: opts.signedIn ? { ...user, ...opts.session } : null,
     password: 'correct horse battery',
     setupRequired: opts.setupRequired ?? false,
+    setupToken: opts.setupToken ?? '',
     projects: opts.projects ?? defaultProjects(),
     permissions: opts.permissions ?? adminPermissions,
     folders: opts.folders ?? [],
@@ -1436,6 +1441,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       ui: 'test',
       mail: 'log',
       setupRequired: state.setupRequired,
+      setupTokenRequired: state.setupToken !== '',
       dataKeyVersion: 1,
       publicUrl: state.serverFacts.publicUrl,
       mailConfigured: state.account.mailConfigured,
@@ -1458,6 +1464,9 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         )
   }
   if (p === '/setup' && method === 'POST') {
+    if (state.setupToken && body.setupToken !== state.setupToken) {
+      return fail(401, 'setup_token_invalid', 'the setup token is missing or incorrect')
+    }
     if (!state.setupRequired) return fail(409, 'setup_complete', 'setup has already been completed')
     if (!String(body.firstName ?? '').trim()) {
       return fail(400, 'first_name_empty', 'first name must not be empty')

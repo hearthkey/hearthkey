@@ -98,6 +98,7 @@ const byCode: Record<string, (p: Params) => string> = {
   invalid_credentials: () => m.error_invalid_credentials(),
   current_password_incorrect: () => m.error_current_password_incorrect(),
   account_disabled: () => m.error_account_disabled(),
+  setup_token_invalid: () => m.error_setup_token_invalid(),
   cross_site_request: () => m.error_cross_site_request(),
   user_session_required: () => m.error_user_session_required(),
   permission_denied: () => m.error_permission_denied(),

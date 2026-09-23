@@ -80,6 +80,7 @@ export const errorCodes = [
   'invalid_credentials',
   'current_password_incorrect',
   'account_disabled',
+  'setup_token_invalid',
   // 403
   'cross_site_request',
   'user_session_required',

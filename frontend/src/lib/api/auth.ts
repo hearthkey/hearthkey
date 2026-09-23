@@ -11,6 +11,8 @@ export function setup(input: {
   password: string
   firstName: string
   lastName: string
+  /** Sent only where `setupTokenRequired` says the server asks for one. */
+  setupToken?: string
 }) {
   return post<Session>(`${base}/setup`, { ...input, cookie: true })
 }

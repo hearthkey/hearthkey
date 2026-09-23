@@ -17,6 +17,7 @@ const base: ServerStatus = {
   database: 'ok',
   ui: '0.3.1',
   setupRequired: false,
+  setupTokenRequired: false,
   dataKeyVersion: 1,
   publicUrl: 'https://hearthkey.example',
   mailConfigured: true,
