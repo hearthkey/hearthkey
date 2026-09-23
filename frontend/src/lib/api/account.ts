@@ -111,14 +111,7 @@ export function confirmEmailChange(token: string) {
   return send<void>('POST', `${base}/account/email:confirm`, { token })
 }
 
-/**
- * One live session, or a CLI login nobody has approved yet (`pending: true`,
- * `kind: "cli"`, `lastUsedAt: null`, no token behind it, listed after the
- * live ones) — P2 §4 folds both into this one list rather than a route of
- * their own. A pending row belongs to nobody in particular until it is
- * approved, so it is denied by id alone (`denyCliLogin` in `auth.ts`,
- * `POST /auth/cli/{id}/deny`), never revoked.
- */
+/** One live session, browser or CLI (P2 §4). */
 export interface AccountSession {
   id: string
   kind: 'browser' | 'cli'
@@ -127,7 +120,6 @@ export interface AccountSession {
   createdFrom: string
   authMethods: string[]
   current: boolean
-  pending: boolean
   createdAt: string
   lastUsedAt: string | null
   expiresAt: string

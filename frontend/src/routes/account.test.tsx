@@ -640,6 +640,9 @@ describe('account page', () => {
         },
       })
       await openPage(api)
+      await screen.findByText('Firefox on Linux')
+      expect(screen.getByText('CLI')).toBeInTheDocument()
+      expect(screen.getByText('erik@thinkpad')).toBeInTheDocument()
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: 'Sign out everywhere else' }))
       const dialog = await screen.findByRole('alertdialog')
@@ -648,27 +651,6 @@ describe('account page', () => {
         expect(api.find('POST', '/api/v1/account/sessions:revoke-others')).toHaveLength(1),
       )
       expect(api.account.sessions).toHaveLength(1)
-    })
-
-    it('lists a pending CLI login with Deny', async () => {
-      const api = fakeApi({
-        signedIn: true,
-        cliLogins: [
-          {
-            id: 'req-1',
-            label: 'laptop',
-            userCode: 'BCDF-GHJK',
-            startedFrom: '192.0.2.10',
-            status: 'pending',
-          },
-        ],
-      })
-      await openPage(api)
-      expect(await screen.findByText('Awaiting approval')).toBeInTheDocument()
-      const user = userEvent.setup()
-      await user.click(screen.getByRole('button', { name: 'Deny' }))
-      await waitFor(() => expect(api.find('POST', '/api/v1/auth/cli/req-1/deny')).toHaveLength(1))
-      await waitFor(() => expect(screen.queryByText('Awaiting approval')).not.toBeInTheDocument())
     })
   })
 

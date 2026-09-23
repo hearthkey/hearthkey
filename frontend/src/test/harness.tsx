@@ -154,11 +154,6 @@ export interface FakeAccountSession {
   authMethods: string[]
   /** Defaults to false; exactly one row should be true, the one this test drives. */
   current?: boolean
-  /** Defaults to false. A pending CLI login (P2 §4) is a row with this true,
-   * not a separate list; `GET /account/sessions` appends the pending ones
-   * from `cliLogins` itself, so this is for a caller that wants one already
-   * mixed into `account.sessions`. */
-  pending?: boolean
   createdAt: string
   lastUsedAt: string | null
   expiresAt: string
@@ -1787,27 +1782,10 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204)
     }
     if (p === '/account/sessions' && method === 'GET') {
-      // Pending CLI logins are rows in this same list (P2 §4: pending: true,
-      // kind "cli", lastUsedAt null), not a route of their own.
-      const pendingRows: AccountSession[] = state.cliLogins
-        .filter((r) => r.status === 'pending')
-        .map((r) => ({
-          id: r.id,
-          kind: 'cli',
-          label: r.label,
-          userAgent: '',
-          createdFrom: r.startedFrom,
-          authMethods: [],
-          current: false,
-          pending: true,
-          createdAt: now,
-          lastUsedAt: null,
-          expiresAt: '2026-09-12T10:10:00.000Z',
-        }))
-      const sessions: AccountSession[] = [
-        ...state.account.sessions.map((s) => ({ current: false, pending: false, ...s })),
-        ...pendingRows,
-      ]
+      const sessions: AccountSession[] = state.account.sessions.map((s) => ({
+        current: false,
+        ...s,
+      }))
       return json(200, { sessions })
     }
     if (p === '/account/sessions:revoke-others' && method === 'POST') {

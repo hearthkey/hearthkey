@@ -67,7 +67,6 @@ import {
   changePassword,
   confirmTotp,
   deleteAccountPhoto,
-  denyCliLogin,
   describeCode,
   describeError,
   passkeyRegistrationOptions,
@@ -1308,11 +1307,7 @@ function authMethodLabel(method: string): string {
 
 function SessionsCard() {
   const queryClient = useQueryClient()
-  const { data: allSessions } = useSuspenseQuery(accountSessionsQueryOptions)
-  // Pending CLI logins are rows in the same list (P2 §4), not a route of
-  // their own; split them out for the two different row shapes and actions.
-  const sessions = allSessions.filter((s) => !s.pending)
-  const pending = allSessions.filter((s) => s.pending)
+  const { data: sessions } = useSuspenseQuery(accountSessionsQueryOptions)
   const [confirmEverywhere, setConfirmEverywhere] = useState(false)
   const session = useSession()
   const name = session ? userLabel(session.user) : ''
@@ -1330,18 +1325,11 @@ function SessionsCard() {
       await invalidateSessions()
     },
   })
-  const deny = useMutation({
-    mutationFn: (id: string) => denyCliLogin(id),
-    onSuccess: invalidateSessions,
-  })
-
   const problem = revokeOne.isError
     ? describeError(revokeOne.error)
     : revokeOthers.isError
       ? describeError(revokeOthers.error)
-      : deny.isError
-        ? describeError(deny.error)
-        : null
+      : null
 
   return (
     <AccountCard
@@ -1358,27 +1346,17 @@ function SessionsCard() {
     >
       <Table containerClassName="rounded-none border-0 bg-transparent">
         <TableBody>
-          {allSessions.length === 0 ? (
+          {sessions.length === 0 ? (
             <TableEmpty colSpan={4}>{m.account_page_access_no_projects()}</TableEmpty>
           ) : (
-            <>
-              {sessions.map((s) => (
-                <SessionRow
-                  key={s.id}
-                  session={s}
-                  isRevoking={revokeOne.isPending && revokeOne.variables === s.id}
-                  onRevoke={() => revokeOne.mutate(s.id)}
-                />
-              ))}
-              {pending.map((r) => (
-                <PendingCliLoginRow
-                  key={r.id}
-                  login={r}
-                  isDenying={deny.isPending && deny.variables === r.id}
-                  onDeny={() => deny.mutate(r.id)}
-                />
-              ))}
-            </>
+            sessions.map((s) => (
+              <SessionRow
+                key={s.id}
+                session={s}
+                isRevoking={revokeOne.isPending && revokeOne.variables === s.id}
+                onRevoke={() => revokeOne.mutate(s.id)}
+              />
+            ))
           )}
         </TableBody>
       </Table>
@@ -1462,46 +1440,6 @@ function SessionRow({
             {m.account_sign_out()}
           </Button>
         )}
-      </TableCell>
-    </TableRow>
-  )
-}
-
-function PendingCliLoginRow({
-  login,
-  onDeny,
-  isDenying,
-}: {
-  login: AccountSession
-  onDeny: () => void
-  isDenying: boolean
-}) {
-  return (
-    <TableRow>
-      <TableCell className="w-8">
-        <TerminalIcon className="size-4 text-accent" />
-      </TableCell>
-      <TableCell>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{m.account_page_session_cli()}</span>
-          {login.label ? (
-            <code dir="ltr" className="text-xs text-label">
-              {login.label}
-            </code>
-          ) : null}
-          <Badge variant="warning">{m.account_page_cli_pending_badge()}</Badge>
-        </div>
-        <div className="text-xs text-accent" dir="ltr">
-          {login.createdFrom}
-        </div>
-      </TableCell>
-      <TableCell variant="numeric" className="whitespace-nowrap text-xs text-accent">
-        <time dateTime={login.createdAt}>{timeAgo(login.createdAt)}</time>
-      </TableCell>
-      <TableCell variant="action">
-        <Button variant="ghost" size="sm" isPending={isDenying} onClick={onDeny}>
-          {m.cli_login_deny()}
-        </Button>
       </TableCell>
     </TableRow>
   )

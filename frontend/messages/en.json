@@ -167,7 +167,6 @@
   "account_page_auth_method_pwd": "password",
   "account_page_auth_method_recovery": "recovery code",
   "account_page_cancel_email_change": "Cancel change",
-  "account_page_cli_pending_badge": "Awaiting approval",
   "account_page_email_change": "Change…",
   "account_page_email_dialog_current_password": "Current password",
   "account_page_email_dialog_description": "We will send a link to the new address to confirm it before anything changes.",
