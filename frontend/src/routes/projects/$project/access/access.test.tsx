@@ -222,7 +222,7 @@ describe('project access', () => {
     api.access.people.push({ id: 'u6', name: 'Noor Haddad', email: 'noor@example.com' });
     await openPage(api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add people' }));
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/Search the directory/), 'noor');
     await user.click(await within(dialog).findByRole('button', { name: /Noor Haddad/ }));
@@ -265,12 +265,12 @@ describe('project access', () => {
   it('narrows a tab by its search field and its role filter', async () => {
     await openPage(seeded());
     const user = userEvent.setup();
-    await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'dana');
+    await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'dana');
     expect(screen.getByText('Dana Okafor')).toBeInTheDocument();
     expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument();
-    await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'x');
+    await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'x');
     expect(screen.getByText('Nothing here matches that.')).toBeInTheDocument();
-    await user.clear(screen.getByRole('searchbox', { name: 'Search people' }));
+    await user.clear(screen.getByRole('searchbox', { name: 'Search users' }));
 
     // A role held through a group counts as held.
     await user.click(screen.getByRole('button', { name: 'All roles' }));
@@ -291,7 +291,7 @@ describe('project access', () => {
     }
     await openPage(api);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Add people' }));
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: 'Viewer' })).not.toBeInTheDocument();
 
@@ -391,9 +391,9 @@ describe('project access', () => {
     ];
     await openPage(api);
     const user = userEvent.setup();
-    expect(screen.queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
     // Search and filter are reading, so they stay.
-    expect(screen.getByRole('searchbox', { name: 'Search people' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search users' })).toBeInTheDocument();
     // Identities and groups are not readable, so neither tab nor list appears.
     expect(screen.queryByRole('tab', { name: /Identities/ })).not.toBeInTheDocument();
     expect(api.find('GET', membershipsPath)).toHaveLength(1);
