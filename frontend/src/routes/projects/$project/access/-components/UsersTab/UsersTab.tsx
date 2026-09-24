@@ -34,7 +34,7 @@ import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
 import { memberName, narrow } from '../members';
 
-/** The people who are members of the project, and adding one from the directory. */
+/** The users who are members of the project, and adding one from the directory. */
 export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: string | null }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
@@ -66,7 +66,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
         {mayAdd ? (
           <Button variant="primary" onClick={() => setIsAdding(true)}>
             <PlusIcon />
-            {m.access_add()}
+            {m.access_add_user()}
           </Button>
         ) : null}
       </MemberToolbar>
@@ -74,7 +74,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{m.access_column_person()}</TableHead>
+            <TableHead>{m.access_column_user()}</TableHead>
             <TableHead>{m.access_column_roles()}</TableHead>
             <TableHead>{m.access_column_privileges()}</TableHead>
             <TableHead>{m.access_column_through()}</TableHead>
