@@ -11,15 +11,8 @@ import {
   Input,
   Spinner,
 } from '@/components/primitive';
-import {
-  describeError,
-  mfaPasskey,
-  mfaPasskeyOptions,
-  mfaRecovery,
-  mfaTotp,
-  type MfaMethod,
-  type MfaRequired,
-} from '@/lib/api';
+import { describeError, mfaPasskey, mfaPasskeyOptions, mfaRecovery, mfaTotp } from '@/lib/api';
+import type { MfaMethod, MfaRequired } from '@/lib/api';
 import type { Session } from '@/lib/session';
 import { PasskeyAbandoned, getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';

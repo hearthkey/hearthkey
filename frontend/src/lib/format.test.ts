@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { overwriteGetLocale, type Locale } from '@/paraglide/runtime';
+import { overwriteGetLocale } from '@/paraglide/runtime';
+import type { Locale } from '@/paraglide/runtime';
 import { durationLeft, fullTime, shortDate, splitKey, timeAgo } from './format';
 
 describe('timeAgo', () => {

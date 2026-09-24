@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
+import type { ReactNode } from 'react';
 import { AlertTriangleIcon, BanIcon, CheckIcon, Trash2Icon } from 'lucide-react';
 import {
   Badge,
@@ -16,7 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/primitive';
-import { matchGlob, type Rule } from '@/lib/can';
+import { matchGlob } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import { cn } from '@/lib/cn';
 import { Rich } from '@/lib/i18n';
 import {

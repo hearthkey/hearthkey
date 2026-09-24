@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
 import { MinusIcon, PlusIcon } from 'lucide-react';
 import {
   Button,
@@ -24,8 +25,8 @@ import {
   photoZoomLargeStep,
   photoZoomStep,
   zoomTo,
-  type CropView,
 } from '@/lib/photo';
+import type { CropView } from '@/lib/photo';
 import { m } from '@/paraglide/messages';
 
 /** The side of the crop window, in CSS pixels. It fits a phone-width dialog. */

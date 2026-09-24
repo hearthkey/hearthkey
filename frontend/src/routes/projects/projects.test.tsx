@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { defaultProjects, fakeApi, renderApp, type FakeProject } from '@/test/harness';
+import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
+import type { FakeProject } from '@/test/harness';
 
 function withBilling(): FakeProject[] {
   const projects = defaultProjects();

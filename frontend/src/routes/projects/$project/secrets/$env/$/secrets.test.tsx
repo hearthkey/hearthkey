@@ -2,14 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  fakeApi,
-  renderApp,
-  renderAppInBrowser,
-  secretsPath,
-  settle,
-  type FakeApi,
-} from '@/test/harness';
+import { fakeApi, renderApp, renderAppInBrowser, secretsPath, settle } from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
 import { overviewKey, overviewQueryOptions } from '@/lib/api';
 
 const listPath = '/api/v1/projects/homelab/environments/dev/secrets';

@@ -1,4 +1,5 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -29,9 +30,11 @@ import {
 import { Ember } from '../Ember';
 import { NavItem, NavSection, navItemVariants } from '../Nav';
 import { cn } from '@/lib/cn';
-import { permissionsQueryOptions, statusQueryOptions, type Project } from '@/lib/api';
+import { permissionsQueryOptions, statusQueryOptions } from '@/lib/api';
+import type { Project } from '@/lib/api';
 import { can } from '@/lib/can';
-import { useHeaderState, type Crumb } from '@/lib/header';
+import { useHeaderState } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { useProjectContext } from '@/lib/project';
 import type { Session } from '@/lib/session';
 import { m } from '@/paraglide/messages';

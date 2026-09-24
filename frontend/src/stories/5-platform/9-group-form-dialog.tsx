@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/primitive';
-import { GroupFormDialog, type GroupFormValues } from '@/components/platform';
+import { GroupFormDialog } from '@/components/platform';
+import type { GroupFormValues } from '@/components/platform';
 import { Example, Row } from '../gallery/helpers';
 
 export const story = {

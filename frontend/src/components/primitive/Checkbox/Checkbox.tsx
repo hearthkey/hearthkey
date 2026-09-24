@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
-import { cva, type VariantProps } from 'class-variance-authority';
+import { cva } from 'class-variance-authority';
+import type { VariantProps } from 'class-variance-authority';
 import { CheckIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Label } from '../Label';

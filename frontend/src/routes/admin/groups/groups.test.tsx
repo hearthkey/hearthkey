@@ -2,14 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  fakeApi,
-  fromNow,
-  groupsPath,
-  renderApp,
-  type FakeApi,
-  type FakeGroupRole,
-} from '@/test/harness';
+import { fakeApi, fromNow, groupsPath, renderApp } from '@/test/harness';
+import type { FakeApi, FakeGroupRole } from '@/test/harness';
 
 const sixDaysFromNow = () => new Date(Date.now() + 6 * 86_400_000).toISOString();
 

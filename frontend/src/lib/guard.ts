@@ -1,5 +1,6 @@
 import { redirect } from '@tanstack/react-router';
-import { api, type Me } from './api';
+import { api } from './api';
+import type { Me } from './api';
 import { applyServerLocale } from './locale';
 import { clearSession, getSession, setSession } from './session';
 

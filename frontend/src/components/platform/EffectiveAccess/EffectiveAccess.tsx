@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { CheckIcon, XIcon } from 'lucide-react';
 import {
   Badge,
@@ -13,15 +14,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/primitive';
-import {
-  assignmentSlug,
-  describeError,
-  type MatchedRule,
-  type Membership,
-  type PermissionAnswer,
-  type PermissionQuery,
-  type Privilege,
-  type ProjectRole,
+import { assignmentSlug, describeError } from '@/lib/api';
+import type {
+  MatchedRule,
+  Membership,
+  PermissionAnswer,
+  PermissionQuery,
+  Privilege,
+  ProjectRole,
 } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';

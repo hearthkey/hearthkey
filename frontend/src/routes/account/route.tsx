@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
@@ -80,20 +81,19 @@ import {
   statusQueryOptions,
   updateAccount,
   uploadAccountPhoto,
-  type Account,
-  type AccountSession,
-  type Passkey,
-  type TotpSetup,
 } from '@/lib/api';
+import type { Account, AccountSession, Passkey, TotpSetup } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { requireSession } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { fullTime, shortDate, timeAgo } from '@/lib/format';
 import { photoAccept, photoFileProblem } from '@/lib/photo';
 import { Rich } from '@/lib/i18n';
 import { localeNames, pickableLocales } from '@/lib/locale';
 import { isBuiltInRole, roleName } from '@/lib/roles';
-import { getSession, setSession, useSession, userLabel, type SessionUser } from '@/lib/session';
+import { getSession, setSession, useSession, userLabel } from '@/lib/session';
+import type { SessionUser } from '@/lib/session';
 import { useRecoveryNotice } from '@/lib/signInNotice';
 import { parseUserAgent } from '@/lib/userAgent';
 import {
@@ -104,7 +104,8 @@ import {
   webauthnAvailable,
 } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';
-import { getLocale, setLocale, type Locale } from '@/paraglide/runtime';
+import { getLocale, setLocale } from '@/paraglide/runtime';
+import type { Locale } from '@/paraglide/runtime';
 
 export const Route = createFileRoute('/account')({
   beforeLoad: ({ location }) => requireSession(location.href),

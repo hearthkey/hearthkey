@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react';
@@ -47,13 +48,11 @@ import {
   projectQueryOptions,
   updateEnvironment,
   updateProject,
-  type Environment,
-  type Project,
-  type UpdateEnvironmentInput,
-  type UpdateProjectInput,
 } from '@/lib/api';
+import type { Environment, Project, UpdateEnvironmentInput, UpdateProjectInput } from '@/lib/api';
 import { can } from '@/lib/can';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';

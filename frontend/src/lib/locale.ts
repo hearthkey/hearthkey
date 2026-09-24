@@ -1,4 +1,5 @@
-import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime';
+import { getLocale, locales, setLocale } from '@/paraglide/runtime';
+import type { Locale } from '@/paraglide/runtime';
 
 /**
  * Every shipped locale under its own name, so someone who reads only that

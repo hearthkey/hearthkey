@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { Link, Outlet, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router';
+import { Link, Outlet, createFileRoute } from '@tanstack/react-router';
+import type { ErrorComponentProps } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Button, Spinner } from '@/components/primitive';
 import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform';

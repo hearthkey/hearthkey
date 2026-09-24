@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
-import { fromNow, fakeApi, renderApp, type FakeApi } from '@/test/harness';
+import { fromNow, fakeApi, renderApp } from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
 import type { Rule } from '@/lib/can';
 
 const accessPath = '/projects/homelab/access';

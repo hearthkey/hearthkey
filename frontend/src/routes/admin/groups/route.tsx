@@ -4,7 +4,8 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { PlusIcon } from 'lucide-react';
 import { Button, Spinner } from '@/components/primitive';
 import { GroupFormDialog } from '@/components/platform';
-import { createGroup, groupsQueryOptions, type Group } from '@/lib/api';
+import { createGroup, groupsQueryOptions } from '@/lib/api';
+import type { Group } from '@/lib/api';
 import { requireInstanceAdmin } from '@/lib/guard';
 import { useLeadingCrumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';

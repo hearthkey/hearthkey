@@ -1,11 +1,5 @@
-import {
-  useCallback,
-  useMemo,
-  useState,
-  type FormEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   keepPreviousData,
@@ -95,16 +89,14 @@ import {
   secretsQueryOptions,
   splatPath,
   updateFolder,
-  type ErrorBody,
-  type Folder,
-  type Secret,
-  type SecretsIn,
-  type SecretVersion,
 } from '@/lib/api';
-import { can, type Rule } from '@/lib/can';
+import type { ErrorBody, Folder, Secret, SecretsIn, SecretVersion } from '@/lib/api';
+import { can } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 

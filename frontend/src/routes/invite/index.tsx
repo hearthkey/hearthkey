@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import {
@@ -16,20 +17,16 @@ import {
   EnrolmentPanel,
   PasswordStrengthMeter,
   SecondStepPanel,
-  type SecondStepDone,
 } from '@/components/platform';
-import {
-  ApiError,
-  describeError,
-  isMfaRequired,
-  isSession,
-  type MfaEnrollmentRequired,
-  type MfaRequired,
-} from '@/lib/api';
-import { acceptInvitation, getInvitation, type Invitation } from '@/lib/api/invitations';
+import type { SecondStepDone } from '@/components/platform';
+import { ApiError, describeError, isMfaRequired, isSession } from '@/lib/api';
+import type { MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
+import { acceptInvitation, getInvitation } from '@/lib/api/invitations';
+import type { Invitation } from '@/lib/api/invitations';
 import { peekLinkToken, useLinkToken } from '@/lib/linkToken';
 import { Rich } from '@/lib/i18n';
-import { setSession, type Session } from '@/lib/session';
+import { setSession } from '@/lib/session';
+import type { Session } from '@/lib/session';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { m } from '@/paraglide/messages';
 

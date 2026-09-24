@@ -18,16 +18,13 @@ import {
   TableRow,
 } from '@/components/primitive';
 import { KeyName, PageHeader } from '@/components/platform';
-import {
-  overviewQueryOptions,
-  permissionsQueryOptions,
-  type Overview,
-  type OverviewFolder,
-  type OverviewKey,
-} from '@/lib/api';
-import { can, type Rule } from '@/lib/can';
+import { overviewQueryOptions, permissionsQueryOptions } from '@/lib/api';
+import type { Overview, OverviewFolder, OverviewKey } from '@/lib/api';
+import { can } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import { requireSession } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';
 
 /** A folder path from the address; omitted (so a plain link here needs no search) below the root. */

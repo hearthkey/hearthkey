@@ -31,11 +31,8 @@ import {
   removeGroupMember,
   searchDirectoryUsers,
   updateGroup,
-  type GroupMember,
-  type GroupReach,
-  type GroupSource,
 } from '@/lib/api';
-import type { PersonRef } from '@/lib/api';
+import type { PersonRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { roleName } from '@/lib/roles';

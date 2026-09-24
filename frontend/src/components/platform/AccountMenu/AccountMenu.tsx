@@ -17,9 +17,11 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { accountQueryOptions, ApiError, logout } from '@/lib/api';
 import { forgetSession } from '@/lib/guard';
 import { localeNames, pickableLocales } from '@/lib/locale';
-import { userLabel, type Session } from '@/lib/session';
+import { userLabel } from '@/lib/session';
+import type { Session } from '@/lib/session';
 import { m } from '@/paraglide/messages';
-import { getLocale, setLocale, type Locale } from '@/paraglide/runtime';
+import { getLocale, setLocale } from '@/paraglide/runtime';
+import type { Locale } from '@/paraglide/runtime';
 
 /**
  * The account menu (M5.1): the photo, a link to the page and to its Security

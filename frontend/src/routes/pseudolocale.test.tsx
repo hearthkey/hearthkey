@@ -12,7 +12,8 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { m } from '@/paraglide/messages';
 import { overwriteGetLocale } from '@/paraglide/runtime';
-import { fakeApi, groupsPath, renderApp, secretsPath, type FakeApi } from '@/test/harness';
+import { fakeApi, groupsPath, renderApp, secretsPath } from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
 import en from '../../messages/en.json';
 
 /** The runs of text a message owns, with its parameters and tags taken out. */

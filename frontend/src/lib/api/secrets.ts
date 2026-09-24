@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
-import { api, send, type ErrorBody, type Principal } from './client';
+import { api, send } from './client';
+import type { ErrorBody, Principal } from './client';
 import { maxKeyLength } from './errors';
 import { listQuery, rootPath } from './folders';
 import { environmentPath, projectKey } from './projects';

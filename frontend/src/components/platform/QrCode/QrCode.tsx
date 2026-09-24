@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/cn';
-import { encodeQr, type QrEcc } from '@/lib/qr';
+import { encodeQr } from '@/lib/qr';
+import type { QrEcc } from '@/lib/qr';
 
 interface QrCodeProps extends Omit<React.ComponentProps<'svg'>, 'children'> {
   /** The text to encode. For the account page this is an `otpauth://` URI. */

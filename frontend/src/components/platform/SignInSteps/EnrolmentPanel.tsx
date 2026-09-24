@@ -19,9 +19,8 @@ import {
   enrollPasskeyOptions,
   enrollTotpConfirm,
   enrollTotpSetup,
-  type MfaEnrollmentRequired,
-  type TotpSetup,
 } from '@/lib/api';
+import type { MfaEnrollmentRequired, TotpSetup } from '@/lib/api';
 import type { Session } from '@/lib/session';
 import {
   PasskeyAbandoned,

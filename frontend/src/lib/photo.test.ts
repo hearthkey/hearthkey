@@ -11,8 +11,8 @@ import {
   sourceRect,
   uploadSide,
   zoomTo,
-  type CropView,
 } from './photo';
+import type { CropView } from './photo';
 
 /** A landscape picture in a 200-pixel window: it covers at 0.5. */
 const landscape = (over: Partial<CropView> = {}): CropView => ({

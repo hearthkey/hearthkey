@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness';
+import { fakeApi, renderApp } from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
 
 function seeded() {
   const api = fakeApi({ signedIn: true });

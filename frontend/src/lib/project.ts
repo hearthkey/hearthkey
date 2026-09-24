@@ -1,12 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { redirect, useParams } from '@tanstack/react-router';
-import {
-  permissionsQueryOptions,
-  projectQueryOptions,
-  projectsQueryOptions,
-  type Project,
-} from './api';
+import { permissionsQueryOptions, projectQueryOptions, projectsQueryOptions } from './api';
+import type { Project } from './api';
 import { can } from './can';
 
 /**

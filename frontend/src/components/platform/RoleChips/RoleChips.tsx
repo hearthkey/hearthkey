@@ -1,6 +1,7 @@
 import { ClockIcon } from 'lucide-react';
 import { Badge } from '@/components/primitive';
-import { assignmentSlug, type ProjectRole, type RoleAssignment } from '@/lib/api';
+import { assignmentSlug } from '@/lib/api';
+import type { ProjectRole, RoleAssignment } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { durationLeft, shortDate } from '@/lib/format';
 import { isBuiltInRole, roleName } from '@/lib/roles';

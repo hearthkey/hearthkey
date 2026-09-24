@@ -2,13 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  defaultProjects,
-  fakeApi,
-  renderApp,
-  type FakeApi,
-  type FakeProject,
-} from '@/test/harness';
+import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
+import type { FakeApi, FakeProject } from '@/test/harness';
 
 const settingsPath = (project = 'homelab') => `/projects/${project}/settings`;
 

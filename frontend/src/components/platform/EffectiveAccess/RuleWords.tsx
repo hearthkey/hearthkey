@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import type { Condition, Rule } from '@/lib/can';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';

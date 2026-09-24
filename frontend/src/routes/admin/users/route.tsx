@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   useMutation,
@@ -6,8 +7,8 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
-  type UseMutationResult,
 } from '@tanstack/react-query';
+import type { UseMutationResult } from '@tanstack/react-query';
 import { ChevronDownIcon, MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
 import {
   AlertDialog,
@@ -72,17 +73,20 @@ import {
   setUserStatus,
   updateUserInstanceRole,
   usersQueryOptions,
-  type AdminUser,
-  type AssignableProjectRole,
-  type InstancePolicy,
-  type InviteInput,
-  type LinkResult,
+} from '@/lib/api';
+import type {
+  AdminUser,
+  AssignableProjectRole,
+  InstancePolicy,
+  InviteInput,
+  LinkResult,
 } from '@/lib/api';
 import { can } from '@/lib/can';
 import { cn } from '@/lib/cn';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireInstanceAdmin } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { roleName } from '@/lib/roles';
 import { useSession } from '@/lib/session';

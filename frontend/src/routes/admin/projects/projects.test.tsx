@@ -2,14 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  defaultProjects,
-  fakeApi,
-  renderApp,
-  secretsPath,
-  type FakeApi,
-  type FakeProject,
-} from '@/test/harness';
+import { defaultProjects, fakeApi, renderApp, secretsPath } from '@/test/harness';
+import type { FakeApi, FakeProject } from '@/test/harness';
 
 function projectsFixture(): FakeProject[] {
   const [homelab] = defaultProjects();

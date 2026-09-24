@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import { getLocale } from '@/paraglide/runtime';
 
 // Re-exported so every module reads the locale through one import; the file

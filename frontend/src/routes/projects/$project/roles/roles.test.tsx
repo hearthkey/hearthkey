@@ -5,14 +5,8 @@ import { configure, fireEvent, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import type { Rule } from '@/lib/can';
-import {
-  builtInRoles,
-  fakeApi,
-  renderApp,
-  secretsPath,
-  type FakeApiOptions,
-  type FakeRole,
-} from '@/test/harness';
+import { builtInRoles, fakeApi, renderApp, secretsPath } from '@/test/harness';
+import type { FakeApiOptions, FakeRole } from '@/test/harness';
 import en from '../../../../../messages/en.json';
 
 // The editor puts several Base UI popups on screen per rule, which jsdom is

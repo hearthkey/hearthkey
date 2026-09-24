@@ -1,7 +1,9 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
-import { api, base, post, send, type PersonRef } from './client';
-import { projectPath, type Project } from './projects';
+import { api, base, post, send } from './client';
+import type { PersonRef } from './client';
+import { projectPath } from './projects';
+import type { Project } from './projects';
 
 // Instance-wide administration (P2 §6, §8): the two-step verification
 // requirement, which built-in roles are hidden everywhere, who besides an

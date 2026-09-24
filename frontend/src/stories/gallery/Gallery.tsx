@@ -1,9 +1,12 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import type { Direction } from '@/lib/direction';
 import { Ember } from '@/components/platform';
-import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime';
-import { groups, storyFor, type Story } from './library';
+import { getLocale, locales, setLocale } from '@/paraglide/runtime';
+import type { Locale } from '@/paraglide/runtime';
+import { groups, storyFor } from './library';
+import type { Story } from './library';
 
 const localeLabels: Record<Locale, string> = { en: 'en', 'en-XA': 'en-XA' };
 

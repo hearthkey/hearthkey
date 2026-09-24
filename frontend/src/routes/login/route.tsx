@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import { KeyRoundIcon } from 'lucide-react';
@@ -11,13 +12,8 @@ import {
   Input,
   Spinner,
 } from '@/components/primitive';
-import {
-  AuthPanel,
-  EnrolmentPanel,
-  OrDivider,
-  SecondStepPanel,
-  type SecondStepDone,
-} from '@/components/platform';
+import { AuthPanel, EnrolmentPanel, OrDivider, SecondStepPanel } from '@/components/platform';
+import type { SecondStepDone } from '@/components/platform';
 import {
   describeError,
   isMfaRequired,
@@ -26,12 +22,11 @@ import {
   passkeyLogin,
   passkeyLoginOptions,
   statusQueryOptions,
-  type LoginResult,
-  type MfaEnrollmentRequired,
-  type MfaRequired,
 } from '@/lib/api';
+import type { LoginResult, MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
 import { safeRedirect, restoreSession } from '@/lib/guard';
-import { getSession, setSession, type Session } from '@/lib/session';
+import { getSession, setSession } from '@/lib/session';
+import type { Session } from '@/lib/session';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';

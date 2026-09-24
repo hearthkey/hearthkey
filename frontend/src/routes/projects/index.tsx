@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from 'lucide-react';
@@ -29,13 +30,13 @@ import {
   projectsQueryOptions,
   slugPattern,
   slugify,
-  type NewEnvironmentInput,
-  type Project,
 } from '@/lib/api';
+import type { NewEnvironmentInput, Project } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { isToday, shortDate } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
 import { useSession } from '@/lib/session';

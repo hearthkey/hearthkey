@@ -17,13 +17,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import {
-  ConfirmDialog,
-  PageHeader,
-  RoleCards,
-  RoleDialog,
-  type RoleDraft,
-} from '@/components/platform';
+import { ConfirmDialog, PageHeader, RoleCards, RoleDialog } from '@/components/platform';
+import type { RoleDraft } from '@/components/platform';
 import {
   createRole,
   deleteRole,
@@ -33,10 +28,11 @@ import {
   rolesKey,
   rolesQueryOptions,
   setRoleHidden,
-  type Role,
 } from '@/lib/api';
+import type { Role } from '@/lib/api';
 import { can } from '@/lib/can';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 

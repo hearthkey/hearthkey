@@ -29,7 +29,8 @@ import {
   Tabs,
   TextArea,
 } from '@/components/primitive';
-import { PageHeader, RoleCards, RoleDialog, RuleCard, type RoleDraft } from '@/components/platform';
+import { PageHeader, RoleCards, RoleDialog, RuleCard } from '@/components/platform';
+import type { RoleDraft } from '@/components/platform';
 import {
   ApiError,
   createRole,
@@ -41,12 +42,13 @@ import {
   roleQueryOptions,
   rolesKey,
   updateRole,
-  type Role,
-  type RoleAssignee,
 } from '@/lib/api';
-import { can, type Rule } from '@/lib/can';
+import type { Role, RoleAssignee } from '@/lib/api';
+import { can } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import { fullTime } from '@/lib/format';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { formatDocument, newRule, parseDocument, subjectSpec, actionsOf } from '@/lib/permissions';
 import { m } from '@/paraglide/messages';
 

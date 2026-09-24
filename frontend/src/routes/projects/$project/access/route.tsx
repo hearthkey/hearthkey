@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   useMutation,
@@ -84,16 +85,20 @@ import {
   projectRolesQueryOptions,
   sameAssignment,
   updateMembershipRoles,
-  type MemberKind,
-  type Membership,
-  type PermissionQuery,
-  type Privilege,
-  type ProjectRole,
-  type RoleAssignmentInput,
 } from '@/lib/api';
-import { can, type Rule } from '@/lib/can';
+import type {
+  MemberKind,
+  Membership,
+  PermissionQuery,
+  Privilege,
+  ProjectRole,
+  RoleAssignmentInput,
+} from '@/lib/api';
+import { can } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import { durationLeft, shortDate } from '@/lib/format';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';

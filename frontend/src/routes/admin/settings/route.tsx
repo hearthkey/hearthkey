@@ -9,11 +9,11 @@ import {
   instanceSettingsQueryOptions,
   statusQueryOptions,
   updateInstanceSettings,
-  type HideableRole,
-  type RequireMfa,
 } from '@/lib/api';
+import type { HideableRole, RequireMfa } from '@/lib/api';
 import { requireInstanceAdmin } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';

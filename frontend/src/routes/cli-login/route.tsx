@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import {
@@ -12,16 +13,12 @@ import {
   Spinner,
 } from '@/components/primitive';
 import { AuthPanel, Ember, noAutofill } from '@/components/platform';
-import {
-  approveCliLogin,
-  cliLoginQueryOptions,
-  denyCliLogin,
-  describeError,
-  type CliLogin,
-} from '@/lib/api';
+import { approveCliLogin, cliLoginQueryOptions, denyCliLogin, describeError } from '@/lib/api';
+import type { CliLogin } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 

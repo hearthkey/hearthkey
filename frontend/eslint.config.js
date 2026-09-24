@@ -6,6 +6,14 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import noPhysicalDirection from './eslint/no-physical-direction.js';
+import separateTypeImports from './eslint/separate-type-imports.js';
+
+const hearthkey = {
+  rules: {
+    'no-physical-direction': noPhysicalDirection,
+    'separate-type-imports': separateTypeImports,
+  },
+};
 
 export default defineConfig([
   globalIgnores(['dist', '.pnpm-store', 'src/routeTree.gen.ts', 'src/paraglide', 'vendor']),
@@ -21,6 +29,10 @@ export default defineConfig([
       ecmaVersion: 2022,
       globals: globals.browser,
     },
+    // Types come in through their own `import type { … }`, never an inline
+    // `type` qualifier beside the values.
+    plugins: { hearthkey },
+    rules: { 'hearthkey/separate-type-imports': 'error' },
   },
   {
     // TanStack file routes export the Route object next to its component, and
@@ -33,7 +45,7 @@ export default defineConfig([
     // Logical layout utilities only: a page written in start and end reads
     // correctly in both directions with no second stylesheet.
     files: ['src/**/*.{ts,tsx}'],
-    plugins: { hearthkey: { rules: { 'no-physical-direction': noPhysicalDirection } } },
+    plugins: { hearthkey },
     rules: { 'hearthkey/no-physical-direction': 'error' },
   },
   {

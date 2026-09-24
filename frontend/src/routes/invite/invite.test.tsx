@@ -2,14 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  fakeApi,
-  renderApp,
-  renderAppInBrowser,
-  secretsPath,
-  storedText,
-  type FakeInvitation,
-} from '@/test/harness';
+import { fakeApi, renderApp, renderAppInBrowser, secretsPath, storedText } from '@/test/harness';
+import type { FakeInvitation } from '@/test/harness';
 
 function pendingInvite(overrides: Partial<FakeInvitation> = {}, signedIn = false) {
   const api = fakeApi({ signedIn });

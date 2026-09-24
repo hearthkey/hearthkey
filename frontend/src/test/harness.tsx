@@ -2,7 +2,8 @@
  * Test harness: a fake Hearthkey API behind `fetch`, and the real router
  * rendered at a path. Each test gets fresh state; nothing touches the network.
  */
-import { Profiler, type ReactElement } from 'react';
+import { Profiler } from 'react';
+import type { ReactElement } from 'react';
 import { act, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -19,7 +20,8 @@ import { directionFor } from '@/lib/direction';
 import { forgetSession } from '@/lib/guard';
 import { clearLinkTokens } from '@/lib/linkToken';
 import { clearSignInNotice } from '@/lib/signInNotice';
-import { can, matchGlob, type Rule } from '@/lib/can';
+import { can, matchGlob } from '@/lib/can';
+import type { Rule } from '@/lib/can';
 import type { AccountSession } from '@/lib/api';
 
 export interface FakeSecret {

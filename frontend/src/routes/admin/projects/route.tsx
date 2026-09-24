@@ -39,13 +39,13 @@ import {
   joinProject,
   projectQueryOptions,
   restoreProject,
-  type AdminProject,
-  type InstancePrivilege,
 } from '@/lib/api';
+import type { AdminProject, InstancePrivilege } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { shortDate } from '@/lib/format';
 import { requireInstanceAdmin } from '@/lib/guard';
-import { useHeader, type Crumb } from '@/lib/header';
+import { useHeader } from '@/lib/header';
+import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';

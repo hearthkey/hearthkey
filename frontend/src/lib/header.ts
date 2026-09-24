@@ -1,4 +1,5 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 
 /** One step in the header's path. Without `onSelect` or `menu` it is plain text. */
 export interface Crumb {

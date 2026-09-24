@@ -7,7 +7,8 @@ import {
   overwriteSetLocale,
   setLocale as realSetLocale,
 } from '@/paraglide/runtime';
-import { fakeApi, renderApp, storedText, type FakeApi } from '@/test/harness';
+import { fakeApi, renderApp, storedText } from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
 
 async function openPage(api: FakeApi) {
   const app = renderApp(api, '/account');

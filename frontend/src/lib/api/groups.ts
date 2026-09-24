@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { RoleAssignment } from './access';
-import { api, base, post, send, type PersonRef } from './client';
+import { api, base, post, send } from './client';
+import type { PersonRef } from './client';
 
 /**
  * Groups: instance-level sets of users and identities that join projects as

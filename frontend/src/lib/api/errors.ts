@@ -1,7 +1,8 @@
 import { m } from '@/paraglide/messages';
 import type { ErrorCode } from '../errorCodes';
 import { roleName } from '../roles';
-import { ApiError, type ErrorBody } from './client';
+import { ApiError } from './client';
+import type { ErrorBody } from './client';
 
 type Params = Record<string, unknown>;
 

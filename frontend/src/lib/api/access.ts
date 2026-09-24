@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
-import { api, base, post, send, type PersonRef } from './client';
+import { api, base, post, send } from './client';
+import type { PersonRef } from './client';
 import { projectKey, projectPath } from './projects';
 
 // Who reaches a project, and as what: memberships of users, identities and

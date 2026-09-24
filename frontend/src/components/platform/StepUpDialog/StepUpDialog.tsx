@@ -21,8 +21,8 @@ import {
   stepUpPasskeyOptions,
   stepUpRequirement,
   stepUpWithPasskey,
-  type StepUpRequirement,
 } from '@/lib/api';
+import type { StepUpRequirement } from '@/lib/api';
 import { getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';
 import { OrDivider } from '../OrDivider';

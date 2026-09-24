@@ -2,15 +2,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {
-  fakeApi,
-  renderApp,
-  renderAppInBrowser,
-  storedText,
-  stubPasskeys,
-  type FakeApi,
-  type FakeMfaOptions,
-} from '@/test/harness';
+import { fakeApi, renderApp, renderAppInBrowser, storedText, stubPasskeys } from '@/test/harness';
+import type { FakeApi, FakeMfaOptions } from '@/test/harness';
 
 const password = 'correct horse battery';
 
