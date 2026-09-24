@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/primitive';
+import { RolePicker } from '@/components/platform';
+import { createMembership, describeError, membershipsQueryOptions } from '@/lib/api';
+import type { MemberKind, ProjectRole } from '@/lib/api';
+import { m } from '@/paraglide/messages';
+import { DurationField } from '../DurationField';
+import { roleInput } from '../members';
+
+/** Who is about to be added, as the picker chose them. */
+export interface Candidate {
+  id: string;
+  name: string;
+}
+
+/**
+ * The part of adding a member every kind shares: roles, how long for, and the
+ * write. Each tab brings its own `picker` for choosing who.
+ */
+export function AddMemberDialog({
+  project,
+  kind,
+  title,
+  roles,
+  picker,
+  onClose,
+}: {
+  project: string;
+  kind: MemberKind;
+  title: string;
+  roles: ProjectRole[];
+  picker: (chosen: Candidate | null, onChoose: (candidate: Candidate) => void) => ReactNode;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [subject, setSubject] = useState<Candidate | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [range, setRange] = useState('');
+
+  const add = useMutation({
+    mutationFn: () =>
+      createMembership(project, {
+        subject: { type: kind, id: subject?.id ?? '' },
+        roles: chosen.map((slug) => roleInput(slug, roles, range)),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: membershipsQueryOptions(project, kind).queryKey,
+      });
+      onClose();
+    },
+  });
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (subject && chosen.length > 0) add.mutate();
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{m.access_intro()}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <form id="add-member" onSubmit={submit}>
+            <FieldGroup>
+              {picker(subject, setSubject)}
+
+              <Field>
+                <FieldLabel>{m.access_add_roles_label()}</FieldLabel>
+                <RolePicker roles={roles} value={chosen} onChange={setChosen} />
+              </Field>
+
+              <DurationField id="add-duration" value={range} onChange={setRange} />
+              {!subject ? (
+                <FieldDescription>{m.access_add_pick_subject()}</FieldDescription>
+              ) : chosen.length === 0 ? (
+                <FieldDescription>{m.access_add_pick_role()}</FieldDescription>
+              ) : null}
+              <FieldError>{add.isError ? describeError(add.error) : null}</FieldError>
+            </FieldGroup>
+          </form>
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={onClose} isDisabled={add.isPending}>
+            {m.common_cancel()}
+          </Button>
+          <Button
+            type="submit"
+            form="add-member"
+            variant="primary"
+            isPending={add.isPending}
+            isDisabled={!subject || chosen.length === 0}
+          >
+            {m.access_add_submit()}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

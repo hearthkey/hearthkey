@@ -239,6 +239,49 @@ describe('project access', () => {
     expect(await screen.findByText('Noor Haddad')).toBeInTheDocument();
   });
 
+  it('adds an identity from its own tab, offering only identities', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText(/Search the directory/)).not.toBeInTheDocument();
+    // terraform-runner is already a member, so only ci-deploy is offered.
+    expect(within(dialog).queryByRole('button', { name: /terraform-runner/ })).toBeNull();
+    await user.click(await within(dialog).findByRole('button', { name: /ci-deploy/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Viewer' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [post] = api.find('POST', membershipsPath);
+    expect(post.body).toEqual({
+      subject: { type: 'identity', id: 'id-2' },
+      roles: [{ role: 'viewer' }],
+    });
+    expect(await screen.findByText('ci-deploy')).toBeInTheDocument();
+  });
+
+  it('narrows a tab by its search field and its role filter', async () => {
+    await openPage(seeded());
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'dana');
+    expect(screen.getByText('Dana Okafor')).toBeInTheDocument();
+    expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'x');
+    expect(screen.getByText('Nothing here matches that.')).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Search people' }));
+
+    // A role held through a group counts as held.
+    await user.click(screen.getByRole('button', { name: 'All roles' }));
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Viewer' }),
+    );
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
+    expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dana Okafor')).not.toBeInTheDocument();
+  });
+
   it('leaves a hidden role out of the picker and words the refusal', async () => {
     const api = seeded();
     const viewer = api.access.roles.find((r) => r.slug === 'viewer');
@@ -349,6 +392,8 @@ describe('project access', () => {
     await openPage(api);
     const user = userEvent.setup();
     expect(screen.queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument();
+    // Search and filter are reading, so they stay.
+    expect(screen.getByRole('searchbox', { name: 'Search people' })).toBeInTheDocument();
     // Identities and groups are not readable, so neither tab nor list appears.
     expect(screen.queryByRole('tab', { name: /Identities/ })).not.toBeInTheDocument();
     expect(api.find('GET', membershipsPath)).toHaveLength(1);
