@@ -2,39 +2,39 @@
  * Test harness: a fake Hearthkey API behind `fetch`, and the real router
  * rendered at a path. Each test gets fresh state; nothing touches the network.
  */
-import { Profiler, type ReactElement } from 'react'
-import { act, render } from '@testing-library/react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Profiler, type ReactElement } from 'react';
+import { act, render } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   RouterProvider,
   createBrowserHistory,
   createMemoryHistory,
   createRouter,
-} from '@tanstack/react-router'
-import { DirectionProvider } from '@base-ui/react/direction-provider'
-import { vi } from 'vitest'
-import { RouteError, RouteNotFound } from '@/components/platform'
-import { routeTree } from '@/routeTree.gen'
-import { directionFor } from '@/lib/direction'
-import { forgetSession } from '@/lib/guard'
-import { clearLinkTokens } from '@/lib/linkToken'
-import { clearSignInNotice } from '@/lib/signInNotice'
-import { can, matchGlob, type Rule } from '@/lib/can'
-import type { AccountSession } from '@/lib/api'
+} from '@tanstack/react-router';
+import { DirectionProvider } from '@base-ui/react/direction-provider';
+import { vi } from 'vitest';
+import { RouteError, RouteNotFound } from '@/components/platform';
+import { routeTree } from '@/routeTree.gen';
+import { directionFor } from '@/lib/direction';
+import { forgetSession } from '@/lib/guard';
+import { clearLinkTokens } from '@/lib/linkToken';
+import { clearSignInNotice } from '@/lib/signInNotice';
+import { can, matchGlob, type Rule } from '@/lib/can';
+import type { AccountSession } from '@/lib/api';
 
 export interface FakeSecret {
-  key: string
-  comment: string
-  versions: string[]
-  updatedAt: string
+  key: string;
+  comment: string;
+  versions: string[];
+  updatedAt: string;
   /** Who wrote the current version; a name, as the server resolves one. */
-  updatedByName?: string
+  updatedByName?: string;
   /** The caller may see that this key exists but not read its value. */
-  hidden?: boolean
+  hidden?: boolean;
   /** Where it lives. Left out, a secret sits at the root of the first project's first environment. */
-  project?: string
-  env?: string
-  path?: string
+  project?: string;
+  env?: string;
+  path?: string;
 }
 
 /**
@@ -42,132 +42,132 @@ export interface FakeSecret {
  * lists only the folders it makes; `path` is absolute, as the server stores it.
  */
 export interface FakeFolder {
-  path: string
-  description?: string
-  updatedAt?: string
+  path: string;
+  description?: string;
+  updatedAt?: string;
   /** As for a secret: left out, it sits in the first project's first environment. */
-  project?: string
-  env?: string
+  project?: string;
+  env?: string;
 }
 
 export interface FakeEnvironment {
-  id: string
-  name: string
-  slug: string
+  id: string;
+  name: string;
+  slug: string;
   /** Roles and privileges that would need rewriting on a slug change, to
    * exercise the `environment_slug_in_use` confirmation. */
-  refs?: { roles: number; privileges: number }
+  refs?: { roles: number; privileges: number };
 }
 
 export interface FakeProject {
-  id: string
-  name: string
-  slug: string
-  description: string
-  environments: FakeEnvironment[]
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  environments: FakeEnvironment[];
   /** The caller's role slugs here. */
-  roles: string[]
-  viaGroups?: string[]
+  roles: string[];
+  viaGroups?: string[];
   /** The caller's rules here, when they differ from the ones every project gets. */
-  permissions?: Rule[]
-  enforceMfa?: boolean
+  permissions?: Rule[];
+  enforceMfa?: boolean;
   /** Makes `:leave` answer `last_admin`, for a project the caller is the only admin of. */
-  lastAdmin?: boolean
+  lastAdmin?: boolean;
   /** Default true: whether the signed-in user is a member of this project. */
-  isMember?: boolean
+  isMember?: boolean;
   /** Set to give it a deletion date; admin.projects lists it struck through with Restore. */
-  deletedAt?: string | null
+  deletedAt?: string | null;
   /** Names shown in admin.projects's Admins column (an instance-admin-only view). */
-  admins?: string[]
+  admins?: string[];
 }
 
 /** Who besides an instance admin may create a project (P2 §8). */
 export interface FakeInstancePrivilege {
-  id: string
-  subject: { type: 'user' | 'group'; id: string }
+  id: string;
+  subject: { type: 'user' | 'group'; id: string };
   /** Unset or null: no expiry. */
-  temporaryAccessEndTime?: string | null
-  expired?: boolean
+  temporaryAccessEndTime?: string | null;
+  expired?: boolean;
 }
 
 export interface FakeInstanceSettings {
-  requireMfa: 'off' | 'admins' | 'everyone'
-  hiddenBuiltInRoles: string[]
-  usersWithoutMfa: number
-  hiddenRoleAssignments: Record<string, number>
+  requireMfa: 'off' | 'admins' | 'everyone';
+  hiddenBuiltInRoles: string[];
+  usersWithoutMfa: number;
+  hiddenRoleAssignments: Record<string, number>;
 }
 
 export interface FakeIdentity {
-  id: string
-  name: string
-  clientId: string
-  lastLoginAt: string | null
+  id: string;
+  name: string;
+  clientId: string;
+  lastLoginAt: string | null;
 }
 
 export interface Call {
-  method: string
-  path: string
-  query: URLSearchParams
-  body: unknown
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: unknown;
 }
 
 export interface FakeCliLogin {
-  id: string
-  label: string
+  id: string;
+  label: string;
   /** The code the CLI printed; approving needs it. */
-  userCode: string
-  startedFrom: string
-  status: 'pending' | 'approved' | 'denied'
+  userCode: string;
+  startedFrom: string;
+  status: 'pending' | 'approved' | 'denied';
 }
 
 export interface FakeSession {
-  id: string
-  email: string
-  firstName: string
-  lastName: string
-  displayName: string
-  instanceRole: 'admin' | 'member'
-  photoUrl: string | null
-  canCreateProjects: boolean
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  instanceRole: 'admin' | 'member';
+  photoUrl: string | null;
+  canCreateProjects: boolean;
 }
 
 export interface FakeInvitation {
-  token: string
-  email: string
-  invitedByName: string
-  status: 'pending' | 'used' | 'expired'
+  token: string;
+  email: string;
+  invitedByName: string;
+  status: 'pending' | 'used' | 'expired';
   /** Answer the accept call with a step still to take, instead of a session. */
-  mfaEnrollmentRequired?: boolean
+  mfaEnrollmentRequired?: boolean;
 }
 
 export interface FakePasswordReset {
-  token: string
-  status: 'pending' | 'used' | 'expired'
+  token: string;
+  status: 'pending' | 'used' | 'expired';
 }
 
 export interface FakeAccountSession {
-  id: string
-  kind: 'browser' | 'cli'
-  label: string
-  userAgent: string
-  createdFrom: string
-  authMethods: string[]
+  id: string;
+  kind: 'browser' | 'cli';
+  label: string;
+  userAgent: string;
+  createdFrom: string;
+  authMethods: string[];
   /** Defaults to false; exactly one row should be true, the one this test drives. */
-  current?: boolean
-  createdAt: string
-  lastUsedAt: string | null
-  expiresAt: string
+  current?: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
 }
 
 /** One registered passkey, as `GET /account/mfa` lists it (`TF-12`). */
 export interface FakePasskey {
-  id: string
-  name: string
+  id: string;
+  name: string;
   /** The credential's backup state: true for one that follows its owner
    * between devices, false for one that stays on the one it was made on. */
-  synced?: boolean
-  createdAt?: string
-  lastUsedAt?: string | null
+  synced?: boolean;
+  createdAt?: string;
+  lastUsedAt?: string | null;
 }
 
 /**
@@ -183,88 +183,88 @@ export interface FakePasskey {
  * that succeeds, and burnt by five wrong codes.
  */
 export interface FakeChallenge {
-  token: string
-  purpose: 'mfa_login' | 'mfa_enroll'
+  token: string;
+  purpose: 'mfa_login' | 'mfa_enroll';
   /** The session this becomes once the second step goes through. */
-  session: FakeSession
+  session: FakeSession;
   /** The password the account was created with, kept for the same reason. */
-  password: string
+  password: string;
 }
 
 export interface FakeMfaState {
-  totp: { confirmedAt: string; lastUsedAt: string | null } | null
-  passkeys: FakePasskey[]
-  recoveryCodesRemaining: number
+  totp: { confirmedAt: string; lastUsedAt: string | null } | null;
+  passkeys: FakePasskey[];
+  recoveryCodesRemaining: number;
   /** The one recovery code `/auth/mfa/recovery` accepts. */
-  recoveryCode: string
+  recoveryCode: string;
   /** Internal: the live sign-in challenge, put there by signing in. */
-  challenge: FakeChallenge | null
+  challenge: FakeChallenge | null;
   /** Internal: the live `POST /auth/passkey/options` challenge. */
-  passkeyChallengeId: string | null
+  passkeyChallengeId: string | null;
   /** False makes the page grey the passkeys row with the server's reason. */
-  passkeysAvailable: boolean
-  requiredByPolicy: boolean
+  passkeysAvailable: boolean;
+  requiredByPolicy: boolean;
   /** The one code `…/totp:confirm` and `/auth/step-up` accept. */
-  code: string
+  code: string;
   /** What `mfa_code_invalid` reports, counted down by each wrong code. */
-  attemptsLeft: number
+  attemptsLeft: number;
   /** An unconfirmed secret, from `POST /account/mfa/totp`. */
-  pendingSecret: string | null
+  pendingSecret: string | null;
   /**
    * True makes every route that changes a factor, the password or the email
    * answer 403 `step_up_required` until `POST /auth/step-up` has gone
    * through, the way the server does outside the ten-minute window.
    */
-  stepUpRequired: boolean
-  steppedUp: boolean
+  stepUpRequired: boolean;
+  steppedUp: boolean;
 }
 
 export interface FakeMfaOptions extends Partial<Omit<FakeMfaState, 'passkeys'>> {
-  passkeys?: FakePasskey[]
+  passkeys?: FakePasskey[];
 }
 
 export interface FakeAccountGroup {
-  id: string
-  slug: string
-  name: string
+  id: string;
+  slug: string;
+  name: string;
 }
 
 export interface FakeAccountProject {
-  id: string
-  slug: string
-  name: string
-  viaGroups?: string[]
-  roles: { role: string; temporaryAccessEndTime?: string | null }[]
+  id: string;
+  slug: string;
+  name: string;
+  viaGroups?: string[];
+  roles: { role: string; temporaryAccessEndTime?: string | null }[];
 }
 
 /** `/account`'s own state: the fields `users.locale`, `mail_configured` and the
  * rest of D05 add beside the session fields every area already carries. */
 export interface FakeAccountState {
-  locale: string | null
-  mailConfigured: boolean
-  passwordChangedAt: string
-  mfa: { totp: boolean; passkeys: number }
-  pendingEmail: { email: string; expiresAt: string } | null
-  pendingEmailToken: string
-  groups: FakeAccountGroup[]
-  projects: FakeAccountProject[]
-  sessions: FakeAccountSession[]
+  locale: string | null;
+  mailConfigured: boolean;
+  passwordChangedAt: string;
+  mfa: { totp: boolean; passkeys: number };
+  pendingEmail: { email: string; expiresAt: string } | null;
+  pendingEmailToken: string;
+  groups: FakeAccountGroup[];
+  projects: FakeAccountProject[];
+  sessions: FakeAccountSession[];
   /** A `photo_*` code `PUT /account/photo` answers instead of accepting the
    * bytes, for the refusals only the server can make (`TF-11`). */
-  photoUploadError: string | null
+  photoUploadError: string | null;
 }
 
 export interface FakeAccountOptions {
-  locale?: string | null
-  mailConfigured?: boolean
-  passwordChangedAt?: string
-  mfa?: { totp?: boolean; passkeys?: number }
-  pendingEmail?: { email: string; expiresAt: string } | null
-  pendingEmailToken?: string
-  groups?: FakeAccountGroup[]
-  projects?: FakeAccountProject[]
-  sessions?: FakeAccountSession[]
-  photoUploadError?: string | null
+  locale?: string | null;
+  mailConfigured?: boolean;
+  passwordChangedAt?: string;
+  mfa?: { totp?: boolean; passkeys?: number };
+  pendingEmail?: { email: string; expiresAt: string } | null;
+  pendingEmailToken?: string;
+  groups?: FakeAccountGroup[];
+  projects?: FakeAccountProject[];
+  sessions?: FakeAccountSession[];
+  photoUploadError?: string | null;
 }
 
 // Access: who reaches a project, and as what. One option, `access`, holds the
@@ -273,166 +273,166 @@ export interface FakeAccountOptions {
 
 /** A person as the directory and a member row know one. */
 export interface FakePerson {
-  id: string
-  name: string
-  email: string
-  photoUrl?: string | null
-  status?: 'invited' | 'active' | 'disabled'
+  id: string;
+  name: string;
+  email: string;
+  photoUrl?: string | null;
+  status?: 'invited' | 'active' | 'disabled';
 }
 
 export interface FakeGroupRole {
-  id: string
-  role: string
-  customRoleSlug?: string | null
-  isTemporary?: boolean
-  temporaryAccessEndTime?: string | null
-  expired?: boolean
+  id: string;
+  role: string;
+  customRoleSlug?: string | null;
+  isTemporary?: boolean;
+  temporaryAccessEndTime?: string | null;
+  expired?: boolean;
 }
 
 /** A project this group reaches, for its read-only Reaches list. */
 export interface FakeGroupReach {
-  id: string
-  slug: string
-  name: string
-  roles: FakeGroupRole[]
+  id: string;
+  slug: string;
+  name: string;
+  roles: FakeGroupRole[];
 }
 
 /** A group, for the `/admin/groups` page (`TF-08`) and for picking one on
  * another admin page (invitations). `members` is the list that page edits; a
  * fixture that only needs a count gives `memberCount` instead. */
 export interface FakeGroup {
-  id: string
-  slug: string
-  name: string
-  description?: string
-  source?: 'local' | 'oidc' | 'scim' | 'ldap'
-  instanceRole?: 'admin' | 'member' | null
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  source?: 'local' | 'oidc' | 'scim' | 'ldap';
+  instanceRole?: 'admin' | 'member' | null;
   /** Each entry is one user id or one identity id; a pair is unique. */
-  members?: Array<{ type: 'user' | 'identity'; id: string }>
-  memberCount?: number
-  projects?: FakeGroupReach[]
+  members?: Array<{ type: 'user' | 'identity'; id: string }>;
+  memberCount?: number;
+  projects?: FakeGroupReach[];
 }
 
 /** A role assignable in the project. Built-ins carry their documents too. */
 export interface FakeRole {
-  slug: string
-  name: string
-  description?: string
-  builtIn?: boolean
-  permissions: Rule[]
-  hidden?: boolean
-  hiddenBy?: 'instance' | 'project' | null
+  slug: string;
+  name: string;
+  description?: string;
+  builtIn?: boolean;
+  permissions: Rule[];
+  hidden?: boolean;
+  hiddenBy?: 'instance' | 'project' | null;
   /** Who holds it, for the role editor's "Assigned to" tab. */
-  assignedTo?: FakeRoleAssignee[]
+  assignedTo?: FakeRoleAssignee[];
   /** Which project holds it. Left out, the first one. */
-  project?: string
+  project?: string;
 }
 
 /** One role held by a membership. `endsAt` makes it temporary. */
 export interface FakeRoleAssignment {
   /** A built-in slug, or a custom role's slug. */
-  role: string
-  temporaryRange?: string
+  role: string;
+  temporaryRange?: string;
   /** When the window closes; already past means expired. */
-  endsAt?: string
+  endsAt?: string;
 }
 
 export interface FakePrivilege {
-  slug: string
-  permissions: Rule[]
-  temporaryRange?: string
-  endsAt?: string
+  slug: string;
+  permissions: Rule[];
+  temporaryRange?: string;
+  endsAt?: string;
 }
 
 export interface FakeMembership {
-  id: string
-  type: 'user' | 'identity' | 'group'
+  id: string;
+  type: 'user' | 'identity' | 'group';
   /** The id of the person, identity or group it belongs to. */
-  subjectId: string
-  roles: FakeRoleAssignment[]
+  subjectId: string;
+  roles: FakeRoleAssignment[];
   /** What the principal also holds through groups, as the server resolves it. */
-  viaGroups?: { slug: string; roles: string[] }[]
-  privileges?: FakePrivilege[]
+  viaGroups?: { slug: string; roles: string[] }[];
+  privileges?: FakePrivilege[];
 }
 
 export interface FakeAccess {
-  people: FakePerson[]
-  groups: FakeGroup[]
-  roles: FakeRole[]
-  memberships: FakeMembership[]
+  people: FakePerson[];
+  groups: FakeGroup[];
+  roles: FakeRole[];
+  memberships: FakeMembership[];
 }
 
 /** An ISO time a number of minutes from now, for a temporary grant's window. */
-export const fromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+export const fromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 
 /** One membership that holds a role, for the role editor's "Assigned to" tab. */
 export interface FakeRoleAssignee {
   /** The membership the assignment sits on; two roles may share one. */
-  membershipId: string
-  kind: 'user' | 'identity' | 'group'
-  name: string
+  membershipId: string;
+  kind: 'user' | 'identity' | 'group';
+  name: string;
   /** Set to make the assignment a temporary one. */
-  endsAt?: string | null
-  expired?: boolean
+  endsAt?: string | null;
+  expired?: boolean;
 }
 
 /** Someone besides the signed-in session, as `/admin/users` (`TF-07`) lists
  * them. The signed-in user is always in the list too, synthesised from
  * `session`, the way a real instance always includes the caller. */
 export interface FakeUser {
-  id: string
-  email: string
-  firstName: string
-  lastName: string
-  displayName?: string
-  status: 'invited' | 'active' | 'disabled'
-  instanceRole: 'admin' | 'member'
-  photoUrl?: string | null
-  mfa?: { totp?: boolean; passkeys?: number }
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  displayName?: string;
+  status: 'invited' | 'active' | 'disabled';
+  instanceRole: 'admin' | 'member';
+  photoUrl?: string | null;
+  mfa?: { totp?: boolean; passkeys?: number };
   /** Group ids, resolved against `groups` when the row is shaped. */
-  groups?: string[]
-  inviteExpiresAt?: string | null
-  lastLoginAt?: string | null
+  groups?: string[];
+  inviteExpiresAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 export interface FakeApi {
-  fetch: typeof fetch
-  calls: Call[]
+  fetch: typeof fetch;
+  calls: Call[];
   /** The signed-in user, or null. */
-  session: FakeSession | null
-  password: string
-  setupRequired: boolean
+  session: FakeSession | null;
+  password: string;
+  setupRequired: boolean;
   /** The token POST /setup asks for; empty means it asks for none. */
-  setupToken: string
-  projects: FakeProject[]
+  setupToken: string;
+  projects: FakeProject[];
   /** The caller's own resolved rules, the same set in every project. */
-  permissions: Rule[]
-  folders: FakeFolder[]
-  secrets: FakeSecret[]
-  identities: FakeIdentity[]
-  cliLogins: FakeCliLogin[]
-  invitations: FakeInvitation[]
-  passwordResets: FakePasswordReset[]
-  account: FakeAccountState
+  permissions: Rule[];
+  folders: FakeFolder[];
+  secrets: FakeSecret[];
+  identities: FakeIdentity[];
+  cliLogins: FakeCliLogin[];
+  invitations: FakeInvitation[];
+  passwordResets: FakePasswordReset[];
+  account: FakeAccountState;
   /** Two-step verification, its own area since `TF-12` (D06, P2 §6). */
-  mfa: FakeMfaState
-  access: FakeAccess
+  mfa: FakeMfaState;
+  access: FakeAccess;
   /** The folders every environment of every project has, for the role editor's glob fields. */
-  folderPaths: string[]
+  folderPaths: string[];
   /** Administration: users beyond the signed-in one, and the instance's own
    * two-step policy and hidden built-in project roles (`TF-07`). */
-  users: FakeUser[]
+  users: FakeUser[];
   /** Null: `GET /users` answers everyone in one page, as most tests want. */
-  usersPageSize: number | null
-  requireMfa: 'off' | 'admins' | 'everyone'
-  hiddenBuiltInRoles: string[]
-  instancePrivileges: FakeInstancePrivilege[]
-  instanceSettings: FakeInstanceSettings
+  usersPageSize: number | null;
+  requireMfa: 'off' | 'admins' | 'everyone';
+  hiddenBuiltInRoles: string[];
+  instancePrivileges: FakeInstancePrivilege[];
+  instanceSettings: FakeInstanceSettings;
   /** The GET /status fields about how this server is configured, other than
    * `mailConfigured`, which the account area already owns. */
-  serverFacts: { publicUrl: string; passkeysAvailable: boolean }
+  serverFacts: { publicUrl: string; passkeysAvailable: boolean };
   /** When true every request fails as the browser reports an unreachable server. */
-  outage: boolean
+  outage: boolean;
   /**
    * One route this server refuses, so a test can fail a single read while the
    * rest of the page still answers: `api.fails('GET', '/api/v1/groups')`, with
@@ -440,9 +440,9 @@ export interface FakeApi {
    * is what a server without that route yet answers. Returns the undo, for a
    * test that then asks the page to try again.
    */
-  fails(method: string, path: string, status?: number, code?: string): () => void
+  fails(method: string, path: string, status?: number, code?: string): () => void;
   /** Find the calls to one method and path. */
-  find(method: string, path: string): Call[]
+  find(method: string, path: string): Call[];
 }
 
 const user: FakeSession = {
@@ -454,8 +454,8 @@ const user: FakeSession = {
   instanceRole: 'admin',
   photoUrl: null,
   canCreateProjects: true,
-}
-const now = '2026-09-12T10:00:00.000Z'
+};
+const now = '2026-09-12T10:00:00.000Z';
 
 /** What the server resolves for a project admin: every action on every subject. */
 export const adminPermissions: Rule[] = [
@@ -468,7 +468,7 @@ export const adminPermissions: Rule[] = [
   { subject: 'role', action: ['read', 'create', 'edit', 'delete'] },
   { subject: 'project', action: ['edit', 'delete'] },
   { subject: 'audit-logs', action: ['read'] },
-]
+];
 
 /**
  * The four roles the server ships, with the documents D09 gives them. A test
@@ -513,7 +513,7 @@ export const builtInRoles = (): FakeRole[] => [
     ],
   },
   { slug: 'no-access', name: 'No access', builtIn: true, description: 'Nothing.', permissions: [] },
-]
+];
 
 /** A project nobody has joined yet: the four built-in roles and no members. */
 export const defaultAccess = (): FakeAccess => ({
@@ -521,7 +521,7 @@ export const defaultAccess = (): FakeAccess => ({
   groups: [],
   roles: builtInRoles(),
   memberships: [],
-})
+});
 
 /** One project with the three environments a new one is created with. */
 export const defaultProjects = (): FakeProject[] => [
@@ -537,7 +537,7 @@ export const defaultProjects = (): FakeProject[] => [
       { id: 'e3', name: 'Production', slug: 'prod' },
     ],
   },
-]
+];
 
 function json(status: number, body?: unknown) {
   return status === 204
@@ -545,7 +545,7 @@ function json(status: number, body?: unknown) {
     : new Response(JSON.stringify(body), {
         status,
         headers: { 'Content-Type': 'application/json' },
-      })
+      });
 }
 
 /**
@@ -554,20 +554,20 @@ function json(status: number, body?: unknown) {
  * their type and size rather than on a string that would not parse.
  */
 function parseBody(raw: BodyInit | null | undefined): unknown {
-  if (raw === undefined || raw === null) return undefined
-  return typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (raw === undefined || raw === null) return undefined;
+  return typeof raw === 'string' ? JSON.parse(raw) : raw;
 }
 
 const fail = (status: number, code: string, message: string, params?: Record<string, unknown>) =>
-  json(status, { error: params ? { code, message, params } : { code, message } })
+  json(status, { error: params ? { code, message, params } : { code, message } });
 
 /** The fake server's key policy: a colon is set to warn, so it must be acknowledged. */
 const keyWarnings = (key: string) =>
   key.includes(':')
     ? [{ code: 'key_colon', message: 'key must not contain a colon', params: { found: ':' } }]
-    : []
+    : [];
 
-let nextId = 1
+let nextId = 1;
 
 /** One session, this device, signed in with a password: the default `/account`
  * ships so a test that only cares about something else does not have to set
@@ -585,7 +585,7 @@ const defaultAccountSessions = (): FakeAccountSession[] => [
     lastUsedAt: now,
     expiresAt: '2026-10-12T10:00:00.000Z',
   },
-]
+];
 
 const passkeyRow = (p: FakePasskey) => ({
   id: p.id,
@@ -593,12 +593,12 @@ const passkeyRow = (p: FakePasskey) => ({
   synced: p.synced ?? false,
   createdAt: p.createdAt ?? now,
   lastUsedAt: p.lastUsedAt ?? null,
-})
+});
 
 /** The ten codes the server makes, shown once. Fixed so a test can read them
  * back off the screen and assert where they did, and did not, end up. */
 export const fakeRecoveryCodes = () =>
-  Array.from({ length: 10 }, (_, i) => `c${i}k2-m9qx-c4vd-8rt${i}`)
+  Array.from({ length: 10 }, (_, i) => `c${i}k2-m9qx-c4vd-8rt${i}`);
 
 /**
  * `GET /account` carries a two-step summary of its own (the `mfa` field of
@@ -606,7 +606,7 @@ export const fakeRecoveryCodes = () =>
  * same fact, so the summary is kept from the one store rather than set twice.
  */
 function syncMfaSummary(state: FakeApi) {
-  state.account.mfa = { totp: state.mfa.totp !== null, passkeys: state.mfa.passkeys.length }
+  state.account.mfa = { totp: state.mfa.totp !== null, passkeys: state.mfa.passkeys.length };
 }
 
 /**
@@ -625,29 +625,29 @@ function loginResult(
   password: string,
   enrolmentRequired = false,
 ) {
-  const hasFactor = state.mfa.totp !== null || state.mfa.passkeys.length > 0
+  const hasFactor = state.mfa.totp !== null || state.mfa.passkeys.length > 0;
   const enforced =
     enrolmentRequired ||
     state.requireMfa === 'everyone' ||
-    (state.requireMfa === 'admins' && who.instanceRole === 'admin')
-  if (!hasFactor && !enforced) return null
+    (state.requireMfa === 'admins' && who.instanceRole === 'admin');
+  if (!hasFactor && !enforced) return null;
 
   state.mfa.challenge = {
     token: `hkm_${nextId++}`,
     purpose: hasFactor ? 'mfa_login' : 'mfa_enroll',
     session: who,
     password,
-  }
+  };
   // Strongest first, and never a method the account has not got (D06).
-  const methods: string[] = []
+  const methods: string[] = [];
   if (state.mfa.passkeysAvailable && (!hasFactor || state.mfa.passkeys.length > 0)) {
-    methods.push('passkey')
+    methods.push('passkey');
   }
-  if (!hasFactor || state.mfa.totp !== null) methods.push('totp')
-  if (hasFactor && state.mfa.recoveryCodesRemaining > 0) methods.push('recovery')
+  if (!hasFactor || state.mfa.totp !== null) methods.push('totp');
+  if (hasFactor && state.mfa.recoveryCodesRemaining > 0) methods.push('recovery');
 
-  const answer = { mfaToken: state.mfa.challenge.token, methods, expiresIn: 300 }
-  return hasFactor ? { mfaRequired: true, ...answer } : { mfaEnrollmentRequired: true, ...answer }
+  const answer = { mfaToken: state.mfa.challenge.token, methods, expiresIn: 300 };
+  return hasFactor ? { mfaRequired: true, ...answer } : { mfaEnrollmentRequired: true, ...answer };
 }
 
 /**
@@ -657,42 +657,42 @@ function loginResult(
  * environments, and the permissions of a project admin.
  */
 export interface FakeApiOptions {
-  signedIn?: boolean
-  setupRequired?: boolean
+  signedIn?: boolean;
+  setupRequired?: boolean;
   /** Makes setup ask for this token, as HEARTHKEY_REQUIRE_SETUP_TOKEN does. */
-  setupToken?: string
+  setupToken?: string;
   /** Overrides for the signed-in user, for instance `{instanceRole: 'member'}`. */
-  session?: Partial<FakeSession>
-  projects?: FakeProject[]
-  permissions?: Rule[]
-  folders?: FakeFolder[]
-  secrets?: FakeSecret[]
-  identities?: FakeIdentity[]
-  cliLogins?: FakeCliLogin[]
-  invitations?: FakeInvitation[]
-  passwordResets?: FakePasswordReset[]
-  account?: FakeAccountOptions
+  session?: Partial<FakeSession>;
+  projects?: FakeProject[];
+  permissions?: Rule[];
+  folders?: FakeFolder[];
+  secrets?: FakeSecret[];
+  identities?: FakeIdentity[];
+  cliLogins?: FakeCliLogin[];
+  invitations?: FakeInvitation[];
+  passwordResets?: FakePasswordReset[];
+  account?: FakeAccountOptions;
   /** Two-step verification; left out, it follows `account.mfa`. */
-  mfa?: FakeMfaOptions
+  mfa?: FakeMfaOptions;
   /** The directory, the groups, the project's roles and its memberships. */
-  access?: Partial<FakeAccess>
+  access?: Partial<FakeAccess>;
   /** The project's roles, the same list as `access.roles`. Left out, the four built-ins. */
-  roles?: FakeRole[]
+  roles?: FakeRole[];
   /** The folders a glob field in the role editor is checked against. */
-  folderPaths?: string[]
+  folderPaths?: string[];
   /** Administration: everyone but the signed-in user, and the instance's own settings. */
-  users?: FakeUser[]
+  users?: FakeUser[];
   /** Serves `GET /users` a page at a time instead of everyone at once, to test paging. */
-  usersPageSize?: number
+  usersPageSize?: number;
   /** The instance's groups, the same list as `access.groups`. */
-  groups?: FakeGroup[]
+  groups?: FakeGroup[];
   /** Whether the server can send mail, which `/status` and the account page also read. */
-  mailConfigured?: boolean
-  requireMfa?: 'off' | 'admins' | 'everyone'
-  hiddenBuiltInRoles?: string[]
-  instancePrivileges?: FakeInstancePrivilege[]
-  instanceSettings?: Partial<FakeInstanceSettings>
-  serverFacts?: Partial<FakeApi['serverFacts']> & { mailConfigured?: boolean }
+  mailConfigured?: boolean;
+  requireMfa?: 'off' | 'admins' | 'everyone';
+  hiddenBuiltInRoles?: string[];
+  instancePrivileges?: FakeInstancePrivilege[];
+  instanceSettings?: Partial<FakeInstanceSettings>;
+  serverFacts?: Partial<FakeApi['serverFacts']> & { mailConfigured?: boolean };
 }
 
 /**
@@ -704,13 +704,13 @@ export interface FakeApiOptions {
 function seedAssignees(state: FakeApi) {
   for (const role of state.access.roles) {
     for (const a of role.assignedTo ?? []) {
-      let membership = state.access.memberships.find((m) => m.id === a.membershipId)
+      let membership = state.access.memberships.find((m) => m.id === a.membershipId);
       if (!membership) {
-        const subjectId = `subject-${a.membershipId}`
-        membership = { id: a.membershipId, type: a.kind, subjectId, roles: [] }
-        state.access.memberships.push(membership)
+        const subjectId = `subject-${a.membershipId}`;
+        membership = { id: a.membershipId, type: a.kind, subjectId, roles: [] };
+        state.access.memberships.push(membership);
         if (a.kind === 'user') {
-          state.access.people.push({ id: subjectId, name: a.name, email: `${subjectId}@test` })
+          state.access.people.push({ id: subjectId, name: a.name, email: `${subjectId}@test` });
         }
         if (a.kind === 'identity') {
           state.identities.push({
@@ -718,13 +718,18 @@ function seedAssignees(state: FakeApi) {
             name: a.name,
             clientId: subjectId,
             lastLoginAt: null,
-          })
+          });
         }
         if (a.kind === 'group') {
-          state.access.groups.push({ id: subjectId, slug: subjectId, name: a.name, memberCount: 0 })
+          state.access.groups.push({
+            id: subjectId,
+            slug: subjectId,
+            name: a.name,
+            memberCount: 0,
+          });
         }
       }
-      membership.roles.push({ role: role.slug, endsAt: a.endsAt ?? undefined })
+      membership.roles.push({ role: role.slug, endsAt: a.endsAt ?? undefined });
     }
   }
 }
@@ -736,16 +741,16 @@ function seedAssignees(state: FakeApi) {
  */
 function seedFolderPaths(state: FakeApi) {
   for (const path of state.folderPaths) {
-    if (path === '/') continue
-    if (state.folders.some((f) => f.path === path)) continue
-    state.folders.push({ path })
+    if (path === '/') continue;
+    if (state.folders.some((f) => f.path === path)) continue;
+    state.folders.push({ path });
   }
 }
 
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
 export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
   /** The routes `fails()` has been told to refuse, and what each answers. */
-  const failures = new Map<string, { status: number; code: string }>()
+  const failures = new Map<string, { status: number; code: string }>();
   const state: FakeApi = {
     calls: [],
     session: opts.signedIn ? { ...user, ...opts.session } : null,
@@ -826,34 +831,34 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     },
     outage: false,
     fails: (method, path, status = 404, code = 'route_not_found') => {
-      failures.set(`${method} ${path}`, { status, code })
-      return () => failures.delete(`${method} ${path}`)
+      failures.set(`${method} ${path}`, { status, code });
+      return () => failures.delete(`${method} ${path}`);
     },
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
     fetch: async (input, init) => {
-      const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui')
-      const method = init?.method ?? 'GET'
-      const body = parseBody(init?.body)
-      state.calls.push({ method, path: url.pathname, query: url.searchParams, body })
-      if (state.outage) throw new TypeError('Failed to fetch')
+      const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui');
+      const method = init?.method ?? 'GET';
+      const body = parseBody(init?.body);
+      state.calls.push({ method, path: url.pathname, query: url.searchParams, body });
+      if (state.outage) throw new TypeError('Failed to fetch');
       // Refused before the dispatcher sees it, so one route can fail while
       // every other one on the page still answers as it would.
-      const refusal = failures.get(`${method} ${url.pathname}`)
-      if (refusal) return fail(refusal.status, refusal.code, refusal.code)
-      return handle(state, method, url.pathname, url.searchParams, body)
+      const refusal = failures.get(`${method} ${url.pathname}`);
+      if (refusal) return fail(refusal.status, refusal.code, refusal.code);
+      return handle(state, method, url.pathname, url.searchParams, body);
     },
-  }
-  seedAssignees(state)
-  seedFolderPaths(state)
-  syncMfaSummary(state)
-  return state
+  };
+  seedAssignees(state);
+  seedFolderPaths(state);
+  syncMfaSummary(state);
+  return state;
 }
 
 /** Where one secret sits: a project slug, an environment slug and a folder path. */
 interface Where {
-  project: string
-  env: string
-  path: string
+  project: string;
+  env: string;
+  path: string;
 }
 
 const secretRow = (s: FakeSecret, where: Where) => ({
@@ -867,40 +872,40 @@ const secretRow = (s: FakeSecret, where: Where) => ({
   updatedByName: s.updatedByName ?? 'Admin',
   createdAt: now,
   updatedAt: s.updatedAt,
-})
+});
 
 /** The folder one level up; the root is its own parent, as on the server. */
 const parentOf = (path: string) => {
-  const cut = path.lastIndexOf('/')
-  return cut <= 0 ? '/' : path.slice(0, cut)
-}
+  const cut = path.lastIndexOf('/');
+  return cut <= 0 ? '/' : path.slice(0, cut);
+};
 
 const childOf = (parent: string, name: string) =>
-  parent === '/' ? `/${name}` : `${parent}/${name}`
+  parent === '/' ? `/${name}` : `${parent}/${name}`;
 
 /** Everything a path covers: the folder itself and its whole subtree. */
-const under = (path: string, other: string) => other === path || other.startsWith(path + '/')
+const under = (path: string, other: string) => other === path || other.startsWith(path + '/');
 
 /** Where a row sits: what it says, else the first project's first environment, at the root. */
 function whereOf(state: FakeApi, row: { project?: string; env?: string; path?: string }): Where {
-  const first = state.projects[0]
+  const first = state.projects[0];
   return {
     project: row.project ?? first?.slug ?? '',
     env: row.env ?? first?.environments[0]?.slug ?? '',
     path: row.path ?? '/',
-  }
+  };
 }
 
 const sameWhere = (a: Where, b: Where) =>
-  a.project === b.project && a.env === b.env && a.path === b.path
+  a.project === b.project && a.env === b.env && a.path === b.path;
 
-const inSameEnv = (a: Where, b: Where) => a.project === b.project && a.env === b.env
+const inSameEnv = (a: Where, b: Where) => a.project === b.project && a.env === b.env;
 
 /** Ids are derived, so a folder keeps one across a rename in this fake. */
-const folderId = (at: Where) => `f-${at.project}-${at.env}-${at.path}`
+const folderId = (at: Where) => `f-${at.project}-${at.env}-${at.path}`;
 
 function folderRow(state: FakeApi, folder: FakeFolder, envId: string) {
-  const at = whereOf(state, folder)
+  const at = whereOf(state, folder);
   return {
     id: folderId(at),
     name: at.path.slice(at.path.lastIndexOf('/') + 1),
@@ -910,20 +915,20 @@ function folderRow(state: FakeApi, folder: FakeFolder, envId: string) {
     description: folder.description ?? '',
     secretCount: state.secrets.filter((s) => sameWhere(whereOf(state, s), at)).length,
     folderCount: state.folders.filter((f) => {
-      const other = whereOf(state, f)
-      return inSameEnv(other, at) && other.path !== '/' && parentOf(other.path) === at.path
+      const other = whereOf(state, f);
+      return inSameEnv(other, at) && other.path !== '/' && parentOf(other.path) === at.path;
     }).length,
     createdAt: now,
     updatedAt: folder.updatedAt ?? now,
-  }
+  };
 }
 
-const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now })
+const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now });
 
 const groupRef = (id: string, groups: FakeGroup[]) => {
-  const g = groups.find((x) => x.id === id)
-  return g ? { id: g.id, slug: g.slug, name: g.name } : null
-}
+  const g = groups.find((x) => x.id === id);
+  return g ? { id: g.id, slug: g.slug, name: g.name } : null;
+};
 
 const groupRow = (g: FakeGroup) => ({
   id: g.id,
@@ -936,7 +941,7 @@ const groupRow = (g: FakeGroup) => ({
   memberCount: g.members ? g.members.length : (g.memberCount ?? 0),
   createdAt: now,
   updatedAt: now,
-})
+});
 
 const userRow = (u: FakeUser, groups: FakeGroup[]) => ({
   id: u.id,
@@ -955,7 +960,7 @@ const userRow = (u: FakeUser, groups: FakeGroup[]) => ({
   lastLoginAt: u.lastLoginAt ?? null,
   createdAt: now,
   updatedAt: now,
-})
+});
 
 /** The signed-in user, shaped as their own row: a real instance always lists
  * the caller too, and this is the only way this fake ever gets to be one. */
@@ -976,47 +981,47 @@ const selfUserRow = (session: FakeSession) => ({
   lastLoginAt: now,
   createdAt: now,
   updatedAt: now,
-})
+});
 
 /** Whether `role` on `id` would leave the instance with no admin at all,
  * counting the synthesised session row alongside `state.users`. */
 function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: 'admin' | 'member'): boolean {
-  if (currentRole !== 'admin') return false
-  const isSessionAdmin = state.session?.instanceRole === 'admin'
+  if (currentRole !== 'admin') return false;
+  const isSessionAdmin = state.session?.instanceRole === 'admin';
   const otherAdmins = state.users.filter(
     (u) => u.id !== id && u.instanceRole === 'admin' && u.status !== 'disabled',
-  ).length
-  const admins = otherAdmins + (isSessionAdmin && state.session?.id !== id ? 1 : 0)
-  return admins === 0
+  ).length;
+  const admins = otherAdmins + (isSessionAdmin && state.session?.id !== id ? 1 : 0);
+  return admins === 0;
 }
 
-let linkTokenSeq = 1
+let linkTokenSeq = 1;
 const linkResult = (state: FakeApi, prefix: string, body: { sendMail?: boolean }) => ({
   link: `${prefix}${linkTokenSeq++}`,
   linkExpiresAt: '2026-09-23T10:00:00.000Z',
   mailSent: state.account.mailConfigured && body.sendMail !== false,
-})
+});
 
 const groupMemberId = (member: { type: 'user' | 'identity'; id: string }) =>
-  `${member.type}:${member.id}`
+  `${member.type}:${member.id}`;
 
 function groupMemberRow(state: FakeApi, member: { type: 'user' | 'identity'; id: string }) {
   if (member.type === 'user') {
-    const u = state.access.people.find((x) => x.id === member.id)
+    const u = state.access.people.find((x) => x.id === member.id);
     return {
       id: groupMemberId(member),
       user: u ? { id: u.id, name: u.name, photoUrl: null, status: u.status ?? 'active' } : null,
       identity: null,
       createdAt: now,
-    }
+    };
   }
-  const i = state.identities.find((x) => x.id === member.id)
+  const i = state.identities.find((x) => x.id === member.id);
   return {
     id: groupMemberId(member),
     user: null,
     identity: i ? { id: i.id, name: i.name } : null,
     createdAt: now,
-  }
+  };
 }
 
 const environmentRow = (e: FakeEnvironment, index: number) => ({
@@ -1026,7 +1031,7 @@ const environmentRow = (e: FakeEnvironment, index: number) => ({
   position: index,
   createdAt: now,
   updatedAt: now,
-})
+});
 
 const projectRow = (p: FakeProject) => ({
   id: p.id,
@@ -1050,13 +1055,13 @@ const projectRow = (p: FakeProject) => ({
   })),
   createdAt: now,
   updatedAt: now,
-})
+});
 
 /** The design leaves the maximum up to the server; the fake picks one so
  * `too_many_environments` can be exercised. */
-const maxEnvironments = 20
+const maxEnvironments = 20;
 
-const slugGrammar = /^[a-z0-9]+(-[a-z0-9]+)*$/
+const slugGrammar = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** A slug the caller did not type: derived from the name, same rule as the server's. */
 const fakeSlugify = (name: string) =>
@@ -1064,9 +1069,9 @@ const fakeSlugify = (name: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 64) || 'x'
+    .slice(0, 64) || 'x';
 /** A folder path with no leading or trailing slash, `""` for the root. */
-const overviewKey = (path: string) => path.replace(/^\/+|\/+$/g, '')
+const overviewKey = (path: string) => path.replace(/^\/+|\/+$/g, '');
 
 /**
  * The overview grid's response: what is directly in `rawPath`, across every
@@ -1075,32 +1080,32 @@ const overviewKey = (path: string) => path.replace(/^\/+|\/+$/g, '')
  * environment; only which keys and counts show through differs.
  */
 function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
-  const perms = project.permissions ?? state.permissions
-  const base = overviewKey(rawPath)
-  const prefix = base ? base + '/' : ''
-  const rows = state.secrets.filter((s) => (s.project ?? state.projects[0]?.slug) === project.slug)
-  const envOf = (s: FakeSecret) => s.env ?? state.projects[0]?.environments[0]?.slug
+  const perms = project.permissions ?? state.permissions;
+  const base = overviewKey(rawPath);
+  const prefix = base ? base + '/' : '';
+  const rows = state.secrets.filter((s) => (s.project ?? state.projects[0]?.slug) === project.slug);
+  const envOf = (s: FakeSecret) => s.env ?? state.projects[0]?.environments[0]?.slug;
 
   const environments = project.environments.map((e) => ({
     slug: e.slug,
     name: e.name,
     access: can(perms, 'secrets', 'describeSecret', { environment: e.slug }),
-  }))
+  }));
 
-  const folderNames = new Set<string>()
-  const keyNames = new Set<string>()
+  const folderNames = new Set<string>();
+  const keyNames = new Set<string>();
   for (const s of rows) {
-    const p = overviewKey(s.path ?? '/')
+    const p = overviewKey(s.path ?? '/');
     if (p === base) {
-      keyNames.add(s.key)
+      keyNames.add(s.key);
     } else if (p.startsWith(prefix)) {
-      folderNames.add(p.slice(prefix.length).split('/')[0])
+      folderNames.add(p.slice(prefix.length).split('/')[0]);
     }
   }
 
   const folders = [...folderNames].sort().map((name) => {
-    const folderPath = prefix + name
-    const counts: Record<string, number | null> = {}
+    const folderPath = prefix + name;
+    const counts: Record<string, number | null> = {};
     for (const e of project.environments) {
       counts[e.slug] = can(perms, 'secrets', 'describeSecret', {
         environment: e.slug,
@@ -1108,13 +1113,13 @@ function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
       })
         ? rows.filter((s) => overviewKey(s.path ?? '/') === folderPath && envOf(s) === e.slug)
             .length
-        : null
+        : null;
     }
-    return { name, counts }
-  })
+    return { name, counts };
+  });
 
   const keys = [...keyNames].sort().map((key) => {
-    const present: Record<string, boolean | null> = {}
+    const present: Record<string, boolean | null> = {};
     for (const e of project.environments) {
       present[e.slug] = can(perms, 'secrets', 'describeSecret', {
         environment: e.slug,
@@ -1124,18 +1129,18 @@ function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
         ? rows.some(
             (s) => overviewKey(s.path ?? '/') === base && s.key === key && envOf(s) === e.slug,
           )
-        : null
+        : null;
     }
-    return { key, present }
-  })
+    return { key, present };
+  });
 
-  return { path: rawPath, environments, folders, keys }
+  return { path: rawPath, environments, folders, keys };
 }
 
-const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now()
+const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now();
 
 const roleAssignmentRow = (a: FakeRoleAssignment, membershipId: string, index: number) => {
-  const builtIn = ['admin', 'member', 'viewer', 'no-access'].includes(a.role)
+  const builtIn = ['admin', 'member', 'viewer', 'no-access'].includes(a.role);
   return {
     id: `ra-${membershipId}-${index}`,
     role: builtIn ? a.role : 'custom',
@@ -1147,8 +1152,8 @@ const roleAssignmentRow = (a: FakeRoleAssignment, membershipId: string, index: n
     temporaryAccessStartTime: a.endsAt === undefined ? null : now,
     temporaryAccessEndTime: a.endsAt ?? null,
     expired: isExpired(a.endsAt),
-  }
-}
+  };
+};
 
 const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
   id: `pv-${membershipId}-${p.slug}`,
@@ -1160,7 +1165,7 @@ const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
   temporaryAccessStartTime: p.endsAt === undefined ? null : now,
   temporaryAccessEndTime: p.endsAt ?? null,
   expired: isExpired(p.endsAt),
-})
+});
 
 /** A person as anyone but an instance admin sees them: never an email. */
 const personRefRow = (p: FakePerson) => ({
@@ -1168,10 +1173,10 @@ const personRefRow = (p: FakePerson) => ({
   name: p.name,
   photoUrl: null,
   status: p.status ?? 'active',
-})
+});
 
 /** The four slugs a custom role may not take. */
-const reservedSlugs = ['admin', 'member', 'viewer', 'no-access']
+const reservedSlugs = ['admin', 'member', 'viewer', 'no-access'];
 
 const roleRow = (r: FakeRole) => ({
   id: r.builtIn ? null : `cr-${r.slug}`,
@@ -1185,12 +1190,12 @@ const roleRow = (r: FakeRole) => ({
   hiddenBy: r.hiddenBy ?? null,
   createdAt: now,
   updatedAt: now,
-})
+});
 
 function membershipRow(state: FakeApi, m: FakeMembership) {
-  const person = state.access.people.find((p) => p.id === m.subjectId)
-  const identity = state.identities.find((i) => i.id === m.subjectId)
-  const group = state.access.groups.find((g) => g.id === m.subjectId)
+  const person = state.access.people.find((p) => p.id === m.subjectId);
+  const identity = state.identities.find((i) => i.id === m.subjectId);
+  const group = state.access.groups.find((g) => g.id === m.subjectId);
   return {
     id: m.id,
     subject: { type: m.type, id: m.subjectId },
@@ -1201,53 +1206,53 @@ function membershipRow(state: FakeApi, m: FakeMembership) {
     privilegeCount: (m.privileges ?? []).length,
     viaGroups: m.viaGroups ?? [],
     createdAt: now,
-  }
+  };
 }
 
 /** Every rule this membership carries, with where it comes from. */
 function resolvedRules(state: FakeApi, m: FakeMembership) {
   const out: {
-    source: 'role' | 'privilege'
-    slug: string
-    via: string
-    ruleIndex: number
-    rule: Rule
-  }[] = []
+    source: 'role' | 'privilege';
+    slug: string;
+    via: string;
+    ruleIndex: number;
+    rule: Rule;
+  }[] = [];
   const fromRole = (slug: string, via: string) => {
-    const role = state.access.roles.find((r) => r.slug === slug)
+    const role = state.access.roles.find((r) => r.slug === slug);
     for (const [ruleIndex, rule] of (role?.permissions ?? []).entries()) {
-      out.push({ source: 'role', slug, via, ruleIndex, rule })
+      out.push({ source: 'role', slug, via, ruleIndex, rule });
     }
-  }
-  for (const a of m.roles) if (!isExpired(a.endsAt)) fromRole(a.role, 'direct')
-  for (const g of m.viaGroups ?? []) for (const slug of g.roles) fromRole(slug, `group:${g.slug}`)
+  };
+  for (const a of m.roles) if (!isExpired(a.endsAt)) fromRole(a.role, 'direct');
+  for (const g of m.viaGroups ?? []) for (const slug of g.roles) fromRole(slug, `group:${g.slug}`);
   for (const p of m.privileges ?? []) {
-    if (isExpired(p.endsAt)) continue
+    if (isExpired(p.endsAt)) continue;
     for (const [ruleIndex, rule] of p.permissions.entries()) {
-      out.push({ source: 'privilege', slug: p.slug, via: 'direct', ruleIndex, rule })
+      out.push({ source: 'privilege', slug: p.slug, via: 'direct', ruleIndex, rule });
     }
   }
-  return out
+  return out;
 }
 
 /** The same test the server makes: all conditions of a rule must hold. */
 function ruleApplies(rule: Rule, on: string, action: string, where: Record<string, string>) {
-  if (rule.subject !== on) return false
-  const actions = Array.isArray(rule.action) ? rule.action : [rule.action]
-  if (!actions.includes(action)) return false
+  if (rule.subject !== on) return false;
+  const actions = Array.isArray(rule.action) ? rule.action : [rule.action];
+  if (!actions.includes(action)) return false;
   for (const [field, condition] of Object.entries(rule.conditions ?? {})) {
-    const value = where[field]
-    if (value === undefined) return false
+    const value = where[field];
+    if (value === undefined) return false;
     if (typeof condition === 'string') {
-      if (condition !== value) return false
-      continue
+      if (condition !== value) return false;
+      continue;
     }
-    if (condition.$eq !== undefined && condition.$eq !== value) return false
-    if (condition.$neq !== undefined && condition.$neq === value) return false
-    if (condition.$in !== undefined && !condition.$in.includes(value)) return false
-    if (condition.$glob !== undefined && !matchGlob(condition.$glob, value)) return false
+    if (condition.$eq !== undefined && condition.$eq !== value) return false;
+    if (condition.$neq !== undefined && condition.$neq === value) return false;
+    if (condition.$in !== undefined && !condition.$in.includes(value)) return false;
+    if (condition.$glob !== undefined && !matchGlob(condition.$glob, value)) return false;
   }
-  return true
+  return true;
 }
 
 /** Memberships, privileges, roles and permissions:check, under one project. */
@@ -1262,43 +1267,43 @@ function handleAccess(
   if (rest === '/permissions:check' && method === 'POST') {
     const member = state.access.memberships.find(
       (m) => m.type === body.subject?.type && m.subjectId === body.subject?.id,
-    )
-    if (!member) return fail(404, 'membership_not_found', 'no such membership')
-    const where: Record<string, string> = {}
+    );
+    if (!member) return fail(404, 'membership_not_found', 'no such membership');
+    const where: Record<string, string> = {};
     for (const field of ['environment', 'secretPath', 'secretName'] as const) {
-      if (typeof body[field] === 'string' && body[field] !== '') where[field] = body[field]
+      if (typeof body[field] === 'string' && body[field] !== '') where[field] = body[field];
     }
     const matched = resolvedRules(state, member)
       .filter((r) => ruleApplies(r.rule, body.on, body.action, where))
-      .map((r) => ({ ...r, effect: r.rule.inverted ? 'forbid' : 'allow' }))
-    const forbidden = matched.some((r) => r.effect === 'forbid')
-    const allowed = !forbidden && matched.some((r) => r.effect === 'allow')
+      .map((r) => ({ ...r, effect: r.rule.inverted ? 'forbid' : 'allow' }));
+    const forbidden = matched.some((r) => r.effect === 'forbid');
+    const allowed = !forbidden && matched.some((r) => r.effect === 'allow');
     return json(200, {
       allowed,
       reason: forbidden ? 'forbidden' : allowed ? 'allowed' : 'no_rule',
       matched,
-    })
+    });
   }
 
   if (rest === '/memberships' && method === 'GET') {
     // The access page asks one kind at a time; the role editor's "Assigned to"
     // tab asks for all of them, which is what no `type` at all means.
-    const type = q.get('type')
+    const type = q.get('type');
     return json(200, {
       memberships: state.access.memberships
         .filter((m) => type === null || m.type === type)
         .map((m) => membershipRow(state, m)),
       nextCursor: null,
-    })
+    });
   }
   if (rest === '/memberships' && method === 'POST') {
-    const subject = body.subject ?? {}
+    const subject = body.subject ?? {};
     if (state.access.memberships.some((m) => m.type === subject.type && m.subjectId === subject.id))
-      return fail(409, 'membership_exists', 'that principal is already a member')
+      return fail(409, 'membership_exists', 'that principal is already a member');
     const hidden = (body.roles ?? []).find((r: { role: string }) =>
       state.access.roles.some((x) => x.slug === r.role && x.hidden),
-    )
-    if (hidden) return fail(409, 'role_hidden', 'that role is hidden', { role: hidden.role })
+    );
+    if (hidden) return fail(409, 'role_hidden', 'that role is hidden', { role: hidden.role });
     const created: FakeMembership = {
       id: `mb-${nextId++}`,
       type: subject.type,
@@ -1308,55 +1313,55 @@ function handleAccess(
         temporaryRange: r.temporaryRange,
         endsAt: r.temporaryRange ? fromNow(60) : undefined,
       })),
-    }
-    state.access.memberships.push(created)
-    return json(201, membershipRow(state, created))
+    };
+    state.access.memberships.push(created);
+    return json(201, membershipRow(state, created));
   }
 
-  const membership = /^\/memberships\/([^/]+)(\/privileges(?:\/([^/]+))?)?$/.exec(rest)
+  const membership = /^\/memberships\/([^/]+)(\/privileges(?:\/([^/]+))?)?$/.exec(rest);
   if (membership) {
-    const found = state.access.memberships.find((m) => m.id === decodeURIComponent(membership[1]))
-    if (!found) return fail(404, 'membership_not_found', 'no such membership')
+    const found = state.access.memberships.find((m) => m.id === decodeURIComponent(membership[1]));
+    if (!found) return fail(404, 'membership_not_found', 'no such membership');
 
     if (!membership[2]) {
       if (method === 'PATCH') {
-        const wanted: { role: string; temporaryRange?: string }[] = body.roles ?? []
+        const wanted: { role: string; temporaryRange?: string }[] = body.roles ?? [];
         // A hidden role the membership already holds may stay; it may not be added.
         const added = wanted.find(
           (r) =>
             state.access.roles.some((x) => x.slug === r.role && x.hidden) &&
             !found.roles.some((a) => a.role === r.role),
-        )
-        if (added) return fail(409, 'role_hidden', 'that role is hidden', { role: added.role })
+        );
+        if (added) return fail(409, 'role_hidden', 'that role is hidden', { role: added.role });
         found.roles = wanted.map((r) => {
-          const held = found.roles.find((a) => a.role === r.role)
+          const held = found.roles.find((a) => a.role === r.role);
           return r.temporaryRange
             ? {
                 role: r.role,
                 temporaryRange: r.temporaryRange,
                 endsAt: held?.endsAt ?? fromNow(60),
               }
-            : { role: r.role }
-        })
-        return json(200, membershipRow(state, found))
+            : { role: r.role };
+        });
+        return json(200, membershipRow(state, found));
       }
       if (method === 'DELETE') {
         const admins = state.access.memberships.filter(
           (m) =>
             m.type !== 'identity' &&
             m.roles.some((a) => a.role === 'admin' && a.endsAt === undefined),
-        )
+        );
         if (admins.length === 1 && admins[0] === found)
-          return fail(409, 'last_admin', 'a project must keep an administrator')
-        state.access.memberships = state.access.memberships.filter((m) => m !== found)
-        return json(204)
+          return fail(409, 'last_admin', 'a project must keep an administrator');
+        state.access.memberships = state.access.memberships.filter((m) => m !== found);
+        return json(204);
       }
     }
 
-    const privileges = (found.privileges ??= [])
+    const privileges = (found.privileges ??= []);
     if (membership[2] && !membership[3]) {
       if (method === 'GET') {
-        return json(200, { privileges: privileges.map((p) => privilegeRow(p, found.id)) })
+        return json(200, { privileges: privileges.map((p) => privilegeRow(p, found.id)) });
       }
       if (method === 'POST') {
         const created: FakePrivilege = {
@@ -1364,18 +1369,18 @@ function handleAccess(
           permissions: body.permissions ?? [],
           temporaryRange: body.temporaryRange,
           endsAt: body.temporaryRange ? fromNow(60) : undefined,
-        }
-        privileges.push(created)
-        return json(201, privilegeRow(created, found.id))
+        };
+        privileges.push(created);
+        return json(201, privilegeRow(created, found.id));
       }
     }
     if (membership[3] && method === 'DELETE') {
-      const slug = decodeURIComponent(membership[3])
-      found.privileges = privileges.filter((p) => p.slug !== slug)
-      return json(204)
+      const slug = decodeURIComponent(membership[3]);
+      found.privileges = privileges.filter((p) => p.slug !== slug);
+      return json(204);
     }
   }
-  return null
+  return null;
 }
 
 /**
@@ -1385,29 +1390,29 @@ function handleAccess(
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function invalidRule(permissions: any): { index: number; reason: string } | null {
-  if (!Array.isArray(permissions)) return { index: 0, reason: 'not_a_list' }
-  const known = ['$eq', '$neq', '$in', '$glob']
+  if (!Array.isArray(permissions)) return { index: 0, reason: 'not_a_list' };
+  const known = ['$eq', '$neq', '$in', '$glob'];
   for (const [index, rule] of permissions.entries()) {
-    if (!rule || typeof rule !== 'object') return { index, reason: 'not_an_object' }
-    if (typeof rule.subject !== 'string') return { index, reason: 'subject_missing' }
+    if (!rule || typeof rule !== 'object') return { index, reason: 'not_an_object' };
+    if (typeof rule.subject !== 'string') return { index, reason: 'subject_missing' };
     for (const condition of Object.values(rule.conditions ?? {})) {
-      if (typeof condition === 'string') continue
-      if (!condition || typeof condition !== 'object') return { index, reason: 'unknown_operator' }
+      if (typeof condition === 'string') continue;
+      if (!condition || typeof condition !== 'object') return { index, reason: 'unknown_operator' };
       for (const operator of Object.keys(condition)) {
-        if (!known.includes(operator)) return { index, reason: 'unknown_operator' }
+        if (!known.includes(operator)) return { index, reason: 'unknown_operator' };
       }
     }
   }
-  return null
+  return null;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function handle(state: FakeApi, method: string, path: string, q: URLSearchParams, body: any) {
-  const p = path.replace(/^\/api\/v1/, '')
+  const p = path.replace(/^\/api\/v1/, '');
   const session = () => ({
     expiresAt: '2026-10-12T10:00:00.000Z',
     user: state.session,
-  })
+  });
   const needSession = () =>
     state.session
       ? null
@@ -1415,7 +1420,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           401,
           'unauthorized',
           'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
-        )
+        );
   /**
    * Step-up (D06, P2 §6): adding or removing a factor, making new recovery
    * codes and changing the password or the email are refused until the
@@ -1428,7 +1433,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           methods: ['password'],
           totpRequired: state.mfa.totp !== null,
         })
-      : null
+      : null;
 
   if (p === '/status') {
     return json(200, {
@@ -1446,7 +1451,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       publicUrl: state.serverFacts.publicUrl,
       mailConfigured: state.account.mailConfigured,
       passkeysAvailable: state.serverFacts.passkeysAvailable,
-    })
+    });
   }
   if (p === '/auth/me') {
     return state.session
@@ -1461,40 +1466,41 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           401,
           'unauthorized',
           'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
-        )
+        );
   }
   if (p === '/setup' && method === 'POST') {
     if (state.setupToken && body.setupToken !== state.setupToken) {
-      return fail(401, 'setup_token_invalid', 'the setup token is missing or incorrect')
+      return fail(401, 'setup_token_invalid', 'the setup token is missing or incorrect');
     }
-    if (!state.setupRequired) return fail(409, 'setup_complete', 'setup has already been completed')
+    if (!state.setupRequired)
+      return fail(409, 'setup_complete', 'setup has already been completed');
     if (!String(body.firstName ?? '').trim()) {
-      return fail(400, 'first_name_empty', 'first name must not be empty')
+      return fail(400, 'first_name_empty', 'first name must not be empty');
     }
     if (!String(body.lastName ?? '').trim()) {
-      return fail(400, 'last_name_empty', 'last name must not be empty')
+      return fail(400, 'last_name_empty', 'last name must not be empty');
     }
-    state.setupRequired = false
+    state.setupRequired = false;
     state.session = {
       ...user,
       email: body.email,
       firstName: body.firstName,
       lastName: body.lastName,
       displayName: '',
-    }
-    state.password = body.password
-    return json(201, session())
+    };
+    state.password = body.password;
+    return json(201, session());
   }
   if (p === '/auth/login' && method === 'POST') {
     if (body.email !== user.email || body.password !== state.password) {
-      return fail(401, 'invalid_credentials', 'the credentials are incorrect')
+      return fail(401, 'invalid_credentials', 'the credentials are incorrect');
     }
     // One of three shapes (P2 §6). A second step or a required set-up sets no
     // cookie and no session: only the call that finishes it does.
-    const pending = loginResult(state, user, state.password)
-    if (pending) return json(200, pending)
-    state.session = user
-    return json(200, session())
+    const pending = loginResult(state, user, state.password);
+    if (pending) return json(200, pending);
+    state.session = user;
+    return json(200, session());
   }
   // The second step, and the set-up a server that requires two-step
   // verification asks for inside the sign-in (D06, P2 §6). None of these is
@@ -1502,182 +1508,182 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   // with, and the one that succeeds is what makes the session.
   if (p.startsWith('/auth/mfa/') || p === '/auth/passkey' || p === '/auth/passkey/options') {
     const held = (purpose: FakeChallenge['purpose']) => {
-      const challenge = state.mfa.challenge
+      const challenge = state.mfa.challenge;
       return challenge?.purpose === purpose && challenge.token === String(body?.mfaToken ?? '')
         ? challenge
-        : null
-    }
+        : null;
+    };
     const invalidToken = () =>
-      fail(400, 'mfa_token_invalid', 'that sign-in can no longer be finished')
+      fail(400, 'mfa_token_invalid', 'that sign-in can no longer be finished');
     /** A wrong code counts against the challenge; the fifth burns it, and
      * every answer after that is `mfa_token_invalid`. */
     const wrongCode = (code: 'mfa_code_invalid' | 'recovery_code_invalid') => {
-      state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
-      if (state.mfa.attemptsLeft === 0) state.mfa.challenge = null
-      return fail(400, code, 'that code is not right', { attemptsLeft: state.mfa.attemptsLeft })
-    }
+      state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1);
+      if (state.mfa.attemptsLeft === 0) state.mfa.challenge = null;
+      return fail(400, code, 'that code is not right', { attemptsLeft: state.mfa.attemptsLeft });
+    };
     /** The session the first step withheld. The challenge is spent by it. */
     const signIn = (challenge: FakeChallenge) => {
-      state.mfa.challenge = null
-      state.session = challenge.session
-      state.password = challenge.password
-      return session()
-    }
+      state.mfa.challenge = null;
+      state.session = challenge.session;
+      state.password = challenge.password;
+      return session();
+    };
     const passkeyOptions = (email: string) => ({
       challenge: 'Y2hhbGxlbmdl',
       rpId: 'hearthkey.example',
       userVerification: 'required',
       allowCredentials: [],
       user: { id: 'dTE', name: email, displayName: email },
-    })
-    const unavailable = () => fail(409, 'passkeys_unavailable', 'passkeys are off on this server')
+    });
+    const unavailable = () => fail(409, 'passkeys_unavailable', 'passkeys are off on this server');
 
     if (p === '/auth/mfa/totp' && method === 'POST') {
-      const challenge = held('mfa_login')
-      if (!challenge) return invalidToken()
+      const challenge = held('mfa_login');
+      if (!challenge) return invalidToken();
       if (state.mfa.totp === null) {
-        return fail(409, 'mfa_method_unavailable', 'there is no authenticator to use')
+        return fail(409, 'mfa_method_unavailable', 'there is no authenticator to use');
       }
-      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid')
-      return json(200, signIn(challenge))
+      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid');
+      return json(200, signIn(challenge));
     }
     if (p === '/auth/mfa/recovery' && method === 'POST') {
-      const challenge = held('mfa_login')
-      if (!challenge) return invalidToken()
+      const challenge = held('mfa_login');
+      if (!challenge) return invalidToken();
       if (state.mfa.recoveryCodesRemaining === 0) {
-        return fail(409, 'mfa_method_unavailable', 'there are no recovery codes left')
+        return fail(409, 'mfa_method_unavailable', 'there are no recovery codes left');
       }
       if (String(body?.code ?? '') !== state.mfa.recoveryCode) {
-        return wrongCode('recovery_code_invalid')
+        return wrongCode('recovery_code_invalid');
       }
-      state.mfa.recoveryCodesRemaining -= 1
+      state.mfa.recoveryCodesRemaining -= 1;
       return json(200, {
         ...signIn(challenge),
         recoveryCodesRemaining: state.mfa.recoveryCodesRemaining,
-      })
+      });
     }
     if (p === '/auth/mfa/passkey/options' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
-      const challenge = held('mfa_login')
-      if (!challenge) return invalidToken()
-      return json(200, { publicKey: passkeyOptions(challenge.session.email) })
+      if (!state.mfa.passkeysAvailable) return unavailable();
+      const challenge = held('mfa_login');
+      if (!challenge) return invalidToken();
+      return json(200, { publicKey: passkeyOptions(challenge.session.email) });
     }
     if (p === '/auth/mfa/passkey' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
-      const challenge = held('mfa_login')
-      if (!challenge) return invalidToken()
-      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed')
-      return json(200, signIn(challenge))
+      if (!state.mfa.passkeysAvailable) return unavailable();
+      const challenge = held('mfa_login');
+      if (!challenge) return invalidToken();
+      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed');
+      return json(200, signIn(challenge));
     }
     // Passkey first: no email, no password, no second step. Its `challengeId`
     // is the counterpart of an `mfaToken` and fails the same way.
     if (p === '/auth/passkey/options' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
-      state.mfa.passkeyChallengeId = `pkc-${nextId++}`
+      if (!state.mfa.passkeysAvailable) return unavailable();
+      state.mfa.passkeyChallengeId = `pkc-${nextId++}`;
       return json(200, {
         challengeId: state.mfa.passkeyChallengeId,
         publicKey: passkeyOptions(user.email),
-      })
+      });
     }
     if (p === '/auth/passkey' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
+      if (!state.mfa.passkeysAvailable) return unavailable();
       if (!state.mfa.passkeyChallengeId || body?.challengeId !== state.mfa.passkeyChallengeId) {
-        return invalidToken()
+        return invalidToken();
       }
-      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed')
-      state.mfa.passkeyChallengeId = null
-      state.session = user
-      return json(200, session())
+      if (!body?.credential) return fail(400, 'passkey_assertion_failed', 'that passkey failed');
+      state.mfa.passkeyChallengeId = null;
+      state.session = user;
+      return json(200, session());
     }
 
     // Enrolment inside the sign-in: the same two flows the account page has,
     // against a challenge instead of a session, ending in the session and the
     // ten recovery codes at once.
     if (p === '/auth/mfa/enroll/totp' && method === 'POST') {
-      const challenge = held('mfa_enroll')
-      if (!challenge) return invalidToken()
-      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E'
+      const challenge = held('mfa_enroll');
+      if (!challenge) return invalidToken();
+      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E';
       return json(200, {
         secret: state.mfa.pendingSecret,
         otpauthUri: `otpauth://totp/Hearthkey:${encodeURIComponent(challenge.session.email)}?secret=${state.mfa.pendingSecret}&issuer=Hearthkey`,
-      })
+      });
     }
     if (p === '/auth/mfa/enroll/totp:confirm' && method === 'POST') {
-      const challenge = held('mfa_enroll')
-      if (!challenge) return invalidToken()
+      const challenge = held('mfa_enroll');
+      if (!challenge) return invalidToken();
       if (!state.mfa.pendingSecret) {
-        return fail(409, 'totp_not_pending', 'no set-up is in progress')
+        return fail(409, 'totp_not_pending', 'no set-up is in progress');
       }
-      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid')
-      state.mfa.pendingSecret = null
-      state.mfa.totp = { confirmedAt: now, lastUsedAt: null }
-      state.mfa.recoveryCodesRemaining = 10
-      const signedIn = signIn(challenge)
-      syncMfaSummary(state)
-      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() })
+      if (String(body?.code ?? '') !== state.mfa.code) return wrongCode('mfa_code_invalid');
+      state.mfa.pendingSecret = null;
+      state.mfa.totp = { confirmedAt: now, lastUsedAt: null };
+      state.mfa.recoveryCodesRemaining = 10;
+      const signedIn = signIn(challenge);
+      syncMfaSummary(state);
+      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() });
     }
     if (p === '/auth/mfa/enroll/passkey/options' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
-      const challenge = held('mfa_enroll')
-      if (!challenge) return invalidToken()
-      return json(200, { publicKey: passkeyOptions(challenge.session.email) })
+      if (!state.mfa.passkeysAvailable) return unavailable();
+      const challenge = held('mfa_enroll');
+      if (!challenge) return invalidToken();
+      return json(200, { publicKey: passkeyOptions(challenge.session.email) });
     }
     if (p === '/auth/mfa/enroll/passkey' && method === 'POST') {
-      if (!state.mfa.passkeysAvailable) return unavailable()
-      const challenge = held('mfa_enroll')
-      if (!challenge) return invalidToken()
+      if (!state.mfa.passkeysAvailable) return unavailable();
+      const challenge = held('mfa_enroll');
+      if (!challenge) return invalidToken();
       if (!body?.credential) {
-        return fail(400, 'passkey_registration_failed', 'that passkey could not be added')
+        return fail(400, 'passkey_registration_failed', 'that passkey could not be added');
       }
       state.mfa.passkeys.push({
         id: `pk-${nextId++}`,
         name: String(body.name ?? ''),
         synced: false,
-      })
-      state.mfa.recoveryCodesRemaining = 10
-      const signedIn = signIn(challenge)
-      syncMfaSummary(state)
-      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() })
+      });
+      state.mfa.recoveryCodesRemaining = 10;
+      const signedIn = signIn(challenge);
+      syncMfaSummary(state);
+      return json(200, { ...signedIn, recoveryCodes: fakeRecoveryCodes() });
     }
   }
   if (p === '/auth/password' && method === 'PUT') {
-    if (!state.session) return fail(401, 'unauthorized', 'a session cookie is required')
-    const stalled = needStepUp()
-    if (stalled) return stalled
+    if (!state.session) return fail(401, 'unauthorized', 'a session cookie is required');
+    const stalled = needStepUp();
+    if (stalled) return stalled;
     if (body.currentPassword !== state.password) {
-      return fail(401, 'current_password_incorrect', 'current password is incorrect')
+      return fail(401, 'current_password_incorrect', 'current password is incorrect');
     }
-    state.password = body.newPassword
-    return json(204)
+    state.password = body.newPassword;
+    return json(204);
   }
 
   // Signed-out links: reachable with no session, and never distinguish why a
   // token fails (D04, M7.2), so every reason answers the one code for its kind.
-  const invitation = /^\/invitations\/([^/]+?)(:accept)?$/.exec(p)
+  const invitation = /^\/invitations\/([^/]+?)(:accept)?$/.exec(p);
   if (invitation) {
-    const token = decodeURIComponent(invitation[1])
-    const invite = state.invitations.find((i) => i.token === token)
+    const token = decodeURIComponent(invitation[1]);
+    const invite = state.invitations.find((i) => i.token === token);
     if (method === 'GET' && !invitation[2]) {
       if (!invite || invite.status !== 'pending') {
-        return fail(400, 'invitation_invalid', 'this link no longer works')
+        return fail(400, 'invitation_invalid', 'this link no longer works');
       }
       return json(200, {
         email: invite.email,
         invitedByName: invite.invitedByName,
         expiresAt: '2026-09-15T10:00:00.000Z',
-      })
+      });
     }
     if (method === 'POST' && invitation[2] === ':accept') {
       if (!invite || invite.status !== 'pending') {
-        return fail(400, 'invitation_invalid', 'this link no longer works')
+        return fail(400, 'invitation_invalid', 'this link no longer works');
       }
       if (!String(body.firstName ?? '').trim()) {
-        return fail(400, 'first_name_empty', 'first name must not be empty')
+        return fail(400, 'first_name_empty', 'first name must not be empty');
       }
       if (!String(body.lastName ?? '').trim()) {
-        return fail(400, 'last_name_empty', 'last name must not be empty')
+        return fail(400, 'last_name_empty', 'last name must not be empty');
       }
-      invite.status = 'used'
+      invite.status = 'used';
       const joined: FakeSession = {
         ...user,
         id: `u-${nextId++}`,
@@ -1687,47 +1693,47 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         displayName: '',
         instanceRole: 'member',
         canCreateProjects: false,
-      }
+      };
       // Accepting answers a login result like any other (P2 §3), so a server
       // that requires a second factor asks for it here too.
-      const pending = loginResult(state, joined, body.password, invite.mfaEnrollmentRequired)
-      if (pending) return json(200, pending)
-      state.session = joined
-      state.password = body.password
-      return json(200, session())
+      const pending = loginResult(state, joined, body.password, invite.mfaEnrollmentRequired);
+      if (pending) return json(200, pending);
+      state.session = joined;
+      state.password = body.password;
+      return json(200, session());
     }
   }
   if (p === '/auth/password/forgot' && method === 'POST') {
-    return json(202, {})
+    return json(202, {});
   }
   if (p === '/auth/password/reset' && method === 'POST') {
-    const reset = state.passwordResets.find((r) => r.token === body.token)
+    const reset = state.passwordResets.find((r) => r.token === body.token);
     if (!reset || reset.status !== 'pending') {
-      return fail(400, 'reset_token_invalid', 'this link no longer works')
+      return fail(400, 'reset_token_invalid', 'this link no longer works');
     }
-    reset.status = 'used'
-    state.password = body.newPassword
-    return json(204)
+    reset.status = 'used';
+    state.password = body.newPassword;
+    return json(204);
   }
   // Reachable signed in or not (D05): the link goes to whichever browser has
   // the new address's inbox open, which may not be the one with the session.
   if (p === '/account/email:confirm' && method === 'POST') {
     if (!state.account.pendingEmail || body.token !== state.account.pendingEmailToken) {
-      return fail(400, 'email_change_invalid', 'this link no longer works')
+      return fail(400, 'email_change_invalid', 'this link no longer works');
     }
-    if (state.session) state.session.email = state.account.pendingEmail.email
-    state.account.pendingEmail = null
-    return json(204)
+    if (state.session) state.session.email = state.account.pendingEmail.email;
+    state.account.pendingEmail = null;
+    return json(204);
   }
 
-  const denied = needSession()
-  if (denied) return denied
+  const denied = needSession();
+  if (denied) return denied;
 
   // The caller's own record and everything on /account (D05). Every route
   // here answers about `state.session`, which the check above guarantees.
   if (p.startsWith('/account')) {
-    const me = state.session
-    if (!me) return fail(401, 'unauthorized', 'a session cookie is required')
+    const me = state.session;
+    if (!me) return fail(401, 'unauthorized', 'a session cookie is required');
     const accountUser = () => ({
       id: me.id,
       email: me.email,
@@ -1738,7 +1744,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       photoUrl: me.photoUrl,
       instanceRole: me.instanceRole,
       mfa: state.account.mfa,
-    })
+    });
     // GET and PATCH answer the same shape (P2 §4).
     const accountBody = () => ({
       user: accountUser(),
@@ -1747,82 +1753,82 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       passwordChangedAt: state.account.passwordChangedAt,
       groups: state.account.groups,
       projects: state.account.projects,
-    })
+    });
     if (p === '/account' && method === 'GET') {
-      return json(200, accountBody())
+      return json(200, accountBody());
     }
     if (p === '/account' && method === 'PATCH') {
-      if (body.firstName !== undefined) me.firstName = body.firstName
-      if (body.lastName !== undefined) me.lastName = body.lastName
-      if (body.displayName !== undefined) me.displayName = body.displayName
-      if (body.locale !== undefined) state.account.locale = body.locale || null
-      return json(200, accountBody())
+      if (body.firstName !== undefined) me.firstName = body.firstName;
+      if (body.lastName !== undefined) me.lastName = body.lastName;
+      if (body.displayName !== undefined) me.displayName = body.displayName;
+      if (body.locale !== undefined) state.account.locale = body.locale || null;
+      return json(200, accountBody());
     }
     if (p === '/account/photo' && method === 'PUT') {
       // The one route that takes bytes rather than JSON (P2 §4). Only the
       // server can tell that they are not an image it decodes, so a test that
       // wants that answer sets `account.photoUploadError`.
-      const refused = state.account.photoUploadError
+      const refused = state.account.photoUploadError;
       if (refused) {
-        return fail(refused === 'photo_too_large' ? 413 : 400, refused, 'the photo was refused')
+        return fail(refused === 'photo_too_large' ? 413 : 400, refused, 'the photo was refused');
       }
-      me.photoUrl = `/api/v1/users/${me.id}/photo?v=test${nextId++}`
-      return json(200, { photoUrl: me.photoUrl })
+      me.photoUrl = `/api/v1/users/${me.id}/photo?v=test${nextId++}`;
+      return json(200, { photoUrl: me.photoUrl });
     }
     if (p === '/account/photo' && method === 'DELETE') {
-      me.photoUrl = null
-      return json(204)
+      me.photoUrl = null;
+      return json(204);
     }
     if (p === '/account/email' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (!state.account.mailConfigured) {
-        return fail(409, 'mail_not_configured', 'this server cannot send mail')
+        return fail(409, 'mail_not_configured', 'this server cannot send mail');
       }
       if (body.currentPassword !== state.password) {
-        return fail(401, 'current_password_incorrect', 'current password is incorrect')
+        return fail(401, 'current_password_incorrect', 'current password is incorrect');
       }
-      state.account.pendingEmailToken = `hke_${nextId++}`
-      state.account.pendingEmail = { email: body.newEmail, expiresAt: '2026-09-13T10:00:00.000Z' }
-      return json(202, { pendingEmail: state.account.pendingEmail })
+      state.account.pendingEmailToken = `hke_${nextId++}`;
+      state.account.pendingEmail = { email: body.newEmail, expiresAt: '2026-09-13T10:00:00.000Z' };
+      return json(202, { pendingEmail: state.account.pendingEmail });
     }
     if (p === '/account/email' && method === 'DELETE') {
-      state.account.pendingEmail = null
-      return json(204)
+      state.account.pendingEmail = null;
+      return json(204);
     }
     if (p === '/account/sessions' && method === 'GET') {
       const sessions: AccountSession[] = state.account.sessions.map((s) => ({
         current: false,
         ...s,
-      }))
-      return json(200, { sessions })
+      }));
+      return json(200, { sessions });
     }
     if (p === '/account/sessions:revoke-others' && method === 'POST') {
-      const before = state.account.sessions.length
-      state.account.sessions = state.account.sessions.filter((s) => s.current)
-      return json(200, { revoked: before - state.account.sessions.length })
+      const before = state.account.sessions.length;
+      state.account.sessions = state.account.sessions.filter((s) => s.current);
+      return json(200, { revoked: before - state.account.sessions.length });
     }
-    const sessionRow = /^\/account\/sessions\/([^/]+)$/.exec(p)
+    const sessionRow = /^\/account\/sessions\/([^/]+)$/.exec(p);
     if (sessionRow && method === 'DELETE') {
-      const before = state.account.sessions.length
-      const id = decodeURIComponent(sessionRow[1])
-      state.account.sessions = state.account.sessions.filter((s) => s.id !== id)
+      const before = state.account.sessions.length;
+      const id = decodeURIComponent(sessionRow[1]);
+      state.account.sessions = state.account.sessions.filter((s) => s.id !== id);
       if (state.account.sessions.length === before) {
-        return fail(404, 'session_not_found', 'no such session')
+        return fail(404, 'session_not_found', 'no such session');
       }
-      return json(204)
+      return json(204);
     }
 
     // Two-step verification: the Security card and everything that changes a
     // factor (D06, P2 §6). The ten recovery codes are handed out when the
     // first factor lands and never again, so a test can prove they came from
     // the one response the dialog holds.
-    const hasFactor = () => state.mfa.totp !== null || state.mfa.passkeys.length > 0
+    const hasFactor = () => state.mfa.totp !== null || state.mfa.passkeys.length > 0;
     const firstFactorCodes = () => {
-      if (hasFactor()) return null
-      state.mfa.recoveryCodesRemaining = 10
-      return fakeRecoveryCodes()
-    }
+      if (hasFactor()) return null;
+      state.mfa.recoveryCodesRemaining = 10;
+      return fakeRecoveryCodes();
+    };
 
     if (p === '/account/mfa' && method === 'GET') {
       return json(200, {
@@ -1832,70 +1838,70 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         totp: state.mfa.totp,
         passkeys: state.mfa.passkeys.map(passkeyRow),
         recoveryCodesRemaining: state.mfa.recoveryCodesRemaining,
-      })
+      });
     }
     if (p === '/account/mfa/totp' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (state.mfa.totp) {
-        return fail(409, 'totp_already_enabled', 'an authenticator is already set up')
+        return fail(409, 'totp_already_enabled', 'an authenticator is already set up');
       }
       // Starting twice replaces the pending secret rather than adding a second.
-      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E'
+      state.mfa.pendingSecret = 'JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E';
       return json(200, {
         secret: state.mfa.pendingSecret,
         otpauthUri: `otpauth://totp/Hearthkey:${encodeURIComponent(me.email)}?secret=${state.mfa.pendingSecret}&issuer=Hearthkey`,
-      })
+      });
     }
     if (p === '/account/mfa/totp:confirm' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (!state.mfa.pendingSecret) {
-        return fail(409, 'totp_not_pending', 'no set-up is in progress')
+        return fail(409, 'totp_not_pending', 'no set-up is in progress');
       }
       if (String(body?.code ?? '') !== state.mfa.code) {
-        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
+        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1);
         return fail(400, 'mfa_code_invalid', 'that code is not right', {
           attemptsLeft: state.mfa.attemptsLeft,
-        })
+        });
       }
-      const recoveryCodes = firstFactorCodes()
-      state.mfa.pendingSecret = null
-      state.mfa.totp = { confirmedAt: now, lastUsedAt: null }
-      syncMfaSummary(state)
-      return json(200, { recoveryCodes })
+      const recoveryCodes = firstFactorCodes();
+      state.mfa.pendingSecret = null;
+      state.mfa.totp = { confirmedAt: now, lastUsedAt: null };
+      syncMfaSummary(state);
+      return json(200, { recoveryCodes });
     }
     if (p === '/account/mfa/totp' && method === 'DELETE') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (state.mfa.requiredByPolicy && state.mfa.passkeys.length === 0) {
-        return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification')
+        return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification');
       }
       // 204 whether or not there was one, and it takes the recovery codes
       // with it when it removes the last factor.
-      state.mfa.totp = null
-      state.mfa.pendingSecret = null
-      if (state.mfa.passkeys.length === 0) state.mfa.recoveryCodesRemaining = 0
-      syncMfaSummary(state)
-      return json(204)
+      state.mfa.totp = null;
+      state.mfa.pendingSecret = null;
+      if (state.mfa.passkeys.length === 0) state.mfa.recoveryCodesRemaining = 0;
+      syncMfaSummary(state);
+      return json(204);
     }
     if (p === '/account/mfa/recovery-codes:regenerate' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (!hasFactor()) {
-        return fail(409, 'mfa_method_unavailable', 'there is no factor to recover')
+        return fail(409, 'mfa_method_unavailable', 'there is no factor to recover');
       }
-      state.mfa.recoveryCodesRemaining = 10
-      return json(200, { recoveryCodes: fakeRecoveryCodes() })
+      state.mfa.recoveryCodesRemaining = 10;
+      return json(200, { recoveryCodes: fakeRecoveryCodes() });
     }
     if (p === '/account/passkeys' && method === 'GET') {
-      return json(200, { passkeys: state.mfa.passkeys.map(passkeyRow) })
+      return json(200, { passkeys: state.mfa.passkeys.map(passkeyRow) });
     }
     if (p === '/account/passkeys/options' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (!state.mfa.passkeysAvailable) {
-        return fail(409, 'passkeys_unavailable', 'passkeys are off on this server')
+        return fail(409, 'passkeys_unavailable', 'passkeys are off on this server');
       }
       return json(200, {
         publicKey: {
@@ -1905,35 +1911,35 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
           excludeCredentials: state.mfa.passkeys.map((k) => ({ type: 'public-key', id: k.id })),
         },
-      })
+      });
     }
     if (p === '/account/passkeys' && method === 'POST') {
-      const stalled = needStepUp()
-      if (stalled) return stalled
+      const stalled = needStepUp();
+      if (stalled) return stalled;
       if (!body?.credential) {
-        return fail(400, 'passkey_registration_failed', 'that passkey could not be added')
+        return fail(400, 'passkey_registration_failed', 'that passkey could not be added');
       }
-      const recoveryCodes = firstFactorCodes()
+      const recoveryCodes = firstFactorCodes();
       const created: FakePasskey = {
         id: `pk-${nextId++}`,
         name: String(body.name ?? ''),
         synced: false,
-      }
-      state.mfa.passkeys.push(created)
-      syncMfaSummary(state)
-      return json(201, { passkey: passkeyRow(created), recoveryCodes })
+      };
+      state.mfa.passkeys.push(created);
+      syncMfaSummary(state);
+      return json(201, { passkey: passkeyRow(created), recoveryCodes });
     }
-    const passkey = /^\/account\/passkeys\/([^/]+)$/.exec(p)
+    const passkey = /^\/account\/passkeys\/([^/]+)$/.exec(p);
     if (passkey) {
-      const stalled = needStepUp()
-      if (stalled) return stalled
-      const id = decodeURIComponent(passkey[1])
-      const found = state.mfa.passkeys.find((k) => k.id === id)
-      if (!found) return fail(404, 'passkey_not_found', 'no such passkey')
+      const stalled = needStepUp();
+      if (stalled) return stalled;
+      const id = decodeURIComponent(passkey[1]);
+      const found = state.mfa.passkeys.find((k) => k.id === id);
+      if (!found) return fail(404, 'passkey_not_found', 'no such passkey');
       if (method === 'PATCH') {
-        if (!String(body?.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required')
-        found.name = String(body.name)
-        return json(200, passkeyRow(found))
+        if (!String(body?.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required');
+        found.name = String(body.name);
+        return json(200, passkeyRow(found));
       }
       if (method === 'DELETE') {
         if (
@@ -1941,11 +1947,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           state.mfa.totp === null &&
           state.mfa.passkeys.length === 1
         )
-          return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification')
-        state.mfa.passkeys = state.mfa.passkeys.filter((k) => k !== found)
-        if (!hasFactor()) state.mfa.recoveryCodesRemaining = 0
-        syncMfaSummary(state)
-        return json(204)
+          return fail(409, 'mfa_required_by_policy', 'this server requires two-step verification');
+        state.mfa.passkeys = state.mfa.passkeys.filter((k) => k !== found);
+        if (!hasFactor()) state.mfa.recoveryCodesRemaining = 0;
+        syncMfaSummary(state);
+        return json(204);
       }
     }
   }
@@ -1954,34 +1960,34 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   // enrolled. Signing in does not set it; only this route does.
   if (p === '/auth/step-up' && method === 'POST') {
     if (String(body?.password ?? '') !== state.password) {
-      return fail(401, 'current_password_incorrect', 'current password is incorrect')
+      return fail(401, 'current_password_incorrect', 'current password is incorrect');
     }
     if (state.mfa.totp !== null) {
-      const code = String(body?.code ?? '')
+      const code = String(body?.code ?? '');
       // No code where one is enrolled has no challenge to count against, so
       // it answers with no params at all.
-      if (code === '') return fail(400, 'mfa_code_invalid', 'a code is required')
+      if (code === '') return fail(400, 'mfa_code_invalid', 'a code is required');
       if (code !== state.mfa.code) {
-        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1)
+        state.mfa.attemptsLeft = Math.max(0, state.mfa.attemptsLeft - 1);
         return fail(400, 'mfa_code_invalid', 'that code is not right', {
           attemptsLeft: state.mfa.attemptsLeft,
-        })
+        });
       }
     }
-    state.mfa.steppedUp = true
-    return json(200, { steppedUpUntil: '2026-09-12T10:10:00.000Z' })
+    state.mfa.steppedUp = true;
+    return json(200, { steppedUpUntil: '2026-09-12T10:10:00.000Z' });
   }
 
   // Behind the session check, as on the server: a logout with no session is a 401.
   if (p === '/auth/logout' && method === 'POST') {
-    state.session = null
-    return json(204)
+    state.session = null;
+    return json(204);
   }
 
-  const cli = /^\/auth\/cli\/([^/]+)(\/approve|\/deny)?$/.exec(p)
+  const cli = /^\/auth\/cli\/([^/]+)(\/approve|\/deny)?$/.exec(p);
   if (cli) {
-    const request = state.cliLogins.find((r) => r.id === decodeURIComponent(cli[1]))
-    if (!request) return fail(404, 'login_request_not_found', 'no such login request')
+    const request = state.cliLogins.find((r) => r.id === decodeURIComponent(cli[1]));
+    if (!request) return fail(404, 'login_request_not_found', 'no such login request');
     if (method === 'GET') {
       return json(200, {
         id: request.id,
@@ -1991,24 +1997,24 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         viewedFrom: '192.0.2.20',
         createdAt: now,
         expiresAt: '2026-09-12T10:10:00.000Z',
-      })
+      });
     }
     if (request.status !== 'pending') {
-      return fail(409, 'already_decided', 'this login request has already been decided')
+      return fail(409, 'already_decided', 'this login request has already been decided');
     }
     if (method === 'POST' && cli[2] === '/approve') {
       const typed = String(body?.userCode ?? '')
         .toUpperCase()
-        .replace(/[\s-]/g, '')
+        .replace(/[\s-]/g, '');
       if (typed !== request.userCode.replace('-', '')) {
-        return fail(400, 'user_code_mismatch', 'the code does not match this login request')
+        return fail(400, 'user_code_mismatch', 'the code does not match this login request');
       }
-      request.status = 'approved'
-      return json(204)
+      request.status = 'approved';
+      return json(204);
     }
     if (method === 'POST' && cli[2] === '/deny') {
-      request.status = 'denied'
-      return json(204)
+      request.status = 'denied';
+      return json(204);
     }
   }
 
@@ -2016,57 +2022,59 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   if (p === '/projects' && method === 'GET') {
     // ?all=true (instance admin, admin.projects): every project, deleted ones
     // included. A plain listing never shows one that has been deleted.
-    const all = q.get('all') === 'true'
-    const rows = all ? state.projects : state.projects.filter((x) => !x.deletedAt)
-    return json(200, { projects: rows.map(projectRow), nextCursor: null })
+    const all = q.get('all') === 'true';
+    const rows = all ? state.projects : state.projects.filter((x) => !x.deletedAt);
+    return json(200, { projects: rows.map(projectRow), nextCursor: null });
   }
   if (p === '/projects' && method === 'POST') {
     if (!state.session?.canCreateProjects) {
       return fail(403, 'permission_denied', 'you are not allowed to do that', {
         subject: 'project',
         action: 'create',
-      })
+      });
     }
-    const name = String(body.name ?? '').trim()
-    if (!name) return fail(400, 'name_empty', 'a name is required')
-    const slug = String(body.slug ?? fakeSlugify(name))
-    if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+    const name = String(body.name ?? '').trim();
+    if (!name) return fail(400, 'name_empty', 'a name is required');
+    const slug = String(body.slug ?? fakeSlugify(name));
+    if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug');
     if (state.projects.some((p2) => p2.slug === slug)) {
-      return fail(409, 'project_slug_taken', 'a project with that slug already exists')
+      return fail(409, 'project_slug_taken', 'a project with that slug already exists');
     }
-    let environments: FakeEnvironment[]
+    let environments: FakeEnvironment[];
     if (body.environmentsFrom) {
       const from = state.projects.find(
         (p2) => p2.id === body.environmentsFrom || p2.slug === body.environmentsFrom,
-      )
-      if (!from) return fail(404, 'project_not_found', 'no such project')
+      );
+      if (!from) return fail(404, 'project_not_found', 'no such project');
       environments = from.environments.map((e) => ({
         id: `e-${nextId++}`,
         name: e.name,
         slug: e.slug,
-      }))
+      }));
     } else if (Array.isArray(body.environments)) {
       if (body.environments.length > maxEnvironments) {
-        return fail(400, 'too_many_environments', 'too many environments', { max: maxEnvironments })
+        return fail(400, 'too_many_environments', 'too many environments', {
+          max: maxEnvironments,
+        });
       }
-      const seen = new Set<string>()
+      const seen = new Set<string>();
       for (const e of body.environments as { name: string; slug: string }[]) {
         if (seen.has(e.slug)) {
-          return fail(409, 'environment_slug_taken', 'duplicate environment slug')
+          return fail(409, 'environment_slug_taken', 'duplicate environment slug');
         }
-        seen.add(e.slug)
+        seen.add(e.slug);
       }
       environments = body.environments.map((e: { name: string; slug: string }) => ({
         id: `e-${nextId++}`,
         name: e.name,
         slug: e.slug,
-      }))
+      }));
     } else {
       environments = [
         { id: `e-${nextId++}`, name: 'Development', slug: 'dev' },
         { id: `e-${nextId++}`, name: 'Staging', slug: 'staging' },
         { id: `e-${nextId++}`, name: 'Production', slug: 'prod' },
-      ]
+      ];
     }
     const created: FakeProject = {
       id: `p-${nextId++}`,
@@ -2075,47 +2083,47 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       description: String(body.description ?? ''),
       roles: ['admin'],
       environments,
-    }
-    state.projects.push(created)
-    return json(201, projectRow(created))
+    };
+    state.projects.push(created);
+    return json(201, projectRow(created));
   }
 
   // Instance-admin project actions. Checked ahead of the generic
   // /projects/{ref} match below. Leaving is the project's own route, handled
   // with the rest of a project's writes.
-  const projectAction = /^\/projects\/([^/:]+):(join|restore)$/.exec(p)
+  const projectAction = /^\/projects\/([^/:]+):(join|restore)$/.exec(p);
   if (projectAction) {
-    const ref = decodeURIComponent(projectAction[1]!)
-    const found = state.projects.find((x) => x.id === ref || x.slug === ref)
-    if (!found) return fail(404, 'project_not_found', 'no such project')
-    if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed')
+    const ref = decodeURIComponent(projectAction[1]!);
+    const found = state.projects.find((x) => x.id === ref || x.slug === ref);
+    if (!found) return fail(404, 'project_not_found', 'no such project');
+    if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed');
     if (projectAction[2] === 'join') {
-      const name = `${state.session!.firstName} ${state.session!.lastName}`.trim()
-      found.admins = [...new Set([...(found.admins ?? []), name])]
-      found.roles = ['admin']
-      found.isMember = true
-      return json(204)
+      const name = `${state.session!.firstName} ${state.session!.lastName}`.trim();
+      found.admins = [...new Set([...(found.admins ?? []), name])];
+      found.roles = ['admin'];
+      found.isMember = true;
+      return json(204);
     }
     // :restore
-    if (!found.deletedAt) return fail(400, 'nothing_to_change', 'this project is not deleted')
+    if (!found.deletedAt) return fail(400, 'nothing_to_change', 'this project is not deleted');
     if (body?.slug) {
       if (state.projects.some((x) => x !== found && x.slug === body.slug)) {
-        return fail(409, 'project_slug_taken', 'that slug is already in use')
+        return fail(409, 'project_slug_taken', 'that slug is already in use');
       }
-      found.slug = body.slug
+      found.slug = body.slug;
     }
-    found.deletedAt = null
-    return json(200, projectRow(found))
+    found.deletedAt = null;
+    return json(200, projectRow(found));
   }
 
-  const project = /^\/projects\/([^/:]+)((?::[a-z-]+)?(?:\/.*)?)$/.exec(p)
+  const project = /^\/projects\/([^/:]+)((?::[a-z-]+)?(?:\/.*)?)$/.exec(p);
   if (project) {
-    const ref = decodeURIComponent(project[1])
-    const found = state.projects.find((x) => x.id === ref || x.slug === ref)
+    const ref = decodeURIComponent(project[1]);
+    const found = state.projects.find((x) => x.id === ref || x.slug === ref);
     // Not a member is indistinguishable from not existing, as on the server.
-    if (!found) return fail(404, 'project_not_found', 'no such project')
-    const rest = project[2] ?? ''
-    if (rest === '' && method === 'GET') return json(200, projectRow(found))
+    if (!found) return fail(404, 'project_not_found', 'no such project');
+    const rest = project[2] ?? '';
+    if (rest === '' && method === 'GET') return json(200, projectRow(found));
     if (rest === '' && method === 'PATCH') {
       if (
         body.name === undefined &&
@@ -2123,199 +2131,202 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         body.description === undefined &&
         body.enforceMfa === undefined
       ) {
-        return fail(400, 'nothing_to_change', 'nothing to change')
+        return fail(400, 'nothing_to_change', 'nothing to change');
       }
       if (body.name !== undefined) {
-        const name = String(body.name).trim()
-        if (!name) return fail(400, 'name_empty', 'a name is required')
-        found.name = name
+        const name = String(body.name).trim();
+        if (!name) return fail(400, 'name_empty', 'a name is required');
+        found.name = name;
       }
       if (body.slug !== undefined) {
-        const slug = String(body.slug)
-        if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+        const slug = String(body.slug);
+        if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug');
         if (state.projects.some((p2) => p2 !== found && p2.slug === slug)) {
-          return fail(409, 'project_slug_taken', 'a project with that slug already exists')
+          return fail(409, 'project_slug_taken', 'a project with that slug already exists');
         }
-        found.slug = slug
+        found.slug = slug;
       }
-      if (body.description !== undefined) found.description = String(body.description)
-      if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa)
-      return json(200, projectRow(found))
+      if (body.description !== undefined) found.description = String(body.description);
+      if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa);
+      return json(200, projectRow(found));
     }
     if (rest === '' && method === 'DELETE') {
-      const confirm = q.get('confirm')
+      const confirm = q.get('confirm');
       if (confirm !== found.slug) {
-        return fail(400, 'confirmation_mismatch', 'that does not match')
+        return fail(400, 'confirmation_mismatch', 'that does not match');
       }
-      state.projects = state.projects.filter((p2) => p2 !== found)
-      return json(204)
+      state.projects = state.projects.filter((p2) => p2 !== found);
+      return json(204);
     }
     if (rest === ':leave' && method === 'POST') {
-      if (found.lastAdmin) return fail(409, 'last_admin', 'this project needs at least one admin')
-      return json(204)
+      if (found.lastAdmin) return fail(409, 'last_admin', 'this project needs at least one admin');
+      return json(204);
     }
     if (rest === '/permissions' && method === 'GET') {
-      return json(200, { permissions: found.permissions ?? state.permissions, roles: found.roles })
+      return json(200, { permissions: found.permissions ?? state.permissions, roles: found.roles });
     }
     if (rest === '/environments' && method === 'GET') {
-      return json(200, { environments: found.environments.map(environmentRow) })
+      return json(200, { environments: found.environments.map(environmentRow) });
     }
     if (rest === '/environments' && method === 'POST') {
       if (found.environments.length >= maxEnvironments) {
-        return fail(400, 'too_many_environments', 'too many environments', { max: maxEnvironments })
+        return fail(400, 'too_many_environments', 'too many environments', {
+          max: maxEnvironments,
+        });
       }
-      const name = String(body.name ?? '').trim()
-      if (!name) return fail(400, 'name_empty', 'a name is required')
-      const slug = String(body.slug ?? '')
-      if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug')
+      const name = String(body.name ?? '').trim();
+      if (!name) return fail(400, 'name_empty', 'a name is required');
+      const slug = String(body.slug ?? '');
+      if (!slugGrammar.test(slug)) return fail(400, 'slug_invalid', 'that is not a valid slug');
       if (found.environments.some((e) => e.slug === slug)) {
-        return fail(409, 'environment_slug_taken', 'this project already has that slug')
+        return fail(409, 'environment_slug_taken', 'this project already has that slug');
       }
-      const created: FakeEnvironment = { id: `e-${nextId++}`, name, slug }
-      const position = typeof body.position === 'number' ? body.position : found.environments.length
+      const created: FakeEnvironment = { id: `e-${nextId++}`, name, slug };
+      const position =
+        typeof body.position === 'number' ? body.position : found.environments.length;
       found.environments.splice(
         Math.max(0, Math.min(position, found.environments.length)),
         0,
         created,
-      )
-      return json(201, environmentRow(created, found.environments.indexOf(created)))
+      );
+      return json(201, environmentRow(created, found.environments.indexOf(created)));
     }
-    const env = /^\/environments\/([^/]+)$/.exec(rest)
+    const env = /^\/environments\/([^/]+)$/.exec(rest);
     if (env) {
-      const envSlug = decodeURIComponent(env[1])
-      const existing = found.environments.find((e) => e.slug === envSlug)
-      if (!existing) return fail(404, 'environment_not_found', 'no such environment')
+      const envSlug = decodeURIComponent(env[1]);
+      const existing = found.environments.find((e) => e.slug === envSlug);
+      if (!existing) return fail(404, 'environment_not_found', 'no such environment');
       if (method === 'PATCH') {
         if (body.slug !== undefined && body.slug !== existing.slug) {
-          const nextSlug = String(body.slug)
+          const nextSlug = String(body.slug);
           if (!slugGrammar.test(nextSlug)) {
-            return fail(400, 'slug_invalid', 'that is not a valid slug')
+            return fail(400, 'slug_invalid', 'that is not a valid slug');
           }
           if (found.environments.some((e) => e !== existing && e.slug === nextSlug)) {
-            return fail(409, 'environment_slug_taken', 'this project already has that slug')
+            return fail(409, 'environment_slug_taken', 'this project already has that slug');
           }
           if (existing.refs && !body.rewriteRules) {
             return fail(409, 'environment_slug_in_use', 'roles and privileges name that slug', {
               roles: existing.refs.roles,
               privileges: existing.refs.privileges,
-            })
+            });
           }
-          existing.slug = nextSlug
-          existing.refs = undefined
+          existing.slug = nextSlug;
+          existing.refs = undefined;
         }
-        if (body.name !== undefined) existing.name = String(body.name)
+        if (body.name !== undefined) existing.name = String(body.name);
         if (typeof body.position === 'number') {
-          const from = found.environments.indexOf(existing)
-          found.environments.splice(from, 1)
-          const to = Math.max(0, Math.min(body.position, found.environments.length))
-          found.environments.splice(to, 0, existing)
+          const from = found.environments.indexOf(existing);
+          found.environments.splice(from, 1);
+          const to = Math.max(0, Math.min(body.position, found.environments.length));
+          found.environments.splice(to, 0, existing);
         }
-        return json(200, environmentRow(existing, found.environments.indexOf(existing)))
+        return json(200, environmentRow(existing, found.environments.indexOf(existing)));
       }
       if (method === 'DELETE') {
-        const confirm = q.get('confirm')
+        const confirm = q.get('confirm');
         if (confirm !== existing.slug) {
-          return fail(400, 'confirmation_mismatch', 'that does not match')
+          return fail(400, 'confirmation_mismatch', 'that does not match');
         }
-        found.environments = found.environments.filter((e) => e !== existing)
-        return json(204)
+        found.environments = found.environments.filter((e) => e !== existing);
+        return json(204);
       }
     }
 
     // Folders: /environments/{env}/folders[/{id}]. Every environment has a
     // root folder, which is implied here rather than listed; a path no row
     // names simply holds nothing.
-    const inFolders = /^\/environments\/([^/]+)\/folders(?:\/([^/]+))?$/.exec(rest)
+    const inFolders = /^\/environments\/([^/]+)\/folders(?:\/([^/]+))?$/.exec(rest);
     if (inFolders) {
-      const envSlug = decodeURIComponent(inFolders[1])
-      const environment = found.environments.find((e) => e.slug === envSlug)
-      if (!environment) return fail(404, 'environment_not_found', 'no such environment')
-      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path })
-      const row = (f: FakeFolder) => folderRow(state, f, environment.id)
-      const mine = () => state.folders.filter((f) => inSameEnv(whereOf(state, f), here('/')))
-      const at = (path: string) => mine().find((f) => whereOf(state, f).path === path)
+      const envSlug = decodeURIComponent(inFolders[1]);
+      const environment = found.environments.find((e) => e.slug === envSlug);
+      if (!environment) return fail(404, 'environment_not_found', 'no such environment');
+      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path });
+      const row = (f: FakeFolder) => folderRow(state, f, environment.id);
+      const mine = () => state.folders.filter((f) => inSameEnv(whereOf(state, f), here('/')));
+      const at = (path: string) => mine().find((f) => whereOf(state, f).path === path);
 
       if (!inFolders[2] && method === 'GET') {
-        const parent = q.get('path') ?? '/'
-        const search = (q.get('search') ?? '').toLowerCase()
+        const parent = q.get('path') ?? '/';
+        const search = (q.get('search') ?? '').toLowerCase();
         // `recursive` is the whole subtree rather than one folder's children,
         // which is how the role editor checks a path glob against them all.
-        const recursive = q.get('recursive') === 'true'
+        const recursive = q.get('recursive') === 'true';
         const rows = mine()
           .filter((f) => {
-            const path = whereOf(state, f).path
-            if (path === '/') return false
-            return recursive ? parent === '/' || under(parent, path) : parentOf(path) === parent
+            const path = whereOf(state, f).path;
+            if (path === '/') return false;
+            return recursive ? parent === '/' || under(parent, path) : parentOf(path) === parent;
           })
-          .filter((f) => row(f).name.toLowerCase().includes(search))
-        return json(200, { folders: rows.map(row), nextCursor: null })
+          .filter((f) => row(f).name.toLowerCase().includes(search));
+        return json(200, { folders: rows.map(row), nextCursor: null });
       }
       if (!inFolders[2] && method === 'POST') {
-        const name = String(body?.name ?? '')
-        if (name === '') return fail(400, 'name_empty', 'a name is required')
+        const name = String(body?.name ?? '');
+        if (name === '') return fail(400, 'name_empty', 'a name is required');
         if (name.includes('/') || name.includes('*')) {
-          return fail(400, 'name_invalid', 'a name is one segment')
+          return fail(400, 'name_invalid', 'a name is one segment');
         }
-        const path = childOf(String(body?.path ?? '/'), name)
-        if (at(path)) return fail(409, 'folder_exists', 'that folder already exists', { path })
+        const path = childOf(String(body?.path ?? '/'), name);
+        if (at(path)) return fail(409, 'folder_exists', 'that folder already exists', { path });
         const created: FakeFolder = {
           ...here(path),
           description: body?.description ?? '',
           updatedAt: now,
-        }
-        state.folders.push(created)
-        return json(201, row(created))
+        };
+        state.folders.push(created);
+        return json(201, row(created));
       }
       if (inFolders[2]) {
-        const id = decodeURIComponent(inFolders[2])
-        const folder = mine().find((f) => row(f).id === id)
-        if (!folder) return fail(404, 'folder_not_found', 'no such folder')
-        const from = whereOf(state, folder).path
+        const id = decodeURIComponent(inFolders[2]);
+        const folder = mine().find((f) => row(f).id === id);
+        if (!folder) return fail(404, 'folder_not_found', 'no such folder');
+        const from = whereOf(state, folder).path;
         if (method === 'PATCH') {
-          const name = body?.name === undefined ? row(folder).name : String(body.name)
-          if (name === '') return fail(400, 'name_empty', 'a name is required')
+          const name = body?.name === undefined ? row(folder).name : String(body.name);
+          if (name === '') return fail(400, 'name_empty', 'a name is required');
           if (name.includes('/') || name.includes('*')) {
-            return fail(400, 'name_invalid', 'a name is one segment')
+            return fail(400, 'name_invalid', 'a name is one segment');
           }
-          const parent = body?.parentPath === undefined ? parentOf(from) : String(body.parentPath)
+          const parent = body?.parentPath === undefined ? parentOf(from) : String(body.parentPath);
           if (under(from, parent)) {
-            return fail(400, 'path_invalid', 'a folder cannot move into itself')
+            return fail(400, 'path_invalid', 'a folder cannot move into itself');
           }
-          const to = childOf(parent, name)
+          const to = childOf(parent, name);
           if (to !== from && at(to)) {
-            return fail(409, 'folder_exists', 'that folder already exists', { path: to })
+            return fail(409, 'folder_exists', 'that folder already exists', { path: to });
           }
           // A move rewrites the subtree's paths, and the secrets in it move with it.
-          const rewrite = (path: string) => to + path.slice(from.length)
+          const rewrite = (path: string) => to + path.slice(from.length);
           for (const f of mine()) {
-            const w = whereOf(state, f)
-            if (under(from, w.path)) f.path = rewrite(w.path)
+            const w = whereOf(state, f);
+            if (under(from, w.path)) f.path = rewrite(w.path);
           }
           for (const s of state.secrets) {
-            const w = whereOf(state, s)
+            const w = whereOf(state, s);
             if (inSameEnv(w, here('/')) && under(from, w.path)) {
-              s.project = w.project
-              s.env = w.env
-              s.path = rewrite(w.path)
+              s.project = w.project;
+              s.env = w.env;
+              s.path = rewrite(w.path);
             }
           }
-          if (body?.description !== undefined) folder.description = String(body.description)
-          return json(200, row(folder))
+          if (body?.description !== undefined) folder.description = String(body.description);
+          return json(200, row(folder));
         }
         if (method === 'DELETE') {
-          const holds = row(folder)
+          const holds = row(folder);
           if ((holds.secretCount > 0 || holds.folderCount > 0) && q.get('recursive') !== 'true') {
-            return fail(409, 'folder_not_empty', 'that folder is not empty')
+            return fail(409, 'folder_not_empty', 'that folder is not empty');
           }
           state.folders = state.folders.filter(
             (f) =>
               !(inSameEnv(whereOf(state, f), here('/')) && under(from, whereOf(state, f).path)),
-          )
+          );
           state.secrets = state.secrets.filter(
             (s) =>
               !(inSameEnv(whereOf(state, s), here('/')) && under(from, whereOf(state, s).path)),
-          )
-          return json(204)
+          );
+          return json(204);
         }
       }
     }
@@ -2324,61 +2335,61 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     // across every environment, filtered by the same permission document a
     // real describeSecret check would use. Never a value.
     if (rest === '/secrets:overview' && method === 'GET') {
-      return json(200, overviewRow(state, found, q.get('path') ?? '/'))
+      return json(200, overviewRow(state, found, q.get('path') ?? '/'));
     }
-    const access = handleAccess(state, method, rest, q, body)
-    if (access) return access
+    const access = handleAccess(state, method, rest, q, body);
+    if (access) return access;
 
     // Secrets: /environments/{env}/secrets[/<folder…>/<KEY>[/versions]]
-    const inEnv = /^\/environments\/([^/]+)\/secrets(:move)?(?:\/(.+?))?(\/versions)?$/.exec(rest)
+    const inEnv = /^\/environments\/([^/]+)\/secrets(:move)?(?:\/(.+?))?(\/versions)?$/.exec(rest);
     if (inEnv) {
-      const envSlug = decodeURIComponent(inEnv[1])
+      const envSlug = decodeURIComponent(inEnv[1]);
       if (!found.environments.some((e) => e.slug === envSlug)) {
-        return fail(404, 'environment_not_found', 'no such environment')
+        return fail(404, 'environment_not_found', 'no such environment');
       }
-      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path })
-      const lives = (s: FakeSecret, w: Where) => sameWhere(whereOf(state, s), w)
+      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path });
+      const lives = (s: FakeSecret, w: Where) => sameWhere(whereOf(state, s), w);
       const folderExists = (path: string) =>
-        path === '/' || state.folders.some((f) => sameWhere(whereOf(state, f), here(path)))
+        path === '/' || state.folders.some((f) => sameWhere(whereOf(state, f), here(path)));
 
       if (inEnv[2] === ':move') {
-        if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed')
-        const to = String(body?.to ?? '')
-        if (!folderExists(to)) return fail(404, 'folder_not_found', 'no such folder', { path: to })
-        const from = here(String(body?.from ?? '/'))
-        const keys: string[] = body?.keys ?? []
-        let moved = 0
+        if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed');
+        const to = String(body?.to ?? '');
+        if (!folderExists(to)) return fail(404, 'folder_not_found', 'no such folder', { path: to });
+        const from = here(String(body?.from ?? '/'));
+        const keys: string[] = body?.keys ?? [];
+        let moved = 0;
         for (const s of state.secrets) {
-          if (!lives(s, from) || !keys.includes(s.key)) continue
-          s.project = from.project
-          s.env = from.env
-          s.path = to
-          moved++
+          if (!lives(s, from) || !keys.includes(s.key)) continue;
+          s.project = from.project;
+          s.env = from.env;
+          s.path = to;
+          moved++;
         }
-        return json(200, { moved })
+        return json(200, { moved });
       }
 
       if (!inEnv[3]) {
-        if (method !== 'GET') return fail(405, 'method_not_allowed', 'method not allowed')
-        const where = here(q.get('path') ?? '/')
-        const search = (q.get('search') ?? '').toLowerCase()
+        if (method !== 'GET') return fail(405, 'method_not_allowed', 'method not allowed');
+        const where = here(q.get('path') ?? '/');
+        const search = (q.get('search') ?? '').toLowerCase();
         const rows = state.secrets.filter(
           (s) => lives(s, where) && s.key.toLowerCase().includes(search),
-        )
+        );
         return json(200, {
           secrets: rows.map((s) => secretRow(s, where)),
           nextCursor: null,
-        })
+        });
       }
 
       // Everything before the last segment is the folder, the last is the key.
-      const segments = inEnv[3].split('/').map(decodeURIComponent)
-      const key = segments.pop() ?? ''
-      const where = here(segments.length ? '/' + segments.join('/') : '/')
-      const existing = state.secrets.find((s) => lives(s, where) && s.key === key)
+      const segments = inEnv[3].split('/').map(decodeURIComponent);
+      const key = segments.pop() ?? '';
+      const where = here(segments.length ? '/' + segments.join('/') : '/');
+      const existing = state.secrets.find((s) => lives(s, where) && s.key === key);
 
       if (method === 'GET' && inEnv[4]) {
-        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret');
         return json(200, {
           key,
           path: where.path,
@@ -2391,11 +2402,11 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
               createdAt: now,
             }))
             .reverse(),
-        })
+        });
       }
       if (method === 'GET') {
-        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
-        const version = Number(q.get('version') ?? existing.versions.length)
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret');
+        const version = Number(q.get('version') ?? existing.versions.length);
         return json(200, {
           ...secretRow(existing, where),
           // A value the caller may not read is left out, as the contract says.
@@ -2404,24 +2415,24 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           currentVersion: existing.versions.length,
           createdBy: { type: 'user', id: user.id },
           versionAt: now,
-        })
+        });
       }
       if (method === 'PUT') {
         // A write never creates a folder unless it asks to, which the web UI
         // never does: it always writes into the folder it is looking at.
         if (!folderExists(where.path) && !body.createFolders) {
-          return fail(404, 'folder_not_found', 'no such folder', { path: where.path })
+          return fail(404, 'folder_not_found', 'no such folder', { path: where.path });
         }
-        const warnings = keyWarnings(key)
+        const warnings = keyWarnings(key);
         if (warnings.length && !body.acknowledgeWarnings) {
-          return fail(400, 'key_acknowledgement_required', 'flagged', { warnings })
+          return fail(400, 'key_acknowledgement_required', 'flagged', { warnings });
         }
         const withWarnings = (row: ReturnType<typeof secretRow>) =>
-          warnings.length ? { ...row, warnings } : row
+          warnings.length ? { ...row, warnings } : row;
         if (existing) {
-          if (existing.versions.at(-1) !== body.value) existing.versions.push(body.value)
-          if (body.comment !== undefined) existing.comment = body.comment
-          return json(200, withWarnings(secretRow(existing, where)))
+          if (existing.versions.at(-1) !== body.value) existing.versions.push(body.value);
+          if (body.comment !== undefined) existing.comment = body.comment;
+          return json(200, withWarnings(secretRow(existing, where)));
         }
         const created: FakeSecret = {
           ...where,
@@ -2429,87 +2440,89 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           comment: body.comment ?? '',
           versions: [body.value],
           updatedAt: now,
-        }
-        state.secrets.push(created)
-        return json(201, withWarnings(secretRow(created, where)))
+        };
+        state.secrets.push(created);
+        return json(201, withWarnings(secretRow(created, where)));
       }
       if (method === 'DELETE') {
-        if (!existing) return fail(404, 'secret_not_found', 'no such secret')
-        state.secrets = state.secrets.filter((s) => s !== existing)
-        return json(204)
+        if (!existing) return fail(404, 'secret_not_found', 'no such secret');
+        state.secrets = state.secrets.filter((s) => s !== existing);
+        return json(204);
       }
     }
 
     // Roles: the built-ins the server ships and this project's custom ones.
-    const inThisProject = (r: FakeRole) => (r.project ?? state.projects[0]?.slug) === found.slug
-    const roles = () => state.access.roles.filter(inThisProject)
-    const role = /^\/roles(?:\/([^/]+))?$/.exec(rest)
+    const inThisProject = (r: FakeRole) => (r.project ?? state.projects[0]?.slug) === found.slug;
+    const roles = () => state.access.roles.filter(inThisProject);
+    const role = /^\/roles(?:\/([^/]+))?$/.exec(rest);
     if (role) {
-      const slug = role[1] ? decodeURIComponent(role[1]) : null
+      const slug = role[1] ? decodeURIComponent(role[1]) : null;
       if (slug === null) {
-        if (method === 'GET') return json(200, { roles: roles().map(roleRow) })
+        if (method === 'GET') return json(200, { roles: roles().map(roleRow) });
         if (method === 'POST') {
           if (reservedSlugs.includes(body.slug)) {
-            return fail(409, 'role_slug_reserved', 'that slug belongs to a built-in role')
+            return fail(409, 'role_slug_reserved', 'that slug belongs to a built-in role');
           }
           if (roles().some((r) => r.slug === body.slug)) {
-            return fail(409, 'role_slug_taken', 'a role with that slug already exists')
+            return fail(409, 'role_slug_taken', 'a role with that slug already exists');
           }
           if (!String(body.name ?? '').trim())
-            return fail(400, 'name_empty', 'name must not be empty')
-          const invalid = invalidRule(body.permissions)
-          if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid)
+            return fail(400, 'name_empty', 'name must not be empty');
+          const invalid = invalidRule(body.permissions);
+          if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid);
           const created: FakeRole = {
             slug: body.slug,
             name: body.name,
             description: body.description ?? '',
             permissions: body.permissions ?? [],
             project: found.slug,
-          }
-          state.access.roles.push(created)
-          return json(201, roleRow(created))
+          };
+          state.access.roles.push(created);
+          return json(201, roleRow(created));
         }
       } else {
-        const existing = roles().find((r) => r.slug === slug)
-        if (!existing) return fail(404, 'role_not_found', 'no such role')
-        if (method === 'GET') return json(200, roleRow(existing))
+        const existing = roles().find((r) => r.slug === slug);
+        if (!existing) return fail(404, 'role_not_found', 'no such role');
+        if (method === 'GET') return json(200, roleRow(existing));
         if (method === 'PATCH' && existing.builtIn) {
           // The only field a built-in accepts; the instance's list is a ceiling.
           if (body.hidden === undefined) {
-            return fail(400, 'role_slug_reserved', 'a built-in role cannot be edited')
+            return fail(400, 'role_slug_reserved', 'a built-in role cannot be edited');
           }
           if (existing.slug === 'admin') {
-            return fail(400, 'role_cannot_be_hidden', 'the admin role cannot be hidden')
+            return fail(400, 'role_cannot_be_hidden', 'the admin role cannot be hidden');
           }
           if (!body.hidden && existing.hiddenBy === 'instance') {
-            return fail(409, 'role_hidden', 'the instance hides that role', { role: existing.slug })
+            return fail(409, 'role_hidden', 'the instance hides that role', {
+              role: existing.slug,
+            });
           }
-          existing.hidden = body.hidden
-          existing.hiddenBy = body.hidden ? 'project' : null
-          return json(200, roleRow(existing))
+          existing.hidden = body.hidden;
+          existing.hiddenBy = body.hidden ? 'project' : null;
+          return json(200, roleRow(existing));
         }
         if (method === 'PATCH') {
           if (body.permissions !== undefined) {
-            const invalid = invalidRule(body.permissions)
-            if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid)
-            existing.permissions = body.permissions
+            const invalid = invalidRule(body.permissions);
+            if (invalid) return fail(400, 'permissions_invalid', 'a rule is not valid', invalid);
+            existing.permissions = body.permissions;
           }
           if (body.name !== undefined) {
-            if (!String(body.name).trim()) return fail(400, 'name_empty', 'name must not be empty')
-            existing.name = body.name
+            if (!String(body.name).trim()) return fail(400, 'name_empty', 'name must not be empty');
+            existing.name = body.name;
           }
-          if (body.slug !== undefined) existing.slug = body.slug
-          if (body.description !== undefined) existing.description = body.description
-          return json(200, roleRow(existing))
+          if (body.slug !== undefined) existing.slug = body.slug;
+          if (body.description !== undefined) existing.description = body.description;
+          return json(200, roleRow(existing));
         }
         if (method === 'DELETE') {
           if (existing.builtIn) {
-            return fail(409, 'role_slug_reserved', 'a built-in role cannot be deleted')
+            return fail(409, 'role_slug_reserved', 'a built-in role cannot be deleted');
           }
-          const count = existing.assignedTo?.length ?? 0
-          if (count > 0) return fail(409, 'role_in_use', 'the role is assigned', { count })
-          state.access.roles = state.access.roles.filter((r) => r !== existing)
-          return json(204)
+          const count = existing.assignedTo?.length ?? 0;
+          if (count > 0) return fail(409, 'role_in_use', 'the role is assigned', { count });
+          state.access.roles = state.access.roles.filter((r) => r !== existing);
+          return json(204);
         }
       }
     }
@@ -2518,50 +2531,50 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   // The directory is a search, never a listing, and is the one route that
   // answers with an email address.
   if (p === '/directory/users' && method === 'GET') {
-    const query = (q.get('query') ?? '').toLowerCase()
+    const query = (q.get('query') ?? '').toLowerCase();
     const hits = state.access.people.filter(
       (person) =>
         query !== '' &&
         (person.name.toLowerCase().includes(query) || person.email.toLowerCase().includes(query)),
-    )
+    );
     return json(200, {
       users: hits.slice(0, 10).map((x) => ({ ...personRefRow(x), email: x.email })),
-    })
+    });
   }
   if (p === '/groups' && method === 'GET') {
-    return json(200, { groups: state.access.groups.map(groupRow), nextCursor: null })
+    return json(200, { groups: state.access.groups.map(groupRow), nextCursor: null });
   }
 
   if (p === '/identities' && method === 'GET') {
-    return json(200, { identities: state.identities.map(identityRow) })
+    return json(200, { identities: state.identities.map(identityRow) });
   }
   if (p === '/identities' && method === 'POST') {
     if (state.identities.some((i) => i.name === body.name)) {
-      return fail(409, 'identity_name_taken', 'an identity with that name already exists')
+      return fail(409, 'identity_name_taken', 'an identity with that name already exists');
     }
     const created: FakeIdentity = {
       id: `id-${nextId++}`,
       name: body.name,
       clientId: `client-${nextId++}`,
       lastLoginAt: null,
-    }
-    state.identities.push(created)
-    return json(201, { ...identityRow(created), clientSecret: `secret-${created.id}` })
+    };
+    state.identities.push(created);
+    return json(201, { ...identityRow(created), clientSecret: `secret-${created.id}` });
   }
-  const identity = /^\/identities\/([^/]+)(\/rotate)?$/.exec(p)
+  const identity = /^\/identities\/([^/]+)(\/rotate)?$/.exec(p);
   if (identity) {
-    const existing = state.identities.find((i) => i.id === identity[1])
-    if (!existing) return fail(404, 'identity_not_found', 'no such identity')
+    const existing = state.identities.find((i) => i.id === identity[1]);
+    if (!existing) return fail(404, 'identity_not_found', 'no such identity');
     if (method === 'PATCH') {
-      if (body.name !== undefined) existing.name = body.name
-      return json(200, identityRow(existing))
+      if (body.name !== undefined) existing.name = body.name;
+      return json(200, identityRow(existing));
     }
     if (method === 'POST' && identity[2]) {
-      return json(200, { ...identityRow(existing), clientSecret: `rotated-${existing.id}` })
+      return json(200, { ...identityRow(existing), clientSecret: `rotated-${existing.id}` });
     }
     if (method === 'DELETE') {
-      state.identities = state.identities.filter((i) => i !== existing)
-      return json(204)
+      state.identities = state.identities.filter((i) => i !== existing);
+      return json(204);
     }
   }
 
@@ -2570,21 +2583,21 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   if (p === '/users' && method === 'GET') {
     const rows = state.session
       ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
-      : []
+      : [];
     // `usersPageSize` opts a test into real paging (default: everyone, one
     // page, as most callers want); the cursor is just the next offset.
-    const pageSize = state.usersPageSize
-    if (pageSize == null) return json(200, { users: rows, nextCursor: null })
-    const offset = Number(q.get('cursor') ?? '0')
-    const page = rows.slice(offset, offset + pageSize)
-    const nextCursor = offset + pageSize < rows.length ? String(offset + pageSize) : null
-    return json(200, { users: page, nextCursor })
+    const pageSize = state.usersPageSize;
+    if (pageSize == null) return json(200, { users: rows, nextCursor: null });
+    const offset = Number(q.get('cursor') ?? '0');
+    const page = rows.slice(offset, offset + pageSize);
+    const nextCursor = offset + pageSize < rows.length ? String(offset + pageSize) : null;
+    return json(200, { users: page, nextCursor });
   }
   if (p === '/users' && method === 'POST') {
-    const email = String(body.email ?? '').trim()
-    if (!email) return fail(400, 'email_invalid', 'that is not a valid email address')
+    const email = String(body.email ?? '').trim();
+    if (!email) return fail(400, 'email_invalid', 'that is not a valid email address');
     if (email === state.session?.email || state.users.some((u) => u.email === email)) {
-      return fail(409, 'email_taken', 'that email already has an account')
+      return fail(409, 'email_taken', 'that email already has an account');
     }
     const created: FakeUser = {
       id: `u-${nextId++}`,
@@ -2597,78 +2610,79 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       groups: Array.isArray(body.groups) ? body.groups : [],
       inviteExpiresAt: '2026-09-23T10:00:00.000Z',
       lastLoginAt: null,
-    }
-    state.users.push(created)
+    };
+    state.users.push(created);
     return json(201, {
       user: userRow(created, state.access.groups),
       ...linkResult(state, 'hki_', body),
-    })
+    });
   }
   // The id excludes ':' so the greedy [^/]+ cannot swallow the action suffix.
   const userMatch = /^\/users\/([^/:]+)(:resend-invite|:reset-password|:reset-mfa|\/photo)?$/.exec(
     p,
-  )
+  );
   if (userMatch) {
-    const id = decodeURIComponent(userMatch[1]!)
-    const suffix = userMatch[2] ?? ''
-    const isSelf = state.session?.id === id
-    const existing = state.users.find((u) => u.id === id)
+    const id = decodeURIComponent(userMatch[1]!);
+    const suffix = userMatch[2] ?? '';
+    const isSelf = state.session?.id === id;
+    const existing = state.users.find((u) => u.id === id);
 
     if (suffix === '' && method === 'PATCH') {
-      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
-      const currentRole = isSelf ? state.session!.instanceRole : existing!.instanceRole
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user');
+      const currentRole = isSelf ? state.session!.instanceRole : existing!.instanceRole;
       if (body.status !== undefined) {
-        if (isSelf) return fail(403, 'cannot_modify_self', 'you cannot do that to your own account')
-        existing!.status = body.status
+        if (isSelf)
+          return fail(403, 'cannot_modify_self', 'you cannot do that to your own account');
+        existing!.status = body.status;
       }
       if (body.instanceRole !== undefined && body.instanceRole !== currentRole) {
         if (wouldLeaveNoAdmin(state, id, currentRole)) {
-          return fail(409, 'last_admin', 'the instance needs at least one admin')
+          return fail(409, 'last_admin', 'the instance needs at least one admin');
         }
-        if (isSelf) state.session!.instanceRole = body.instanceRole
-        else existing!.instanceRole = body.instanceRole
+        if (isSelf) state.session!.instanceRole = body.instanceRole;
+        else existing!.instanceRole = body.instanceRole;
       }
       return json(
         200,
         isSelf ? selfUserRow(state.session!) : userRow(existing!, state.access.groups),
-      )
+      );
     }
     if (suffix === '' && method === 'DELETE') {
-      if (isSelf) return fail(403, 'cannot_modify_self', 'you cannot do that to your own account')
-      if (!existing) return fail(404, 'user_not_found', 'no such user')
+      if (isSelf) return fail(403, 'cannot_modify_self', 'you cannot do that to your own account');
+      if (!existing) return fail(404, 'user_not_found', 'no such user');
       if (wouldLeaveNoAdmin(state, id, existing.instanceRole)) {
-        return fail(409, 'last_admin', 'the instance needs at least one admin')
+        return fail(409, 'last_admin', 'the instance needs at least one admin');
       }
       if (q.get('confirm') !== existing.email) {
-        return fail(400, 'confirmation_mismatch', 'that did not match')
+        return fail(400, 'confirmation_mismatch', 'that did not match');
       }
-      state.users = state.users.filter((u) => u !== existing)
-      return json(204)
+      state.users = state.users.filter((u) => u !== existing);
+      return json(204);
     }
     if ((suffix === ':resend-invite' || suffix === ':reset-password') && method === 'POST') {
-      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
-      const prefix = suffix === ':resend-invite' ? 'hki_' : 'hkr_'
-      return json(200, linkResult(state, prefix, body ?? {}))
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user');
+      const prefix = suffix === ':resend-invite' ? 'hki_' : 'hkr_';
+      return json(200, linkResult(state, prefix, body ?? {}));
     }
     if (suffix === ':reset-mfa' && method === 'POST') {
-      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
-      if (existing) existing.mfa = { totp: false, passkeys: 0 }
-      return json(204)
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user');
+      if (existing) existing.mfa = { totp: false, passkeys: 0 };
+      return json(204);
     }
     if (suffix === '/photo' && method === 'DELETE') {
-      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user')
-      if (existing) existing.photoUrl = null
-      else if (state.session) state.session.photoUrl = null
-      return json(204)
+      if (!existing && !isSelf) return fail(404, 'user_not_found', 'no such user');
+      if (existing) existing.photoUrl = null;
+      else if (state.session) state.session.photoUrl = null;
+      return json(204);
     }
   }
 
   if (p === '/groups' && method === 'POST') {
-    if (!String(body.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required')
-    const slug = String(body.slug ?? '').trim()
-    if (!slug) return fail(400, 'slug_invalid', 'a slug is required')
+    if (!String(body.name ?? '').trim()) return fail(400, 'name_empty', 'a name is required');
+    const slug = String(body.slug ?? '').trim();
+    if (!slug) return fail(400, 'slug_invalid', 'a slug is required');
     if (state.access.groups.some((g) => g.slug === slug)) {
-      return fail(409, 'group_slug_taken', 'a group with that slug already exists')
+      return fail(409, 'group_slug_taken', 'a group with that slug already exists');
     }
     const created: FakeGroup = {
       id: `g-${nextId++}`,
@@ -2679,106 +2693,106 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       instanceRole: body.instanceRole ?? null,
       members: [],
       projects: [],
-    }
-    state.access.groups.push(created)
-    return json(201, groupRow(created))
+    };
+    state.access.groups.push(created);
+    return json(201, groupRow(created));
   }
-  const group = /^\/groups\/([^/]+)(\/.*)?$/.exec(p)
+  const group = /^\/groups\/([^/]+)(\/.*)?$/.exec(p);
   if (group) {
-    const found = state.access.groups.find((g) => g.id === decodeURIComponent(group[1]))
-    if (!found) return fail(404, 'group_not_found', 'no such group')
-    const rest = group[2] ?? ''
+    const found = state.access.groups.find((g) => g.id === decodeURIComponent(group[1]));
+    if (!found) return fail(404, 'group_not_found', 'no such group');
+    const rest = group[2] ?? '';
     const readOnly = () =>
       (found.source ?? 'local') !== 'local'
         ? fail(409, 'group_read_only', 'this group is synced and cannot be changed here')
-        : null
+        : null;
 
     if (rest === '' && method === 'GET') {
-      return json(200, { ...groupRow(found), projects: found.projects ?? [] })
+      return json(200, { ...groupRow(found), projects: found.projects ?? [] });
     }
     if (rest === '' && method === 'PATCH') {
-      const blocked = readOnly()
-      if (blocked) return blocked
+      const blocked = readOnly();
+      if (blocked) return blocked;
       if (
         body.name === undefined &&
         body.slug === undefined &&
         body.description === undefined &&
         body.instanceRole === undefined
       ) {
-        return fail(400, 'nothing_to_change', 'nothing to change')
+        return fail(400, 'nothing_to_change', 'nothing to change');
       }
       if (body.name !== undefined) {
-        if (!String(body.name).trim()) return fail(400, 'name_empty', 'a name is required')
-        found.name = body.name
+        if (!String(body.name).trim()) return fail(400, 'name_empty', 'a name is required');
+        found.name = body.name;
       }
       if (body.slug !== undefined) {
         if (state.access.groups.some((g) => g !== found && g.slug === body.slug)) {
-          return fail(409, 'group_slug_taken', 'a group with that slug already exists')
+          return fail(409, 'group_slug_taken', 'a group with that slug already exists');
         }
-        found.slug = body.slug
+        found.slug = body.slug;
       }
-      if (body.description !== undefined) found.description = body.description
-      if (body.instanceRole !== undefined) found.instanceRole = body.instanceRole
-      return json(200, groupRow(found))
+      if (body.description !== undefined) found.description = body.description;
+      if (body.instanceRole !== undefined) found.instanceRole = body.instanceRole;
+      return json(200, groupRow(found));
     }
     if (rest === '' && method === 'DELETE') {
-      const blocked = readOnly()
-      if (blocked) return blocked
-      state.access.groups = state.access.groups.filter((g) => g !== found)
-      return json(204)
+      const blocked = readOnly();
+      if (blocked) return blocked;
+      state.access.groups = state.access.groups.filter((g) => g !== found);
+      return json(204);
     }
     if (rest === '/members' && method === 'GET') {
       return json(200, {
         members: (found.members ?? []).map((mem) => groupMemberRow(state, mem)),
-      })
+      });
     }
     if (rest === '/members' && method === 'POST') {
-      const blocked = readOnly()
-      if (blocked) return blocked
-      const subject = body.subject ?? {}
+      const blocked = readOnly();
+      if (blocked) return blocked;
+      const subject = body.subject ?? {};
       if (subject.type === 'user' && !state.access.people.some((u) => u.id === subject.id)) {
-        return fail(404, 'user_not_found', 'no such user')
+        return fail(404, 'user_not_found', 'no such user');
       }
       if (subject.type === 'identity' && !state.identities.some((i) => i.id === subject.id)) {
-        return fail(404, 'identity_not_found', 'no such identity')
+        return fail(404, 'identity_not_found', 'no such identity');
       }
-      found.members ??= []
+      found.members ??= [];
       if (found.members.some((mem) => mem.type === subject.type && mem.id === subject.id)) {
-        return fail(409, 'membership_exists', 'that subject is already a member')
+        return fail(409, 'membership_exists', 'that subject is already a member');
       }
-      const member = { type: subject.type, id: subject.id }
-      found.members.push(member)
-      return json(201, groupMemberRow(state, member))
+      const member = { type: subject.type, id: subject.id };
+      found.members.push(member);
+      return json(201, groupMemberRow(state, member));
     }
-    const member = /^\/members\/([^/]+)$/.exec(rest)
+    const member = /^\/members\/([^/]+)$/.exec(rest);
     if (member && method === 'DELETE') {
-      const blocked = readOnly()
-      if (blocked) return blocked
-      const memberId = decodeURIComponent(member[1])
-      const before = found.members?.length ?? 0
-      found.members = (found.members ?? []).filter((mem) => groupMemberId(mem) !== memberId)
+      const blocked = readOnly();
+      if (blocked) return blocked;
+      const memberId = decodeURIComponent(member[1]);
+      const before = found.members?.length ?? 0;
+      found.members = (found.members ?? []).filter((mem) => groupMemberId(mem) !== memberId);
       if (found.members.length === before) {
-        return fail(404, 'membership_not_found', 'no such membership')
+        return fail(404, 'membership_not_found', 'no such membership');
       }
-      return json(204)
+      return json(204);
     }
   }
   // Instance settings: two-step verification policy and hidden built-in roles.
   if (p === '/instance/settings') {
-    if (method === 'GET') return json(200, state.instanceSettings)
+    if (method === 'GET') return json(200, state.instanceSettings);
     if (method === 'PATCH') {
-      if (body.requireMfa !== undefined) state.instanceSettings.requireMfa = body.requireMfa
+      if (body.requireMfa !== undefined) state.instanceSettings.requireMfa = body.requireMfa;
       if (body.hiddenBuiltInRoles !== undefined) {
-        state.instanceSettings.hiddenBuiltInRoles = body.hiddenBuiltInRoles
+        state.instanceSettings.hiddenBuiltInRoles = body.hiddenBuiltInRoles;
       }
-      return json(200, state.instanceSettings)
+      return json(200, state.instanceSettings);
     }
   }
 
   const privilegeRow = (fp: FakeInstancePrivilege) => {
-    const directoryUser = state.access.people.find((u) => u.id === fp.subject.id)
-    const group = state.access.groups.find((g) => g.id === fp.subject.id)
-    const isTemporary = fp.temporaryAccessEndTime != null
+    const directoryUser = state.access.people.find((u) => u.id === fp.subject.id);
+    const group = state.access.groups.find((g) => g.id === fp.subject.id);
+    const isTemporary = fp.temporaryAccessEndTime != null;
     return {
       id: fp.id,
       subject: fp.subject,
@@ -2803,46 +2817,46 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       expired: fp.expired ?? false,
       createdBy: { id: user.id, name: 'Ada Lovelace', photoUrl: null, status: 'active' },
       createdAt: now,
-    }
-  }
+    };
+  };
 
   // Who besides an instance admin may create a project.
   if (p === '/instance/privileges' && method === 'GET') {
-    return json(200, { privileges: state.instancePrivileges.map(privilegeRow), nextCursor: null })
+    return json(200, { privileges: state.instancePrivileges.map(privilegeRow), nextCursor: null });
   }
   if (p === '/instance/privileges' && method === 'POST') {
     if (
       body.subject?.type === 'user' &&
       !state.access.people.some((u) => u.id === body.subject.id)
     ) {
-      return fail(404, 'user_not_found', 'no such user')
+      return fail(404, 'user_not_found', 'no such user');
     }
     if (
       body.subject?.type === 'group' &&
       !state.access.groups.some((g) => g.id === body.subject.id)
     ) {
-      return fail(404, 'group_not_found', 'no such group')
+      return fail(404, 'group_not_found', 'no such group');
     }
     const created: FakeInstancePrivilege = {
       id: `priv-${nextId++}`,
       subject: body.subject,
       temporaryAccessEndTime: body.temporaryRange ? '2026-09-27T10:00:00.000Z' : null,
       expired: false,
-    }
-    state.instancePrivileges.push(created)
-    return json(201, privilegeRow(created))
+    };
+    state.instancePrivileges.push(created);
+    return json(201, privilegeRow(created));
   }
-  const privilege = /^\/instance\/privileges\/([^/]+)$/.exec(p)
+  const privilege = /^\/instance\/privileges\/([^/]+)$/.exec(p);
   if (privilege && method === 'DELETE') {
-    const before = state.instancePrivileges.length
-    state.instancePrivileges = state.instancePrivileges.filter((x) => x.id !== privilege[1])
+    const before = state.instancePrivileges.length;
+    state.instancePrivileges = state.instancePrivileges.filter((x) => x.id !== privilege[1]);
     if (state.instancePrivileges.length === before) {
-      return fail(404, 'instance_privilege_not_found', 'no such instance privilege')
+      return fail(404, 'instance_privilege_not_found', 'no such instance privilege');
     }
-    return json(204)
+    return json(204);
   }
 
-  return fail(404, 'route_not_found', 'no such route')
+  return fail(404, 'route_not_found', 'no such route');
 }
 
 /**
@@ -2850,10 +2864,10 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
  * test can read where it ended up.
  */
 export function renderApp(api: FakeApi, path: string) {
-  forgetSession()
-  clearLinkTokens()
-  clearSignInNotice()
-  vi.stubGlobal('fetch', api.fetch)
+  forgetSession();
+  clearLinkTokens();
+  clearSignInNotice();
+  vi.stubGlobal('fetch', api.fetch);
   // `staleTime` as `src/main.tsx` has it, because caching is part of what is
   // under test: with 0, every query is stale the moment it lands, so a second
   // observer of one — a loader that runs again, a component that mounts twice
@@ -2863,7 +2877,7 @@ export function renderApp(api: FakeApi, path: string) {
   // retry to see a failure.
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, retry: false } },
-  })
+  });
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -2872,11 +2886,11 @@ export function renderApp(api: FakeApi, path: string) {
     // must show the app's, not the library's.
     defaultErrorComponent: RouteError,
     defaultNotFoundComponent: RouteNotFound,
-  })
+  });
   // Every commit the application makes, for a test that asserts a page settles
   // rather than re-rendering itself forever. A loop that renders on a timer or
   // an effect never throws, so counting is the only way to see it.
-  let commits = 0
+  let commits = 0;
   const result = render(
     (
       <Profiler id="app" onRender={() => (commits += 1)}>
@@ -2887,7 +2901,7 @@ export function renderApp(api: FakeApi, path: string) {
         </QueryClientProvider>
       </Profiler>
     ) as ReactElement,
-  )
+  );
   // queryClient is exposed so a test can assert on the cache itself — for
   // instance, that a one-time secret never lingers in it after its dialog closes.
   return {
@@ -2896,14 +2910,14 @@ export function renderApp(api: FakeApi, path: string) {
     queryClient,
     location: () => router.state.location,
     commits: () => commits,
-  }
+  };
 }
 
 /** Lets anything already scheduled run, so `commits()` reads a settled tree. */
 export async function settle(ms = 60) {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms))
-  })
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
 }
 
 /**
@@ -2912,7 +2926,7 @@ export async function settle(ms = 60) {
  * `pushState` and `replaceState`, and stacking them would leave a router that
  * is already unmounted listening to the new test's navigations.
  */
-let lastBrowserHistory: ReturnType<typeof createBrowserHistory> | null = null
+let lastBrowserHistory: ReturnType<typeof createBrowserHistory> | null = null;
 
 /**
  * `renderApp` on jsdom's own history instead of a memory one. A route that
@@ -2922,19 +2936,19 @@ let lastBrowserHistory: ReturnType<typeof createBrowserHistory> | null = null
  * history never sees one and passes whatever the page did.
  */
 export function renderAppInBrowser(api: FakeApi, path: string) {
-  lastBrowserHistory?.destroy()
-  lastBrowserHistory = null
-  forgetSession()
-  clearLinkTokens()
-  clearSignInNotice()
-  vi.stubGlobal('fetch', api.fetch)
+  lastBrowserHistory?.destroy();
+  lastBrowserHistory = null;
+  forgetSession();
+  clearLinkTokens();
+  clearSignInNotice();
+  vi.stubGlobal('fetch', api.fetch);
   // Where the browser is before the app boots, as opening the link would be.
-  window.history.pushState(null, '', path)
-  const history = createBrowserHistory()
-  lastBrowserHistory = history
+  window.history.pushState(null, '', path);
+  const history = createBrowserHistory();
+  lastBrowserHistory = history;
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, retry: false } },
-  })
+  });
   // `scrollRestoration` as `src/main.tsx` has it: it keys what it puts in
   // sessionStorage off the location, so it is one of the things a token in a
   // path could leak into, and a browser-faithful render should include it.
@@ -2945,7 +2959,7 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
     scrollRestoration: true,
     defaultErrorComponent: RouteError,
     defaultNotFoundComponent: RouteNotFound,
-  })
+  });
   const result = render(
     (
       <QueryClientProvider client={queryClient}>
@@ -2954,8 +2968,8 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
         </DirectionProvider>
       </QueryClientProvider>
     ) as ReactElement,
-  )
-  return { ...result, router, queryClient, history, location: () => router.state.location }
+  );
+  return { ...result, router, queryClient, history, location: () => router.state.location };
 }
 
 /**
@@ -2975,34 +2989,34 @@ export function stubPasskeys(options: { conditionalMediation?: boolean } = {}) {
     rawId: 'cred-1',
     response: { clientDataJSON: 'e30' },
     clientExtensionResults: {},
-  }
-  const made = { ...credential, toJSON: () => credential }
+  };
+  const made = { ...credential, toJSON: () => credential };
   const get = vi.fn<(init?: CredentialRequestOptions) => Promise<typeof made>>(() =>
     Promise.resolve(made),
-  )
+  );
   const create = vi.fn<(init?: CredentialCreationOptions) => Promise<typeof made>>(() =>
     Promise.resolve(made),
-  )
+  );
   // A function, because that is what the feature detection looks for; the
   // statics hang off it as they do on the real constructor.
   const constructor = function PublicKeyCredential() {} as unknown as {
-    isConditionalMediationAvailable: () => Promise<boolean>
-  }
+    isConditionalMediationAvailable: () => Promise<boolean>;
+  };
   constructor.isConditionalMediationAvailable = () =>
-    Promise.resolve(options.conditionalMediation ?? false)
-  vi.stubGlobal('PublicKeyCredential', constructor)
-  const had = Object.getOwnPropertyDescriptor(navigator, 'credentials')
-  Object.defineProperty(navigator, 'credentials', { value: { get, create }, configurable: true })
+    Promise.resolve(options.conditionalMediation ?? false);
+  vi.stubGlobal('PublicKeyCredential', constructor);
+  const had = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+  Object.defineProperty(navigator, 'credentials', { value: { get, create }, configurable: true });
   return {
     get,
     create,
     credential,
     restore() {
-      vi.unstubAllGlobals()
-      if (had) Object.defineProperty(navigator, 'credentials', had)
-      else delete (navigator as { credentials?: unknown }).credentials
+      vi.unstubAllGlobals();
+      if (had) Object.defineProperty(navigator, 'credentials', had);
+      else delete (navigator as { credentials?: unknown }).credentials;
     },
-  }
+  };
 }
 
 /**
@@ -3010,14 +3024,14 @@ export function stubPasskeys(options: { conditionalMediation?: boolean } = {}) {
  * single-use link token appears in none of it.
  */
 export function storedText(): string {
-  const out: string[] = []
+  const out: string[] = [];
   for (const store of [localStorage, sessionStorage]) {
     for (let i = 0; i < store.length; i++) {
-      const key = store.key(i)
-      if (key !== null) out.push(key, store.getItem(key) ?? '')
+      const key = store.key(i);
+      if (key !== null) out.push(key, store.getItem(key) ?? '');
     }
   }
-  return out.join('\n')
+  return out.join('\n');
 }
 
 /**
@@ -3025,15 +3039,17 @@ export function storedText(): string {
  * that only need "a signed-in page" use it with the defaults.
  */
 export function secretsPath(project = 'homelab', env = 'dev', folder = '') {
-  return `/projects/${project}/secrets/${env}` + (folder ? `/${folder}` : '')
+  return `/projects/${project}/secrets/${env}` + (folder ? `/${folder}` : '');
 }
 
 /** The address of one project's overview grid, its root folder by default. */
 export function overviewPath(project = 'homelab', path = '/') {
-  return `/projects/${project}/overview` + (path === '/' ? '' : `?path=${encodeURIComponent(path)}`)
+  return (
+    `/projects/${project}/overview` + (path === '/' ? '' : `?path=${encodeURIComponent(path)}`)
+  );
 }
 
 /** The address of the groups admin page, or one group's by slug. */
 export function groupsPath(slug?: string) {
-  return slug ? `/admin/groups/${slug}` : '/admin/groups'
+  return slug ? `/admin/groups/${slug}` : '/admin/groups';
 }

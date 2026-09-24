@@ -1,1 +1,1 @@
-export * from './FolderPath'
+export * from './FolderPath';

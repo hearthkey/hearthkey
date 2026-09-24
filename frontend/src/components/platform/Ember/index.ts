@@ -1,1 +1,1 @@
-export * from './Ember'
+export * from './Ember';

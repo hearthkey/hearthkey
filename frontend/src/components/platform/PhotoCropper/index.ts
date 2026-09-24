@@ -1,1 +1,1 @@
-export * from './PhotoCropper'
+export * from './PhotoCropper';

@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { ChevronDownIcon, ChevronRightIcon, CopyIcon, PlusIcon } from 'lucide-react'
+import { useMemo, useState } from 'react';
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { ChevronDownIcon, ChevronRightIcon, CopyIcon, PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -16,14 +16,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   ConfirmDialog,
   PageHeader,
   RoleCards,
   RoleDialog,
   type RoleDraft,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   createRole,
   deleteRole,
@@ -34,41 +34,41 @@ import {
   rolesQueryOptions,
   setRoleHidden,
   type Role,
-} from '@/lib/api'
-import { can } from '@/lib/can'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can } from '@/lib/can';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/projects/$project/roles/')({
   component: RolesPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.roles_title() }]
+const crumbs: Crumb[] = [{ label: m.roles_title() }];
 
 function RolesPage() {
-  const { project } = Route.useParams()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project))
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project))
-  const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project))
-  const mayCreate = can(permissions.permissions, 'role', 'create')
-  const mayEdit = can(permissions.permissions, 'role', 'edit')
-  const mayDelete = can(permissions.permissions, 'role', 'delete')
+  const { project } = Route.useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
+  const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project));
+  const mayCreate = can(permissions.permissions, 'role', 'create');
+  const mayEdit = can(permissions.permissions, 'role', 'edit');
+  const mayDelete = can(permissions.permissions, 'role', 'delete');
   const environments = useMemo(
     () => projectRow.environments.map((e) => e.slug),
     [projectRow.environments],
-  )
+  );
 
-  useHeader(crumbs)
+  useHeader(crumbs);
 
-  const builtIn = roles.filter((r) => r.builtIn)
-  const custom = roles.filter((r) => !r.builtIn)
+  const builtIn = roles.filter((r) => r.builtIn);
+  const custom = roles.filter((r) => !r.builtIn);
 
   // Null when closed; a role when it is being duplicated; "new" for an empty one.
-  const [creating, setCreating] = useState<'new' | Role | null>(null)
-  const [deleting, setDeleting] = useState<Role | null>(null)
+  const [creating, setCreating] = useState<'new' | Role | null>(null);
+  const [deleting, setDeleting] = useState<Role | null>(null);
 
   const create = useMutation({
     mutationFn: (draft: RoleDraft) =>
@@ -77,22 +77,22 @@ function RolesPage() {
         permissions: creating === 'new' || creating === null ? [] : creating.permissions,
       }),
     onSuccess: async (role) => {
-      await queryClient.invalidateQueries({ queryKey: rolesKey(project) })
-      setCreating(null)
+      await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
+      setCreating(null);
       await navigate({
         to: '/projects/$project/roles/$slug',
         params: { project, slug: role.slug },
-      })
+      });
     },
-  })
+  });
 
   const remove = useMutation({
     mutationFn: (role: Role) => deleteRole(project, role.slug),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: rolesKey(project) })
-      setDeleting(null)
+      await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
+      setDeleting(null);
     },
-  })
+  });
 
   return (
     <section className="space-y-8">
@@ -213,7 +213,7 @@ function RolesPage() {
         />
       ) : null}
     </section>
-  )
+  );
 }
 
 /**
@@ -230,20 +230,20 @@ function BuiltInRole({
   mayCreate,
   onDuplicate,
 }: {
-  role: Role
-  project: string
-  environments: string[]
-  mayEdit: boolean
-  mayCreate: boolean
-  onDuplicate: () => void
+  role: Role;
+  project: string;
+  environments: string[];
+  mayEdit: boolean;
+  mayCreate: boolean;
+  onDuplicate: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const [isOpen, setIsOpen] = useState(false)
+  const queryClient = useQueryClient();
+  const [isOpen, setIsOpen] = useState(false);
   const hide = useMutation({
     mutationFn: (hidden: boolean) => setRoleHidden(project, role.slug, hidden),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: rolesKey(project) }),
-  })
-  const lockedByInstance = role.hiddenBy === 'instance'
+  });
+  const lockedByInstance = role.hiddenBy === 'instance';
 
   return (
     <li className="rounded-lg border border-border bg-container">
@@ -306,5 +306,5 @@ function BuiltInRole({
         </div>
       ) : null}
     </li>
-  )
+  );
 }

@@ -1,1 +1,1 @@
-export * from './AddGroupMemberDialog'
+export * from './AddGroupMemberDialog';

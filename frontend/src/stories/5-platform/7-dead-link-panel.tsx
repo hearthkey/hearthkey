@@ -1,12 +1,12 @@
-import { Button } from '@/components/primitive'
-import { DeadLinkPanel, Ember } from '@/components/platform'
-import { Example } from '../gallery/helpers'
+import { Button } from '@/components/primitive';
+import { DeadLinkPanel, Ember } from '@/components/platform';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Dead link panel',
   description:
     'The one message an invitation or password-reset link shows once it stops working: never which of the three reasons, never whether the account exists. The caller supplies the button, usually a link back to sign in.',
-}
+};
 
 export default function DeadLinkPanelStory() {
   return (
@@ -27,5 +27,5 @@ export default function DeadLinkPanelStory() {
         </main>
       </div>
     </Example>
-  )
+  );
 }

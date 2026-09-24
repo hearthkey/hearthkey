@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { useMemo, useState, type FormEvent } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
 import {
   useMutation,
   useQueries,
@@ -7,8 +7,8 @@ import {
   useQueryClient,
   useSuspenseQuery,
   type UseMutationResult,
-} from '@tanstack/react-query'
-import { ChevronDownIcon, MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react'
+} from '@tanstack/react-query';
+import { ChevronDownIcon, MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -53,8 +53,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
-import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform';
 import {
   assignableProjectRoles,
   deleteUser,
@@ -77,16 +77,16 @@ import {
   type InstancePolicy,
   type InviteInput,
   type LinkResult,
-} from '@/lib/api'
-import { can } from '@/lib/can'
-import { cn } from '@/lib/cn'
-import { fullTime, timeAgo } from '@/lib/format'
-import { requireInstanceAdmin } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { roleName } from '@/lib/roles'
-import { useSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can } from '@/lib/can';
+import { cn } from '@/lib/cn';
+import { fullTime, timeAgo } from '@/lib/format';
+import { requireInstanceAdmin } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { roleName } from '@/lib/roles';
+import { useSession } from '@/lib/session';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/users')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
@@ -100,69 +100,70 @@ export const Route = createFileRoute('/admin/users')({
       context.queryClient.ensureQueryData(instancePolicyQueryOptions).catch(() => null),
     ]),
   component: AdminUsersPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.admin_users_title() }]
+const crumbs: Crumb[] = [{ label: m.admin_users_title() }];
 
-const emphasis = (s: string) => <span className="font-medium text-foreground">{s}</span>
+const emphasis = (s: string) => <span className="font-medium text-foreground">{s}</span>;
 
 /** "Member" as an instance role: a different word than the project role of
  * the same slug, which the roles catalogue names "Developer" (`roleName`). */
 function instanceRoleName(role: 'admin' | 'member'): string {
-  return role === 'admin' ? m.role_admin() : m.admin_users_role_member()
+  return role === 'admin' ? m.role_admin() : m.admin_users_role_member();
 }
 
-type StatusFilter = 'all' | AdminUser['status']
+type StatusFilter = 'all' | AdminUser['status'];
 
 type LinkActionInput =
   | { kind: 'invite'; input: InviteInput }
   | { kind: 'resend'; id: string }
   | { kind: 'copy-link'; id: string }
-  | { kind: 'reset'; id: string }
+  | { kind: 'reset'; id: string };
 
 function runLinkAction(vars: LinkActionInput): Promise<LinkResult> {
   switch (vars.kind) {
     case 'invite':
-      return inviteUser(vars.input)
+      return inviteUser(vars.input);
     case 'resend':
-      return resendInvite(vars.id, true)
+      return resendInvite(vars.id, true);
     case 'copy-link':
-      return resendInvite(vars.id, false)
+      return resendInvite(vars.id, false);
     case 'reset':
-      return sendPasswordReset(vars.id, true)
+      return sendPasswordReset(vars.id, true);
   }
 }
 
-type Panel = null | { mode: 'invite' } | { mode: 'result'; kind: 'invite' | 'reset'; email: string }
+type Panel =
+  null | { mode: 'invite' } | { mode: 'result'; kind: 'invite' | 'reset'; email: string };
 
 function AdminUsersPage() {
-  const { data: users } = useSuspenseQuery(usersQueryOptions)
+  const { data: users } = useSuspenseQuery(usersQueryOptions);
   // Undefined while it loads, and for good if it fails: everything that reads
   // it falls back to what it would say with the policy turned off.
-  const { data: policy } = useQuery(instancePolicyQueryOptions)
-  const selfId = useSession()?.user.id
-  const queryClient = useQueryClient()
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] })
+  const { data: policy } = useQuery(instancePolicyQueryOptions);
+  const selfId = useSession()?.user.id;
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] });
 
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<StatusFilter>('all')
-  const [panel, setPanel] = useState<Panel>(null)
-  const [detail, setDetail] = useState<AdminUser | null>(null)
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('all');
+  const [panel, setPanel] = useState<Panel>(null);
+  const [detail, setDetail] = useState<AdminUser | null>(null);
 
-  const linkAction = useMutation({ mutationFn: runLinkAction, onSuccess: invalidate })
+  const linkAction = useMutation({ mutationFn: runLinkAction, onSuccess: invalidate });
   // The dialog stays open through pending and success on purpose, the same
   // rule the identity client secret already follows: the link is shown once,
   // and only its own button dismisses that.
-  const locked = panel?.mode === 'result' && (linkAction.isPending || linkAction.isSuccess)
+  const locked = panel?.mode === 'result' && (linkAction.isPending || linkAction.isSuccess);
 
   function closePanel() {
-    setPanel(null)
-    linkAction.reset()
+    setPanel(null);
+    linkAction.reset();
   }
 
   function sendLink(kind: 'resend' | 'copy-link' | 'reset', user: AdminUser) {
-    setPanel({ mode: 'result', kind: kind === 'reset' ? 'reset' : 'invite', email: user.email })
-    linkAction.mutate(kind === 'reset' ? { kind, id: user.id } : { kind, id: user.id })
+    setPanel({ mode: 'result', kind: kind === 'reset' ? 'reset' : 'invite', email: user.email });
+    linkAction.mutate(kind === 'reset' ? { kind, id: user.id } : { kind, id: user.id });
   }
 
   const counts = useMemo(
@@ -172,20 +173,20 @@ function AdminUsersPage() {
       disabled: users.filter((u) => u.status === 'disabled').length,
     }),
     [users],
-  )
+  );
 
   const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase()
+    const needle = search.trim().toLowerCase();
     return users.filter(
       (u) =>
         (status === 'all' || u.status === status) &&
         (!needle ||
           u.name.toLowerCase().includes(needle) ||
           u.email.toLowerCase().includes(needle)),
-    )
-  }, [users, search, status])
+    );
+  }, [users, search, status]);
 
-  useHeader(crumbs)
+  useHeader(crumbs);
 
   return (
     <section className="space-y-4">
@@ -204,8 +205,8 @@ function AdminUsersPage() {
           variant="primary"
           className="ms-auto"
           onClick={() => {
-            linkAction.reset()
-            setPanel({ mode: 'invite' })
+            linkAction.reset();
+            setPanel({ mode: 'invite' });
           }}
         >
           <PlusIcon />
@@ -247,9 +248,9 @@ function AdminUsersPage() {
       <Dialog
         open={panel !== null}
         onOpenChange={(open) => {
-          if (open) return
-          if (locked) return
-          closePanel()
+          if (open) return;
+          if (locked) return;
+          closePanel();
         }}
       >
         <DialogContent showCloseButton={!locked}>
@@ -287,23 +288,23 @@ function AdminUsersPage() {
         onClose={() => setDetail(null)}
       />
     </section>
-  )
+  );
 }
 
 function StatusFilterMenu({
   value,
   onChange,
 }: {
-  value: StatusFilter
-  onChange: (v: StatusFilter) => void
+  value: StatusFilter;
+  onChange: (v: StatusFilter) => void;
 }) {
   const options: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: m.admin_users_filter_all_statuses() },
     { value: 'active', label: m.admin_users_status_active() },
     { value: 'invited', label: m.admin_users_status_invited() },
     { value: 'disabled', label: m.admin_users_status_disabled() },
-  ]
-  const current = options.find((o) => o.value === value) ?? options[0]!
+  ];
+  const current = options.find((o) => o.value === value) ?? options[0]!;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={buttonVariants({ variant: 'outline', size: 'sm' })}>
@@ -323,44 +324,44 @@ function StatusFilterMenu({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
 /** Hours between an ISO timestamp and now, floored at zero. A plain helper
  * rather than inline in a component's body, which may not call `Date.now`. */
 function hoursUntil(iso: string): number {
-  return Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 3_600_000))
+  return Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 3_600_000));
 }
 
 function StatusBadge({ user }: { user: AdminUser }) {
   if (user.status === 'active')
-    return <Badge variant="success">{m.admin_users_status_active()}</Badge>
+    return <Badge variant="success">{m.admin_users_status_active()}</Badge>;
   if (user.status === 'disabled') {
-    return <Badge variant="shaded">{m.admin_users_status_disabled()}</Badge>
+    return <Badge variant="shaded">{m.admin_users_status_disabled()}</Badge>;
   }
-  const hours = user.inviteExpiresAt ? hoursUntil(user.inviteExpiresAt) : null
+  const hours = user.inviteExpiresAt ? hoursUntil(user.inviteExpiresAt) : null;
   return (
     <Badge variant="info">
       {hours === null
         ? m.admin_users_status_invited()
         : m.admin_users_status_invited_hours({ hours })}
     </Badge>
-  )
+  );
 }
 
 /** "None" is highlighted only while the instance's two-step policy currently
  * requires it of this person (D06 enforcement); otherwise it is a plain dash,
  * which is also what an unread policy leaves. */
 function TwoStepSummary({ user, policy }: { user: AdminUser; policy?: InstancePolicy }) {
-  if (user.status !== 'active') return <span className="text-muted">{m.common_dash()}</span>
-  const factors: string[] = []
-  if (user.mfa.passkeys > 0) factors.push(m.admin_users_mfa_passkey())
-  if (user.mfa.totp) factors.push(m.admin_users_mfa_app())
-  if (factors.length > 0) return <span>{factors.join(', ')}</span>
+  if (user.status !== 'active') return <span className="text-muted">{m.common_dash()}</span>;
+  const factors: string[] = [];
+  if (user.mfa.passkeys > 0) factors.push(m.admin_users_mfa_passkey());
+  if (user.mfa.totp) factors.push(m.admin_users_mfa_app());
+  if (factors.length > 0) return <span>{factors.join(', ')}</span>;
   if (policy && mfaRequiredByPolicy(policy, user)) {
-    return <Badge variant="warning">{m.admin_users_mfa_none()}</Badge>
+    return <Badge variant="warning">{m.admin_users_mfa_none()}</Badge>;
   }
-  return <span className="text-muted">{m.common_dash()}</span>
+  return <span className="text-muted">{m.common_dash()}</span>;
 }
 
 function UserRow({
@@ -370,14 +371,14 @@ function UserRow({
   onOpenDetail,
   onSendLink,
 }: {
-  user: AdminUser
-  isSelf: boolean
-  policy?: InstancePolicy
-  onOpenDetail: (user: AdminUser) => void
-  onSendLink: (kind: 'resend' | 'copy-link' | 'reset', user: AdminUser) => void
+  user: AdminUser;
+  isSelf: boolean;
+  policy?: InstancePolicy;
+  onOpenDetail: (user: AdminUser) => void;
+  onSendLink: (kind: 'resend' | 'copy-link' | 'reset', user: AdminUser) => void;
 }) {
-  const queryClient = useQueryClient()
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] })
+  const queryClient = useQueryClient();
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] });
   const [confirm, setConfirm] = useState<
     | null
     | 'enable'
@@ -387,37 +388,37 @@ function UserRow({
     | 'cancel-invitation'
     | 'delete'
     | 'change-role'
-  >(null)
-  const closeConfirm = () => setConfirm(null)
+  >(null);
+  const closeConfirm = () => setConfirm(null);
 
   const setStatus = useMutation({
     mutationFn: (next: 'active' | 'disabled') => setUserStatus(user.id, next),
     onSuccess: async () => {
-      closeConfirm()
-      await invalidate()
+      closeConfirm();
+      await invalidate();
     },
-  })
+  });
   const resetMfa = useMutation({
     mutationFn: () => resetUserMfa(user.id),
     onSuccess: async () => {
-      closeConfirm()
-      await invalidate()
+      closeConfirm();
+      await invalidate();
     },
-  })
+  });
   const removePhoto = useMutation({
     mutationFn: () => removeUserPhoto(user.id),
     onSuccess: async () => {
-      closeConfirm()
-      await invalidate()
+      closeConfirm();
+      await invalidate();
     },
-  })
+  });
   const cancelInvitation = useMutation({
     mutationFn: () => deleteUser(user.id, user.email),
     onSuccess: async () => {
-      closeConfirm()
-      await invalidate()
+      closeConfirm();
+      await invalidate();
     },
-  })
+  });
 
   return (
     <TableRow onClick={() => onOpenDetail(user)}>
@@ -615,8 +616,8 @@ function UserRow({
             user={user}
             onOpenChange={(o) => !o && closeConfirm()}
             onDisableInstead={() => {
-              closeConfirm()
-              setStatus.mutate('disabled')
+              closeConfirm();
+              setStatus.mutate('disabled');
             }}
           />
         ) : null}
@@ -625,15 +626,15 @@ function UserRow({
         ) : null}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 function InstanceRoleToggle({
   value,
   onChange,
 }: {
-  value: 'admin' | 'member'
-  onChange: (v: 'admin' | 'member') => void
+  value: 'admin' | 'member';
+  onChange: (v: 'admin' | 'member') => void;
 }) {
   return (
     <div
@@ -659,25 +660,25 @@ function InstanceRoleToggle({
         </button>
       ))}
     </div>
-  )
+  );
 }
 
 function ChangeRoleDialog({
   user,
   onOpenChange,
 }: {
-  user: AdminUser
-  onOpenChange: (open: boolean) => void
+  user: AdminUser;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [role, setRole] = useState(user.instanceRole)
-  const queryClient = useQueryClient()
+  const [role, setRole] = useState(user.instanceRole);
+  const queryClient = useQueryClient();
   const update = useMutation({
     mutationFn: () => updateUserInstanceRole(user.id, role),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['users'] })
-      onOpenChange(false)
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+      onOpenChange(false);
     },
-  })
+  });
   return (
     <Dialog open onOpenChange={(o) => !update.isPending && onOpenChange(o)}>
       <DialogContent>
@@ -708,7 +709,7 @@ function ChangeRoleDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function DeleteUserDialog({
@@ -716,26 +717,26 @@ function DeleteUserDialog({
   onOpenChange,
   onDisableInstead,
 }: {
-  user: AdminUser
-  onOpenChange: (open: boolean) => void
-  onDisableInstead: () => void
+  user: AdminUser;
+  onOpenChange: (open: boolean) => void;
+  onDisableInstead: () => void;
 }) {
-  const [typed, setTyped] = useState('')
-  const queryClient = useQueryClient()
+  const [typed, setTyped] = useState('');
+  const queryClient = useQueryClient();
   const remove = useMutation({
     mutationFn: () => deleteUser(user.id, typed.trim()),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['users'] })
-      onOpenChange(false)
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+      onOpenChange(false);
     },
-  })
+  });
   return (
     <AlertDialog
       open
       onOpenChange={(o) => {
-        if (!o && remove.isPending) return
-        if (!o) setTyped('')
-        onOpenChange(o)
+        if (!o && remove.isPending) return;
+        if (!o) setTyped('');
+        onOpenChange(o);
       }}
     >
       <AlertDialogContent>
@@ -788,7 +789,7 @@ function DeleteUserDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  )
+  );
 }
 
 function InviteForm({
@@ -798,54 +799,54 @@ function InviteForm({
   onCancel,
   onSubmit,
 }: {
-  policy?: InstancePolicy
-  isPending: boolean
-  error: unknown
-  onCancel: () => void
-  onSubmit: (input: InviteInput) => void
+  policy?: InstancePolicy;
+  isPending: boolean;
+  error: unknown;
+  onCancel: () => void;
+  onSubmit: (input: InviteInput) => void;
 }) {
-  const [email, setEmail] = useState('')
-  const [instanceRole, setInstanceRole] = useState<'admin' | 'member'>('member')
-  const [groupIds, setGroupIds] = useState<string[]>([])
-  const [grants, setGrants] = useState<{ project: string; role: AssignableProjectRole }[]>([])
+  const [email, setEmail] = useState('');
+  const [instanceRole, setInstanceRole] = useState<'admin' | 'member'>('member');
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const [grants, setGrants] = useState<{ project: string; role: AssignableProjectRole }[]>([]);
 
-  const groupsQuery = useQuery(groupOptionsQueryOptions)
-  const projectsQuery = useQuery(projectsQueryOptions)
-  const projects = projectsQuery.data ?? []
+  const groupsQuery = useQuery(groupOptionsQueryOptions);
+  const projectsQuery = useQuery(projectsQueryOptions);
+  const projects = projectsQuery.data ?? [];
   const permissionQueries = useQueries({
     queries: projects.map((p) => permissionsQueryOptions(p.slug)),
-  })
+  });
   const grantable = projects.filter((_p, i) => {
-    const rules = permissionQueries[i]?.data?.permissions
-    return rules ? can(rules, 'member', 'grant-privileges') : false
-  })
+    const rules = permissionQueries[i]?.data?.permissions;
+    return rules ? can(rules, 'member', 'grant-privileges') : false;
+  });
   // With no policy read, nothing is known to be hidden, so every built-in is
   // offered; the server refuses a hidden one either way.
-  const hiddenRoles = policy?.hiddenBuiltInRoles ?? []
+  const hiddenRoles = policy?.hiddenBuiltInRoles ?? [];
   const roleOptions = assignableProjectRoles.filter(
     (r) => r === 'admin' || !hiddenRoles.includes(r),
-  )
-  const defaultRole = roleOptions.includes('member') ? 'member' : (roleOptions[0] ?? 'admin')
+  );
+  const defaultRole = roleOptions.includes('member') ? 'member' : (roleOptions[0] ?? 'admin');
 
-  const groups = groupsQuery.data ?? []
-  const selectedGroups = groups.filter((g) => groupIds.includes(g.id))
-  const availableGroups = groups.filter((g) => !groupIds.includes(g.id))
-  const addedProjectSlugs = new Set(grants.map((g) => g.project))
-  const offeredProjects = grantable.filter((p) => !addedProjectSlugs.has(p.slug))
+  const groups = groupsQuery.data ?? [];
+  const selectedGroups = groups.filter((g) => groupIds.includes(g.id));
+  const availableGroups = groups.filter((g) => !groupIds.includes(g.id));
+  const addedProjectSlugs = new Set(grants.map((g) => g.project));
+  const offeredProjects = grantable.filter((p) => !addedProjectSlugs.has(p.slug));
 
   function projectName(slug: string): string {
-    return projects.find((p) => p.slug === slug)?.name ?? slug
+    return projects.find((p) => p.slug === slug)?.name ?? slug;
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
+    e.preventDefault();
     onSubmit({
       email: email.trim(),
       instanceRole,
       groups: groupIds,
       projects: grants.map((g) => ({ project: g.project, roles: [g.role] })),
       sendMail: true,
-    })
+    });
   }
 
   return (
@@ -995,7 +996,7 @@ function InviteForm({
         </Button>
       </DialogFooter>
     </form>
-  )
+  );
 }
 
 function LinkResultPanel({
@@ -1004,16 +1005,16 @@ function LinkResultPanel({
   mutation,
   onDone,
 }: {
-  kind: 'invite' | 'reset'
-  email: string
-  mutation: UseMutationResult<LinkResult, unknown, LinkActionInput>
-  onDone: () => void
+  kind: 'invite' | 'reset';
+  email: string;
+  mutation: UseMutationResult<LinkResult, unknown, LinkActionInput>;
+  onDone: () => void;
 }) {
-  const result = mutation.data
+  const result = mutation.data;
   const title =
     kind === 'invite'
       ? m.admin_users_invite_link_title({ email })
-      : m.admin_users_reset_link_title({ email })
+      : m.admin_users_reset_link_title({ email });
   return (
     <>
       <DialogHeader>
@@ -1071,7 +1072,7 @@ function LinkResultPanel({
         )}
       </DialogFooter>
     </>
-  )
+  );
 }
 
 function UserDetailSheet({
@@ -1080,10 +1081,10 @@ function UserDetailSheet({
   policy,
   onClose,
 }: {
-  user: AdminUser | null
-  isSelf: boolean
-  policy?: InstancePolicy
-  onClose: () => void
+  user: AdminUser | null;
+  isSelf: boolean;
+  policy?: InstancePolicy;
+  onClose: () => void;
 }) {
   return (
     <Sheet open={user !== null} onOpenChange={(o) => !o && onClose()}>
@@ -1158,5 +1159,5 @@ function UserDetailSheet({
         ) : null}
       </SheetContent>
     </Sheet>
-  )
+  );
 }

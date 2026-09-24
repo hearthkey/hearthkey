@@ -1,14 +1,14 @@
-import { useState } from 'react'
-import { Label, Switch } from '@/components/primitive'
-import { Example, Row, Stack } from '../gallery/helpers'
+import { useState } from 'react';
+import { Label, Switch } from '@/components/primitive';
+import { Example, Row, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Switch',
   description: 'An on/off control for a setting that takes effect immediately.',
-}
+};
 
 export default function SwitchStory() {
-  const [checked, setChecked] = useState(true)
+  const [checked, setChecked] = useState(true);
   return (
     <>
       <Example label="States">
@@ -36,5 +36,5 @@ export default function SwitchStory() {
         </Stack>
       </Example>
     </>
-  )
+  );
 }

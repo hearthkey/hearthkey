@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
   Button,
   Field,
@@ -9,12 +9,12 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@/components/primitive'
-import { AuthPanel } from '@/components/platform'
-import { describeError, setup, statusQueryOptions } from '@/lib/api'
-import { safeRedirect, restoreSession } from '@/lib/guard'
-import { getSession, setSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { AuthPanel } from '@/components/platform';
+import { describeError, setup, statusQueryOptions } from '@/lib/api';
+import { safeRedirect, restoreSession } from '@/lib/guard';
+import { getSession, setSession } from '@/lib/session';
+import { m } from '@/paraglide/messages';
 
 /** Creates the admin account on a fresh server; goes away once one exists. */
 export const Route = createFileRoute('/setup')({
@@ -25,52 +25,52 @@ export const Route = createFileRoute('/setup')({
     redirect: safeRedirect(search.redirect),
   }),
   beforeLoad: async ({ context, search }) => {
-    await restoreSession()
+    await restoreSession();
     if (getSession()) {
-      throw redirect({ to: search.redirect ?? '/', replace: true })
+      throw redirect({ to: search.redirect ?? '/', replace: true });
     }
-    const status = await context.queryClient.ensureQueryData(statusQueryOptions)
+    const status = await context.queryClient.ensureQueryData(statusQueryOptions);
     if (!status.setupRequired) {
-      throw redirect({ to: '/login', search, replace: true })
+      throw redirect({ to: '/login', search, replace: true });
     }
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: SetupPage,
-})
+});
 
 function SetupPage() {
-  const { redirect } = Route.useSearch()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const { data: status } = useSuspenseQuery(statusQueryOptions)
-  const [email, setEmail] = useState('')
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [setupToken, setSetupToken] = useState('')
+  const { redirect } = Route.useSearch();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: status } = useSuspenseQuery(statusQueryOptions);
+  const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const create = useMutation({
     mutationFn: setup,
     onSuccess: (session) => {
-      setSession(session)
+      setSession(session);
       queryClient.setQueryData(statusQueryOptions.queryKey, (s) =>
         s ? { ...s, setupRequired: false } : s,
-      )
-      void navigate({ to: redirect ?? '/', replace: true })
+      );
+      void navigate({ to: redirect ?? '/', replace: true });
     },
-  })
-  const mismatch = confirm !== '' && confirm !== password
+  });
+  const mismatch = confirm !== '' && confirm !== password;
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (mismatch) return
+    e.preventDefault();
+    if (mismatch) return;
     create.mutate({
       email,
       password,
       firstName,
       lastName,
       ...(status.setupTokenRequired ? { setupToken } : {}),
-    })
+    });
   }
 
   return (
@@ -189,5 +189,5 @@ function SetupPage() {
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -6,18 +6,18 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/primitive'
-import { Example } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Breadcrumb',
   description:
     'The path in the top bar. A link is a button (or, with render, a router Link); the last item is the page. The secrets page turns its prefix filter into these.',
-}
+};
 
 export default function BreadcrumbStory() {
-  const [prefix, setPrefix] = useState('jellyfin/media/')
-  const segments = prefix.split('/').filter(Boolean)
+  const [prefix, setPrefix] = useState('jellyfin/media/');
+  const segments = prefix.split('/').filter(Boolean);
   return (
     <>
       <Example label="A path with clickable steps" note="click a step to cut the prefix there.">
@@ -54,5 +54,5 @@ export default function BreadcrumbStory() {
         </Breadcrumb>
       </Example>
     </>
-  )
+  );
 }

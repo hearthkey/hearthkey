@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { overwriteGetLocale } from '@/paraglide/runtime'
-import { fromNow, fakeApi, renderApp, type FakeApi } from '@/test/harness'
-import type { Rule } from '@/lib/can'
+import { afterEach, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { overwriteGetLocale } from '@/paraglide/runtime';
+import { fromNow, fakeApi, renderApp, type FakeApi } from '@/test/harness';
+import type { Rule } from '@/lib/can';
 
-const accessPath = '/projects/homelab/access'
-const membershipsPath = '/api/v1/projects/homelab/memberships'
+const accessPath = '/projects/homelab/access';
+const membershipsPath = '/api/v1/projects/homelab/memberships';
 
 /** D09's own example document, as the Jellyfin operator role holds it. */
 const operatorRules: Rule[] = [
@@ -28,34 +28,34 @@ const operatorRules: Rule[] = [
     conditions: { secretName: { $glob: '*_ROOT_*' } },
   },
   { subject: 'secret-folders', action: ['read', 'create'] },
-]
+];
 
 /**
  * The project M3.1 draws: an admin, a temporary developer, someone who holds a
  * role through a group, a disabled person and an expired grant.
  */
 function seeded() {
-  const api = fakeApi({ signedIn: true })
+  const api = fakeApi({ signedIn: true });
   api.identities.push({
     id: 'id-1',
     name: 'terraform-runner',
     clientId: 'client-1',
     lastLoginAt: null,
-  })
-  api.identities.push({ id: 'id-2', name: 'ci-deploy', clientId: 'client-2', lastLoginAt: null })
+  });
+  api.identities.push({ id: 'id-2', name: 'ci-deploy', clientId: 'client-2', lastLoginAt: null });
   api.access.people.push(
     { id: 'u1', name: 'Erik Steinke', email: 'erik@example.com' },
     { id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' },
     { id: 'u3', name: 'Sam Whitfield', email: 'sam@example.com' },
     { id: 'u4', name: 'Lee Marchetti', email: 'lee@example.com', status: 'disabled' },
     { id: 'u5', name: 'Priya Raman', email: 'priya@example.com' },
-  )
-  api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform', memberCount: 5 })
+  );
+  api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform', memberCount: 5 });
   api.access.roles.push({
     slug: 'jellyfin-operator',
     name: 'Jellyfin operator',
     permissions: operatorRules,
-  })
+  });
   api.access.memberships.push(
     { id: 'mb-1', type: 'user', subjectId: 'u1', roles: [{ role: 'admin' }] },
     {
@@ -92,200 +92,200 @@ function seeded() {
     },
     { id: 'mb-6', type: 'identity', subjectId: 'id-1', roles: [{ role: 'viewer' }] },
     { id: 'mb-7', type: 'group', subjectId: 'g1', roles: [{ role: 'viewer' }] },
-  )
-  return api
+  );
+  return api;
 }
 
 async function openPage(api: FakeApi) {
-  const app = renderApp(api, accessPath)
-  await screen.findByText('Sam Whitfield')
-  return app
+  const app = renderApp(api, accessPath);
+  await screen.findByText('Sam Whitfield');
+  return app;
 }
 
 /** The row a person's name sits in. */
 function rowFor(name: string) {
-  const cell = screen.getByText(name).closest('tr')
-  if (!cell) throw new Error(`no row for ${name}`)
-  return cell
+  const cell = screen.getByText(name).closest('tr');
+  if (!cell) throw new Error(`no row for ${name}`);
+  return cell;
 }
 
 async function openRowMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(within(rowFor(name)).getByRole('button', { name: `Actions for ${name}` }))
-  return screen.findByRole('menu')
+  await user.click(within(rowFor(name)).getByRole('button', { name: `Actions for ${name}` }));
+  return screen.findByRole('menu');
 }
 
 describe('project access', () => {
   it('lists the members of each kind with counts on the tabs', async () => {
-    await openPage(seeded())
-    expect(screen.getByRole('tab', { name: /Users/ })).toHaveTextContent('5')
-    expect(screen.getByRole('tab', { name: /Identities/ })).toHaveTextContent('1')
-    expect(screen.getByRole('tab', { name: /Groups/ })).toHaveTextContent('1')
-    expect(screen.getByText('Erik Steinke')).toBeInTheDocument()
-  })
+    await openPage(seeded());
+    expect(screen.getByRole('tab', { name: /Users/ })).toHaveTextContent('5');
+    expect(screen.getByRole('tab', { name: /Identities/ })).toHaveTextContent('1');
+    expect(screen.getByRole('tab', { name: /Groups/ })).toHaveTextContent('1');
+    expect(screen.getByText('Erik Steinke')).toBeInTheDocument();
+  });
 
   it('asks for one list per readable kind, and never for an email', async () => {
-    const api = seeded()
-    await openPage(api)
-    expect(api.find('GET', membershipsPath)).toHaveLength(3)
+    const api = seeded();
+    await openPage(api);
+    expect(api.find('GET', membershipsPath)).toHaveLength(3);
     expect(api.find('GET', membershipsPath).map((c) => c.query.get('type'))).toEqual([
       'user',
       'identity',
       'group',
-    ])
-    expect(api.find('GET', '/api/v1/directory/users')).toHaveLength(0)
-    expect(document.body.textContent).not.toContain('@example.com')
-  })
+    ]);
+    expect(api.find('GET', '/api/v1/directory/users')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('@example.com');
+  });
 
   it('marks a temporary grant, an expired one and a disabled person', async () => {
-    await openPage(seeded())
-    expect(within(rowFor('Dana Okafor')).getByText(/left/)).toBeInTheDocument()
-    expect(within(rowFor('Priya Raman')).getByText(/^Expired/)).toBeInTheDocument()
-    expect(within(rowFor('Lee Marchetti')).getByText('Disabled')).toBeInTheDocument()
+    await openPage(seeded());
+    expect(within(rowFor('Dana Okafor')).getByText(/left/)).toBeInTheDocument();
+    expect(within(rowFor('Priya Raman')).getByText(/^Expired/)).toBeInTheDocument();
+    expect(within(rowFor('Lee Marchetti')).getByText('Disabled')).toBeInTheDocument();
     // An expired row offers the one thing left to do with it.
     expect(
       within(rowFor('Priya Raman')).getByRole('button', { name: 'Remove' }),
-    ).toBeInTheDocument()
-  })
+    ).toBeInTheDocument();
+  });
 
   it('says how access is held, and counts the privileges', async () => {
-    await openPage(seeded())
-    const sam = within(rowFor('Sam Whitfield'))
-    expect(sam.getByText(/Group/)).toBeInTheDocument()
-    expect(sam.getByText('Direct')).toBeInTheDocument()
-    expect(sam.getByText('1')).toBeInTheDocument()
-    expect(within(rowFor('Erik Steinke')).getByText('Direct')).toBeInTheDocument()
-  })
+    await openPage(seeded());
+    const sam = within(rowFor('Sam Whitfield'));
+    expect(sam.getByText(/Group/)).toBeInTheDocument();
+    expect(sam.getByText('Direct')).toBeInTheDocument();
+    expect(sam.getByText('1')).toBeInTheDocument();
+    expect(within(rowFor('Erik Steinke')).getByText('Direct')).toBeInTheDocument();
+  });
 
   it('shows the other kinds on their own tabs', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('tab', { name: /Identities/ }))
-    expect(await screen.findByText('terraform-runner')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: /Groups/ }))
-    expect(await screen.findByText('Platform')).toBeInTheDocument()
-    expect(screen.getByText('5 members')).toBeInTheDocument()
-  })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    expect(await screen.findByText('terraform-runner')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Groups/ }));
+    expect(await screen.findByText('Platform')).toBeInTheDocument();
+    expect(screen.getByText('5 members')).toBeInTheDocument();
+  });
 
   it("refuses to take away the last admin's membership or their Admin role", async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Erik Steinke')
-    const remove = within(menu).getByRole('menuitem', { name: 'Remove' })
-    expect(remove).toHaveAttribute('data-disabled')
-    expect(within(menu).getByText(/keeps at least one administrator/)).toBeInTheDocument()
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Erik Steinke');
+    const remove = within(menu).getByRole('menuitem', { name: 'Remove' });
+    expect(remove).toHaveAttribute('data-disabled');
+    expect(within(menu).getByText(/keeps at least one administrator/)).toBeInTheDocument();
 
-    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('button', { name: /Admin/ })).toBeDisabled()
-    expect(within(dialog).getByText(/keeps at least one administrator/)).toBeInTheDocument()
-    expect(api.find('DELETE', `${membershipsPath}/mb-1`)).toHaveLength(0)
-  })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /Admin/ })).toBeDisabled();
+    expect(within(dialog).getByText(/keeps at least one administrator/)).toBeInTheDocument();
+    expect(api.find('DELETE', `${membershipsPath}/mb-1`)).toHaveLength(0);
+  });
 
   it('changes the roles of a membership, keeping its temporary grant', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Dana Okafor')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: /Viewer/ }))
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Dana Okafor');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /Viewer/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const [patch] = api.find('PATCH', `${membershipsPath}/mb-2`)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [patch] = api.find('PATCH', `${membershipsPath}/mb-2`);
     expect(patch.body).toEqual({
       roles: [{ role: 'viewer' }, { role: 'member', temporaryRange: '4h' }],
-    })
-  })
+    });
+  });
 
   it('grants a role for a while, leaving what is held alone', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Lee Marchetti')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Grant temporarily' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: 'Grant' }))
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Lee Marchetti');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Grant temporarily' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Grant' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const [patch] = api.find('PATCH', `${membershipsPath}/mb-4`)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [patch] = api.find('PATCH', `${membershipsPath}/mb-4`);
     expect(patch.body).toEqual({
       roles: [{ role: 'member' }, { role: 'admin', temporaryRange: '4h' }],
-    })
-  })
+    });
+  });
 
   it('adds someone found in the directory, which is the only place an email shows', async () => {
-    const api = seeded()
-    api.access.people.push({ id: 'u6', name: 'Noor Haddad', email: 'noor@example.com' })
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Add people' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText(/Search the directory/), 'noor')
-    await user.click(await within(dialog).findByRole('button', { name: /Noor Haddad/ }))
-    expect(within(dialog).getByText('noor@example.com')).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Developer' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }))
+    const api = seeded();
+    api.access.people.push({ id: 'u6', name: 'Noor Haddad', email: 'noor@example.com' });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add people' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Search the directory/), 'noor');
+    await user.click(await within(dialog).findByRole('button', { name: /Noor Haddad/ }));
+    expect(within(dialog).getByText('noor@example.com')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Developer' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const [post] = api.find('POST', membershipsPath)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [post] = api.find('POST', membershipsPath);
     expect(post.body).toEqual({
       subject: { type: 'user', id: 'u6' },
       roles: [{ role: 'member' }],
-    })
-    expect(await screen.findByText('Noor Haddad')).toBeInTheDocument()
-  })
+    });
+    expect(await screen.findByText('Noor Haddad')).toBeInTheDocument();
+  });
 
   it('leaves a hidden role out of the picker and words the refusal', async () => {
-    const api = seeded()
-    const viewer = api.access.roles.find((r) => r.slug === 'viewer')
+    const api = seeded();
+    const viewer = api.access.roles.find((r) => r.slug === 'viewer');
     if (viewer) {
-      viewer.hidden = true
-      viewer.hiddenBy = 'instance'
+      viewer.hidden = true;
+      viewer.hiddenBy = 'instance';
     }
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Add people' }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).queryByRole('button', { name: 'Viewer' })).not.toBeInTheDocument()
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add people' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Viewer' })).not.toBeInTheDocument();
 
     // A membership that already holds it keeps it, marked, and can take it away.
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    await user.click(screen.getByRole('tab', { name: /Identities/ }))
-    const menu = await openRowMenu(user, 'terraform-runner')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }))
-    const roles = await screen.findByRole('dialog')
-    expect(within(roles).getByRole('button', { name: /Viewer/ })).toBeInTheDocument()
-    expect(within(roles).getByText(/no longer offered/)).toBeInTheDocument()
-  })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    const menu = await openRowMenu(user, 'terraform-runner');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
+    const roles = await screen.findByRole('dialog');
+    expect(within(roles).getByRole('button', { name: /Viewer/ })).toBeInTheDocument();
+    expect(within(roles).getByText(/no longer offered/)).toBeInTheDocument();
+  });
 
   it('renders the D09 example as Denied, naming the forbid rule', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Effective access' }))
-    const sheet = await screen.findByRole('dialog')
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Effective access' }));
+    const sheet = await screen.findByRole('dialog');
 
-    await user.click(within(sheet).getByLabelText('Environment'))
-    await user.click(await screen.findByRole('option', { name: 'prod' }))
-    await user.type(within(sheet).getByLabelText('Address'), '/jellyfin/DB_ROOT_PASSWORD')
-    await user.click(within(sheet).getByRole('button', { name: 'Check' }))
+    await user.click(within(sheet).getByLabelText('Environment'));
+    await user.click(await screen.findByRole('option', { name: 'prod' }));
+    await user.type(within(sheet).getByLabelText('Address'), '/jellyfin/DB_ROOT_PASSWORD');
+    await user.click(within(sheet).getByRole('button', { name: 'Check' }));
 
-    expect(await within(sheet).findByRole('status')).toHaveTextContent('Denied')
-    expect(within(sheet).getByText('forbid wins')).toBeInTheDocument()
+    expect(await within(sheet).findByRole('status')).toHaveTextContent('Denied');
+    expect(within(sheet).getByText('forbid wins')).toBeInTheDocument();
     // The allow it came with, and the rule that beat it.
-    expect(within(sheet).getByText('Viewer')).toBeInTheDocument()
-    expect(within(sheet).getByText(/through group/)).toBeInTheDocument()
-    const forbidden = within(sheet).getByText('Jellyfin operator').closest('li')
-    expect(forbidden).not.toBeNull()
-    expect(within(forbidden as HTMLElement).getByText('Forbid')).toBeInTheDocument()
-    expect(within(forbidden as HTMLElement).getByText('rule 3')).toBeInTheDocument()
-    expect(within(forbidden as HTMLElement).getByText('*_ROOT_*')).toBeInTheDocument()
+    expect(within(sheet).getByText('Viewer')).toBeInTheDocument();
+    expect(within(sheet).getByText(/through group/)).toBeInTheDocument();
+    const forbidden = within(sheet).getByText('Jellyfin operator').closest('li');
+    expect(forbidden).not.toBeNull();
+    expect(within(forbidden as HTMLElement).getByText('Forbid')).toBeInTheDocument();
+    expect(within(forbidden as HTMLElement).getByText('rule 3')).toBeInTheDocument();
+    expect(within(forbidden as HTMLElement).getByText('*_ROOT_*')).toBeInTheDocument();
 
-    const [check] = api.find('POST', '/api/v1/projects/homelab/permissions:check')
+    const [check] = api.find('POST', '/api/v1/projects/homelab/permissions:check');
     expect(check.body).toEqual({
       on: 'secrets',
       action: 'readValue',
@@ -293,26 +293,26 @@ describe('project access', () => {
       secretPath: '/jellyfin',
       secretName: 'DB_ROOT_PASSWORD',
       subject: { type: 'user', id: 'u3' },
-    })
-  })
+    });
+  });
 
   it('lists a membership’s additional privileges and adds one from a shorthand', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Additional privileges' }))
-    const sheet = await screen.findByRole('dialog')
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Additional privileges' }));
+    const sheet = await screen.findByRole('dialog');
     expect(
       await within(sheet).findByRole('button', { name: 'Remove shared-tz' }),
-    ).toBeInTheDocument()
+    ).toBeInTheDocument();
 
-    await user.type(within(sheet).getByLabelText(/^Name/), 'jellyfin-read')
-    await user.type(within(sheet).getByLabelText(/^Path/), '/jellyfin/**')
-    await user.click(within(sheet).getByRole('button', { name: 'Add privilege' }))
+    await user.type(within(sheet).getByLabelText(/^Name/), 'jellyfin-read');
+    await user.type(within(sheet).getByLabelText(/^Path/), '/jellyfin/**');
+    await user.click(within(sheet).getByRole('button', { name: 'Add privilege' }));
 
-    const [post] = api.find('POST', `${membershipsPath}/mb-3/privileges`)
-    await waitFor(() => expect(post).toBeDefined())
+    const [post] = api.find('POST', `${membershipsPath}/mb-3/privileges`);
+    await waitFor(() => expect(post).toBeDefined());
     expect(post.body).toEqual({
       slug: 'jellyfin-read',
       permissions: [
@@ -322,63 +322,63 @@ describe('project access', () => {
           conditions: { secretPath: { $glob: '/jellyfin/**' } },
         },
       ],
-    })
-    expect(await within(sheet).findByText('jellyfin-read')).toBeInTheDocument()
-  })
+    });
+    expect(await within(sheet).findByText('jellyfin-read')).toBeInTheDocument();
+  });
 
   it('removes a membership behind a confirmation', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.click(within(rowFor('Priya Raman')).getByRole('button', { name: 'Remove' }))
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument())
-    expect(api.find('DELETE', `${membershipsPath}/mb-5`)).toHaveLength(1)
-  })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(within(rowFor('Priya Raman')).getByRole('button', { name: 'Remove' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument());
+    expect(api.find('DELETE', `${membershipsPath}/mb-5`)).toHaveLength(1);
+  });
 
   it('leaves out every control the caller may not use', async () => {
-    const api = seeded()
+    const api = seeded();
     // A developer: read on the membership subjects, and nothing else.
     api.permissions = [
       { subject: 'secrets', action: ['describeSecret', 'readValue'] },
       { subject: 'member', action: ['read'] },
       { subject: 'role', action: ['read'] },
-    ]
-    await openPage(api)
-    const user = userEvent.setup()
-    expect(screen.queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument()
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    expect(screen.queryByRole('button', { name: 'Add people' })).not.toBeInTheDocument();
     // Identities and groups are not readable, so neither tab nor list appears.
-    expect(screen.queryByRole('tab', { name: /Identities/ })).not.toBeInTheDocument()
-    expect(api.find('GET', membershipsPath)).toHaveLength(1)
+    expect(screen.queryByRole('tab', { name: /Identities/ })).not.toBeInTheDocument();
+    expect(api.find('GET', membershipsPath)).toHaveLength(1);
 
-    const menu = await openRowMenu(user, 'Dana Okafor')
-    expect(within(menu).queryByRole('menuitem', { name: 'Change roles' })).not.toBeInTheDocument()
-    expect(within(menu).queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: 'Effective access' })).toBeInTheDocument()
-  })
+    const menu = await openRowMenu(user, 'Dana Okafor');
+    expect(within(menu).queryByRole('menuitem', { name: 'Change roles' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Effective access' })).toBeInTheDocument();
+  });
 
   it('shows the default error screen when the page fails to load', async () => {
-    const api = seeded()
-    api.fails('GET', '/api/v1/projects/homelab/permissions', 403, 'permission_denied')
-    renderApp(api, accessPath)
+    const api = seeded();
+    api.fails('GET', '/api/v1/projects/homelab/permissions', 403, 'permission_denied');
+    renderApp(api, accessPath);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.')
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
-  })
-})
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
 
 describe('under the pseudolocale', () => {
-  afterEach(() => overwriteGetLocale(() => 'en'))
+  afterEach(() => overwriteGetLocale(() => 'en'));
 
   it('takes every word on the page from the catalogue', async () => {
-    overwriteGetLocale(() => 'en-XA')
-    const api = seeded()
-    renderApp(api, accessPath)
-    await screen.findByText('Sam Whitfield')
-    const text = document.body.textContent ?? ''
-    expect(text).toMatch(/\[[^\]]*[À-ӿ]/)
-    expect(text).not.toContain('Who can reach this project')
-    expect(text).not.toContain('Nobody has been added')
-  })
-})
+    overwriteGetLocale(() => 'en-XA');
+    const api = seeded();
+    renderApp(api, accessPath);
+    await screen.findByText('Sam Whitfield');
+    const text = document.body.textContent ?? '';
+    expect(text).toMatch(/\[[^\]]*[À-ӿ]/);
+    expect(text).not.toContain('Who can reach this project');
+    expect(text).not.toContain('Nobody has been added');
+  });
+});

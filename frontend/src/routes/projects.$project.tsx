@@ -1,19 +1,19 @@
-import { useMemo } from 'react'
-import { Link, Outlet, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { Button, Spinner } from '@/components/primitive'
-import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform'
+import { useMemo } from 'react';
+import { Link, Outlet, createFileRoute, type ErrorComponentProps } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Button, Spinner } from '@/components/primitive';
+import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform';
 import {
   ApiError,
   permissionsQueryOptions,
   projectQueryOptions,
   projectsQueryOptions,
-} from '@/lib/api'
-import { requireSession } from '@/lib/guard'
-import { useLeadingCrumb } from '@/lib/header'
-import { rememberProject } from '@/lib/project'
-import { useSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { requireSession } from '@/lib/guard';
+import { useLeadingCrumb } from '@/lib/header';
+import { rememberProject } from '@/lib/project';
+import { useSession } from '@/lib/session';
+import { m } from '@/paraglide/messages';
 
 /**
  * Everything inside one project. The project, its environments and the
@@ -27,13 +27,13 @@ export const Route = createFileRoute('/projects/$project')({
       context.queryClient.ensureQueryData(projectQueryOptions(params.project)),
       context.queryClient.ensureQueryData(permissionsQueryOptions(params.project)),
       context.queryClient.ensureQueryData(projectsQueryOptions),
-    ])
-    rememberProject(project.slug)
+    ]);
+    rememberProject(project.slug);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: ProjectError,
   component: ProjectLayout,
-})
+});
 
 /**
  * Every page inside a project loads through this match, so a failure of any of
@@ -45,9 +45,9 @@ export const Route = createFileRoute('/projects/$project')({
  */
 function ProjectError(props: ErrorComponentProps) {
   if (props.error instanceof ApiError && props.error.code === 'mfa_required_for_project') {
-    return <MfaRequiredPanel />
+    return <MfaRequiredPanel />;
   }
-  return <RouteError {...props} />
+  return <RouteError {...props} />;
 }
 
 function MfaRequiredPanel() {
@@ -59,15 +59,15 @@ function MfaRequiredPanel() {
         {m.project_mfa_required_link()}
       </Button>
     </section>
-  )
+  );
 }
 
 function ProjectLayout() {
-  const { project: ref } = Route.useParams()
-  const { data: project } = useSuspenseQuery(projectQueryOptions(ref))
-  const { data: projects } = useSuspenseQuery(projectsQueryOptions)
-  const choose = useProjectChoice()
-  const canCreate = useSession()?.user.canCreateProjects ?? false
+  const { project: ref } = Route.useParams();
+  const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
+  const { data: projects } = useSuspenseQuery(projectsQueryOptions);
+  const choose = useProjectChoice();
+  const canCreate = useSession()?.user.canCreateProjects ?? false;
 
   const crumb = useMemo(
     () => ({
@@ -87,8 +87,8 @@ function ProjectLayout() {
       ),
     }),
     [project, projects, canCreate, choose],
-  )
-  useLeadingCrumb(crumb)
+  );
+  useLeadingCrumb(crumb);
 
-  return <Outlet />
+  return <Outlet />;
 }

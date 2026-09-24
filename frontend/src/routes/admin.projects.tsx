@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { PlusIcon } from 'lucide-react'
+import { useState } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -26,8 +26,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
-import { ConfirmDialog, PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
   allProjectsQueryOptions,
   createInstancePrivilege,
@@ -41,15 +41,15 @@ import {
   restoreProject,
   type AdminProject,
   type InstancePrivilege,
-} from '@/lib/api'
-import { cn } from '@/lib/cn'
-import { shortDate } from '@/lib/format'
-import { requireInstanceAdmin } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { projectHome } from '@/lib/project'
-import { roleName } from '@/lib/roles'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { shortDate } from '@/lib/format';
+import { requireInstanceAdmin } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { projectHome } from '@/lib/project';
+import { roleName } from '@/lib/roles';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/projects')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
@@ -59,24 +59,24 @@ export const Route = createFileRoute('/admin/projects')({
       context.queryClient.ensureQueryData(instancePrivilegesQueryOptions),
     ]),
   component: AdminProjectsPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.shell_nav_all_projects() }]
+const crumbs: Crumb[] = [{ label: m.shell_nav_all_projects() }];
 
 function AdminProjectsPage() {
-  useHeader(crumbs)
+  useHeader(crumbs);
   return (
     <section className="space-y-6">
       <PageHeader title={m.admin_projects_title()} description={m.admin_projects_intro()} />
       <AllProjectsCard />
       <WhoCanCreateCard />
     </section>
-  )
+  );
 }
 
 function AllProjectsCard() {
-  const { data: projects } = useSuspenseQuery(allProjectsQueryOptions)
-  const deletedCount = projects.filter((p) => p.deletedAt).length
+  const { data: projects } = useSuspenseQuery(allProjectsQueryOptions);
+  const deletedCount = projects.filter((p) => p.deletedAt).length;
 
   return (
     <div className="rounded-lg border border-border bg-container">
@@ -109,38 +109,38 @@ function AllProjectsCard() {
         </TableBody>
       </Table>
     </div>
-  )
+  );
 }
 
 function ProjectRow({ project }: { project: AdminProject }) {
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [showJoin, setShowJoin] = useState(false)
-  const [showRestore, setShowRestore] = useState(false)
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [showJoin, setShowJoin] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
 
   const invalidateLists = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: allProjectsQueryOptions.queryKey }),
       queryClient.invalidateQueries({ queryKey: ['projects'] }),
-    ])
+    ]);
 
   const join = useMutation({
     mutationFn: () => joinProject(project.id),
     onSuccess: async () => {
-      await invalidateLists()
-      const fresh = await queryClient.fetchQuery(projectQueryOptions(project.id))
-      setShowJoin(false)
-      await navigate(projectHome(fresh))
+      await invalidateLists();
+      const fresh = await queryClient.fetchQuery(projectQueryOptions(project.id));
+      setShowJoin(false);
+      await navigate(projectHome(fresh));
     },
-  })
+  });
 
   const restore = useMutation({
     mutationFn: (slug: string) => restoreProject(project.id, slug || undefined),
     onSuccess: async () => {
-      await invalidateLists()
-      setShowRestore(false)
+      await invalidateLists();
+      setShowRestore(false);
     },
-  })
+  });
 
   return (
     <TableRow>
@@ -200,7 +200,7 @@ function ProjectRow({ project }: { project: AdminProject }) {
         error={restore.error}
       />
     </TableRow>
-  )
+  );
 }
 
 function RestoreDialog({
@@ -211,20 +211,20 @@ function RestoreDialog({
   isPending,
   error,
 }: {
-  project: AdminProject
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  onSubmit: (slug: string) => void
-  isPending: boolean
-  error: unknown
+  project: AdminProject;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (slug: string) => void;
+  isPending: boolean;
+  error: unknown;
 }) {
-  const [slug, setSlug] = useState('')
+  const [slug, setSlug] = useState('');
   return (
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open) setSlug('')
-        onOpenChange(open)
+        if (!open) setSlug('');
+        onOpenChange(open);
       }}
     >
       <DialogContent>
@@ -265,26 +265,26 @@ function RestoreDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function privilegeName(privilege: InstancePrivilege): string {
-  return privilege.user?.name ?? privilege.group?.name ?? ''
+  return privilege.user?.name ?? privilege.group?.name ?? '';
 }
 
 function WhoCanCreateCard() {
-  const queryClient = useQueryClient()
-  const { data: privileges } = useSuspenseQuery(instancePrivilegesQueryOptions)
-  const [showAdd, setShowAdd] = useState(false)
-  const [pendingRemove, setPendingRemove] = useState<InstancePrivilege | null>(null)
+  const queryClient = useQueryClient();
+  const { data: privileges } = useSuspenseQuery(instancePrivilegesQueryOptions);
+  const [showAdd, setShowAdd] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<InstancePrivilege | null>(null);
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteInstancePrivilege(id),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: instancePrivilegesQueryOptions.queryKey })
-      setPendingRemove(null)
+      await queryClient.invalidateQueries({ queryKey: instancePrivilegesQueryOptions.queryKey });
+      setPendingRemove(null);
     },
-  })
+  });
 
   return (
     <div className="rounded-lg border border-border bg-container">
@@ -321,7 +321,7 @@ function WhoCanCreateCard() {
         isOpen={pendingRemove !== null}
         onOpenChange={(open) => !open && setPendingRemove(null)}
         onConfirm={() => {
-          if (pendingRemove) remove.mutate(pendingRemove.id)
+          if (pendingRemove) remove.mutate(pendingRemove.id);
         }}
         title={
           pendingRemove ? (
@@ -339,17 +339,17 @@ function WhoCanCreateCard() {
         error={remove.error ? describeError(remove.error) : null}
       />
     </div>
-  )
+  );
 }
 
 function PrivilegeRow({
   privilege,
   onRemove,
 }: {
-  privilege: InstancePrivilege
-  onRemove: () => void
+  privilege: InstancePrivilege;
+  onRemove: () => void;
 }) {
-  const isGroup = privilege.subject.type === 'group'
+  const isGroup = privilege.subject.type === 'group';
   return (
     <TableRow>
       <TableCell className="font-medium">
@@ -389,22 +389,22 @@ function PrivilegeRow({
         </Button>
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
-type SubjectMode = 'user' | 'group'
-type DurationChoice = 'forever' | '1d' | '7d' | '30d'
+type SubjectMode = 'user' | 'group';
+type DurationChoice = 'forever' | '1d' | '7d' | '30d';
 
 function durationLabel(choice: DurationChoice): string {
   switch (choice) {
     case 'forever':
-      return m.admin_projects_add_duration_forever()
+      return m.admin_projects_add_duration_forever();
     case '1d':
-      return m.admin_projects_add_duration_1d()
+      return m.admin_projects_add_duration_1d();
     case '7d':
-      return m.admin_projects_add_duration_7d()
+      return m.admin_projects_add_duration_7d();
     case '30d':
-      return m.admin_projects_add_duration_30d()
+      return m.admin_projects_add_duration_30d();
   }
 }
 
@@ -412,50 +412,50 @@ function AddPrivilegeDialog({
   isOpen,
   onOpenChange,
 }: {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const queryClient = useQueryClient()
-  const [mode, setMode] = useState<SubjectMode>('user')
-  const [query, setQuery] = useState('')
-  const [groupFilter, setGroupFilter] = useState('')
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<SubjectMode>('user');
+  const [query, setQuery] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
   const [selected, setSelected] = useState<{ type: SubjectMode; id: string; name: string } | null>(
     null,
-  )
-  const [duration, setDuration] = useState<DurationChoice>('forever')
+  );
+  const [duration, setDuration] = useState<DurationChoice>('forever');
 
-  const search = useQuery({ ...directoryUsersQueryOptions(query), enabled: isOpen })
-  const groups = useQuery({ ...groupsQueryOptions, enabled: isOpen })
+  const search = useQuery({ ...directoryUsersQueryOptions(query), enabled: isOpen });
+  const groups = useQuery({ ...groupsQueryOptions, enabled: isOpen });
   const filteredGroups = (groups.data ?? []).filter((g) =>
     g.name.toLowerCase().includes(groupFilter.trim().toLowerCase()),
-  )
+  );
 
   const create = useMutation({
     mutationFn: () => {
-      if (!selected) throw new Error('nothing selected')
+      if (!selected) throw new Error('nothing selected');
       return createInstancePrivilege({
         subject: { type: selected.type, id: selected.id },
         temporaryRange: duration === 'forever' ? undefined : duration,
-      })
+      });
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: instancePrivilegesQueryOptions.queryKey })
-      reset()
-      onOpenChange(false)
+      await queryClient.invalidateQueries({ queryKey: instancePrivilegesQueryOptions.queryKey });
+      reset();
+      onOpenChange(false);
     },
-  })
+  });
 
   function reset() {
-    setMode('user')
-    setQuery('')
-    setGroupFilter('')
-    setSelected(null)
-    setDuration('forever')
+    setMode('user');
+    setQuery('');
+    setGroupFilter('');
+    setSelected(null);
+    setDuration('forever');
   }
 
   function close(open: boolean) {
-    if (!open) reset()
-    onOpenChange(open)
+    if (!open) reset();
+    onOpenChange(open);
   }
 
   return (
@@ -472,8 +472,8 @@ function AddPrivilegeDialog({
               variant={mode === 'user' ? 'primary' : 'ghost'}
               className="flex-1"
               onClick={() => {
-                setMode('user')
-                setSelected(null)
+                setMode('user');
+                setSelected(null);
               }}
             >
               {m.admin_projects_add_type_person()}
@@ -484,8 +484,8 @@ function AddPrivilegeDialog({
               variant={mode === 'group' ? 'primary' : 'ghost'}
               className="flex-1"
               onClick={() => {
-                setMode('group')
-                setSelected(null)
+                setMode('group');
+                setSelected(null);
               }}
             >
               {m.admin_projects_add_type_group()}
@@ -608,5 +608,5 @@ function AddPrivilegeDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

@@ -1,11 +1,11 @@
-import { Input } from '@/components/primitive'
-import { Example, Stack } from '../gallery/helpers'
+import { Input } from '@/components/primitive';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Input',
   description:
     'A single-line field. Three heights, a monospace variant for keys and patterns, and an error state that colours the border and the focus ring.',
-}
+};
 
 export default function InputStory() {
   return (
@@ -31,5 +31,5 @@ export default function InputStory() {
         </Stack>
       </Example>
     </>
-  )
+  );
 }

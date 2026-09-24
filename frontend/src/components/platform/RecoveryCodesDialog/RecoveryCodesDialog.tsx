@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { DownloadIcon, PrinterIcon } from 'lucide-react'
+import * as React from 'react';
+import { DownloadIcon, PrinterIcon } from 'lucide-react';
 import {
   Button,
   Checkbox,
@@ -10,12 +10,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/primitive'
-import { m } from '@/paraglide/messages'
-import { ConfirmDialog } from '../ConfirmDialog'
+} from '@/components/primitive';
+import { m } from '@/paraglide/messages';
+import { ConfirmDialog } from '../ConfirmDialog';
 
 /** What Download saves. A file name, not a sentence: the same in every locale. */
-const fileName = 'hearthkey-recovery-codes.txt'
+const fileName = 'hearthkey-recovery-codes.txt';
 
 interface RecoveryCodesDialogProps {
   /**
@@ -24,24 +24,24 @@ interface RecoveryCodesDialogProps {
    * cache, never in storage, never in a URL, and the server will not send
    * them again (D06, M6.1).
    */
-  codes: string[] | null
+  codes: string[] | null;
   /** Clears the caller's copy of the codes and closes the dialog. */
-  onDone: () => void
+  onDone: () => void;
 }
 
-const asText = (codes: string[]) => `${m.recovery_codes_file_heading()}\n\n${codes.join('\n')}\n`
+const asText = (codes: string[]) => `${m.recovery_codes_file_heading()}\n\n${codes.join('\n')}\n`;
 
 /** Saves the codes as a file built here; the server is never asked twice. */
 function download(codes: string[]) {
-  if (typeof URL.createObjectURL !== 'function') return
-  const url = URL.createObjectURL(new Blob([asText(codes)], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.append(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  if (typeof URL.createObjectURL !== 'function') return;
+  const url = URL.createObjectURL(new Blob([asText(codes)], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 /**
@@ -51,35 +51,35 @@ function download(codes: string[]) {
  * contains.
  */
 function print(codes: string[]) {
-  const frame = document.createElement('iframe')
-  frame.setAttribute('aria-hidden', 'true')
-  frame.setAttribute('title', m.recovery_codes_print_frame())
-  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden'
-  document.body.append(frame)
-  const doc = frame.contentDocument
-  const view = frame.contentWindow
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('title', m.recovery_codes_print_frame());
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+  document.body.append(frame);
+  const doc = frame.contentDocument;
+  const view = frame.contentWindow;
   if (!doc || !view) {
-    frame.remove()
-    return
+    frame.remove();
+    return;
   }
-  const style = doc.createElement('style')
-  style.textContent = 'body{font:14px system-ui;margin:2cm}pre{font-size:16px;line-height:2}'
-  const heading = doc.createElement('h1')
-  heading.textContent = m.recovery_codes_file_heading()
-  const list = doc.createElement('pre')
-  list.textContent = codes.join('\n')
-  doc.head.append(style)
-  doc.body.append(heading, list)
-  const done = () => frame.remove()
-  view.addEventListener('afterprint', done)
+  const style = doc.createElement('style');
+  style.textContent = 'body{font:14px system-ui;margin:2cm}pre{font-size:16px;line-height:2}';
+  const heading = doc.createElement('h1');
+  heading.textContent = m.recovery_codes_file_heading();
+  const list = doc.createElement('pre');
+  list.textContent = codes.join('\n');
+  doc.head.append(style);
+  doc.body.append(heading, list);
+  const done = () => frame.remove();
+  view.addEventListener('afterprint', done);
   try {
-    view.focus()
-    view.print()
+    view.focus();
+    view.print();
   } catch {
     // A browser that will not print simply prints nothing; Copy and Download
     // are still there, and the codes stay on screen.
   }
-  setTimeout(done, 60_000)
+  setTimeout(done, 60_000);
 }
 
 /**
@@ -88,13 +88,13 @@ function print(codes: string[]) {
  * closing any other way asks first, because the codes do not come back.
  */
 function RecoveryCodesDialog({ codes, onDone }: RecoveryCodesDialogProps) {
-  const [saved, setSaved] = React.useState(false)
-  const [confirmingClose, setConfirmingClose] = React.useState(false)
+  const [saved, setSaved] = React.useState(false);
+  const [confirmingClose, setConfirmingClose] = React.useState(false);
 
   function finish() {
-    setSaved(false)
-    setConfirmingClose(false)
-    onDone()
+    setSaved(false);
+    setConfirmingClose(false);
+    onDone();
   }
 
   return (
@@ -106,9 +106,9 @@ function RecoveryCodesDialog({ codes, onDone }: RecoveryCodesDialogProps) {
         // `open` is controlled, so refusing here is what keeps it open.
         disablePointerDismissal
         onOpenChange={(open) => {
-          if (open) return
-          if (saved) finish()
-          else setConfirmingClose(true)
+          if (open) return;
+          if (saved) finish();
+          else setConfirmingClose(true);
         }}
       >
         <DialogContent className="max-w-lg">
@@ -156,7 +156,7 @@ function RecoveryCodesDialog({ codes, onDone }: RecoveryCodesDialogProps) {
         onConfirm={finish}
       />
     </>
-  )
+  );
 }
 
-export { RecoveryCodesDialog, type RecoveryCodesDialogProps }
+export { RecoveryCodesDialog, type RecoveryCodesDialogProps };

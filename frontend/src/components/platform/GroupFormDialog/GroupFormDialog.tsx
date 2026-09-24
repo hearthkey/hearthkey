@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react';
 import {
   Button,
   Dialog,
@@ -12,24 +12,24 @@ import {
   FieldLabel,
   Input,
   TextArea,
-} from '@/components/primitive'
-import { describeError, isSlugInvalid, slugify } from '@/lib/api'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { describeError, isSlugInvalid, slugify } from '@/lib/api';
+import { m } from '@/paraglide/messages';
 
 export interface GroupFormValues {
-  name: string
-  slug: string
-  description: string
+  name: string;
+  slug: string;
+  description: string;
 }
 
 export interface GroupFormDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   /** Absent: creating a group, and the slug fills in from the name. Present: editing this one. */
-  group?: GroupFormValues
-  isPending?: boolean
-  error?: unknown
-  onSubmit: (values: GroupFormValues) => void
+  group?: GroupFormValues;
+  isPending?: boolean;
+  error?: unknown;
+  onSubmit: (values: GroupFormValues) => void;
 }
 
 /**
@@ -51,36 +51,36 @@ function GroupFormDialog({
   error,
   onSubmit,
 }: GroupFormDialogProps) {
-  const [name, setName] = useState(group?.name ?? '')
-  const [slug, setSlug] = useState(group?.slug ?? '')
+  const [name, setName] = useState(group?.name ?? '');
+  const [slug, setSlug] = useState(group?.slug ?? '');
   // Editing an existing group never rewrites its slug just because the name
   // changed; only a fresh dialog auto-fills it as the name is typed.
-  const [slugTouched, setSlugTouched] = useState(!!group)
-  const [description, setDescription] = useState(group?.description ?? '')
+  const [slugTouched, setSlugTouched] = useState(!!group);
+  const [description, setDescription] = useState(group?.description ?? '');
 
-  const invalidSlug = isSlugInvalid(slug)
+  const invalidSlug = isSlugInvalid(slug);
 
   // The dialog outlives a close, so an edit nobody saved is dropped here
   // rather than left in the fields for whoever opens it next.
   function close() {
-    setName(group?.name ?? '')
-    setSlug(group?.slug ?? '')
-    setSlugTouched(!!group)
-    setDescription(group?.description ?? '')
-    onOpenChange(false)
+    setName(group?.name ?? '');
+    setSlug(group?.slug ?? '');
+    setSlugTouched(!!group);
+    setDescription(group?.description ?? '');
+    onOpenChange(false);
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (invalidSlug || !name.trim() || isPending) return
-    onSubmit({ name: name.trim(), slug, description })
+    e.preventDefault();
+    if (invalidSlug || !name.trim() || isPending) return;
+    onSubmit({ name: name.trim(), slug, description });
   }
 
   return (
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open && !isPending) close()
+        if (!open && !isPending) close();
       }}
     >
       <DialogContent>
@@ -95,9 +95,9 @@ function GroupFormDialog({
                 id="group-form-name"
                 value={name}
                 onChange={(e) => {
-                  const value = e.target.value
-                  setName(value)
-                  if (!slugTouched) setSlug(slugify(value))
+                  const value = e.target.value;
+                  setName(value);
+                  if (!slugTouched) setSlug(slugify(value));
                 }}
                 required
                 autoFocus
@@ -113,8 +113,8 @@ function GroupFormDialog({
                 dir="ltr"
                 value={slug}
                 onChange={(e) => {
-                  setSlugTouched(true)
-                  setSlug(e.target.value)
+                  setSlugTouched(true);
+                  setSlug(e.target.value);
                 }}
                 isError={invalidSlug}
                 spellCheck={false}
@@ -157,7 +157,7 @@ function GroupFormDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
-export { GroupFormDialog }
+export { GroupFormDialog };

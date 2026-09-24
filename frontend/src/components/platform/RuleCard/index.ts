@@ -1,2 +1,2 @@
-export * from './RuleCard'
-export * from './labels'
+export * from './RuleCard';
+export * from './labels';

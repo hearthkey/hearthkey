@@ -18,17 +18,17 @@
  * `border-r`) or takes one (`border-l-2`).
  */
 const PHYSICAL =
-  /^-?(?:(ml|mr|pl|pr|left|right|inset-[lr])-|(text-left|text-right|border-[lr]|rounded-[lr])(?:-|$))/
+  /^-?(?:(ml|mr|pl|pr|left|right|inset-[lr])-|(text-left|text-right|border-[lr]|rounded-[lr])(?:-|$))/;
 
 /** Variant prefixes (`md:`, `hover:`, `data-[side=left]:`) ahead of the utility. */
-const VARIANTS = /^(?:[^:[\]]|\[[^\]]*\])*:/
+const VARIANTS = /^(?:[^:[\]]|\[[^\]]*\])*:/;
 
 /**
  * Centring a fixed element is symmetric: `left-1/2` with `-translate-x-1/2`
  * puts a dialog in the middle of the viewport in either direction, and there
  * is no logical spelling of the transform half. The design keeps it.
  */
-const SYMMETRIC = /^-?(left|right)-1\/2$/
+const SYMMETRIC = /^-?(left|right)-1\/2$/;
 
 const LOGICAL = {
   ml: 'ms-*',
@@ -45,17 +45,17 @@ const LOGICAL = {
   'rounded-r': 'rounded-e',
   'inset-l': 'inset-s',
   'inset-r': 'inset-e',
-}
+};
 
 /** The first physical class in `text`, or null. */
 function physicalIn(text) {
   for (const word of String(text).split(/\s+/)) {
-    const base = word.replace(VARIANTS, '')
-    const match = PHYSICAL.exec(base)
-    if (!match || SYMMETRIC.test(base)) continue
-    return { word, logical: LOGICAL[match[1] ?? match[2]] ?? 'its logical form' }
+    const base = word.replace(VARIANTS, '');
+    const match = PHYSICAL.exec(base);
+    if (!match || SYMMETRIC.test(base)) continue;
+    return { word, logical: LOGICAL[match[1] ?? match[2]] ?? 'its logical form' };
   }
-  return null
+  return null;
 }
 
 export default {
@@ -72,31 +72,31 @@ export default {
   },
   create(context) {
     function check(node, text) {
-      const found = physicalIn(text)
+      const found = physicalIn(text);
       if (found) {
-        context.report({ node, messageId: 'physical', data: found })
+        context.report({ node, messageId: 'physical', data: found });
       }
     }
     return {
       Literal(node) {
-        if (typeof node.value === 'string') check(node, node.value)
+        if (typeof node.value === 'string') check(node, node.value);
       },
       TemplateElement(node) {
-        check(node, node.value.cooked ?? node.value.raw ?? '')
+        check(node, node.value.cooked ?? node.value.raw ?? '');
       },
       JSXAttribute(node) {
-        if (node.name?.name !== 'side' || !node.value) return
+        if (node.name?.name !== 'side' || !node.value) return;
         const value =
           node.value.type === 'Literal'
             ? node.value.value
             : node.value.type === 'JSXExpressionContainer' &&
                 node.value.expression.type === 'Literal'
               ? node.value.expression.value
-              : null
+              : null;
         if (value === 'left' || value === 'right') {
-          context.report({ node, messageId: 'side', data: { value } })
+          context.report({ node, messageId: 'side', data: { value } });
         }
       },
-    }
+    };
   },
-}
+};

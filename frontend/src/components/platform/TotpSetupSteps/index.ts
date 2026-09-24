@@ -1,1 +1,1 @@
-export * from './TotpSetupSteps'
+export * from './TotpSetupSteps';

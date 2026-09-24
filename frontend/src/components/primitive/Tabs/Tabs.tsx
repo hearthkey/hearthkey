@@ -1,9 +1,9 @@
-import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
-import { cn } from '@/lib/cn'
+import { Tabs as TabsPrimitive } from '@base-ui/react/tabs';
+import { cn } from '@/lib/cn';
 
 /** Related panels on one page, one visible at a time. */
 function Tabs({ className, ...props }: TabsPrimitive.Root.Props) {
-  return <TabsPrimitive.Root data-slot="tabs" className={cn('w-full', className)} {...props} />
+  return <TabsPrimitive.Root data-slot="tabs" className={cn('w-full', className)} {...props} />;
 }
 
 function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
@@ -24,7 +24,7 @@ function TabsList({ className, children, ...props }: TabsPrimitive.List.Props) {
         )}
       />
     </TabsPrimitive.List>
-  )
+  );
 }
 
 /** One tab. `count` is the number beside its name, as the tab strips draw it. */
@@ -52,7 +52,7 @@ function TabsTab({
         </span>
       )}
     </TabsPrimitive.Tab>
-  )
+  );
 }
 
 function TabsPanel({ className, ...props }: TabsPrimitive.Panel.Props) {
@@ -62,7 +62,7 @@ function TabsPanel({ className, ...props }: TabsPrimitive.Panel.Props) {
       className={cn('pt-4 outline-0', className)}
       {...props}
     />
-  )
+  );
 }
 
-export { Tabs, TabsList, TabsPanel, TabsTab }
+export { Tabs, TabsList, TabsPanel, TabsTab };

@@ -1,1 +1,1 @@
-export * from './Devtools'
+export * from './Devtools';

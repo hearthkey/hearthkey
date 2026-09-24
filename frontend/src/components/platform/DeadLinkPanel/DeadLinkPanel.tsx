@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
-import { AuthPanel } from '../AuthPanel'
-import { m } from '@/paraglide/messages'
+import type { ReactNode } from 'react';
+import { AuthPanel } from '../AuthPanel';
+import { m } from '@/paraglide/messages';
 
 /**
  * The one message an invitation or password-reset link shows once it stops
@@ -22,7 +22,7 @@ function DeadLinkPanel({ children }: { children?: ReactNode }) {
     >
       {children}
     </AuthPanel>
-  )
+  );
 }
 
-export { DeadLinkPanel }
+export { DeadLinkPanel };

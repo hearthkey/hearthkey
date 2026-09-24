@@ -1,4 +1,4 @@
-import { m } from '@/paraglide/messages'
+import { m } from '@/paraglide/messages';
 
 /**
  * What a subject and an action are called on screen. Both are keyed by the
@@ -15,7 +15,7 @@ const subjectNames: Record<string, () => string> = {
   role: () => m.roles_subject_role(),
   project: () => m.roles_subject_project(),
   'audit-logs': () => m.roles_subject_audit_logs(),
-}
+};
 
 const actionNames: Record<string, () => string> = {
   describeSecret: () => m.roles_action_describe_secret(),
@@ -25,16 +25,16 @@ const actionNames: Record<string, () => string> = {
   edit: () => m.roles_action_edit(),
   delete: () => m.roles_action_delete(),
   'grant-privileges': () => m.roles_action_grant_privileges(),
-}
+};
 
-export const subjectName = (subject: string) => subjectNames[subject]?.() ?? subject
+export const subjectName = (subject: string) => subjectNames[subject]?.() ?? subject;
 
-export const actionName = (action: string) => actionNames[action]?.() ?? action
+export const actionName = (action: string) => actionNames[action]?.() ?? action;
 
 /** The label a condition field carries. */
 export function conditionName(field: string): string {
-  if (field === 'environment') return m.roles_condition_environment()
-  if (field === 'secretPath') return m.roles_condition_secret_path()
-  if (field === 'secretName') return m.roles_condition_secret_name()
-  return field
+  if (field === 'environment') return m.roles_condition_environment();
+  if (field === 'secretPath') return m.roles_condition_secret_path();
+  if (field === 'secretName') return m.roles_condition_secret_name();
+  return field;
 }

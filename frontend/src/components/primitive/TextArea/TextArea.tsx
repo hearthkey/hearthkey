@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 const textAreaVariants = cva(
   cn(
@@ -12,10 +12,10 @@ const textAreaVariants = cva(
   {
     variants: { isMono: { true: 'font-mono text-[14px]' } },
   },
-)
+);
 
 type TextAreaProps = React.ComponentProps<'textarea'> &
-  VariantProps<typeof textAreaVariants> & { isError?: boolean }
+  VariantProps<typeof textAreaVariants> & { isError?: boolean };
 
 function TextArea({ className, isMono, isError, ...props }: TextAreaProps) {
   return (
@@ -25,7 +25,7 @@ function TextArea({ className, isMono, isError, ...props }: TextAreaProps) {
       className={cn(textAreaVariants({ isMono }), className)}
       {...props}
     />
-  )
+  );
 }
 
-export { TextArea, type TextAreaProps, textAreaVariants }
+export { TextArea, type TextAreaProps, textAreaVariants };

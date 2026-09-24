@@ -1,6 +1,6 @@
-import { Fragment, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
+import { Fragment, useState, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
   ChevronsUpDownIcon,
   FolderIcon,
@@ -14,7 +14,7 @@ import {
   ShieldIcon,
   UserRoundIcon,
   UsersRoundIcon,
-} from 'lucide-react'
+} from 'lucide-react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -25,25 +25,25 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
   IconButton,
-} from '@/components/primitive'
-import { Ember } from '../Ember'
-import { NavItem, NavSection, navItemVariants } from '../Nav'
-import { cn } from '@/lib/cn'
-import { permissionsQueryOptions, statusQueryOptions, type Project } from '@/lib/api'
-import { can } from '@/lib/can'
-import { useHeaderState, type Crumb } from '@/lib/header'
-import { useProjectContext } from '@/lib/project'
-import type { Session } from '@/lib/session'
-import { m } from '@/paraglide/messages'
-import { AccountMenu } from '../AccountMenu'
-import { DevtoolsButtons, DevtoolsDrawer, StoriesLink } from '../Devtools'
+} from '@/components/primitive';
+import { Ember } from '../Ember';
+import { NavItem, NavSection, navItemVariants } from '../Nav';
+import { cn } from '@/lib/cn';
+import { permissionsQueryOptions, statusQueryOptions, type Project } from '@/lib/api';
+import { can } from '@/lib/can';
+import { useHeaderState, type Crumb } from '@/lib/header';
+import { useProjectContext } from '@/lib/project';
+import type { Session } from '@/lib/session';
+import { m } from '@/paraglide/messages';
+import { AccountMenu } from '../AccountMenu';
+import { DevtoolsButtons, DevtoolsDrawer, StoriesLink } from '../Devtools';
 
 /**
  * The application frame: a top bar with the path and the account, a left
  * navigation rail, and a content area that scrolls by itself.
  */
 export function Shell({ session, children }: { session: Session; children: ReactNode }) {
-  const [navOpen, setNavOpen] = useState(false)
+  const [navOpen, setNavOpen] = useState(false);
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-page">
       <TopBar session={session} onToggleNav={() => setNavOpen((o) => !o)} />
@@ -55,11 +55,11 @@ export function Shell({ session, children }: { session: Session; children: React
       </div>
       <DevtoolsDrawer />
     </div>
-  )
+  );
 }
 
 function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () => void }) {
-  const { crumbs, actions } = useHeaderState()
+  const { crumbs, actions } = useHeaderState();
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-container px-3">
       <IconButton
@@ -96,7 +96,7 @@ function TopBar({ session, onToggleNav }: { session: Session; onToggleNav: () =>
         <AccountMenu session={session} />
       </div>
     </header>
-  )
+  );
 }
 
 /**
@@ -113,11 +113,12 @@ function CrumbContent({ crumb, isLast }: { crumb: Crumb; isLast: boolean }) {
         </DropdownMenuTrigger>
         {crumb.menu}
       </DropdownMenu>
-    )
+    );
   }
-  if (crumb.onSelect) return <BreadcrumbLink onClick={crumb.onSelect}>{crumb.label}</BreadcrumbLink>
-  if (isLast) return <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-  return <span className="truncate px-1">{crumb.label}</span>
+  if (crumb.onSelect)
+    return <BreadcrumbLink onClick={crumb.onSelect}>{crumb.label}</BreadcrumbLink>;
+  if (isLast) return <BreadcrumbPage>{crumb.label}</BreadcrumbPage>;
+  return <span className="truncate px-1">{crumb.label}</span>;
 }
 
 function Sidebar({
@@ -125,12 +126,12 @@ function Sidebar({
   open,
   onClose,
 }: {
-  session: Session
-  open: boolean
-  onClose: () => void
+  session: Session;
+  open: boolean;
+  onClose: () => void;
 }) {
-  const status = useQuery(statusQueryOptions)
-  const { project } = useProjectContext()
+  const status = useQuery(statusQueryOptions);
+  const { project } = useProjectContext();
   return (
     <>
       {open ? (
@@ -237,7 +238,7 @@ function Sidebar({
         </div>
       </aside>
     </>
-  )
+  );
 }
 
 /**
@@ -247,11 +248,11 @@ function Sidebar({
  * server refuses them either way.
  */
 function ProjectSection({ project, onNavigate }: { project: Project; onNavigate: () => void }) {
-  const permissions = useQuery(permissionsQueryOptions(project.slug)).data?.permissions
+  const permissions = useQuery(permissionsQueryOptions(project.slug)).data?.permissions;
   const allowed = (subject: string, action: string) =>
-    !permissions || can(permissions, subject, action)
-  const params = { project: project.slug }
-  const env = project.environments[0]
+    !permissions || can(permissions, subject, action);
+  const params = { project: project.slug };
+  const env = project.environments[0];
   return (
     <NavSection heading={<bdi>{project.name}</bdi>}>
       {env ? (
@@ -307,5 +308,5 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
         />
       ) : null}
     </NavSection>
-  )
+  );
 }

@@ -1,39 +1,39 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 
 /** One step in the header's path. Without `onSelect` or `menu` it is plain text. */
 export interface Crumb {
-  label: ReactNode
-  onSelect?: () => void
+  label: ReactNode;
+  onSelect?: () => void;
   /**
    * A menu this crumb opens: the shell renders the crumb as the trigger of a
    * `DropdownMenu` whose content this is. The project crumb is one.
    */
-  menu?: ReactNode
+  menu?: ReactNode;
 }
 
 export interface HeaderState {
-  crumbs: Crumb[]
+  crumbs: Crumb[];
   /** Page-level controls shown in the header beside the path. */
-  actions: ReactNode
+  actions: ReactNode;
 }
 
-const empty: HeaderState = { crumbs: [], actions: null }
-let leading: Crumb | null = null
-let page: HeaderState = empty
-let current = empty
-const listeners = new Set<() => void>()
+const empty: HeaderState = { crumbs: [], actions: null };
+let leading: Crumb | null = null;
+let page: HeaderState = empty;
+let current = empty;
+const listeners = new Set<() => void>();
 
 function recompute() {
   current = {
     crumbs: leading ? [leading, ...page.crumbs] : page.crumbs,
     actions: page.actions,
-  }
-  for (const l of listeners) l()
+  };
+  for (const l of listeners) l();
 }
 
 function subscribe(l: () => void) {
-  listeners.add(l)
-  return () => listeners.delete(l)
+  listeners.add(l);
+  return () => listeners.delete(l);
 }
 
 /** Read by the shell. */
@@ -42,7 +42,7 @@ export function useHeaderState(): HeaderState {
     subscribe,
     () => current,
     () => current,
-  )
+  );
 }
 
 /**
@@ -53,16 +53,16 @@ export function useHeaderState(): HeaderState {
  */
 export function useHeader(crumbs: Crumb[], actions: ReactNode = null) {
   useEffect(() => {
-    page = { crumbs, actions }
-    recompute()
-  }, [crumbs, actions])
+    page = { crumbs, actions };
+    recompute();
+  }, [crumbs, actions]);
   useEffect(
     () => () => {
-      page = empty
-      recompute()
+      page = empty;
+      recompute();
     },
     [],
-  )
+  );
 }
 
 /**
@@ -72,14 +72,14 @@ export function useHeader(crumbs: Crumb[], actions: ReactNode = null) {
  */
 export function useLeadingCrumb(crumb: Crumb) {
   useEffect(() => {
-    leading = crumb
-    recompute()
-  }, [crumb])
+    leading = crumb;
+    recompute();
+  }, [crumb]);
   useEffect(
     () => () => {
-      leading = null
-      recompute()
+      leading = null;
+      recompute();
     },
     [],
-  )
+  );
 }

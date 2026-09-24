@@ -1,13 +1,13 @@
-import type { ReactNode } from 'react'
-import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive'
-import { AuthPanel, Ember } from '@/components/platform'
-import { Example } from '../gallery/helpers'
+import type { ReactNode } from 'react';
+import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive';
+import { AuthPanel, Ember } from '@/components/platform';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Auth panel',
   description:
     'The focused screens: setup, sign in, CLI authorization. A narrow column with a title, an intro and the form, under the bare header with the mark. The intro takes several paragraphs, as a confirmation or a dead-link screen needs.',
-}
+};
 
 function Frame({ children }: { children: ReactNode }) {
   return (
@@ -20,7 +20,7 @@ function Frame({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 pb-8">{children}</main>
     </div>
-  )
+  );
 }
 
 export default function AuthPanelStory() {
@@ -75,5 +75,5 @@ export default function AuthPanelStory() {
         </Frame>
       </Example>
     </>
-  )
+  );
 }

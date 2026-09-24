@@ -1,1 +1,1 @@
-export * from './OrDivider'
+export * from './OrDivider';

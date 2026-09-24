@@ -1,4 +1,4 @@
-import { clearSession } from '../session'
+import { clearSession } from '../session';
 
 /**
  * Non-2xx response from the server, carrying its JSON error envelope when
@@ -13,20 +13,20 @@ export class ApiError extends Error {
     message: string,
     public readonly params: Record<string, unknown> = {},
   ) {
-    super(message)
-    this.name = 'ApiError'
+    super(message);
+    this.name = 'ApiError';
   }
 }
 
 /** One coded failure, as the server words it: the body of an error envelope, or a warning on a write. */
 export interface ErrorBody {
-  code: string
-  message: string
-  params?: Record<string, unknown>
+  code: string;
+  message: string;
+  params?: Record<string, unknown>;
 }
 
 interface ErrorEnvelope {
-  error?: Partial<ErrorBody>
+  error?: Partial<ErrorBody>;
 }
 
 /**
@@ -39,35 +39,35 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     Accept: 'application/json',
     'Content-Type': 'application/json',
     ...(init?.headers as Record<string, string> | undefined),
-  }
-  const res = await fetch(path, { credentials: 'same-origin', ...init, headers })
+  };
+  const res = await fetch(path, { credentials: 'same-origin', ...init, headers });
   if (!res.ok) {
-    let envelope: ErrorEnvelope = {}
+    let envelope: ErrorEnvelope = {};
     try {
-      envelope = (await res.json()) as ErrorEnvelope
+      envelope = (await res.json()) as ErrorEnvelope;
     } catch {
       // body was not JSON
     }
     if (res.status === 401 && envelope.error?.code === 'unauthorized') {
-      clearSession()
+      clearSession();
     }
     throw new ApiError(
       res.status,
       envelope.error?.code ?? 'http_error',
       envelope.error?.message ?? res.statusText,
       envelope.error?.params ?? {},
-    )
+    );
   }
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
 }
 
 /** The verbs every area file writes its calls with. */
 export function send<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+  return api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
-export const post = <T>(path: string, body?: unknown) => send<T>('POST', path, body)
+export const post = <T>(path: string, body?: unknown) => send<T>('POST', path, body);
 
 /**
  * The one shape of request that is not JSON: bytes, with the type they are.
@@ -83,22 +83,22 @@ export function sendBytes<T>(
   body: Blob,
   contentType: string,
 ): Promise<T> {
-  return api<T>(path, { method, body, headers: { 'Content-Type': contentType } })
+  return api<T>(path, { method, body, headers: { 'Content-Type': contentType } });
 }
 
 /** Base path of every route in this client. */
-export const base = '/api/v1'
+export const base = '/api/v1';
 
 /** A person or a machine identity, as the server names one. */
 export interface Principal {
-  type: 'user' | 'identity'
-  id: string
+  type: 'user' | 'identity';
+  id: string;
 }
 
 /** How a user appears to anyone who is not an instance admin. */
 export interface PersonRef {
-  id: string
-  name: string
-  photoUrl: string | null
-  status: 'invited' | 'active' | 'disabled'
+  id: string;
+  name: string;
+  photoUrl: string | null;
+  status: 'invited' | 'active' | 'disabled';
 }

@@ -1,71 +1,71 @@
-import { queryOptions } from '@tanstack/react-query'
-import { api, send } from './client'
-import { environmentPath, projectKey } from './projects'
-import type { SecretsIn } from './secrets'
+import { queryOptions } from '@tanstack/react-query';
+import { api, send } from './client';
+import { environmentPath, projectKey } from './projects';
+import type { SecretsIn } from './secrets';
 
 // Folders. A folder is a row with a parent and its absolute path stored on it;
 // a secret belongs to exactly one folder and its key is the last segment only.
 // Every environment has a root folder, so a secret always has a location.
 
 export interface Folder {
-  id: string
+  id: string;
   /** One segment: no `/`, no `*`. Empty only for the root. */
-  name: string
+  name: string;
   /** The absolute path, `/`, `/jellyfin` or `/jellyfin/db`. */
-  path: string
-  parentId: string | null
-  envId: string
-  description: string
+  path: string;
+  parentId: string | null;
+  envId: string;
+  description: string;
   /** What the folder holds directly, for the row and for a recursive delete. */
-  secretCount: number
-  folderCount: number
-  createdAt: string
-  updatedAt: string
+  secretCount: number;
+  folderCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface FolderList {
-  folders: Folder[]
-  nextCursor: string | null
+  folders: Folder[];
+  nextCursor: string | null;
 }
 
 /** Every environment's first folder. */
-export const rootPath = '/'
+export const rootPath = '/';
 
 /** The absolute path of a folder named `name` inside `parent`. */
 export const childPath = (parent: string, name: string) =>
-  parent === rootPath ? `/${name}` : `${parent}/${name}`
+  parent === rootPath ? `/${name}` : `${parent}/${name}`;
 
 /** The folder one level up; the root is its own parent. */
 export const parentPath = (path: string) => {
-  const cut = path.lastIndexOf('/')
-  return cut <= 0 ? rootPath : path.slice(0, cut)
-}
+  const cut = path.lastIndexOf('/');
+  return cut <= 0 ? rootPath : path.slice(0, cut);
+};
 
 /** The names on the way to a path, the root excluded: `/a/b` → `["a", "b"]`. */
 export const pathSegments = (path: string) =>
-  path === rootPath ? [] : path.replace(/^\//, '').split('/')
+  path === rootPath ? [] : path.replace(/^\//, '').split('/');
 
 /** The `$` splat that addresses a folder: empty at the root, no leading slash. */
-export const pathSplat = (path: string) => (path === rootPath ? '' : path.slice(1))
+export const pathSplat = (path: string) => (path === rootPath ? '' : path.slice(1));
 
 /** The folder a `$` splat names: `` → `/`, `jellyfin/db` → `/jellyfin/db`. */
 export function splatPath(splat: string | undefined) {
-  const trimmed = (splat ?? '').replace(/^\/+|\/+$/g, '')
-  return trimmed === '' ? rootPath : '/' + trimmed
+  const trimmed = (splat ?? '').replace(/^\/+|\/+$/g, '');
+  return trimmed === '' ? rootPath : '/' + trimmed;
 }
 
 /** Whether a typed destination can be a folder at all, before it is sent. */
 export const isFolderPath = (path: string) =>
   path === rootPath ||
-  (path.startsWith('/') && !path.includes('*') && !path.includes('//') && !path.endsWith('/'))
+  (path.startsWith('/') && !path.includes('*') && !path.includes('//') && !path.endsWith('/'));
 
-const foldersPath = ({ project, env }: SecretsIn) => `${environmentPath(project, env)}/folders`
+const foldersPath = ({ project, env }: SecretsIn) => `${environmentPath(project, env)}/folders`;
 
 /** `path`, `recursive` and the filter box's `search`, as the list routes take them. */
 export function listQuery(path: string, search = '') {
-  const q = new URLSearchParams({ path, recursive: 'false' })
-  if (search !== '') q.set('search', search)
-  return q.toString()
+  const q = new URLSearchParams({ path, recursive: 'false' });
+  if (search !== '') q.set('search', search);
+  return q.toString();
 }
 
 /**
@@ -75,20 +75,20 @@ export function listQuery(path: string, search = '') {
  * on screen while it loads.
  */
 export const foldersQueryOptions = (where: SecretsIn, options: { search?: string } = {}) => {
-  const path = where.path ?? rootPath
-  const search = options.search ?? ''
+  const path = where.path ?? rootPath;
+  const search = options.search ?? '';
   return queryOptions({
     queryKey: projectKey(where.project, 'folders', where.env, path, search),
     queryFn: () => api<FolderList>(`${foldersPath(where)}?${listQuery(path, search)}`),
-  })
-}
+  });
+};
 
 /** Everything under one project's folders, for invalidating after a write. */
-export const foldersKey = (project: string) => projectKey(project, 'folders')
+export const foldersKey = (project: string) => projectKey(project, 'folders');
 
 /** Creates a folder inside the folder `where` names. Missing levels above it are created with it. */
 export function createFolder(where: SecretsIn, input: { name: string; description?: string }) {
-  return send<Folder>('POST', foldersPath(where), { path: where.path ?? rootPath, ...input })
+  return send<Folder>('POST', foldersPath(where), { path: where.path ?? rootPath, ...input });
 }
 
 /**
@@ -101,11 +101,11 @@ export function updateFolder(
   id: string,
   input: { name?: string; description?: string; parentPath?: string },
 ) {
-  return send<Folder>('PATCH', `${foldersPath(where)}/${encodeURIComponent(id)}`, input)
+  return send<Folder>('PATCH', `${foldersPath(where)}/${encodeURIComponent(id)}`, input);
 }
 
 /** Deletes a folder. A folder that holds anything needs `recursive`, else `folder_not_empty`. */
 export function deleteFolder(where: SecretsIn, id: string, recursive = false) {
-  const path = `${foldersPath(where)}/${encodeURIComponent(id)}`
-  return send<void>('DELETE', recursive ? `${path}?recursive=true` : path)
+  const path = `${foldersPath(where)}/${encodeURIComponent(id)}`;
+  return send<void>('DELETE', recursive ? `${path}?recursive=true` : path);
 }

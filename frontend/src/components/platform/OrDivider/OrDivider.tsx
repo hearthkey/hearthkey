@@ -1,10 +1,10 @@
-import type * as React from 'react'
-import { cn } from '@/lib/cn'
+import type * as React from 'react';
+import { cn } from '@/lib/cn';
 
 interface OrDividerProps extends Omit<React.ComponentProps<'div'>, 'children'> {
   /** The word in the middle: "or" above a password, "another way" above the
    * second step's other methods. Always a message, never a literal. */
-  label: string
+  label: string;
 }
 
 /**
@@ -23,7 +23,7 @@ function OrDivider({ label, className, ...props }: OrDividerProps) {
       {label}
       <span className="h-px flex-1 bg-border" />
     </div>
-  )
+  );
 }
 
-export { OrDivider, type OrDividerProps }
+export { OrDivider, type OrDividerProps };

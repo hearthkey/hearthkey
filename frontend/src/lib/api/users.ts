@@ -1,5 +1,5 @@
-import { queryOptions } from '@tanstack/react-query'
-import { api, base, post, send } from './client'
+import { queryOptions } from '@tanstack/react-query';
+import { api, base, post, send } from './client';
 
 /**
  * Administration: users, invitations and password resets (D04). Every route
@@ -9,32 +9,32 @@ import { api, base, post, send } from './client'
 
 /** How a user's group shows up on their own row: enough to name and link it. */
 export interface UserGroupRef {
-  id: string
-  slug: string
-  name: string
+  id: string;
+  slug: string;
+  name: string;
 }
 
 export interface AdminUser {
-  id: string
-  email: string
-  firstName: string
-  lastName: string
-  displayName: string
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
   /** Server-computed: what to show. Empty for an invited person who has not chosen one yet. */
-  name: string
-  photoUrl: string | null
-  status: 'invited' | 'active' | 'disabled'
-  instanceRole: 'admin' | 'member'
-  canCreateProjects: boolean
-  mfa: { totp: boolean; passkeys: number }
-  groups: UserGroupRef[]
-  inviteExpiresAt: string | null
-  lastLoginAt: string | null
-  createdAt: string
-  updatedAt: string
+  name: string;
+  photoUrl: string | null;
+  status: 'invited' | 'active' | 'disabled';
+  instanceRole: 'admin' | 'member';
+  canCreateProjects: boolean;
+  mfa: { totp: boolean; passkeys: number };
+  groups: UserGroupRef[];
+  inviteExpiresAt: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
-const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`
+const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`;
 
 /**
  * Every user on the instance. The page filters and searches this list itself
@@ -46,35 +46,35 @@ const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`
  * it runs out, capped well past any real instance so a server that never
  * stops paging fails loudly instead of looping forever.
  */
-const maxUserPages = 50
+const maxUserPages = 50;
 
 export const usersQueryOptions = queryOptions({
   queryKey: ['users'],
   queryFn: async () => {
-    const users: AdminUser[] = []
-    let cursor: string | null = null
+    const users: AdminUser[] = [];
+    let cursor: string | null = null;
     for (let page = 0; page < maxUserPages; page++) {
-      const qs: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
-      const r: { users: AdminUser[]; nextCursor: string | null } = await api(`${base}/users${qs}`)
-      users.push(...r.users)
-      cursor = r.nextCursor
-      if (!cursor) return users
+      const qs: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+      const r: { users: AdminUser[]; nextCursor: string | null } = await api(`${base}/users${qs}`);
+      users.push(...r.users);
+      cursor = r.nextCursor;
+      if (!cursor) return users;
     }
-    throw new Error(`the user list did not end after ${maxUserPages} pages`)
+    throw new Error(`the user list did not end after ${maxUserPages} pages`);
   },
-})
+});
 
 export interface InviteProjectGrant {
-  project: string
-  roles: string[]
+  project: string;
+  roles: string[];
 }
 
 export interface InviteInput {
-  email: string
-  instanceRole: 'admin' | 'member'
-  groups: string[]
-  projects: InviteProjectGrant[]
-  sendMail: boolean
+  email: string;
+  instanceRole: 'admin' | 'member';
+  groups: string[];
+  projects: InviteProjectGrant[];
+  sendMail: boolean;
 }
 
 /**
@@ -83,43 +83,43 @@ export interface InviteInput {
  * mutation's own (uncached) result.
  */
 export interface LinkResult {
-  link: string
-  linkExpiresAt: string
-  mailSent: boolean
+  link: string;
+  linkExpiresAt: string;
+  mailSent: boolean;
 }
 
 export function inviteUser(input: InviteInput) {
-  return post<{ user: AdminUser } & LinkResult>(`${base}/users`, input)
+  return post<{ user: AdminUser } & LinkResult>(`${base}/users`, input);
 }
 
 export function resendInvite(id: string, sendMail: boolean) {
-  return post<LinkResult>(`${usersPath(id)}:resend-invite`, { sendMail })
+  return post<LinkResult>(`${usersPath(id)}:resend-invite`, { sendMail });
 }
 
 export function sendPasswordReset(id: string, sendMail: boolean) {
-  return post<LinkResult>(`${usersPath(id)}:reset-password`, { sendMail })
+  return post<LinkResult>(`${usersPath(id)}:reset-password`, { sendMail });
 }
 
 export function updateUserInstanceRole(id: string, instanceRole: 'admin' | 'member') {
-  return send<AdminUser>('PATCH', usersPath(id), { instanceRole })
+  return send<AdminUser>('PATCH', usersPath(id), { instanceRole });
 }
 
 export function setUserStatus(id: string, status: 'active' | 'disabled') {
-  return send<AdminUser>('PATCH', usersPath(id), { status })
+  return send<AdminUser>('PATCH', usersPath(id), { status });
 }
 
 /** Anonymises the account; the row stays because history still refers to it. */
 export function deleteUser(id: string, email: string) {
-  return send<void>('DELETE', `${usersPath(id)}?confirm=${encodeURIComponent(email)}`)
+  return send<void>('DELETE', `${usersPath(id)}?confirm=${encodeURIComponent(email)}`);
 }
 
 export function removeUserPhoto(id: string) {
-  return send<void>('DELETE', `${usersPath(id)}/photo`)
+  return send<void>('DELETE', `${usersPath(id)}/photo`);
 }
 
 /** Removes every factor and recovery code and revokes their sessions (D06). */
 export function resetUserMfa(id: string) {
-  return post<void>(`${usersPath(id)}:reset-mfa`)
+  return post<void>(`${usersPath(id)}:reset-mfa`);
 }
 
 /**
@@ -128,8 +128,8 @@ export function resetUserMfa(id: string) {
  * instance settings page is where an admin changes them.
  */
 export interface InstancePolicy {
-  requireMfa: 'off' | 'admins' | 'everyone'
-  hiddenBuiltInRoles: string[]
+  requireMfa: 'off' | 'admins' | 'everyone';
+  hiddenBuiltInRoles: string[];
 }
 
 export const instancePolicyQueryOptions = queryOptions({
@@ -138,7 +138,7 @@ export const instancePolicyQueryOptions = queryOptions({
     api<
       InstancePolicy & { usersWithoutMfa: number; hiddenRoleAssignments: Record<string, number> }
     >(`${base}/instance/settings`),
-})
+});
 
 /** Whether the instance's two-step policy currently requires it of this person. */
 export function mfaRequiredByPolicy(
@@ -148,7 +148,7 @@ export function mfaRequiredByPolicy(
   return (
     policy.requireMfa === 'everyone' ||
     (policy.requireMfa === 'admins' && user.instanceRole === 'admin')
-  )
+  );
 }
 
 /**
@@ -158,7 +158,7 @@ export function mfaRequiredByPolicy(
 export const groupOptionsQueryOptions = queryOptions({
   queryKey: ['groups'],
   queryFn: () => api<{ groups: UserGroupRef[] }>(`${base}/groups`).then((r) => r.groups),
-})
+});
 
 /**
  * The project roles a person can be invited into, in the order offered.
@@ -166,5 +166,5 @@ export const groupOptionsQueryOptions = queryOptions({
  * says a built-in the instance hides is left out of every picker, `admin`
  * excepted, since it can never be hidden.
  */
-export const assignableProjectRoles = ['admin', 'member', 'viewer'] as const
-export type AssignableProjectRole = (typeof assignableProjectRoles)[number]
+export const assignableProjectRoles = ['admin', 'member', 'viewer'] as const;
+export type AssignableProjectRole = (typeof assignableProjectRoles)[number];

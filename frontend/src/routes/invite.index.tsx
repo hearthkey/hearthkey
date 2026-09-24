@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useMutation } from '@tanstack/react-query';
 import {
   Button,
   Field,
@@ -9,7 +9,7 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   AuthPanel,
   DeadLinkPanel,
@@ -17,7 +17,7 @@ import {
   PasswordStrengthMeter,
   SecondStepPanel,
   type SecondStepDone,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   ApiError,
   describeError,
@@ -25,13 +25,13 @@ import {
   isSession,
   type MfaEnrollmentRequired,
   type MfaRequired,
-} from '@/lib/api'
-import { acceptInvitation, getInvitation, type Invitation } from '@/lib/api/invitations'
-import { peekLinkToken, useLinkToken } from '@/lib/linkToken'
-import { Rich } from '@/lib/i18n'
-import { setSession, type Session } from '@/lib/session'
-import { recoverySignIn } from '@/lib/signInNotice'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { acceptInvitation, getInvitation, type Invitation } from '@/lib/api/invitations';
+import { peekLinkToken, useLinkToken } from '@/lib/linkToken';
+import { Rich } from '@/lib/i18n';
+import { setSession, type Session } from '@/lib/session';
+import { recoverySignIn } from '@/lib/signInNotice';
+import { m } from '@/paraglide/messages';
 
 /**
  * The invitation page proper, at a path with no token in it. `/invite/$token`
@@ -41,13 +41,13 @@ import { m } from '@/paraglide/messages'
  */
 export const Route = createFileRoute('/invite/')({
   loader: () => {
-    const token = peekLinkToken('invitation')
-    return token ? getInvitation(token) : null
+    const token = peekLinkToken('invitation');
+    return token ? getInvitation(token) : null;
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   errorComponent: () => <SignInLink />,
   component: InvitePage,
-})
+});
 
 /** The dead-link panel with its one way out: back to the ordinary sign-in
  * page, since a link that no longer works is not one to retry. */
@@ -58,67 +58,67 @@ function SignInLink() {
         {m.dead_link_button()}
       </Button>
     </DeadLinkPanel>
-  )
+  );
 }
 
-const strong = (s: string) => <span className="font-medium text-foreground">{s}</span>
+const strong = (s: string) => <span className="font-medium text-foreground">{s}</span>;
 
 /** What the accepted invitation asked for next, if anything. */
 type After =
   | { at: 'second'; challenge: MfaRequired }
   | { at: 'enrol'; challenge: MfaEnrollmentRequired }
-  | { at: 'sign-in'; message?: string }
+  | { at: 'sign-in'; message?: string };
 
 function InvitePage() {
-  const token = useLinkToken('invitation')
-  const invitation = Route.useLoaderData()
-  if (token === undefined || invitation === null) return <SignInLink />
-  return <InviteForm token={token} invitation={invitation} />
+  const token = useLinkToken('invitation');
+  const invitation = Route.useLoaderData();
+  if (token === undefined || invitation === null) return <SignInLink />;
+  return <InviteForm token={token} invitation={invitation} />;
 }
 
 function InviteForm({ token, invitation }: { token: string; invitation: Invitation }) {
-  const navigate = useNavigate()
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
+  const navigate = useNavigate();
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   // Where accepting has got to. Accepting answers a login result exactly as
   // signing in does (P2 §3), so the step it may ask for next is the very
   // panel `/login` uses, with the challenge in this component's state.
-  const [after, setAfter] = useState<After | null>(null)
+  const [after, setAfter] = useState<After | null>(null);
 
   const accept = useMutation({
     mutationFn: () => acceptInvitation(token, { firstName, lastName, password }),
     onSuccess: (result) => {
-      if (isSession(result)) return finish(result)
+      if (isSession(result)) return finish(result);
       setAfter(
         isMfaRequired(result)
           ? { at: 'second', challenge: result }
           : { at: 'enrol', challenge: result },
-      )
+      );
     },
-  })
+  });
 
   function finish(session: Session) {
-    setSession(session)
-    void navigate({ to: '/secrets', replace: true })
+    setSession(session);
+    void navigate({ to: '/secrets', replace: true });
   }
 
   /** A second step that went through. A recovery code cannot be what a new
    * account signs in with, but the panel is shared and so is this. */
   function afterSecondStep(done: SecondStepDone) {
-    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session)
-    setSession(done.session)
-    void navigate({ to: '/account', hash: 'security', replace: true })
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session);
+    setSession(done.session);
+    void navigate({ to: '/account', hash: 'security', replace: true });
   }
 
   /** The invitation is spent by now, so there is no first step to go back to:
    * the account exists and the way on is the ordinary sign-in page. */
-  const restart = (message?: string) => setAfter({ at: 'sign-in', message })
-  const tokenDead = accept.error instanceof ApiError && accept.error.code === 'invitation_invalid'
-  const mismatch = confirm !== '' && confirm !== password
+  const restart = (message?: string) => setAfter({ at: 'sign-in', message });
+  const tokenDead = accept.error instanceof ApiError && accept.error.code === 'invitation_invalid';
+  const mismatch = confirm !== '' && confirm !== password;
 
-  if (tokenDead) return <SignInLink />
+  if (tokenDead) return <SignInLink />;
 
   if (after?.at === 'second') {
     return (
@@ -128,11 +128,11 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
         onRestart={restart}
         onSignedIn={afterSecondStep}
       />
-    )
+    );
   }
 
   if (after?.at === 'enrol') {
-    return <EnrolmentPanel challenge={after.challenge} onRestart={restart} onSignedIn={finish} />
+    return <EnrolmentPanel challenge={after.challenge} onRestart={restart} onSignedIn={finish} />;
   }
 
   if (after?.at === 'sign-in') {
@@ -150,13 +150,13 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
           {m.invite_created_button()}
         </Button>
       </AuthPanel>
-    )
+    );
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (mismatch) return
-    accept.mutate()
+    e.preventDefault();
+    if (mismatch) return;
+    accept.mutate();
   }
 
   return (
@@ -251,5 +251,5 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }

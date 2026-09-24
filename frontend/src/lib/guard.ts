@@ -1,9 +1,9 @@
-import { redirect } from '@tanstack/react-router'
-import { api, type Me } from './api'
-import { applyServerLocale } from './locale'
-import { clearSession, getSession, setSession } from './session'
+import { redirect } from '@tanstack/react-router';
+import { api, type Me } from './api';
+import { applyServerLocale } from './locale';
+import { clearSession, getSession, setSession } from './session';
 
-let restored: Promise<void> | null = null
+let restored: Promise<void> | null = null;
 
 /**
  * Asks the server who the session cookie belongs to, once per page load.
@@ -14,7 +14,7 @@ export function restoreSession(): Promise<void> {
   if (!restored) {
     restored = (async () => {
       try {
-        const me = await api<Me>('/api/v1/auth/me')
+        const me = await api<Me>('/api/v1/auth/me');
         setSession({
           expiresAt: me.tokenExpiresAt,
           user: {
@@ -28,15 +28,15 @@ export function restoreSession(): Promise<void> {
             locale: me.locale,
             canCreateProjects: me.canCreateProjects,
           },
-        })
-        applyServerLocale(me.locale)
+        });
+        applyServerLocale(me.locale);
       } catch {
         // 401: no session. A network error also leaves the visitor signed
         // out; the next request will report the problem in context.
       }
-    })()
+    })();
   }
-  return restored
+  return restored;
 }
 
 /**
@@ -44,9 +44,9 @@ export function restoreSession(): Promise<void> {
  * and brings them back here afterwards.
  */
 export async function requireSession(href: string) {
-  await restoreSession()
+  await restoreSession();
   if (!getSession()) {
-    throw redirect({ to: '/login', search: { redirect: href } })
+    throw redirect({ to: '/login', search: { redirect: href } });
   }
 }
 
@@ -56,21 +56,21 @@ export async function requireSession(href: string) {
  * the address bar from promising a page that cannot load.
  */
 export async function requireInstanceAdmin(href: string) {
-  await requireSession(href)
+  await requireSession(href);
   if (getSession()?.user.instanceRole !== 'admin') {
-    throw redirect({ to: '/', replace: true })
+    throw redirect({ to: '/', replace: true });
   }
 }
 
 /** Only in-app paths may be used as a post-login destination. */
 export function safeRedirect(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//'))
-    return undefined
-  return value
+    return undefined;
+  return value;
 }
 
 /** Forget the session locally, whatever the server thinks. */
 export function forgetSession() {
-  restored = null
-  clearSession()
+  restored = null;
+  clearSession();
 }

@@ -7,14 +7,14 @@ import {
   FieldLabel,
   FieldNotice,
   Input,
-} from '@/components/primitive'
-import { Example } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Field',
   description:
     'A label, a control, and what goes under it. FieldError and FieldNotice render nothing when empty, so a form can keep them in place. FieldGroup spaces several fields as a form.',
-}
+};
 
 export default function FieldStory() {
   return (
@@ -61,5 +61,5 @@ export default function FieldStory() {
         </form>
       </Example>
     </>
-  )
+  );
 }

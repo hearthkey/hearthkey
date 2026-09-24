@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { CheckIcon, LogOutIcon, ShieldIcon, UserRoundIcon } from 'lucide-react'
+import { useState } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CheckIcon, LogOutIcon, ShieldIcon, UserRoundIcon } from 'lucide-react';
 import {
   Avatar,
   Badge,
@@ -12,14 +12,14 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/primitive'
-import { ConfirmDialog } from '../ConfirmDialog'
-import { accountQueryOptions, ApiError, logout } from '@/lib/api'
-import { forgetSession } from '@/lib/guard'
-import { localeNames, pickableLocales } from '@/lib/locale'
-import { userLabel, type Session } from '@/lib/session'
-import { m } from '@/paraglide/messages'
-import { getLocale, setLocale, type Locale } from '@/paraglide/runtime'
+} from '@/components/primitive';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { accountQueryOptions, ApiError, logout } from '@/lib/api';
+import { forgetSession } from '@/lib/guard';
+import { localeNames, pickableLocales } from '@/lib/locale';
+import { userLabel, type Session } from '@/lib/session';
+import { m } from '@/paraglide/messages';
+import { getLocale, setLocale, type Locale } from '@/paraglide/runtime';
 
 /**
  * The account menu (M5.1): the photo, a link to the page and to its Security
@@ -29,14 +29,14 @@ import { getLocale, setLocale, type Locale } from '@/paraglide/runtime'
  * simply gone (D05).
  */
 export function AccountMenu({ session }: { session: Session }) {
-  const [retrying, setRetrying] = useState(false)
-  const navigate = useNavigate()
+  const [retrying, setRetrying] = useState(false);
+  const navigate = useNavigate();
 
   // Fetched here, not passed in, since the menu sits in the shell of every
   // signed-in page and the badge should be right wherever it is opened from.
-  const account = useQuery(accountQueryOptions)
+  const account = useQuery(accountQueryOptions);
   const twoStepOn =
-    !!account.data && (account.data.user.mfa.totp || account.data.user.mfa.passkeys > 0)
+    !!account.data && (account.data.user.mfa.totp || account.data.user.mfa.passkeys > 0);
 
   /**
    * The server clears the cookie only when it has revoked the session, so a
@@ -46,16 +46,16 @@ export function AccountMenu({ session }: { session: Session }) {
    */
   async function signOut() {
     try {
-      await logout()
+      await logout();
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) throw e
+      if (!(e instanceof ApiError && e.status === 401)) throw e;
     }
-    forgetSession()
-    await navigate({ to: '/login', search: {} })
+    forgetSession();
+    await navigate({ to: '/login', search: {} });
   }
 
-  const here = useMutation({ mutationFn: signOut, onError: () => setRetrying(true) })
-  const name = userLabel(session.user)
+  const here = useMutation({ mutationFn: signOut, onError: () => setRetrying(true) });
+  const name = userLabel(session.user);
 
   return (
     <>
@@ -101,9 +101,9 @@ export function AccountMenu({ session }: { session: Session }) {
       <ConfirmDialog
         isOpen={retrying}
         onOpenChange={(o) => {
-          if (o) return
-          here.reset()
-          setRetrying(false)
+          if (o) return;
+          here.reset();
+          setRetrying(false);
         }}
         onConfirm={() => here.mutate()}
         title={m.account_sign_out_failed_title()}
@@ -114,7 +114,7 @@ export function AccountMenu({ session }: { session: Session }) {
         error={here.error}
       />
     </>
-  )
+  );
 }
 
 /**
@@ -124,8 +124,8 @@ export function AccountMenu({ session }: { session: Session }) {
  * load exactly as it does on any other page view.
  */
 function LanguageMenu() {
-  const current = getLocale()
-  if (pickableLocales.length < 2) return null
+  const current = getLocale();
+  if (pickableLocales.length < 2) return null;
   return (
     <>
       <DropdownMenuSeparator />
@@ -144,5 +144,5 @@ function LanguageMenu() {
         ))}
       </DropdownMenuGroup>
     </>
-  )
+  );
 }

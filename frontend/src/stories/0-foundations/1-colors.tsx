@@ -1,10 +1,10 @@
-import { Example } from '../gallery/helpers'
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Colors',
   description:
     'The semantic tokens from styles.css, as components use them. They follow the colour scheme, so switch the OS theme to see the other half.',
-}
+};
 
 const surfaces = [
   ['page', 'bg-page'],
@@ -13,14 +13,14 @@ const surfaces = [
   ['container-hover', 'bg-container-hover'],
   ['popover', 'bg-popover'],
   ['border', 'bg-border'],
-] as const
+] as const;
 
 const text = [
   ['foreground', 'text-foreground'],
   ['label', 'text-label'],
   ['accent', 'text-accent'],
   ['muted', 'text-muted'],
-] as const
+] as const;
 
 const signals = [
   ['primary', 'bg-primary text-primary-foreground'],
@@ -30,7 +30,7 @@ const signals = [
   ['warning', 'bg-warning text-background'],
   ['info', 'bg-info text-background'],
   ['ring', 'bg-ring text-background'],
-] as const
+] as const;
 
 export default function ColorsStory() {
   return (
@@ -69,5 +69,5 @@ export default function ColorsStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

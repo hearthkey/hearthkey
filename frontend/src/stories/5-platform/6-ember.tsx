@@ -1,11 +1,11 @@
-import { Ember } from '@/components/platform'
-import { Example, Row } from '../gallery/helpers'
+import { Ember } from '@/components/platform';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Ember',
   description:
     'The hearth mark: the Hearthkey key, solid brand orange or the ember gradient. It glows only while waiting on a person, as on the CLI authorization screen.',
-}
+};
 
 export default function EmberStory() {
   return (
@@ -28,5 +28,5 @@ export default function EmberStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

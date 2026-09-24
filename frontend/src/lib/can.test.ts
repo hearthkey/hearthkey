@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { can, matchGlob, type Rule } from './can'
+import { describe, expect, it } from 'vitest';
+import { can, matchGlob, type Rule } from './can';
 
 /**
  * The document from the design's roles section, rule for rule. Everything the
@@ -27,7 +27,7 @@ const document: Rule[] = [
     conditions: { secretName: { $glob: '*_ROOT_*' } },
   },
   { subject: 'secret-folders', action: ['read', 'create'] },
-]
+];
 
 describe('globs', () => {
   const cases: [string, string, boolean][] = [
@@ -54,11 +54,11 @@ describe('globs', () => {
     // Regular-expression punctuation is literal.
     ['/a.b/*', '/a.b/c', true],
     ['/a.b/*', '/axb/c', false],
-  ]
+  ];
   it.each(cases)('%s matches %s: %s', (pattern, value, expected) => {
-    expect(matchGlob(pattern, value)).toBe(expected)
-  })
-})
+    expect(matchGlob(pattern, value)).toBe(expected);
+  });
+});
 
 describe('can', () => {
   const cases: [string, boolean, string, string, Parameters<typeof can>[3]?][] = [
@@ -121,40 +121,40 @@ describe('can', () => {
     ['allows a rule with no conditions anywhere', true, 'secret-folders', 'create'],
     ['refuses an action missing from an unconditional rule', false, 'secret-folders', 'delete'],
     ['ignores a subject nothing grants', false, 'role', 'read'],
-  ]
+  ];
   it.each(cases)('%s', (_name, expected, subject, action, resource) => {
-    expect(can(document, subject, action, resource)).toBe(expected)
-  })
+    expect(can(document, subject, action, resource)).toBe(expected);
+  });
 
   it('grants nothing with no rules', () => {
-    expect(can([], 'secrets', 'describeSecret', { environment: 'dev' })).toBe(false)
-  })
+    expect(can([], 'secrets', 'describeSecret', { environment: 'dev' })).toBe(false);
+  });
 
   it('does not care what order the rules are in', () => {
-    const resource = { environment: 'dev', secretPath: '/media', secretName: 'DB_ROOT_PASSWORD' }
-    expect(can([...document].reverse(), 'secrets', 'readValue', resource)).toBe(false)
-  })
+    const resource = { environment: 'dev', secretPath: '/media', secretName: 'DB_ROOT_PASSWORD' };
+    expect(can([...document].reverse(), 'secrets', 'readValue', resource)).toBe(false);
+  });
 
   it('leaves a rule out of a question that does not name its field', () => {
     // Asking about the environment alone: the forbid on a name is not about
     // that question, and the allow for dev still answers it.
-    expect(can(document, 'secrets', 'readValue', { environment: 'dev' })).toBe(true)
+    expect(can(document, 'secrets', 'readValue', { environment: 'dev' })).toBe(true);
     // An allow that turns on a field the caller did not give cannot be relied
     // on either, so a bare question about secrets in no environment is no.
-    expect(can(document, 'secrets', 'readValue')).toBe(false)
-  })
+    expect(can(document, 'secrets', 'readValue')).toBe(false);
+  });
 
   it('keeps unknown subjects and actions, and grants nothing for them', () => {
     const imported: Rule[] = [
       { subject: 'certificates', action: ['read'] },
       { subject: 'secrets', action: ['rotate'] },
-    ]
-    expect(can(imported, 'certificates', 'read')).toBe(true)
-    expect(can(imported, 'secrets', 'readValue')).toBe(false)
-  })
+    ];
+    expect(can(imported, 'certificates', 'read')).toBe(true);
+    expect(can(imported, 'secrets', 'readValue')).toBe(false);
+  });
 
   it('never widens on a condition it cannot read', () => {
-    const unreadable = { $regex: '^A' } as unknown as Rule['conditions']
+    const unreadable = { $regex: '^A' } as unknown as Rule['conditions'];
     expect(
       can(
         [
@@ -164,7 +164,7 @@ describe('can', () => {
         'readValue',
         { secretName: 'A_KEY' },
       ),
-    ).toBe(false)
+    ).toBe(false);
     expect(
       can(
         [
@@ -180,8 +180,8 @@ describe('can', () => {
         'readValue',
         { secretName: 'A_KEY' },
       ),
-    ).toBe(false)
-  })
+    ).toBe(false);
+  });
 
   it('reads a bare string as $eq and honours $neq', () => {
     const rules: Rule[] = [
@@ -192,15 +192,15 @@ describe('can', () => {
         action: 'describeSecret',
         conditions: { secretName: { $neq: 'TZ' } },
       },
-    ]
+    ];
     expect(can(rules, 'secrets', 'describeSecret', { environment: 'prod', secretName: 'TZ' })).toBe(
       true,
-    )
+    );
     expect(
       can(rules, 'secrets', 'describeSecret', { environment: 'prod', secretName: 'OTHER' }),
-    ).toBe(false)
+    ).toBe(false);
     expect(can(rules, 'secrets', 'describeSecret', { environment: 'dev', secretName: 'TZ' })).toBe(
       false,
-    )
-  })
-})
+    );
+  });
+});

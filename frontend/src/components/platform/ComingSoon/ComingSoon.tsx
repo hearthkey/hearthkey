@@ -1,5 +1,5 @@
-import { PageHeader } from '../PageHeader'
-import { m } from '@/paraglide/messages'
+import { PageHeader } from '../PageHeader';
+import { m } from '@/paraglide/messages';
 
 /**
  * A page the navigation already reaches and nothing has built yet. Each one is
@@ -10,5 +10,5 @@ export function ComingSoon({ title }: { title: string }) {
     <section className="space-y-4">
       <PageHeader title={title} description={m.common_coming_soon()} />
     </section>
-  )
+  );
 }

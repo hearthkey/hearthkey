@@ -1,15 +1,15 @@
-import { PencilIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react'
-import { IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { PencilIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Icon button',
   description:
     'A square button holding one icon. It requires an aria-label, which is also the tooltip text when one is wanted. Same variants and sizes as Button.',
-}
+};
 
-const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const
-const sizes = ['xs', 'sm', 'md', 'lg'] as const
+const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const;
+const sizes = ['xs', 'sm', 'md', 'lg'] as const;
 
 export default function IconButtonStory() {
   return (
@@ -74,5 +74,5 @@ export default function IconButtonStory() {
         </Row>
       </Example>
     </>
-  )
+  );
 }

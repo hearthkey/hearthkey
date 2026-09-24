@@ -1,32 +1,32 @@
-import * as React from 'react'
-import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { XIcon } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
-import { IconButton } from '../IconButton'
+import * as React from 'react';
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
+import { XIcon } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
+import { IconButton } from '../IconButton';
 
-const DIALOG_CONTENT_WIDTH_CLASSNAME = 'w-[calc(100%-2rem)] max-w-md'
+const DIALOG_CONTENT_WIDTH_CLASSNAME = 'w-[calc(100%-2rem)] max-w-md';
 
 /** Shared enter and leave transitions: the backdrop fades, the popup fades and scales. */
 const DIALOG_OVERLAY_CLASSNAME =
-  'fixed inset-0 z-50 min-h-dvh bg-black/40 transition-opacity duration-150 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute'
+  'fixed inset-0 z-50 min-h-dvh bg-black/40 transition-opacity duration-150 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute';
 const DIALOG_POPUP_CLASSNAME =
-  'transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+  'transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0';
 
 function Dialog(props: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root {...props} />
+  return <DialogPrimitive.Root {...props} />;
 }
 
 function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
 function DialogPortal(props: DialogPrimitive.Portal.Props) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
 function DialogClose(props: DialogPrimitive.Close.Props) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
+  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
@@ -36,7 +36,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
       className={cn(DIALOG_OVERLAY_CLASSNAME, className)}
       {...props}
     />
-  )
+  );
 }
 
 function DialogContent({
@@ -75,7 +75,7 @@ function DialogContent({
         ) : null}
       </DialogPrimitive.Popup>
     </DialogPortal>
-  )
+  );
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
@@ -85,13 +85,13 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('flex shrink-0 flex-col gap-1.5 pe-8 text-start', className)}
       {...props}
     />
-  )
+  );
 }
 
 function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div data-slot="dialog-body" className={cn('min-h-0 min-w-0 flex-1', className)} {...props} />
-  )
+  );
 }
 
 function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
@@ -101,7 +101,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('flex shrink-0 flex-row flex-wrap justify-end gap-2', className)}
       {...props}
     />
-  )
+  );
 }
 
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
@@ -111,7 +111,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
       className={cn('text-lg leading-tight font-semibold tracking-tight', className)}
       {...props}
     />
-  )
+  );
 }
 
 function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
@@ -121,7 +121,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
       className={cn('text-[15px] leading-relaxed text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -139,4 +139,4 @@ export {
   DialogPortal,
   DialogTitle,
   DialogTrigger,
-}
+};

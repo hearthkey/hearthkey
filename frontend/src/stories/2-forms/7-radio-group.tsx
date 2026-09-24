@@ -1,15 +1,15 @@
-import { useState } from 'react'
-import { RadioGroup, RadioGroupItem } from '@/components/primitive'
-import { Example } from '../gallery/helpers'
+import { useState } from 'react';
+import { RadioGroup, RadioGroupItem } from '@/components/primitive';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Radio group',
   description:
     'Mutually exclusive choices, each with its own description underneath, as the instance settings page uses them.',
-}
+};
 
 export default function RadioGroupStory() {
-  const [value, setValue] = useState('everyone')
+  const [value, setValue] = useState('everyone');
   return (
     <Example label="With descriptions" className="max-w-md">
       <RadioGroup value={value} onValueChange={(v) => setValue(v as string)}>
@@ -34,5 +34,5 @@ export default function RadioGroupStory() {
         ))}
       </RadioGroup>
     </Example>
-  )
+  );
 }

@@ -1,1 +1,1 @@
-export * from './RolePicker'
+export * from './RolePicker';

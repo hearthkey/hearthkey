@@ -1,9 +1,9 @@
-import * as React from 'react'
-import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { CheckIcon } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { Label } from '../Label'
+import * as React from 'react';
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { CheckIcon } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { Label } from '../Label';
 
 const checkboxVariants = cva(
   cn(
@@ -16,7 +16,7 @@ const checkboxVariants = cva(
     variants: { size: { sm: 'size-4 [&>svg]:size-3', md: 'size-[18px] [&>svg]:size-3.5' } },
     defaultVariants: { size: 'md' },
   },
-)
+);
 
 /** The wrapper: a plain row, or a pill that fills in when the box is ticked. */
 const checkboxRowVariants = cva('inline-flex items-center gap-2', {
@@ -31,17 +31,17 @@ const checkboxRowVariants = cva('inline-flex items-center gap-2', {
     },
   },
   defaultVariants: { variant: 'default' },
-})
+});
 
 type CheckboxProps = Omit<CheckboxPrimitive.Root.Props, 'disabled' | 'render'> &
   VariantProps<typeof checkboxVariants> &
   VariantProps<typeof checkboxRowVariants> & {
     /** The words beside the box. Without them the box needs an `aria-label`. */
-    children?: React.ReactNode
-    isDisabled?: boolean
+    children?: React.ReactNode;
+    isDisabled?: boolean;
     /** Classes for the row, so a caller can space a list of them. */
-    rowClassName?: string
-  }
+    rowClassName?: string;
+  };
 
 /**
  * A box and its label. `variant="chip"` is the pill the role editor ticks
@@ -58,8 +58,8 @@ function Checkbox({
   id,
   ...props
 }: CheckboxProps) {
-  const generated = React.useId()
-  const boxId = id ?? generated
+  const generated = React.useId();
+  const boxId = id ?? generated;
   return (
     <Label
       htmlFor={boxId}
@@ -79,7 +79,7 @@ function Checkbox({
       </CheckboxPrimitive.Root>
       {children ? <span className="min-w-0 font-normal">{children}</span> : null}
     </Label>
-  )
+  );
 }
 
-export { Checkbox, type CheckboxProps, checkboxVariants }
+export { Checkbox, type CheckboxProps, checkboxVariants };

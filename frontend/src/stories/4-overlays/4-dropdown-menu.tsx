@@ -1,4 +1,4 @@
-import { KeyRoundIcon, LogOutIcon, ServerIcon, ShieldOffIcon } from 'lucide-react'
+import { KeyRoundIcon, LogOutIcon, ServerIcon, ShieldOffIcon } from 'lucide-react';
 import {
   Avatar,
   Button,
@@ -9,14 +9,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-} from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Dropdown menu',
   description:
     'A list of actions under a trigger, with keyboard navigation and type-ahead. Items take onClick; a danger item is coloured; a disabled one is dimmed and skipped.',
-}
+};
 
 export default function DropdownMenuStory() {
   return (
@@ -69,5 +69,5 @@ export default function DropdownMenuStory() {
         </DropdownMenu>
       </Row>
     </Example>
-  )
+  );
 }

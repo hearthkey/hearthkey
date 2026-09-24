@@ -1,4 +1,4 @@
-import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
+import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime';
 
 /**
  * Every shipped locale under its own name, so someone who reads only that
@@ -10,12 +10,12 @@ import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
 export const localeNames: Record<Locale, string> = {
   en: 'English',
   'en-XA': 'Pseudolocale',
-}
+};
 
-export const pickableLocales = locales.filter((l) => l !== 'en-XA' || !import.meta.env.PROD)
+export const pickableLocales = locales.filter((l) => l !== 'en-XA' || !import.meta.env.PROD);
 
 function isLocale(value: string): value is Locale {
-  return (locales as readonly string[]).includes(value)
+  return (locales as readonly string[]).includes(value);
 }
 
 /**
@@ -29,6 +29,6 @@ function isLocale(value: string): value is Locale {
  */
 export function applyServerLocale(locale: string | null) {
   if (locale && isLocale(locale) && locale !== getLocale()) {
-    void setLocale(locale, { reload: false })
+    void setLocale(locale, { reload: false });
   }
 }

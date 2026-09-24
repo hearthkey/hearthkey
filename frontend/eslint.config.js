@@ -1,11 +1,11 @@
-import js from '@eslint/js'
-import globals from 'globals'
-import react from 'eslint-plugin-react'
-import reactHooks from 'eslint-plugin-react-hooks'
-import reactRefresh from 'eslint-plugin-react-refresh'
-import tseslint from 'typescript-eslint'
-import { defineConfig, globalIgnores } from 'eslint/config'
-import noPhysicalDirection from './eslint/no-physical-direction.js'
+import js from '@eslint/js';
+import globals from 'globals';
+import react from 'eslint-plugin-react';
+import reactHooks from 'eslint-plugin-react-hooks';
+import reactRefresh from 'eslint-plugin-react-refresh';
+import tseslint from 'typescript-eslint';
+import { defineConfig, globalIgnores } from 'eslint/config';
+import noPhysicalDirection from './eslint/no-physical-direction.js';
 
 export default defineConfig([
   globalIgnores(['dist', '.pnpm-store', 'src/routeTree.gen.ts', 'src/paraglide', 'vendor']),
@@ -82,4 +82,4 @@ export default defineConfig([
       ],
     },
   },
-])
+]);

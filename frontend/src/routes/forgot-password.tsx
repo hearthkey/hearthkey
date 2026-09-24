@@ -1,22 +1,22 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
-import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive'
-import { AuthPanel } from '@/components/platform'
-import { describeError } from '@/lib/api'
-import { forgotPassword } from '@/lib/api/invitations'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+import { useState, type FormEvent } from 'react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useMutation } from '@tanstack/react-query';
+import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive';
+import { AuthPanel } from '@/components/platform';
+import { describeError } from '@/lib/api';
+import { forgotPassword } from '@/lib/api/invitations';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/forgot-password')({
   component: ForgotPasswordPage,
-})
+});
 
-const emphasis = (s: string) => <span className="font-medium text-foreground">{s}</span>
+const emphasis = (s: string) => <span className="font-medium text-foreground">{s}</span>;
 
 function ForgotPasswordPage() {
-  const [email, setEmail] = useState('')
-  const send = useMutation({ mutationFn: () => forgotPassword(email) })
+  const [email, setEmail] = useState('');
+  const send = useMutation({ mutationFn: () => forgotPassword(email) });
 
   if (send.isSuccess) {
     return (
@@ -35,12 +35,12 @@ function ForgotPasswordPage() {
           {m.forgot_password_back()}
         </Button>
       </AuthPanel>
-    )
+    );
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    send.mutate()
+    e.preventDefault();
+    send.mutate();
   }
 
   return (
@@ -68,5 +68,5 @@ function ForgotPasswordPage() {
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }

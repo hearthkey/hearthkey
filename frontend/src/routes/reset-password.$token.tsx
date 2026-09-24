@@ -1,5 +1,5 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
-import { holdLinkToken } from '@/lib/linkToken'
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { holdLinkToken } from '@/lib/linkToken';
 
 /**
  * Where a password-reset mail lands: the token comes out of the path and the
@@ -9,7 +9,7 @@ import { holdLinkToken } from '@/lib/linkToken'
  */
 export const Route = createFileRoute('/reset-password/$token')({
   beforeLoad: ({ params }) => {
-    holdLinkToken('password-reset', params.token)
-    throw redirect({ to: '/reset-password', replace: true })
+    holdLinkToken('password-reset', params.token);
+    throw redirect({ to: '/reset-password', replace: true });
   },
-})
+});

@@ -1,8 +1,8 @@
-import * as ts from 'typescript'
-import { describe, expect, it } from 'vitest'
+import * as ts from 'typescript';
+import { describe, expect, it } from 'vitest';
 // Raw source text, not the compiled module: this reads the dispatcher's code
 // to check its shape, not its behaviour, and never executes it.
-import harnessSource from './harness.tsx?raw'
+import harnessSource from './harness.tsx?raw';
 
 /**
  * `fakeApi`'s dispatcher (`handle` in harness.tsx) is one long, ordered chain
@@ -34,29 +34,29 @@ import harnessSource from './harness.tsx?raw'
  */
 
 function findHandleFunction(sourceFile: ts.SourceFile): ts.FunctionDeclaration {
-  let handleFn: ts.FunctionDeclaration | undefined
+  let handleFn: ts.FunctionDeclaration | undefined;
   const find = (node: ts.Node) => {
     if (ts.isFunctionDeclaration(node) && node.name?.text === 'handle') {
-      handleFn = node
-      return
+      handleFn = node;
+      return;
     }
-    ts.forEachChild(node, find)
-  }
-  find(sourceFile)
-  if (!handleFn?.body) throw new Error('could not find a `function handle(...) {...}` to check')
-  return handleFn
+    ts.forEachChild(node, find);
+  };
+  find(sourceFile);
+  if (!handleFn?.body) throw new Error('could not find a `function handle(...) {...}` to check');
+  return handleFn;
 }
 
 /** A literal `p === '...'` / `rest === '...'` check, with `method === '...'` if the condition has one. */
 function routeLiteral(conditionText: string): { method: string; path: string } | null {
-  const pathMatch = /\b(?:p|rest)\s*===\s*'([^']*)'/.exec(conditionText)
-  if (!pathMatch) return null
-  const methodMatch = /\bmethod\s*===\s*'([^']*)'/.exec(conditionText)
-  return { method: methodMatch?.[1] ?? '<any method>', path: pathMatch[1] || '(empty)' }
+  const pathMatch = /\b(?:p|rest)\s*===\s*'([^']*)'/.exec(conditionText);
+  if (!pathMatch) return null;
+  const methodMatch = /\bmethod\s*===\s*'([^']*)'/.exec(conditionText);
+  return { method: methodMatch?.[1] ?? '<any method>', path: pathMatch[1] || '(empty)' };
 }
 
 interface Match {
-  line: number
+  line: number;
 }
 
 /**
@@ -71,52 +71,52 @@ function findDuplicateHandlers(source: string): string[] {
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX,
-  )
-  const handleFn = findHandleFunction(sourceFile)
+  );
+  const handleFn = findHandleFunction(sourceFile);
   const lineOf = (node: ts.Node) =>
-    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
 
-  const problems: string[] = []
+  const problems: string[] = [];
 
   function checkBlock(block: ts.Block) {
-    const groups = new Map<string, Match[]>()
+    const groups = new Map<string, Match[]>();
     for (const stmt of block.statements) {
-      if (!ts.isIfStatement(stmt)) continue
-      const route = routeLiteral(stmt.expression.getText(sourceFile))
-      if (!route) continue
-      const signature = `${route.method} ${route.path}`
-      const list = groups.get(signature) ?? []
-      list.push({ line: lineOf(stmt) })
-      groups.set(signature, list)
+      if (!ts.isIfStatement(stmt)) continue;
+      const route = routeLiteral(stmt.expression.getText(sourceFile));
+      if (!route) continue;
+      const signature = `${route.method} ${route.path}`;
+      const list = groups.get(signature) ?? [];
+      list.push({ line: lineOf(stmt) });
+      groups.set(signature, list);
     }
     for (const [signature, list] of groups) {
       if (list.length > 1) {
-        const lines = list.map((m) => `line ${m.line}`).join(' and ')
-        problems.push(`${signature}: matched by more than one handler (${lines})`)
+        const lines = list.map((m) => `line ${m.line}`).join(' and ');
+        problems.push(`${signature}: matched by more than one handler (${lines})`);
       }
     }
   }
 
   const walk = (node: ts.Node) => {
-    if (ts.isBlock(node)) checkBlock(node)
-    ts.forEachChild(node, walk)
-  }
-  walk(handleFn.body!)
+    if (ts.isBlock(node)) checkBlock(node);
+    ts.forEachChild(node, walk);
+  };
+  walk(handleFn.body!);
 
-  return problems
+  return problems;
 }
 
 describe('fakeApi dispatcher', () => {
   it('never lets two handlers match the same method and literal path', () => {
-    const duplicates = findDuplicateHandlers(harnessSource)
+    const duplicates = findDuplicateHandlers(harnessSource);
     if (duplicates.length > 0) {
       throw new Error(
         `harness.tsx's dispatcher has a route matched by more than one handler; the ` +
           `earlier one always wins and the later one is dead code:\n` +
           duplicates.map((d) => `  - ${d}`).join('\n'),
-      )
+      );
     }
-  })
+  });
 
   it('is actually checking a meaningful number of routes (sanity check)', () => {
     // If this drops to (near) zero, the regex above stopped matching the
@@ -128,14 +128,14 @@ describe('fakeApi dispatcher', () => {
       ts.ScriptTarget.Latest,
       true,
       ts.ScriptKind.TSX,
-    )
-    const handleFn = findHandleFunction(sourceFile)
-    let checked = 0
+    );
+    const handleFn = findHandleFunction(sourceFile);
+    let checked = 0;
     const walk = (node: ts.Node) => {
-      if (ts.isIfStatement(node) && routeLiteral(node.expression.getText(sourceFile))) checked++
-      ts.forEachChild(node, walk)
-    }
-    walk(handleFn.body!)
-    expect(checked).toBeGreaterThan(30)
-  })
-})
+      if (ts.isIfStatement(node) && routeLiteral(node.expression.getText(sourceFile))) checked++;
+      ts.forEachChild(node, walk);
+    };
+    walk(handleFn.body!);
+    expect(checked).toBeGreaterThan(30);
+  });
+});

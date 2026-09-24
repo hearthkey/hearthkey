@@ -1,10 +1,10 @@
-import { Separator, Spinner } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { Separator, Spinner } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Spinner and separator',
   description: 'The waiting ring in four sizes, and the rule between things.',
-}
+};
 
 export default function SpinnerAndSeparatorStory() {
   return (
@@ -29,5 +29,5 @@ export default function SpinnerAndSeparatorStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

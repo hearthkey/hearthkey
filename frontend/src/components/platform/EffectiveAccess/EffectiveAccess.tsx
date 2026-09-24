@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { CheckIcon, XIcon } from 'lucide-react'
+import { useState, type FormEvent } from 'react';
+import { CheckIcon, XIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -12,7 +12,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   assignmentSlug,
   describeError,
@@ -22,11 +22,11 @@ import {
   type PermissionQuery,
   type Privilege,
   type ProjectRole,
-} from '@/lib/api'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
-import { roleDisplayName } from '../RoleChips'
-import { RuleWords, actionWords } from './RuleWords'
+} from '@/lib/api';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
+import { roleDisplayName } from '../RoleChips';
+import { RuleWords, actionWords } from './RuleWords';
 
 /**
  * Everything the principal's rules say, gathered the way the server gathers
@@ -39,9 +39,9 @@ export function heldRules(
   roles: ProjectRole[],
   privileges: Privilege[],
 ): MatchedRule[] {
-  const out: MatchedRule[] = []
+  const out: MatchedRule[] = [];
   const fromRole = (slug: string, via: string) => {
-    const role = roles.find((r) => r.slug === slug)
+    const role = roles.find((r) => r.slug === slug);
     for (const [ruleIndex, rule] of (role?.permissions ?? []).entries()) {
       out.push({
         effect: rule.inverted ? 'forbid' : 'allow',
@@ -50,17 +50,17 @@ export function heldRules(
         via,
         ruleIndex,
         rule,
-      })
+      });
     }
-  }
+  };
   for (const assignment of membership.roles) {
-    if (!assignment.expired) fromRole(assignmentSlug(assignment), 'direct')
+    if (!assignment.expired) fromRole(assignmentSlug(assignment), 'direct');
   }
   for (const group of membership.viaGroups) {
-    for (const slug of group.roles) fromRole(slug, `group:${group.slug}`)
+    for (const slug of group.roles) fromRole(slug, `group:${group.slug}`);
   }
   for (const privilege of privileges) {
-    if (privilege.expired) continue
+    if (privilege.expired) continue;
     for (const [ruleIndex, rule] of privilege.permissions.entries()) {
       out.push({
         effect: rule.inverted ? 'forbid' : 'allow',
@@ -69,37 +69,37 @@ export function heldRules(
         via: 'direct',
         ruleIndex,
         rule,
-      })
+      });
     }
   }
-  return out
+  return out;
 }
 
 /** The actions an address can be checked for: the ones `secrets` takes. */
-const secretActions = ['describeSecret', 'readValue', 'create', 'edit', 'delete']
+const secretActions = ['describeSecret', 'readValue', 'create', 'edit', 'delete'];
 
 /** An address splits into the folder it is in and the key itself. */
 export function splitAddress(address: string): { secretPath?: string; secretName?: string } {
-  const trimmed = address.trim()
-  if (!trimmed) return {}
-  const cut = trimmed.lastIndexOf('/')
-  if (cut < 0) return { secretPath: '/', secretName: trimmed }
-  const path = trimmed.slice(0, cut) || '/'
-  const name = trimmed.slice(cut + 1)
-  return name ? { secretPath: path, secretName: name } : { secretPath: path }
+  const trimmed = address.trim();
+  if (!trimmed) return {};
+  const cut = trimmed.lastIndexOf('/');
+  if (cut < 0) return { secretPath: '/', secretName: trimmed };
+  const path = trimmed.slice(0, cut) || '/';
+  const name = trimmed.slice(cut + 1);
+  return name ? { secretPath: path, secretName: name } : { secretPath: path };
 }
 
 type EffectiveAccessProps = {
-  environments: { slug: string; name: string }[]
-  roles: ProjectRole[]
+  environments: { slug: string; name: string }[];
+  roles: ProjectRole[];
   /** Everything that applies, for the counts and the full list. */
-  rules: MatchedRule[]
-  counts: { roles: number; privileges: number }
-  onCheck: (query: Omit<PermissionQuery, 'subject'>) => void
-  answer?: PermissionAnswer | null
-  isPending?: boolean
-  error?: unknown
-}
+  rules: MatchedRule[];
+  counts: { roles: number; privileges: number };
+  onCheck: (query: Omit<PermissionQuery, 'subject'>) => void;
+  answer?: PermissionAnswer | null;
+  isPending?: boolean;
+  error?: unknown;
+};
 
 /**
  * The `permissions:check` call, as a question and an answer. It names the role,
@@ -116,14 +116,14 @@ function EffectiveAccess({
   isPending,
   error,
 }: EffectiveAccessProps) {
-  const [environment, setEnvironment] = useState(environments[0]?.slug ?? '')
-  const [address, setAddress] = useState('')
-  const [action, setAction] = useState('readValue')
-  const [showAll, setShowAll] = useState(false)
+  const [environment, setEnvironment] = useState(environments[0]?.slug ?? '');
+  const [address, setAddress] = useState('');
+  const [action, setAction] = useState('readValue');
+  const [showAll, setShowAll] = useState(false);
 
   function submit(event: FormEvent) {
-    event.preventDefault()
-    onCheck({ on: 'secrets', action, environment, ...splitAddress(address) })
+    event.preventDefault();
+    onCheck({ on: 'secrets', action, environment, ...splitAddress(address) });
   }
 
   return (
@@ -241,7 +241,7 @@ function EffectiveAccess({
         ) : null}
       </section>
     </div>
-  )
+  );
 }
 
 function Count({ label, value }: { label: string; value: number }) {
@@ -250,12 +250,12 @@ function Count({ label, value }: { label: string; value: number }) {
       {label}
       <span className="font-medium text-foreground tabular-nums">{value}</span>
     </span>
-  )
+  );
 }
 
 /** One rule, with the role it is in and how the principal holds that role. */
 function RuleRow({ matched, roles }: { matched: MatchedRule; roles: ProjectRole[] }) {
-  const group = matched.via.startsWith('group:') ? matched.via.slice('group:'.length) : null
+  const group = matched.via.startsWith('group:') ? matched.via.slice('group:'.length) : null;
   return (
     <li className="flex gap-2">
       <Badge variant={matched.effect === 'allow' ? 'success' : 'danger'} className="mt-0.5">
@@ -289,7 +289,7 @@ function RuleRow({ matched, roles }: { matched: MatchedRule; roles: ProjectRole[
         </div>
       </div>
     </li>
-  )
+  );
 }
 
-export { EffectiveAccess, type EffectiveAccessProps }
+export { EffectiveAccess, type EffectiveAccessProps };

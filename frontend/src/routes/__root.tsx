@@ -1,17 +1,17 @@
-import { useEffect } from 'react'
+import { useEffect } from 'react';
 import {
   Outlet,
   createRootRouteWithContext,
   useLocation,
   useNavigate,
-} from '@tanstack/react-router'
-import type { QueryClient } from '@tanstack/react-query'
-import { DevPanel, Ember, RouteNotFound, Shell, StepUpProvider } from '@/components/platform'
-import { restoreSession } from '@/lib/guard'
-import { useSession } from '@/lib/session'
+} from '@tanstack/react-router';
+import type { QueryClient } from '@tanstack/react-query';
+import { DevPanel, Ember, RouteNotFound, Shell, StepUpProvider } from '@/components/platform';
+import { restoreSession } from '@/lib/guard';
+import { useSession } from '@/lib/session';
 
 interface RouterContext {
-  queryClient: QueryClient
+  queryClient: QueryClient;
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
@@ -20,16 +20,16 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: () => restoreSession(),
   component: RootLayout,
   notFoundComponent: RouteNotFound,
-})
+});
 
-const publicPaths = ['/login', '/setup', '/forgot-password']
+const publicPaths = ['/login', '/setup', '/forgot-password'];
 
 /**
  * The single-use-link pages: the bare path each one renders at, and the
  * `$token` path that redirects to it, which is the location for the moment
  * before that redirect lands.
  */
-const publicLinkPaths = ['/invite', '/reset-password', '/account/email/confirm']
+const publicLinkPaths = ['/invite', '/reset-password', '/account/email/confirm'];
 
 /**
  * Signed-out routes: no Shell, and a lost session never sends the visitor
@@ -40,22 +40,22 @@ function isPublicPath(pathname: string): boolean {
   return (
     publicPaths.includes(pathname) ||
     publicLinkPaths.some((p) => pathname === p || pathname.startsWith(p + '/'))
-  )
+  );
 }
 
 function RootLayout() {
-  const session = useSession()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const isPublic = isPublicPath(location.pathname)
+  const session = useSession();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isPublic = isPublicPath(location.pathname);
 
   // A session dropped mid-page (revoked, expired) sends the person to sign in
   // and brings them back here afterwards.
   useEffect(() => {
     if (!session && !isPublic) {
-      void navigate({ to: '/login', search: { redirect: location.href }, replace: true })
+      void navigate({ to: '/login', search: { redirect: location.href }, replace: true });
     }
-  }, [session, isPublic, location.href, navigate])
+  }, [session, isPublic, location.href, navigate]);
 
   // The step-up dialog (D06, M6.3) sits above every page: any mutation
   // anywhere that is refused with `step_up_required` raises this one dialog
@@ -67,7 +67,7 @@ function RootLayout() {
           <Outlet />
         </Shell>
       </StepUpProvider>
-    )
+    );
   }
 
   // Signed-out screens: a quiet page with only the mark, and no step-up —
@@ -85,5 +85,5 @@ function RootLayout() {
       </main>
       <DevPanel />
     </div>
-  )
+  );
 }

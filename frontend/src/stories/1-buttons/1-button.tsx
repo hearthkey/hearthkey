@@ -1,15 +1,15 @@
-import { PlusIcon } from 'lucide-react'
-import { Button } from '@/components/primitive'
-import { Example, Row, Stack } from '../gallery/helpers'
+import { PlusIcon } from 'lucide-react';
+import { Button } from '@/components/primitive';
+import { Example, Row, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Button',
   description:
     'Five variants and four sizes. Outline is the default; primary is the one action a page wants; danger asks before it does anything; ghost and ghost-muted sit inside rows and toolbars. A pending button keeps its width and shows a spinner in place of its label.',
-}
+};
 
-const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const
-const sizes = ['xs', 'sm', 'md', 'lg'] as const
+const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const;
+const sizes = ['xs', 'sm', 'md', 'lg'] as const;
 
 export default function ButtonStory() {
   return (
@@ -63,5 +63,5 @@ export default function ButtonStory() {
         </Row>
       </Example>
     </>
-  )
+  );
 }

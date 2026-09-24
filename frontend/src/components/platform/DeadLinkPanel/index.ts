@@ -1,1 +1,1 @@
-export * from './DeadLinkPanel'
+export * from './DeadLinkPanel';

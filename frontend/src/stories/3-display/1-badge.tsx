@@ -1,12 +1,12 @@
-import { CheckIcon } from 'lucide-react'
-import { Badge } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { CheckIcon } from 'lucide-react';
+import { Badge } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Badge',
   description:
     'A small label. code is for an allow pattern or a key fragment; the four state colours carry a status; isTruncatable lets a long one clip inside a cell.',
-}
+};
 
 export default function BadgeStory() {
   return (
@@ -44,5 +44,5 @@ export default function BadgeStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

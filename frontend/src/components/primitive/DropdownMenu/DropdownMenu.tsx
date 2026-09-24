@@ -1,17 +1,17 @@
-import * as React from 'react'
-import { Menu as MenuPrimitive } from '@base-ui/react/menu'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { Menu as MenuPrimitive } from '@base-ui/react/menu';
+import { cn } from '@/lib/cn';
 
 function DropdownMenu(props: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root {...props} />
+  return <MenuPrimitive.Root {...props} />;
 }
 
 function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
-  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />
+  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
 }
 
 type DropdownMenuContentProps = MenuPrimitive.Popup.Props &
-  Pick<MenuPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'collisionPadding'>
+  Pick<MenuPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'collisionPadding'>;
 
 function DropdownMenuContent({
   className,
@@ -42,17 +42,17 @@ function DropdownMenuContent({
         />
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
-  )
+  );
 }
 
 function DropdownMenuGroup(props: MenuPrimitive.Group.Props) {
-  return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
+  return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />;
 }
 
 type DropdownMenuItemProps = Omit<MenuPrimitive.Item.Props, 'disabled'> & {
-  variant?: 'default' | 'danger'
-  isDisabled?: boolean
-}
+  variant?: 'default' | 'danger';
+  isDisabled?: boolean;
+};
 
 function DropdownMenuItem({
   className,
@@ -74,7 +74,7 @@ function DropdownMenuItem({
       )}
       {...props}
     />
-  )
+  );
 }
 
 function DropdownMenuLabel({ className, ...props }: React.ComponentProps<'div'>) {
@@ -84,7 +84,7 @@ function DropdownMenuLabel({ className, ...props }: React.ComponentProps<'div'>)
       className={cn('px-2.5 py-1.5 text-xs text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.Props) {
@@ -94,7 +94,7 @@ function DropdownMenuSeparator({ className, ...props }: MenuPrimitive.Separator.
       className={cn('-mx-1 my-1 h-px bg-border', className)}
       {...props}
     />
-  )
+  );
 }
 
 function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'span'>) {
@@ -104,7 +104,7 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'spa
       className={cn('ms-auto text-xs tracking-widest text-muted', className)}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -118,4 +118,4 @@ export {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-}
+};

@@ -1,21 +1,21 @@
-import { IdCardIcon, UsersIcon } from 'lucide-react'
-import { Avatar, Badge } from '@/components/primitive'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
+import { IdCardIcon, UsersIcon } from 'lucide-react';
+import { Avatar, Badge } from '@/components/primitive';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
 
 /** A person, a machine identity or a group, as a member list names one. */
 type PrincipalLabelProps = {
-  kind: 'user' | 'identity' | 'group'
-  name: string
+  kind: 'user' | 'identity' | 'group';
+  name: string;
   /** Users only: their photo, when they have one. Initials otherwise. */
-  photoUrl?: string | null
+  photoUrl?: string | null;
   /** Users only: a disabled or invited person is marked, and greyed. */
-  status?: 'invited' | 'active' | 'disabled'
+  status?: 'invited' | 'active' | 'disabled';
   /** Groups only: the slug and how many principals it holds. */
-  slug?: string
-  memberCount?: number
-  className?: string
-}
+  slug?: string;
+  memberCount?: number;
+  className?: string;
+};
 
 /** The square mark an identity and a group get instead of a round avatar. */
 function SquareMark({ kind }: { kind: 'identity' | 'group' }) {
@@ -27,7 +27,7 @@ function SquareMark({ kind }: { kind: 'identity' | 'group' }) {
     >
       {kind === 'identity' ? <IdCardIcon /> : <UsersIcon />}
     </span>
-  )
+  );
 }
 
 /**
@@ -43,7 +43,7 @@ function PrincipalLabel({
   memberCount,
   className,
 }: PrincipalLabelProps) {
-  const dimmed = status === 'disabled'
+  const dimmed = status === 'disabled';
   return (
     <span
       data-slot="principal-label"
@@ -70,7 +70,7 @@ function PrincipalLabel({
         ) : null}
       </span>
     </span>
-  )
+  );
 }
 
-export { PrincipalLabel, type PrincipalLabelProps }
+export { PrincipalLabel, type PrincipalLabelProps };

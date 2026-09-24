@@ -1,6 +1,6 @@
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
 
 const spinnerVariants = cva(
   'inline-block animate-spin rounded-full border-current border-t-transparent',
@@ -15,9 +15,9 @@ const spinnerVariants = cva(
     },
     defaultVariants: { size: 'sm' },
   },
-)
+);
 
-type SpinnerProps = React.ComponentProps<'span'> & VariantProps<typeof spinnerVariants>
+type SpinnerProps = React.ComponentProps<'span'> & VariantProps<typeof spinnerVariants>;
 
 /** A quiet rotating ring, used inside pending buttons and as a page loader. */
 function Spinner({ className, size, ...props }: SpinnerProps) {
@@ -29,7 +29,7 @@ function Spinner({ className, size, ...props }: SpinnerProps) {
       className={cn(spinnerVariants({ size }), className)}
       {...props}
     />
-  )
+  );
 }
 
-export { Spinner, type SpinnerProps, spinnerVariants }
+export { Spinner, type SpinnerProps, spinnerVariants };

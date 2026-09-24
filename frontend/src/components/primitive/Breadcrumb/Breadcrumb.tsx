@@ -1,11 +1,11 @@
-import * as React from 'react'
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
+import * as React from 'react';
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
 
 function Breadcrumb(props: React.ComponentProps<'nav'>) {
-  return <nav aria-label={m.common_breadcrumb()} data-slot="breadcrumb" {...props} />
+  return <nav aria-label={m.common_breadcrumb()} data-slot="breadcrumb" {...props} />;
 }
 
 function BreadcrumbList({ className, ...props }: React.ComponentProps<'ol'>) {
@@ -15,7 +15,7 @@ function BreadcrumbList({ className, ...props }: React.ComponentProps<'ol'>) {
       className={cn('flex min-w-0 flex-wrap items-center gap-1 text-sm text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 function BreadcrumbItem({ className, ...props }: React.ComponentProps<'li'>) {
@@ -25,7 +25,7 @@ function BreadcrumbItem({ className, ...props }: React.ComponentProps<'li'>) {
       className={cn('inline-flex min-w-0 items-center gap-1', className)}
       {...props}
     />
-  )
+  );
 }
 
 /** A step that can be gone back to. Renders a button by default; `render` a router Link instead. */
@@ -44,7 +44,7 @@ function BreadcrumbLink({ className, render, ref, ...props }: useRender.Componen
         ),
       }),
     },
-  })
+  });
 }
 
 function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {
@@ -55,7 +55,7 @@ function BreadcrumbPage({ className, ...props }: React.ComponentProps<'span'>) {
       className={cn('truncate px-1 font-medium text-foreground', className)}
       {...props}
     />
-  )
+  );
 }
 
 function BreadcrumbSeparator({ children, className, ...props }: React.ComponentProps<'li'>) {
@@ -69,7 +69,7 @@ function BreadcrumbSeparator({ children, className, ...props }: React.ComponentP
     >
       {children ?? '/'}
     </li>
-  )
+  );
 }
 
 export {
@@ -79,4 +79,4 @@ export {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-}
+};

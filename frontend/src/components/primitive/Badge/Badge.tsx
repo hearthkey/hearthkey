@@ -1,7 +1,7 @@
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 const badgeVariants = cva(
   cn(
@@ -24,9 +24,9 @@ const badgeVariants = cva(
     },
     defaultVariants: { variant: 'default' },
   },
-)
+);
 
-type BadgeProps = useRender.ComponentProps<'span'> & VariantProps<typeof badgeVariants>
+type BadgeProps = useRender.ComponentProps<'span'> & VariantProps<typeof badgeVariants>;
 
 function Badge({ className, variant, isTruncatable, render, ref, ...props }: BadgeProps) {
   return useRender({
@@ -39,7 +39,7 @@ function Badge({ className, variant, isTruncatable, render, ref, ...props }: Bad
         className: cn(badgeVariants({ variant, isTruncatable }), className),
       }),
     },
-  })
+  });
 }
 
-export { Badge, type BadgeProps, badgeVariants }
+export { Badge, type BadgeProps, badgeVariants };

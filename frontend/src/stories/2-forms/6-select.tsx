@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react';
 import {
   Badge,
   Field,
@@ -8,20 +8,20 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Select',
   description:
     'A choice from a short list, shaped like an Input so a row of fields lines up. Pass items so the trigger shows the chosen label; a placeholder covers the empty state, and a disabled trigger dims.',
-}
+};
 
 const environments = [
   { value: 'dev', label: 'Development' },
   { value: 'staging', label: 'Staging' },
   { value: 'prod', label: 'Production' },
-]
+];
 
 const actions = [
   { value: 'describeSecret', label: 'Describe' },
@@ -29,12 +29,12 @@ const actions = [
   { value: 'create', label: 'Create' },
   { value: 'edit', label: 'Edit' },
   { value: 'delete', label: 'Delete' },
-]
+];
 
 export default function SelectStory() {
-  const [environment, setEnvironment] = useState<string | null>('prod')
-  const [action, setAction] = useState<string | null>(null)
-  const [chosen, setChosen] = useState<string[]>(['dev', 'staging'])
+  const [environment, setEnvironment] = useState<string | null>('prod');
+  const [action, setAction] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>(['dev', 'staging']);
   return (
     <div className="space-y-6">
       <Example label="In a field">
@@ -119,5 +119,5 @@ export default function SelectStory() {
         </Select>
       </Example>
     </div>
-  )
+  );
 }

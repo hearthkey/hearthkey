@@ -1,8 +1,8 @@
-import { useId } from 'react'
-import { cn } from '@/lib/cn'
-import { markAspect, markGradient, markPath, markViewBox } from './mark'
+import { useId } from 'react';
+import { cn } from '@/lib/cn';
+import { markAspect, markGradient, markPath, markViewBox } from './mark';
 
-const heights = { sm: 16, lg: 28 } as const
+const heights = { sm: 16, lg: 28 } as const;
 
 /**
  * The hearth mark: the Hearthkey key, drawn inline from the brand path in
@@ -16,13 +16,13 @@ function Ember({
   variant = 'solid',
   className,
 }: {
-  glow?: boolean
-  size?: 'sm' | 'lg'
-  variant?: 'solid' | 'gradient'
-  className?: string
+  glow?: boolean;
+  size?: 'sm' | 'lg';
+  variant?: 'solid' | 'gradient';
+  className?: string;
 }) {
-  const gradientId = useId()
-  const height = heights[size]
+  const gradientId = useId();
+  const height = heights[size];
   return (
     <span
       data-slot="ember"
@@ -66,7 +66,7 @@ function Ember({
         />
       </svg>
     </span>
-  )
+  );
 }
 
-export { Ember }
+export { Ember };

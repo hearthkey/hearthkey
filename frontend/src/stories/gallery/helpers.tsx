@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { cn } from '@/lib/cn'
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/cn';
 
 /** One thing a story shows, with a short label above and a note beside it. */
 export function Example({
@@ -8,10 +8,10 @@ export function Example({
   className,
   children,
 }: {
-  label: string
-  note?: ReactNode
-  className?: string
-  children: ReactNode
+  label: string;
+  note?: ReactNode;
+  className?: string;
+  children: ReactNode;
 }) {
   return (
     <section data-slot="example" className="space-y-2">
@@ -23,15 +23,15 @@ export function Example({
         {children}
       </div>
     </section>
-  )
+  );
 }
 
 /** Items side by side, wrapping. */
 export function Row({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('flex flex-wrap items-center gap-3', className)}>{children}</div>
+  return <div className={cn('flex flex-wrap items-center gap-3', className)}>{children}</div>;
 }
 
 /** Items stacked. */
 export function Stack({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('flex flex-col gap-3', className)}>{children}</div>
+  return <div className={cn('flex flex-col gap-3', className)}>{children}</div>;
 }

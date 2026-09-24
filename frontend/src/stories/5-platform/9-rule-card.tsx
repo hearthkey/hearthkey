@@ -1,16 +1,16 @@
-import { useState } from 'react'
-import { RuleCard } from '@/components/platform'
-import type { Rule } from '@/lib/can'
-import { Example } from '../gallery/helpers'
+import { useState } from 'react';
+import { RuleCard } from '@/components/platform';
+import type { Rule } from '@/lib/can';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Rule card',
   description:
     'One rule of a permission document. A forbid rule is told apart by a dashed double border, a crossed-out circle on the chosen segment and the line underneath, so it never depends on the colour alone. A path glob lists the folders it matches as it is typed. A subject Hearthkey does not know is shown exactly as it was written and never edited.',
-}
+};
 
-const environments = ['dev', 'staging', 'prod']
-const folderPaths = ['/', '/jellyfin', '/jellyfin/db', '/jellyfin/plugins', '/billing']
+const environments = ['dev', 'staging', 'prod'];
+const folderPaths = ['/', '/jellyfin', '/jellyfin/db', '/jellyfin/plugins', '/billing'];
 
 const initial: Rule[] = [
   {
@@ -23,18 +23,18 @@ const initial: Rule[] = [
   },
   { subject: 'secrets', inverted: true, action: ['readValue'] },
   { subject: 'member', action: ['read', 'grant-privileges'] },
-]
+];
 
 const unknown: Rule = {
   subject: 'certificate-authorities',
   action: ['read', 'sign'],
   conditions: { caId: 'ca-1' },
-}
+};
 
 export default function RuleCardStory() {
-  const [rules, setRules] = useState(initial)
+  const [rules, setRules] = useState(initial);
   const replace = (index: number, rule: Rule) =>
-    setRules((all) => all.map((r, i) => (i === index ? rule : r)))
+    setRules((all) => all.map((r, i) => (i === index ? rule : r)));
 
   return (
     <>
@@ -79,5 +79,5 @@ export default function RuleCardStory() {
         </ul>
       </Example>
     </>
-  )
+  );
 }

@@ -1,27 +1,27 @@
-import { useCallback, useMemo, useState } from 'react'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { CheckIcon, FolderOpenIcon, PlusIcon } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { CheckIcon, FolderOpenIcon, PlusIcon } from 'lucide-react';
 import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   Input,
-} from '@/components/primitive'
-import { cn } from '@/lib/cn'
-import { projectHome } from '@/lib/project'
-import { roleName } from '@/lib/roles'
-import type { Project } from '@/lib/api'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { cn } from '@/lib/cn';
+import { projectHome } from '@/lib/project';
+import { roleName } from '@/lib/roles';
+import type { Project } from '@/lib/api';
+import { m } from '@/paraglide/messages';
 
 /**
  * A project's colour square, so a switch is recognisable before the name is
  * read. The colour is derived from the slug, which means it never changes and
  * nothing has to store it.
  */
-const chipColours = ['bg-primary', 'bg-success', 'bg-info', 'bg-warning'] as const
+const chipColours = ['bg-primary', 'bg-success', 'bg-info', 'bg-warning'] as const;
 
 export function ProjectChip({ slug, className }: { slug: string; className?: string }) {
-  const hash = [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+  const hash = [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
   return (
     <span
       data-slot="project-chip"
@@ -32,14 +32,14 @@ export function ProjectChip({ slug, className }: { slug: string; className?: str
         className,
       )}
     />
-  )
+  );
 }
 
 /** What choosing something in the menu means. */
-export type ProjectChoice = Project | 'all-projects' | 'new-project'
+export type ProjectChoice = Project | 'all-projects' | 'new-project';
 
 /** Keys the menu itself handles while the search field has focus. */
-const menuKeys = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', 'Escape', 'Tab'])
+const menuKeys = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', 'Escape', 'Tab']);
 
 /**
  * The menu behind the project crumb: every project the caller is in, with
@@ -52,21 +52,21 @@ export function ProjectMenu({
   canCreate,
   onChoose,
 }: {
-  current: Project
-  projects: Project[]
+  current: Project;
+  projects: Project[];
   /** Whether to offer "New project": the server's answer, never worked out here. */
-  canCreate: boolean
-  onChoose: (choice: ProjectChoice) => void
+  canCreate: boolean;
+  onChoose: (choice: ProjectChoice) => void;
 }) {
-  const [filter, setFilter] = useState('')
+  const [filter, setFilter] = useState('');
 
   const matches = useMemo(() => {
-    const needle = filter.trim().toLowerCase()
-    if (!needle) return projects
+    const needle = filter.trim().toLowerCase();
+    if (!needle) return projects;
     return projects.filter(
       (p) => p.name.toLowerCase().includes(needle) || p.slug.toLowerCase().includes(needle),
-    )
-  }, [filter, projects])
+    );
+  }, [filter, projects]);
 
   return (
     <DropdownMenuContent align="start" className="min-w-64 p-0">
@@ -80,7 +80,7 @@ export function ProjectMenu({
           // belong to the field, so only the keys that move between items and
           // close the menu are left to it.
           onKeyDown={(e) => {
-            if (!menuKeys.has(e.key)) e.stopPropagation()
+            if (!menuKeys.has(e.key)) e.stopPropagation();
           }}
           placeholder={m.shell_project_find()}
           aria-label={m.shell_project_find()}
@@ -123,7 +123,7 @@ export function ProjectMenu({
         ) : null}
       </div>
     </DropdownMenuContent>
-  )
+  );
 }
 
 /** The pages a project has, by the segment of the path that names them. */
@@ -132,9 +132,9 @@ const pageRoutes = {
   access: '/projects/$project/access',
   roles: '/projects/$project/roles',
   settings: '/projects/$project/settings',
-} as const
+} as const;
 
-type Page = keyof typeof pageRoutes
+type Page = keyof typeof pageRoutes;
 
 /**
  * What the menu's choices do. Switching project keeps the page: Access to
@@ -144,26 +144,26 @@ type Page = keyof typeof pageRoutes
  * itself back to that project's secrets page when it loads.
  */
 export function useProjectChoice() {
-  const navigate = useNavigate()
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   return useCallback(
     (choice: ProjectChoice) => {
       if (choice === 'all-projects') {
-        void navigate({ to: '/projects' })
-        return
+        void navigate({ to: '/projects' });
+        return;
       }
       if (choice === 'new-project') {
         // The list page owns the dialog; ?new opens it as soon as it lands.
-        void navigate({ to: '/projects', search: { new: true } })
-        return
+        void navigate({ to: '/projects', search: { new: true } });
+        return;
       }
-      const page = pathname.split('/')[3]
+      const page = pathname.split('/')[3];
       if (page && page in pageRoutes) {
-        void navigate({ to: pageRoutes[page as Page], params: { project: choice.slug } })
-        return
+        void navigate({ to: pageRoutes[page as Page], params: { project: choice.slug } });
+        return;
       }
-      void navigate(projectHome(choice))
+      void navigate(projectHome(choice));
     },
     [navigate, pathname],
-  )
+  );
 }

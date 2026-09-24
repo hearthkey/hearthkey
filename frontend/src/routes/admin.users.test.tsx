@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { fakeApi, renderApp, type FakeApi } from '@/test/harness'
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { fakeApi, renderApp, type FakeApi } from '@/test/harness';
 
 function seeded(opts: Parameters<typeof fakeApi>[0] = {}) {
-  const api = fakeApi({ signedIn: true, mailConfigured: false, ...opts })
-  api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform' })
+  const api = fakeApi({ signedIn: true, mailConfigured: false, ...opts });
+  api.access.groups.push({ id: 'g1', slug: 'platform', name: 'Platform' });
   api.projects.push({
     id: 'p2',
     name: 'Billing service',
@@ -14,7 +14,7 @@ function seeded(opts: Parameters<typeof fakeApi>[0] = {}) {
     description: '',
     roles: ['admin'],
     environments: [{ id: 'e4', name: 'Production', slug: 'prod' }],
-  })
+  });
   api.users.push(
     {
       id: 'u-dana',
@@ -54,327 +54,329 @@ function seeded(opts: Parameters<typeof fakeApi>[0] = {}) {
       instanceRole: 'member',
       lastLoginAt: '2026-08-30T10:00:00.000Z',
     },
-  )
-  return api
+  );
+  return api;
 }
 
 async function openPage(api: FakeApi) {
-  const app = renderApp(api, '/admin/users')
-  await screen.findByRole('heading', { name: 'Users' })
-  return app
+  const app = renderApp(api, '/admin/users');
+  await screen.findByRole('heading', { name: 'Users' });
+  return app;
 }
 
 /** Opens a dropdown menu from its trigger and waits for it to actually be
  * there before anything tries to click one of its items. */
 async function openMenu(user: ReturnType<typeof userEvent.setup>, trigger: HTMLElement) {
-  await user.click(trigger)
-  return screen.findByRole('menu')
+  await user.click(trigger);
+  return screen.findByRole('menu');
 }
 
 async function openRowMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-  return openMenu(user, screen.getByRole('button', { name: `Actions for ${name}` }))
+  return openMenu(user, screen.getByRole('button', { name: `Actions for ${name}` }));
 }
 
 describe('admin users', () => {
   it('lists everyone, including the caller, with status counts and groups', async () => {
-    await openPage(seeded())
+    await openPage(seeded());
     // The caller (an active admin) plus Sam and Priya are active; Dana is invited, Lee disabled.
-    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument()
-    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument()
-    expect(screen.getByText('(you)')).toBeInTheDocument()
-    expect(screen.getByText('Not set yet')).toBeInTheDocument()
-    expect(screen.getByText('Platform')).toBeInTheDocument()
-    expect(screen.getByText('App')).toBeInTheDocument() // Sam's authenticator
-  })
+    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument();
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.getByText('(you)')).toBeInTheDocument();
+    expect(screen.getByText('Not set yet')).toBeInTheDocument();
+    expect(screen.getByText('Platform')).toBeInTheDocument();
+    expect(screen.getByText('App')).toBeInTheDocument(); // Sam's authenticator
+  });
 
   it('follows nextCursor until the whole list has arrived, not just the first page', async () => {
-    const api = seeded({ usersPageSize: 2 })
-    await openPage(api)
+    const api = seeded({ usersPageSize: 2 });
+    await openPage(api);
     // Every user (5, the caller included) shows up client-side search would
     // otherwise be searching only the first page of, same as the unpaged case.
-    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument()
-    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
-    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument()
+    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument();
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
+    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument();
 
-    const calls = api.find('GET', '/api/v1/users')
-    expect(calls).toHaveLength(3) // 5 users at 2 per page: 2, 2, 1
-    expect(calls[0].query.get('cursor')).toBeNull()
-    expect(calls[1].query.get('cursor')).toBe('2')
-    expect(calls[2].query.get('cursor')).toBe('4')
-  })
+    const calls = api.find('GET', '/api/v1/users');
+    expect(calls).toHaveLength(3); // 5 users at 2 per page: 2, 2, 1
+    expect(calls[0].query.get('cursor')).toBeNull();
+    expect(calls[1].query.get('cursor')).toBe('2');
+    expect(calls[2].query.get('cursor')).toBe('4');
+  });
 
   it('leaves "None" a plain dash when nothing requires two-step verification', async () => {
-    await openPage(seeded())
-    const priyaRow = screen.getByText('Priya Raman').closest('tr')!
-    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument()
-  })
+    await openPage(seeded());
+    const priyaRow = screen.getByText('Priya Raman').closest('tr')!;
+    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument();
+  });
 
   it('highlights "None" once the instance requires two-step of everyone without a factor', async () => {
-    await openPage(seeded({ requireMfa: 'everyone' }))
-    const priyaRow = screen.getByText('Priya Raman').closest('tr')!
-    expect(within(priyaRow).getByText('None')).toBeInTheDocument()
+    await openPage(seeded({ requireMfa: 'everyone' }));
+    const priyaRow = screen.getByText('Priya Raman').closest('tr')!;
+    expect(within(priyaRow).getByText('None')).toBeInTheDocument();
     // Sam already has a factor, so he is never flagged.
-    const samRow = screen.getByText('Sam Whitfield').closest('tr')!
-    expect(within(samRow).queryByText('None')).not.toBeInTheDocument()
-  })
+    const samRow = screen.getByText('Sam Whitfield').closest('tr')!;
+    expect(within(samRow).queryByText('None')).not.toBeInTheDocument();
+  });
 
   // The list is the page; the instance settings and the group list are garnish
   // beside it, and neither may take the page down with it.
   it('still lists everyone when the instance settings cannot be read', async () => {
-    const api = seeded({ requireMfa: 'everyone' })
-    api.fails('GET', '/api/v1/instance/settings')
-    await openPage(api)
-    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument()
-    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
+    const api = seeded({ requireMfa: 'everyone' });
+    api.fails('GET', '/api/v1/instance/settings');
+    await openPage(api);
+    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument();
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
     // Without the policy nothing is known to require a second step, so the
     // highlight falls back to the plain dash it would otherwise be.
-    const priyaRow = screen.getByText('Priya Raman').closest('tr')!
-    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument()
-    expect(within(priyaRow).getAllByText('–').length).toBeGreaterThan(0)
-  })
+    const priyaRow = screen.getByText('Priya Raman').closest('tr')!;
+    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument();
+    expect(within(priyaRow).getAllByText('–').length).toBeGreaterThan(0);
+  });
 
   it('says so in the invite dialog when the groups cannot be read', async () => {
-    const api = seeded()
-    api.fails('GET', '/api/v1/groups')
-    await openPage(api)
-    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
+    const api = seeded();
+    api.fails('GET', '/api/v1/groups');
+    await openPage(api);
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
 
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Invite user' }))
-    const dialog = await screen.findByRole('dialog')
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Invite user' }));
+    const dialog = await screen.findByRole('dialog');
     expect(
       await within(dialog).findByText(
         'The groups could not be loaded, so none can be chosen here.',
       ),
-    ).toBeInTheDocument()
+    ).toBeInTheDocument();
     // The rest of the invite still works: the email field and the submit are there.
-    expect(within(dialog).getByLabelText('Email')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: 'Create invitation' })).toBeInTheDocument()
-  })
+    expect(within(dialog).getByLabelText('Email')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Create invitation' })).toBeInTheDocument();
+  });
 
   it('requires two-step only of admins when the policy says "admins"', async () => {
-    await openPage(seeded({ requireMfa: 'admins' }))
+    await openPage(seeded({ requireMfa: 'admins' }));
     // Priya is a member, so she is not flagged; the caller is an admin, so they are.
-    const priyaRow = screen.getByText('Priya Raman').closest('tr')!
-    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument()
-    const selfRow = screen.getByText('Ada Lovelace').closest('tr')!
-    expect(within(selfRow).getByText('None')).toBeInTheDocument()
-  })
+    const priyaRow = screen.getByText('Priya Raman').closest('tr')!;
+    expect(within(priyaRow).queryByText('None')).not.toBeInTheDocument();
+    const selfRow = screen.getByText('Ada Lovelace').closest('tr')!;
+    expect(within(selfRow).getByText('None')).toBeInTheDocument();
+  });
 
   it('searches and filters by status', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
 
-    await user.type(screen.getByPlaceholderText('Name or email'), 'sam')
-    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument()
-    expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument()
-    await user.clear(screen.getByPlaceholderText('Name or email'))
+    await user.type(screen.getByPlaceholderText('Name or email'), 'sam');
+    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
+    expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();
+    await user.clear(screen.getByPlaceholderText('Name or email'));
 
-    const menu = await openMenu(user, screen.getByRole('button', { name: 'All statuses' }))
-    await user.click(within(menu).getByRole('menuitemradio', { name: 'Disabled' }))
-    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument()
-    expect(screen.queryByText('Sam Whitfield')).not.toBeInTheDocument()
-  })
+    const menu = await openMenu(user, screen.getByRole('button', { name: 'All statuses' }));
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Disabled' }));
+    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument();
+    expect(screen.queryByText('Sam Whitfield')).not.toBeInTheDocument();
+  });
 
   it('invites a user, and the link is never kept in the query cache once the dialog closes', async () => {
-    const api = seeded()
-    const app = await openPage(api)
-    const user = userEvent.setup()
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: 'Invite user' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText('Email'), 'jamie@example.com')
-    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }))
+    await user.click(screen.getByRole('button', { name: 'Invite user' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Email'), 'jamie@example.com');
+    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
 
-    let menu = await openMenu(user, within(dialog).getByRole('button', { name: 'Add a group' }))
-    await user.click(within(menu).getByRole('menuitem', { name: 'Platform' }))
-    expect(within(dialog).getByText('Platform')).toBeInTheDocument()
+    let menu = await openMenu(user, within(dialog).getByRole('button', { name: 'Add a group' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Platform' }));
+    expect(within(dialog).getByText('Platform')).toBeInTheDocument();
 
-    menu = await openMenu(user, within(dialog).getByRole('button', { name: 'Add a project' }))
-    await user.click(within(menu).getByRole('menuitem', { name: 'Billing service' }))
+    menu = await openMenu(user, within(dialog).getByRole('button', { name: 'Add a project' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Billing service' }));
 
-    await user.click(within(dialog).getByRole('button', { name: 'Create invitation' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create invitation' }));
 
-    await screen.findByRole('heading', { name: /Invitation for/ })
-    const [post] = api.find('POST', '/api/v1/users')
+    await screen.findByRole('heading', { name: /Invitation for/ });
+    const [post] = api.find('POST', '/api/v1/users');
     expect(post.body).toEqual({
       email: 'jamie@example.com',
       instanceRole: 'admin',
       groups: ['g1'],
       projects: [{ project: 'billing-service', roles: ['member'] }],
       sendMail: true,
-    })
-    expect(screen.getByText(/no mail set up/)).toBeInTheDocument()
-    const link = screen.getByText(/^hki_/)
-    expect(link).toBeInTheDocument()
-    const linkText = link.textContent!
+    });
+    expect(screen.getByText(/no mail set up/)).toBeInTheDocument();
+    const link = screen.getByText(/^hki_/);
+    expect(link).toBeInTheDocument();
+    const linkText = link.textContent!;
 
-    await user.click(screen.getByRole('button', { name: 'Done' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(document.body.textContent).not.toContain(linkText)
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.body.textContent).not.toContain(linkText);
     const cached = app.queryClient
       .getQueryCache()
       .getAll()
-      .some((q) => JSON.stringify(q.state.data ?? '').includes(linkText))
-    expect(cached).toBe(false)
-  })
+      .some((q) => JSON.stringify(q.state.data ?? '').includes(linkText));
+    expect(cached).toBe(false);
+  });
 
   it('says a link was sent once mail is configured', async () => {
-    const api = seeded({ mailConfigured: true })
-    await openPage(api)
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Invite user' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.type(within(dialog).getByLabelText('Email'), 'jamie@example.com')
-    await user.click(within(dialog).getByRole('button', { name: 'Create invitation' }))
-    await screen.findByText(/Sent to/)
-  })
+    const api = seeded({ mailConfigured: true });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Invite user' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Email'), 'jamie@example.com');
+    await user.click(within(dialog).getByRole('button', { name: 'Create invitation' }));
+    await screen.findByText(/Sent to/);
+  });
 
   it("resends an invitation and copies a new link, each replacing the invitation's token", async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
 
-    let menu = await openRowMenu(user, 'dana@example.com')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Resend invite' }))
-    await screen.findByRole('heading', { name: /Invitation for/ })
-    let [call] = api.find('POST', '/api/v1/users/u-dana:resend-invite')
-    expect(call.body).toEqual({ sendMail: true })
-    await user.click(screen.getByRole('button', { name: 'Done' }))
+    let menu = await openRowMenu(user, 'dana@example.com');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Resend invite' }));
+    await screen.findByRole('heading', { name: /Invitation for/ });
+    let [call] = api.find('POST', '/api/v1/users/u-dana:resend-invite');
+    expect(call.body).toEqual({ sendMail: true });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
 
-    menu = await openRowMenu(user, 'dana@example.com')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Copy new link' }))
-    await screen.findByRole('heading', { name: /Invitation for/ })
-    ;[call] = api.find('POST', '/api/v1/users/u-dana:resend-invite').slice(-1)
-    expect(call.body).toEqual({ sendMail: false })
-  })
+    menu = await openRowMenu(user, 'dana@example.com');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Copy new link' }));
+    await screen.findByRole('heading', { name: /Invitation for/ });
+    [call] = api.find('POST', '/api/v1/users/u-dana:resend-invite').slice(-1);
+    expect(call.body).toEqual({ sendMail: false });
+  });
 
   it('cancels a pending invitation', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'dana@example.com')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Cancel invitation' }))
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: 'Cancel invitation' }))
-    await waitFor(() => expect(screen.queryByText('dana@example.com')).not.toBeInTheDocument())
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'dana@example.com');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Cancel invitation' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel invitation' }));
+    await waitFor(() => expect(screen.queryByText('dana@example.com')).not.toBeInTheDocument());
     expect(api.find('DELETE', '/api/v1/users/u-dana')[0].query.get('confirm')).toBe(
       'dana@example.com',
-    )
-  })
+    );
+  });
 
   it("changes a user's instance role", async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Change instance role' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    const [patch] = api.find('PATCH', '/api/v1/users/u-sam')
-    expect(patch.body).toEqual({ instanceRole: 'admin' })
-  })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Change instance role' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [patch] = api.find('PATCH', '/api/v1/users/u-sam');
+    expect(patch.body).toEqual({ instanceRole: 'admin' });
+  });
 
   it('sends a password reset link from the same result dialog', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Send password reset link' }))
-    await screen.findByRole('heading', { name: /Password reset link for/ })
-    const [post] = api.find('POST', '/api/v1/users/u-sam:reset-password')
-    expect(post.body).toEqual({ sendMail: true })
-  })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Send password reset link' }));
+    await screen.findByRole('heading', { name: /Password reset link for/ });
+    const [post] = api.find('POST', '/api/v1/users/u-sam:reset-password');
+    expect(post.body).toEqual({ sendMail: true });
+  });
 
   it("resets two-step verification with the administrator's warning", async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Reset two-step verification' }))
-    const confirm = await screen.findByRole('alertdialog')
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Reset two-step verification' }));
+    const confirm = await screen.findByRole('alertdialog');
     expect(
       within(confirm).getByText(/removes their authenticator, passkeys and recovery codes/),
-    ).toBeInTheDocument()
-    expect(within(confirm).getByText('Sam')).toBeInTheDocument()
-    await user.click(within(confirm).getByRole('button', { name: 'Reset two-step verification' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(api.find('POST', '/api/v1/users/u-sam:reset-mfa')).toHaveLength(1)
-  })
+    ).toBeInTheDocument();
+    expect(within(confirm).getByText('Sam')).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: 'Reset two-step verification' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(api.find('POST', '/api/v1/users/u-sam:reset-mfa')).toHaveLength(1);
+  });
 
   it('disables and enables a user', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    let menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Disable' }))
-    let confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: 'Disable' }))
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(1))
-    expect(api.find('PATCH', '/api/v1/users/u-sam')[0].body).toEqual({ status: 'disabled' })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    let menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Disable' }));
+    let confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(1));
+    expect(api.find('PATCH', '/api/v1/users/u-sam')[0].body).toEqual({ status: 'disabled' });
 
-    menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Enable' }))
-    confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: 'Enable' }))
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(2))
-    expect(api.find('PATCH', '/api/v1/users/u-sam')[1].body).toEqual({ status: 'active' })
-  })
+    menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Enable' }));
+    confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Enable' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(2));
+    expect(api.find('PATCH', '/api/v1/users/u-sam')[1].body).toEqual({ status: 'active' });
+  });
 
   it('deletes a user, offering "Disable instead" and needing the email typed', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Delete…' }))
-    const confirm = await screen.findByRole('alertdialog')
-    const deleteButton = within(confirm).getByRole('button', { name: 'Delete' })
-    expect(deleteButton).toBeDisabled()
-    await user.type(within(confirm).getByLabelText(/sam@example.com/), 'sam@example.com')
-    expect(deleteButton).toBeEnabled()
-    await user.click(deleteButton)
-    await waitFor(() => expect(screen.queryByText('sam@example.com')).not.toBeInTheDocument())
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete…' }));
+    const confirm = await screen.findByRole('alertdialog');
+    const deleteButton = within(confirm).getByRole('button', { name: 'Delete' });
+    expect(deleteButton).toBeDisabled();
+    await user.type(within(confirm).getByLabelText(/sam@example.com/), 'sam@example.com');
+    expect(deleteButton).toBeEnabled();
+    await user.click(deleteButton);
+    await waitFor(() => expect(screen.queryByText('sam@example.com')).not.toBeInTheDocument());
     expect(api.find('DELETE', '/api/v1/users/u-sam')[0].query.get('confirm')).toBe(
       'sam@example.com',
-    )
-  })
+    );
+  });
 
   it('offers "Disable instead" from the delete dialog', async () => {
-    const api = seeded()
-    await openPage(api)
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Sam Whitfield')
-    await user.click(within(menu).getByRole('menuitem', { name: 'Delete…' }))
-    const confirm = await screen.findByRole('alertdialog')
-    await user.click(within(confirm).getByRole('button', { name: 'Disable instead' }))
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(1))
-    expect(api.find('PATCH', '/api/v1/users/u-sam')[0].body).toEqual({ status: 'disabled' })
-    expect(api.find('DELETE', '/api/v1/users/u-sam')).toHaveLength(0)
-  })
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Sam Whitfield');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete…' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Disable instead' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/users/u-sam')).toHaveLength(1));
+    expect(api.find('PATCH', '/api/v1/users/u-sam')[0].body).toEqual({ status: 'disabled' });
+    expect(api.find('DELETE', '/api/v1/users/u-sam')).toHaveLength(0);
+  });
 
   it('leaves disable, delete and reset two-step off your own row', async () => {
-    await openPage(seeded())
-    const user = userEvent.setup()
-    const menu = await openRowMenu(user, 'Ada Lovelace')
-    expect(within(menu).queryByRole('menuitem', { name: 'Disable' })).not.toBeInTheDocument()
-    expect(within(menu).queryByRole('menuitem', { name: 'Delete…' })).not.toBeInTheDocument()
+    await openPage(seeded());
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Ada Lovelace');
+    expect(within(menu).queryByRole('menuitem', { name: 'Disable' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: 'Delete…' })).not.toBeInTheDocument();
     expect(
       within(menu).queryByRole('menuitem', { name: 'Reset two-step verification' }),
-    ).not.toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: 'Change instance role' })).toBeInTheDocument()
-  })
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Change instance role' }),
+    ).toBeInTheDocument();
+  });
 
   it('opens a detail sheet with the groups a person is in', async () => {
-    await openPage(seeded())
-    const user = userEvent.setup()
-    await user.click(screen.getByText('Sam Whitfield'))
-    const sheet = await screen.findByRole('dialog')
-    expect(within(sheet).getByText('sam@example.com')).toBeInTheDocument()
-    expect(within(sheet).getByText('Not in a group.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-})
+    await openPage(seeded());
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Sam Whitfield'));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('sam@example.com')).toBeInTheDocument();
+    expect(within(sheet).getByText('Not in a group.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});

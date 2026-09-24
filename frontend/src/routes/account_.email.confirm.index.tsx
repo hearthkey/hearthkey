@@ -1,11 +1,11 @@
-import type { FormEvent } from 'react'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
-import { Button } from '@/components/primitive'
-import { AuthPanel, DeadLinkPanel } from '@/components/platform'
-import { ApiError, confirmEmailChange, describeError } from '@/lib/api'
-import { useLinkToken } from '@/lib/linkToken'
-import { m } from '@/paraglide/messages'
+import type { FormEvent } from 'react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useMutation } from '@tanstack/react-query';
+import { Button } from '@/components/primitive';
+import { AuthPanel, DeadLinkPanel } from '@/components/platform';
+import { ApiError, confirmEmailChange, describeError } from '@/lib/api';
+import { useLinkToken } from '@/lib/linkToken';
+import { m } from '@/paraglide/messages';
 
 /**
  * The confirmation page, at a path with no token in it. It confirms and
@@ -17,7 +17,7 @@ import { m } from '@/paraglide/messages'
  */
 export const Route = createFileRoute('/account_/email/confirm/')({
   component: ConfirmEmailPage,
-})
+});
 
 function DeadLink() {
   return (
@@ -26,21 +26,21 @@ function DeadLink() {
         {m.dead_link_button()}
       </Button>
     </DeadLinkPanel>
-  )
+  );
 }
 
 function ConfirmEmailPage() {
-  const token = useLinkToken('email-change')
-  if (token === undefined) return <DeadLink />
-  return <ConfirmEmailForm token={token} />
+  const token = useLinkToken('email-change');
+  if (token === undefined) return <DeadLink />;
+  return <ConfirmEmailForm token={token} />;
 }
 
 function ConfirmEmailForm({ token }: { token: string }) {
-  const confirm = useMutation({ mutationFn: () => confirmEmailChange(token) })
+  const confirm = useMutation({ mutationFn: () => confirmEmailChange(token) });
   const tokenDead =
-    confirm.error instanceof ApiError && confirm.error.code === 'email_change_invalid'
+    confirm.error instanceof ApiError && confirm.error.code === 'email_change_invalid';
 
-  if (tokenDead) return <DeadLink />
+  if (tokenDead) return <DeadLink />;
 
   if (confirm.isSuccess) {
     return (
@@ -52,12 +52,12 @@ function ConfirmEmailForm({ token }: { token: string }) {
           {m.account_email_confirm_done_button()}
         </Button>
       </AuthPanel>
-    )
+    );
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    confirm.mutate()
+    e.preventDefault();
+    confirm.mutate();
   }
 
   return (
@@ -71,5 +71,5 @@ function ConfirmEmailForm({ token }: { token: string }) {
         ) : null}
       </form>
     </AuthPanel>
-  )
+  );
 }

@@ -1,11 +1,11 @@
-import { KeyName } from '@/components/platform'
-import { Example, Stack } from '../gallery/helpers'
+import { KeyName } from '@/components/platform';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Key name',
   description:
     'A secret key with its path in muted type and its last segment in full weight, so a column of keys reads by name first.',
-}
+};
 
 export default function KeyNameStory() {
   return (
@@ -17,5 +17,5 @@ export default function KeyNameStory() {
         <KeyName name="shared/certs/wildcard.example.com/fullchain.pem" />
       </Stack>
     </Example>
-  )
+  );
 }

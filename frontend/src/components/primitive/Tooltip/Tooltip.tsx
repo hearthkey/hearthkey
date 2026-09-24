@@ -1,8 +1,8 @@
-import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
-import { cn } from '@/lib/cn'
+import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
+import { cn } from '@/lib/cn';
 
 function TooltipProvider({ delay = 300, ...props }: TooltipPrimitive.Provider.Props) {
-  return <TooltipPrimitive.Provider delay={delay} {...props} />
+  return <TooltipPrimitive.Provider delay={delay} {...props} />;
 }
 
 function Tooltip(props: TooltipPrimitive.Root.Props) {
@@ -10,15 +10,15 @@ function Tooltip(props: TooltipPrimitive.Root.Props) {
     <TooltipProvider>
       <TooltipPrimitive.Root {...props} />
     </TooltipProvider>
-  )
+  );
 }
 
 function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
 }
 
 type TooltipContentProps = TooltipPrimitive.Popup.Props &
-  Pick<TooltipPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'collisionPadding'>
+  Pick<TooltipPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'collisionPadding'>;
 
 function TooltipContent({
   className,
@@ -63,7 +63,7 @@ function TooltipContent({
         </TooltipPrimitive.Popup>
       </TooltipPrimitive.Positioner>
     </TooltipPrimitive.Portal>
-  )
+  );
 }
 
-export { Tooltip, TooltipContent, type TooltipContentProps, TooltipProvider, TooltipTrigger }
+export { Tooltip, TooltipContent, type TooltipContentProps, TooltipProvider, TooltipTrigger };

@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 const inputVariants = cva(
   cn(
@@ -16,10 +16,10 @@ const inputVariants = cva(
     },
     defaultVariants: { size: 'md' },
   },
-)
+);
 
 type InputProps = Omit<React.ComponentProps<'input'>, 'size'> &
-  VariantProps<typeof inputVariants> & { isError?: boolean }
+  VariantProps<typeof inputVariants> & { isError?: boolean };
 
 function Input({ className, size, isMono, isError, ...props }: InputProps) {
   return (
@@ -29,7 +29,7 @@ function Input({ className, size, isMono, isError, ...props }: InputProps) {
       className={cn(inputVariants({ size, isMono }), className)}
       {...props}
     />
-  )
+  );
 }
 
-export { Input, type InputProps, inputVariants }
+export { Input, type InputProps, inputVariants };

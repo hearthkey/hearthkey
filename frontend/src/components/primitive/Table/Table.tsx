@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
 
 function Table({
   className,
@@ -20,7 +20,7 @@ function Table({
         {...props}
       />
     </div>
-  )
+  );
 }
 
 function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
@@ -30,7 +30,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<'thead'>) {
       className={cn('[&_tr]:hover:bg-transparent', className)}
       {...props}
     />
-  )
+  );
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
@@ -40,7 +40,7 @@ function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
       className={cn('[&>tr:last-of-type]:border-b-0 [&>tr:last-of-type>td]:border-b-0', className)}
       {...props}
     />
-  )
+  );
 }
 
 function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
@@ -54,10 +54,10 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
       )}
       {...props}
     />
-  )
+  );
 }
 
-type TableColumnVariant = 'default' | 'action' | 'numeric'
+type TableColumnVariant = 'default' | 'action' | 'numeric';
 
 function TableHead({
   className,
@@ -76,7 +76,7 @@ function TableHead({
       )}
       {...props}
     />
-  )
+  );
 }
 
 function TableCell({
@@ -98,7 +98,7 @@ function TableCell({
       )}
       {...props}
     />
-  )
+  );
 }
 
 /** A single full-width row for "nothing here" and errors. */
@@ -111,7 +111,7 @@ function TableEmpty({ className, colSpan, ...props }: React.ComponentProps<'td'>
         {...props}
       />
     </tr>
-  )
+  );
 }
 
 function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) {
@@ -121,7 +121,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
       className={cn('border-t border-border px-4 py-2 text-start text-xs text-muted', className)}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -134,4 +134,4 @@ export {
   TableHead,
   TableHeader,
   TableRow,
-}
+};

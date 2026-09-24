@@ -15,13 +15,13 @@ There is no story manifest. A file is a story, and everything the gallery needs 
 the file itself.
 
 ```tsx
-import { Button } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { Button } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Button',
   description: 'Five variants and four sizes. Outline is the default.',
-}
+};
 
 export default function ButtonStory() {
   return (
@@ -31,7 +31,7 @@ export default function ButtonStory() {
         <Button>outline</Button>
       </Row>
     </Example>
-  )
+  );
 }
 ```
 

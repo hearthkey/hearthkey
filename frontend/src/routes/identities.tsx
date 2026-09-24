@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { PlusIcon } from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -26,8 +26,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
-import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform';
 import {
   createIdentity,
   deleteIdentity,
@@ -38,34 +38,34 @@ import {
   updateIdentity,
   type Identity,
   type IdentityCredentials,
-} from '@/lib/api'
-import { fullTime, timeAgo } from '@/lib/format'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { fullTime, timeAgo } from '@/lib/format';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context }) => context.queryClient.ensureQueryData(identitiesQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: IdentitiesPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.identities_title() }]
+const crumbs: Crumb[] = [{ label: m.identities_title() }];
 
 type PanelState =
   | null
   | { mode: 'new' }
-  | { mode: 'credentials'; creds: IdentityCredentials; why: 'created' | 'rotated' }
+  | { mode: 'credentials'; creds: IdentityCredentials; why: 'created' | 'rotated' };
 
 function IdentitiesPage() {
-  const { data: identities } = useSuspenseQuery(identitiesQueryOptions)
-  const [panel, setPanel] = useState<PanelState>(null)
-  const closePanel = useCallback(() => setPanel(null), [])
+  const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
+  const [panel, setPanel] = useState<PanelState>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
-    setPanel({ mode: 'credentials', creds, why })
-  useHeader(crumbs)
+    setPanel({ mode: 'credentials', creds, why });
+  useHeader(crumbs);
 
   return (
     <section className="space-y-4">
@@ -139,44 +139,44 @@ function IdentitiesPage() {
         </SheetContent>
       </Sheet>
     </section>
-  )
+  );
 }
 
 function IdentityRow({
   identity,
   onRotated,
 }: {
-  identity: Identity
-  onRotated: (c: IdentityCredentials) => void
+  identity: Identity;
+  onRotated: (c: IdentityCredentials) => void;
 }) {
-  const queryClient = useQueryClient()
-  const [editing, setEditing] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [confirm, setConfirm] = useState<null | 'rotate' | 'delete'>(null)
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['identities'] })
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [confirm, setConfirm] = useState<null | 'rotate' | 'delete'>(null);
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['identities'] });
 
   // The inline edit closes on save, so the row itself says it happened, briefly.
   useEffect(() => {
-    if (!saved) return
-    const timer = setTimeout(() => setSaved(false), 4_000)
-    return () => clearTimeout(timer)
-  }, [saved])
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 4_000);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
   const rotate = useMutation({
     mutationFn: () => rotateIdentity(identity.id),
     onSuccess: async (creds) => {
-      setConfirm(null)
-      await invalidate()
-      onRotated(creds)
+      setConfirm(null);
+      await invalidate();
+      onRotated(creds);
     },
-  })
+  });
   const remove = useMutation({
     mutationFn: () => deleteIdentity(identity.id),
     onSuccess: async () => {
-      setConfirm(null)
-      await invalidate()
+      setConfirm(null);
+      await invalidate();
     },
-  })
+  });
 
   if (editing) {
     return (
@@ -185,13 +185,13 @@ function IdentityRow({
           <EditForm
             identity={identity}
             onDone={(changed) => {
-              setEditing(false)
-              if (changed) setSaved(true)
+              setEditing(false);
+              if (changed) setSaved(true);
             }}
           />
         </TableCell>
       </TableRow>
-    )
+    );
   }
 
   return (
@@ -268,7 +268,7 @@ function IdentityRow({
         />
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 /**
@@ -280,25 +280,25 @@ function EditForm({
   identity,
   onDone,
 }: {
-  identity: Identity
-  onDone: (changed: boolean) => void
+  identity: Identity;
+  onDone: (changed: boolean) => void;
 }) {
-  const queryClient = useQueryClient()
-  const [name, setName] = useState(identity.name)
+  const queryClient = useQueryClient();
+  const [name, setName] = useState(identity.name);
   const update = useMutation({
     mutationFn: () =>
       name.trim() === identity.name
         ? Promise.resolve(null)
         : updateIdentity(identity.id, { name: name.trim() }),
     onSuccess: async (updated) => {
-      if (updated) await queryClient.invalidateQueries({ queryKey: ['identities'] })
-      onDone(updated !== null)
+      if (updated) await queryClient.invalidateQueries({ queryKey: ['identities'] });
+      onDone(updated !== null);
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim()) update.mutate()
+    e.preventDefault();
+    if (name.trim()) update.mutate();
   }
 
   return (
@@ -337,29 +337,29 @@ function EditForm({
         </Button>
       </div>
     </form>
-  )
+  );
 }
 
 function CreateForm({
   onCreated,
   onCancel,
 }: {
-  onCreated: (c: IdentityCredentials) => void
-  onCancel: () => void
+  onCreated: (c: IdentityCredentials) => void;
+  onCancel: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const [name, setName] = useState('')
+  const queryClient = useQueryClient();
+  const [name, setName] = useState('');
   const create = useMutation({
     mutationFn: () => createIdentity({ name: name.trim() }),
     onSuccess: async (creds) => {
-      await queryClient.invalidateQueries({ queryKey: ['identities'] })
-      onCreated(creds)
+      await queryClient.invalidateQueries({ queryKey: ['identities'] });
+      onCreated(creds);
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim()) create.mutate()
+    e.preventDefault();
+    if (name.trim()) create.mutate();
   }
 
   return (
@@ -394,22 +394,22 @@ function CreateForm({
         </Button>
       </div>
     </form>
-  )
+  );
 }
 
 /** The one time the secret is readable. Only its own button dismisses it. */
 function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: () => void }) {
   // The API origin is this page's origin unless the UI is served elsewhere
   // (HEARTHKEY_WEB_URL), in which case the server line is left to the reader.
-  const status = useQuery(statusQueryOptions)
-  const server = status.data && !status.data.webUrl ? window.location.origin : null
+  const status = useQuery(statusQueryOptions);
+  const server = status.data && !status.data.webUrl ? window.location.origin : null;
   const env = [
     server ? `HEARTHKEY_SERVER=${server}` : null,
     `HEARTHKEY_CLIENT_ID=${creds.clientId}`,
     `HEARTHKEY_CLIENT_SECRET=${creds.clientSecret}`,
   ]
     .filter(Boolean)
-    .join('\n')
+    .join('\n');
   return (
     <div className="space-y-5">
       <CopyBox label={m.identities_credentials_client_id()} value={creds.clientId} />
@@ -430,5 +430,5 @@ function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: ()
         {m.identities_credentials_done()}
       </Button>
     </div>
-  )
+  );
 }

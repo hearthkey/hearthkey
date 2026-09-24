@@ -1,4 +1,4 @@
-import { PencilIcon, Trash2Icon } from 'lucide-react'
+import { PencilIcon, Trash2Icon } from 'lucide-react';
 import {
   Badge,
   CopyButton,
@@ -11,15 +11,15 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
-import { KeyName } from '@/components/platform'
-import { Example } from '../gallery/helpers'
+} from '@/components/primitive';
+import { KeyName } from '@/components/platform';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Table',
   description:
     'The list every page is built around. Rows with an onClick get a pointer; the action column is end-aligned and never wraps; numeric cells use tabular figures. TableEmpty is the one-row message for nothing here.',
-}
+};
 
 const secrets = [
   { key: 'app/DATABASE_URL', comment: 'seed', version: 3, updated: '2 minutes ago' },
@@ -30,7 +30,7 @@ const secrets = [
     version: 12,
     updated: 'last week',
   },
-]
+];
 
 export default function TableStory() {
   return (
@@ -109,5 +109,5 @@ export default function TableStory() {
         </Table>
       </Example>
     </>
-  )
+  );
 }

@@ -1,5 +1,5 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
-import { holdLinkToken } from '@/lib/linkToken'
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { holdLinkToken } from '@/lib/linkToken';
 
 /**
  * Where the email-change link lands (D05): the token comes out of the path and
@@ -9,7 +9,7 @@ import { holdLinkToken } from '@/lib/linkToken'
  */
 export const Route = createFileRoute('/account_/email/confirm/$token')({
   beforeLoad: ({ params }) => {
-    holdLinkToken('email-change', params.token)
-    throw redirect({ to: '/account/email/confirm', replace: true })
+    holdLinkToken('email-change', params.token);
+    throw redirect({ to: '/account/email/confirm', replace: true });
   },
-})
+});

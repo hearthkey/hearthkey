@@ -1,12 +1,12 @@
-import { StatusCard } from '@/components/platform'
-import type { ServerStatus } from '@/lib/api'
-import { Example } from '../gallery/helpers'
+import { StatusCard } from '@/components/platform';
+import type { ServerStatus } from '@/lib/api';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Status card',
   description:
     'What the server says about itself, in the account menu. Two shapes: a bundled UI and an external one.',
-}
+};
 
 const base: ServerStatus = {
   name: 'hearthkey',
@@ -22,7 +22,7 @@ const base: ServerStatus = {
   publicUrl: 'https://hearthkey.example',
   mailConfigured: true,
   passkeysAvailable: true,
-}
+};
 
 export default function StatusCardStory() {
   return (
@@ -36,5 +36,5 @@ export default function StatusCardStory() {
         />
       </Example>
     </>
-  )
+  );
 }

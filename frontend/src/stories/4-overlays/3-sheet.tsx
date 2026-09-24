@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react';
 import {
   Button,
   Field,
@@ -12,18 +12,18 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from '@/components/primitive'
-import { CopyBox, KeyName } from '@/components/platform'
-import { Example, Row } from '../gallery/helpers'
+} from '@/components/primitive';
+import { CopyBox, KeyName } from '@/components/platform';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Sheet',
   description:
     'A panel from an edge, for editing beside the page. side is start, end (the default), top or bottom: start and end follow the reading direction, so the panel is on the correct edge in both. Header, body and footer stack; the body scrolls. isDismissable={false} on the root removes the close button and ignores Escape and outside clicks, for a client secret that must be acknowledged. initialFocus="panel" keeps focus off the first field.',
-}
+};
 
 function Credentials() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen} isDismissable={false}>
       <SheetTrigger render={<Button variant="primary" />}>Not dismissable</SheetTrigger>
@@ -43,7 +43,7 @@ function Credentials() {
         </SheetBody>
       </SheetContent>
     </Sheet>
-  )
+  );
 }
 
 export default function SheetStory() {
@@ -93,5 +93,5 @@ export default function SheetStory() {
         <Credentials />
       </Row>
     </Example>
-  )
+  );
 }

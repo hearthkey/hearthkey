@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react'
-import { Link, Outlet, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { PlusIcon } from 'lucide-react'
-import { Button, Spinner } from '@/components/primitive'
-import { GroupFormDialog } from '@/components/platform'
-import { createGroup, groupsQueryOptions, type Group } from '@/lib/api'
-import { requireInstanceAdmin } from '@/lib/guard'
-import { useLeadingCrumb } from '@/lib/header'
-import { m } from '@/paraglide/messages'
+import { useMemo, useState } from 'react';
+import { Link, Outlet, createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { PlusIcon } from 'lucide-react';
+import { Button, Spinner } from '@/components/primitive';
+import { GroupFormDialog } from '@/components/platform';
+import { createGroup, groupsQueryOptions, type Group } from '@/lib/api';
+import { requireInstanceAdmin } from '@/lib/guard';
+import { useLeadingCrumb } from '@/lib/header';
+import { m } from '@/paraglide/messages';
 
 /**
  * The two-pane shell (M4.3): a list of groups with their member counts at the
@@ -20,27 +20,27 @@ export const Route = createFileRoute('/admin/groups')({
   loader: ({ context }) => context.queryClient.ensureQueryData(groupsQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: AdminGroupsLayout,
-})
+});
 
 function AdminGroupsLayout() {
-  const { data: groups } = useSuspenseQuery(groupsQueryOptions)
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [creating, setCreating] = useState(false)
+  const { data: groups } = useSuspenseQuery(groupsQueryOptions);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
   // Bumped each time "New" opens, so the dialog remounts with blank fields
   // rather than keeping what was last typed or last created.
-  const [session, setSession] = useState(0)
+  const [session, setSession] = useState(0);
 
-  useLeadingCrumb(useMemo(() => ({ label: m.groups_title() }), []))
+  useLeadingCrumb(useMemo(() => ({ label: m.groups_title() }), []));
 
   const create = useMutation({
     mutationFn: createGroup,
     onSuccess: async (group: Group) => {
-      setCreating(false)
-      await queryClient.invalidateQueries({ queryKey: ['groups'] })
-      void navigate({ to: '/admin/groups/$slug', params: { slug: group.slug } })
+      setCreating(false);
+      await queryClient.invalidateQueries({ queryKey: ['groups'] });
+      void navigate({ to: '/admin/groups/$slug', params: { slug: group.slug } });
     },
-  })
+  });
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -50,8 +50,8 @@ function AdminGroupsLayout() {
           <Button
             size="sm"
             onClick={() => {
-              setSession((n) => n + 1)
-              setCreating(true)
+              setSession((n) => n + 1);
+              setCreating(true);
             }}
           >
             <PlusIcon />
@@ -88,5 +88,5 @@ function AdminGroupsLayout() {
         onSubmit={(values) => create.mutate(values)}
       />
     </div>
-  )
+  );
 }

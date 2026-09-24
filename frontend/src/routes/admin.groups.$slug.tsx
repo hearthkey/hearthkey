@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { IdCardIcon, PlusIcon } from 'lucide-react'
+import { useMemo, useState } from 'react';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { IdCardIcon, PlusIcon } from 'lucide-react';
 import {
   Avatar,
   Badge,
@@ -12,13 +12,13 @@ import {
   TableCell,
   TableEmpty,
   TableRow,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   AddGroupMemberDialog,
   ConfirmDialog,
   GroupFormDialog,
   RoleChips,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   addGroupMember,
   deleteGroup,
@@ -34,117 +34,117 @@ import {
   type GroupMember,
   type GroupReach,
   type GroupSource,
-} from '@/lib/api'
-import type { PersonRef } from '@/lib/api'
-import { useHeader } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { roleName } from '@/lib/roles'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import type { PersonRef } from '@/lib/api';
+import { useHeader } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { roleName } from '@/lib/roles';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/groups/$slug')({
   loader: async ({ context, params }) => {
-    const groups = await context.queryClient.ensureQueryData(groupsQueryOptions)
-    const ref = groupBySlug(groups, params.slug)
+    const groups = await context.queryClient.ensureQueryData(groupsQueryOptions);
+    const ref = groupBySlug(groups, params.slug);
     // Nothing here resolves the slug through the server: `GET /groups` already
     // named every one the caller may manage, so a slug missing from it never
     // exists (or existed and was deleted since), and the list is where to look.
-    if (!ref) throw redirect({ to: '/admin/groups' })
+    if (!ref) throw redirect({ to: '/admin/groups' });
     await Promise.all([
       context.queryClient.ensureQueryData(groupQueryOptions(ref.id)),
       context.queryClient.ensureQueryData(groupMembersQueryOptions(ref.id)),
       context.queryClient.ensureQueryData(identitiesQueryOptions),
-    ])
+    ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: GroupDetailRoute,
-})
+});
 
 function GroupDetailRoute() {
-  const { slug } = Route.useParams()
-  const { data: groups } = useSuspenseQuery(groupsQueryOptions)
-  const ref = groupBySlug(groups, slug)
+  const { slug } = Route.useParams();
+  const { data: groups } = useSuspenseQuery(groupsQueryOptions);
+  const ref = groupBySlug(groups, slug);
   // The loader already sent an unknown slug back to the list; this only
   // covers the render between a delete succeeding and that navigation landing.
-  if (!ref) return null
-  return <GroupDetail id={ref.id} />
+  if (!ref) return null;
+  return <GroupDetail id={ref.id} />;
 }
 
 function sourceLabel(source: GroupSource): string {
-  if (source === 'oidc') return m.groups_source_oidc()
-  if (source === 'scim') return m.groups_source_scim()
-  if (source === 'ldap') return m.groups_source_ldap()
-  return source
+  if (source === 'oidc') return m.groups_source_oidc();
+  if (source === 'scim') return m.groups_source_scim();
+  if (source === 'ldap') return m.groups_source_ldap();
+  return source;
 }
 
 function GroupDetail({ id }: { id: string }) {
-  const { data: group } = useSuspenseQuery(groupQueryOptions(id))
-  const { data: members } = useSuspenseQuery(groupMembersQueryOptions(id))
-  const { data: identities } = useSuspenseQuery(identitiesQueryOptions)
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [editing, setEditing] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [adding, setAdding] = useState(false)
+  const { data: group } = useSuspenseQuery(groupQueryOptions(id));
+  const { data: members } = useSuspenseQuery(groupMembersQueryOptions(id));
+  const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [adding, setAdding] = useState(false);
   // Bumped each time "Add" opens, so the search dialog remounts empty rather
   // than keeping the previous search.
-  const [addSession, setAddSession] = useState(0)
-  const [removingId, setRemovingId] = useState<string | null>(null)
+  const [addSession, setAddSession] = useState(0);
+  const [removingId, setRemovingId] = useState<string | null>(null);
 
-  useHeader(useMemo(() => [{ label: <bdi>{group.name}</bdi> }], [group.name]))
+  useHeader(useMemo(() => [{ label: <bdi>{group.name}</bdi> }], [group.name]));
 
-  const canWrite = group.source === 'local'
-  const invalidateGroups = () => queryClient.invalidateQueries({ queryKey: ['groups'] })
+  const canWrite = group.source === 'local';
+  const invalidateGroups = () => queryClient.invalidateQueries({ queryKey: ['groups'] });
   const invalidateMembers = () =>
-    queryClient.invalidateQueries({ queryKey: groupKey(id, 'members') })
+    queryClient.invalidateQueries({ queryKey: groupKey(id, 'members') });
 
   const save = useMutation({
     mutationFn: (values: { name: string; slug: string; description: string }) => {
-      const input: { name?: string; slug?: string; description?: string } = {}
-      if (values.name !== group.name) input.name = values.name
-      if (values.slug !== group.slug) input.slug = values.slug
-      if (values.description !== group.description) input.description = values.description
-      return Object.keys(input).length ? updateGroup(id, input) : Promise.resolve(group)
+      const input: { name?: string; slug?: string; description?: string } = {};
+      if (values.name !== group.name) input.name = values.name;
+      if (values.slug !== group.slug) input.slug = values.slug;
+      if (values.description !== group.description) input.description = values.description;
+      return Object.keys(input).length ? updateGroup(id, input) : Promise.resolve(group);
     },
     onSuccess: async (saved) => {
-      setEditing(false)
+      setEditing(false);
       await Promise.all([
         invalidateGroups(),
         queryClient.invalidateQueries({ queryKey: groupKey(id) }),
-      ])
+      ]);
       if (saved.slug !== group.slug) {
-        void navigate({ to: '/admin/groups/$slug', params: { slug: saved.slug }, replace: true })
+        void navigate({ to: '/admin/groups/$slug', params: { slug: saved.slug }, replace: true });
       }
     },
-  })
+  });
 
   const remove = useMutation({
     mutationFn: () => deleteGroup(id),
     onSuccess: async () => {
-      setDeleting(false)
-      await invalidateGroups()
-      void navigate({ to: '/admin/groups' })
+      setDeleting(false);
+      await invalidateGroups();
+      void navigate({ to: '/admin/groups' });
     },
-  })
+  });
 
   const removeMember = useMutation({
     mutationFn: (memberId: string) => removeGroupMember(id, memberId),
     onMutate: (memberId) => setRemovingId(memberId),
     onSuccess: () => Promise.all([invalidateMembers(), invalidateGroups()]),
     onSettled: () => setRemovingId(null),
-  })
+  });
 
   const addUser = (userId: string) =>
     addGroupMember(id, { type: 'user', id: userId }).then(() =>
       Promise.all([invalidateMembers(), invalidateGroups()]),
-    )
+    );
   const addIdentity = (identityId: string) =>
     addGroupMember(id, { type: 'identity', id: identityId }).then(() =>
       Promise.all([invalidateMembers(), invalidateGroups()]),
-    )
+    );
 
   const availableIdentities = identities.filter(
     (i) => !members.some((member) => member.identity?.id === i.id),
-  )
+  );
 
   return (
     <div className="space-y-4">
@@ -189,8 +189,8 @@ function GroupDetail({ id }: { id: string }) {
               <Button
                 size="sm"
                 onClick={() => {
-                  setAddSession((n) => n + 1)
-                  setAdding(true)
+                  setAddSession((n) => n + 1);
+                  setAdding(true);
                 }}
               >
                 <PlusIcon />
@@ -282,7 +282,7 @@ function GroupDetail({ id }: { id: string }) {
         onAddIdentity={addIdentity}
       />
     </div>
-  )
+  );
 }
 
 function MemberRow({
@@ -291,10 +291,10 @@ function MemberRow({
   isRemoving,
   onRemove,
 }: {
-  member: GroupMember
-  canWrite: boolean
-  isRemoving: boolean
-  onRemove: () => void
+  member: GroupMember;
+  canWrite: boolean;
+  isRemoving: boolean;
+  onRemove: () => void;
 }) {
   return (
     <TableRow>
@@ -313,7 +313,7 @@ function MemberRow({
         ) : null}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 function UserPrincipal({ person }: { person: PersonRef }) {
@@ -328,7 +328,7 @@ function UserPrincipal({ person }: { person: PersonRef }) {
         <Badge variant="shaded">{m.groups_member_status_disabled()}</Badge>
       ) : null}
     </span>
-  )
+  );
 }
 
 function IdentityPrincipal({ identity }: { identity: { id: string; name: string } }) {
@@ -342,7 +342,7 @@ function IdentityPrincipal({ identity }: { identity: { id: string; name: string 
       </span>
       <Badge>{m.groups_member_badge_identity()}</Badge>
     </span>
-  )
+  );
 }
 
 function ReachRow({ reach }: { reach: GroupReach }) {
@@ -357,5 +357,5 @@ function ReachRow({ reach }: { reach: GroupReach }) {
         <RoleChips assignments={reach.roles} roles={[]} />
       </TableCell>
     </TableRow>
-  )
+  );
 }

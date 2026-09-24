@@ -1,11 +1,11 @@
-import { TextArea } from '@/components/primitive'
-import { Example, Stack } from '../gallery/helpers'
+import { TextArea } from '@/components/primitive';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Text area',
   description:
     'The multi-line field, plain or monospace. SecretField is built on the monospace one.',
-}
+};
 
 export default function TextAreaStory() {
   return (
@@ -31,5 +31,5 @@ export default function TextAreaStory() {
         </Stack>
       </Example>
     </>
-  )
+  );
 }

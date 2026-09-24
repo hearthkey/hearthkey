@@ -1,4 +1,4 @@
-import * as React from 'react'
+import * as React from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -9,24 +9,24 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/primitive'
-import { FieldError } from '@/components/primitive'
-import { describeError } from '@/lib/api'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { FieldError } from '@/components/primitive';
+import { describeError } from '@/lib/api';
+import { m } from '@/paraglide/messages';
 
 type ConfirmDialogProps = {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  title: React.ReactNode
-  description?: React.ReactNode
-  confirmLabel: string
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  confirmLabel: string;
   /** Require this text to be typed before the action is enabled. */
-  confirmationValue?: string
-  variant?: 'danger' | 'primary'
-  isPending?: boolean
-  error?: unknown
-  onConfirm: () => void
-}
+  confirmationValue?: string;
+  variant?: 'danger' | 'primary';
+  isPending?: boolean;
+  error?: unknown;
+  onConfirm: () => void;
+};
 
 /**
  * A yes-or-no question before something that cannot be undone. The dialog
@@ -49,8 +49,8 @@ function ConfirmDialog({
       open={isOpen}
       confirmationValue={confirmationValue}
       onOpenChange={(open) => {
-        if (!open && isPending) return
-        onOpenChange(open)
+        if (!open && isPending) return;
+        onOpenChange(open);
       }}
     >
       <AlertDialogContent>
@@ -66,8 +66,8 @@ function ConfirmDialog({
             variant={variant}
             isPending={isPending}
             onClick={(e) => {
-              e.preventDefault() // the caller closes the dialog once the work is done
-              onConfirm()
+              e.preventDefault(); // the caller closes the dialog once the work is done
+              onConfirm();
             }}
           >
             {confirmLabel}
@@ -75,7 +75,7 @@ function ConfirmDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  )
+  );
 }
 
-export { ConfirmDialog, type ConfirmDialogProps }
+export { ConfirmDialog, type ConfirmDialogProps };

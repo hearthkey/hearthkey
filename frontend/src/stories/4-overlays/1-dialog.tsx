@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react';
 import {
   Button,
   Dialog,
@@ -13,17 +13,17 @@ import {
   FieldGroup,
   FieldLabel,
   Input,
-} from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Dialog',
   description:
     'A centred window for a short task. Escape, the backdrop and the corner button all close it. Header, body and footer are plain layout parts; the body scrolls when the content is taller than the viewport.',
-}
+};
 
 function Long() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button />}>Tall content</DialogTrigger>
@@ -44,7 +44,7 @@ function Long() {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 export default function DialogStory() {
@@ -92,5 +92,5 @@ export default function DialogStory() {
         <Long />
       </Row>
     </Example>
-  )
+  );
 }

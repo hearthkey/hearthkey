@@ -1,1 +1,1 @@
-export * from './EnvTabs'
+export * from './EnvTabs';

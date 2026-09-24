@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useMutation } from '@tanstack/react-query'
-import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive'
-import { AuthPanel, DeadLinkPanel, PasswordStrengthMeter } from '@/components/platform'
-import { ApiError, describeError } from '@/lib/api'
-import { resetPassword } from '@/lib/api/invitations'
-import { useLinkToken } from '@/lib/linkToken'
-import { m } from '@/paraglide/messages'
+import { useState, type FormEvent } from 'react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useMutation } from '@tanstack/react-query';
+import { Button, Field, FieldError, FieldGroup, FieldLabel, Input } from '@/components/primitive';
+import { AuthPanel, DeadLinkPanel, PasswordStrengthMeter } from '@/components/platform';
+import { ApiError, describeError } from '@/lib/api';
+import { resetPassword } from '@/lib/api/invitations';
+import { useLinkToken } from '@/lib/linkToken';
+import { m } from '@/paraglide/messages';
 
 /**
  * The new-password form, at a path with no token in it. `/reset-password/$token`
@@ -16,7 +16,7 @@ import { m } from '@/paraglide/messages'
  */
 export const Route = createFileRoute('/reset-password/')({
   component: ResetPasswordPage,
-})
+});
 
 function DeadLink() {
   return (
@@ -25,23 +25,23 @@ function DeadLink() {
         {m.dead_link_button()}
       </Button>
     </DeadLinkPanel>
-  )
+  );
 }
 
 function ResetPasswordPage() {
-  const token = useLinkToken('password-reset')
-  if (token === undefined) return <DeadLink />
-  return <ResetPasswordForm token={token} />
+  const token = useLinkToken('password-reset');
+  if (token === undefined) return <DeadLink />;
+  return <ResetPasswordForm token={token} />;
 }
 
 function ResetPasswordForm({ token }: { token: string }) {
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const reset = useMutation({ mutationFn: () => resetPassword(token, password) })
-  const mismatch = confirm !== '' && confirm !== password
-  const tokenDead = reset.error instanceof ApiError && reset.error.code === 'reset_token_invalid'
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const reset = useMutation({ mutationFn: () => resetPassword(token, password) });
+  const mismatch = confirm !== '' && confirm !== password;
+  const tokenDead = reset.error instanceof ApiError && reset.error.code === 'reset_token_invalid';
 
-  if (tokenDead) return <DeadLink />
+  if (tokenDead) return <DeadLink />;
 
   if (reset.isSuccess) {
     return (
@@ -50,13 +50,13 @@ function ResetPasswordForm({ token }: { token: string }) {
           {m.reset_password_done_button()}
         </Button>
       </AuthPanel>
-    )
+    );
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (mismatch) return
-    reset.mutate()
+    e.preventDefault();
+    if (mismatch) return;
+    reset.mutate();
   }
 
   return (
@@ -113,5 +113,5 @@ function ResetPasswordForm({ token }: { token: string }) {
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }

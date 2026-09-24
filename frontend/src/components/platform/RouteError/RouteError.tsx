@@ -1,10 +1,10 @@
-import { useState, type ReactElement } from 'react'
-import { Link, useRouter, type ErrorComponentProps } from '@tanstack/react-router'
-import { Button, FieldError } from '@/components/primitive'
-import { ApiError, describeError } from '@/lib/api'
-import { useSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
-import { AuthPanel } from '../AuthPanel'
+import { useState, type ReactElement } from 'react';
+import { Link, useRouter, type ErrorComponentProps } from '@tanstack/react-router';
+import { Button, FieldError } from '@/components/primitive';
+import { ApiError, describeError } from '@/lib/api';
+import { useSession } from '@/lib/session';
+import { m } from '@/paraglide/messages';
+import { AuthPanel } from '../AuthPanel';
 
 /**
  * The sentence a failed page shows, and the two ways on from it. No router of
@@ -18,11 +18,11 @@ function ErrorPanel({
   isRetrying = false,
   home,
 }: {
-  error: unknown
-  onRetry: () => void
-  isRetrying?: boolean
+  error: unknown;
+  onRetry: () => void;
+  isRetrying?: boolean;
   /** The element the "go home" button renders as; absent unless the code is a 404-class one. */
-  home?: ReactElement
+  home?: ReactElement;
 }) {
   return (
     <section data-slot="error-panel" className="space-y-3">
@@ -38,7 +38,7 @@ function ErrorPanel({
         ) : null}
       </div>
     </section>
-  )
+  );
 }
 
 /**
@@ -54,20 +54,20 @@ function ErrorPanel({
  * the sign-in screens.
  */
 function RouteError({ error }: ErrorComponentProps) {
-  const router = useRouter()
-  const session = useSession()
-  const [isRetrying, setRetrying] = useState(false)
+  const router = useRouter();
+  const session = useSession();
+  const [isRetrying, setRetrying] = useState(false);
   // A 404 says the thing asked for is not there, so retrying it is unlikely to
   // help on its own: the way out is somewhere that does exist.
-  const home = error instanceof ApiError && error.status === 404 ? <Link to="/" /> : undefined
+  const home = error instanceof ApiError && error.status === 404 ? <Link to="/" /> : undefined;
 
   function retry() {
-    setRetrying(true)
-    void router.invalidate().finally(() => setRetrying(false))
+    setRetrying(true);
+    void router.invalidate().finally(() => setRetrying(false));
   }
 
-  const panel = <ErrorPanel error={error} onRetry={retry} isRetrying={isRetrying} home={home} />
-  return session ? panel : <AuthPanel title={m.route_error_title()}>{panel}</AuthPanel>
+  const panel = <ErrorPanel error={error} onRetry={retry} isRetrying={isRetrying} home={home} />;
+  return session ? panel : <AuthPanel title={m.route_error_title()}>{panel}</AuthPanel>;
 }
 
 /**
@@ -83,7 +83,7 @@ function RouteNotFound() {
         {m.root_not_found_link()}
       </Link>
     </div>
-  )
+  );
 }
 
-export { ErrorPanel, RouteError, RouteNotFound }
+export { ErrorPanel, RouteError, RouteNotFound };

@@ -1,16 +1,16 @@
-import { useState } from 'react'
-import { EffectiveAccess } from '@/components/platform'
-import type { MatchedRule, PermissionAnswer, ProjectRole } from '@/lib/api'
-import type { Rule } from '@/lib/can'
-import { Example } from '../gallery/helpers'
+import { useState } from 'react';
+import { EffectiveAccess } from '@/components/platform';
+import type { MatchedRule, PermissionAnswer, ProjectRole } from '@/lib/api';
+import type { Rule } from '@/lib/can';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Effective access',
   description:
     "The permissions:check call as a question and an answer. This is D09's own example: Viewer allows reading everywhere, the Jellyfin operator's third rule forbids reading a *_ROOT_* name, and forbid wins.",
-}
+};
 
-const viewerRules: Rule[] = [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }]
+const viewerRules: Rule[] = [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }];
 
 const operatorRules: Rule[] = [
   {
@@ -30,7 +30,7 @@ const operatorRules: Rule[] = [
     conditions: { secretName: { $glob: '*_ROOT_*' } },
   },
   { subject: 'secret-folders', action: ['read', 'create'] },
-]
+];
 
 const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
   id: null,
@@ -43,7 +43,7 @@ const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }
   createdAt: '',
   updatedAt: '',
   ...over,
-})
+});
 
 const roles: ProjectRole[] = [
   projectRole({ slug: 'viewer', name: 'Viewer', permissions: viewerRules }),
@@ -53,7 +53,7 @@ const roles: ProjectRole[] = [
     builtIn: false,
     permissions: operatorRules,
   }),
-]
+];
 
 const held: MatchedRule[] = [
   ...viewerRules.map((rule, ruleIndex) => ({
@@ -84,17 +84,17 @@ const held: MatchedRule[] = [
       conditions: { secretPath: '/shared', secretName: 'TZ' },
     },
   },
-]
+];
 
 const denied: PermissionAnswer = {
   allowed: false,
   reason: 'forbidden',
   matched: [held[0], held[3]],
-}
+};
 
 export default function EffectiveAccessStory() {
-  const [answer, setAnswer] = useState<PermissionAnswer | null>(null)
-  const [pending, setPending] = useState(false)
+  const [answer, setAnswer] = useState<PermissionAnswer | null>(null);
+  const [pending, setPending] = useState(false);
   return (
     <Example label="Sam Whitfield, in Homelab" note="type an address and press Check">
       <div className="max-w-lg">
@@ -110,15 +110,15 @@ export default function EffectiveAccessStory() {
           isPending={pending}
           answer={answer}
           onCheck={() => {
-            setPending(true)
-            setAnswer(null)
+            setPending(true);
+            setAnswer(null);
             setTimeout(() => {
-              setPending(false)
-              setAnswer(denied)
-            }, 400)
+              setPending(false);
+              setAnswer(denied);
+            }, 400);
           }}
         />
       </div>
     </Example>
-  )
+  );
 }

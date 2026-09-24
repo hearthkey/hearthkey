@@ -1,9 +1,9 @@
-import * as React from 'react'
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cva } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
+import * as React from 'react';
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cva } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
 
 /**
  * One environment of a project. A tab is a place, not a control: each one is a
@@ -22,12 +22,12 @@ export const envTabVariants = cva(
       isActive: { true: 'border-primary font-medium text-foreground' },
     },
   },
-)
+);
 
 type EnvTabProps = useRender.ComponentProps<'a'> & {
   /** For a tab outside a router, where nothing marks itself active. */
-  isActive?: boolean
-}
+  isActive?: boolean;
+};
 
 function EnvTab({ className, isActive, render, ref, ...props }: EnvTabProps) {
   return useRender({
@@ -38,7 +38,7 @@ function EnvTab({ className, isActive, render, ref, ...props }: EnvTabProps) {
       'data-slot': 'env-tab',
       ...mergeProps<'a'>(props, { className: cn(envTabVariants({ isActive }), className) }),
     },
-  })
+  });
 }
 
 /**
@@ -57,7 +57,7 @@ function EnvTabs({ className, ...props }: React.ComponentProps<'nav'>) {
       )}
       {...props}
     />
-  )
+  );
 }
 
-export { EnvTab, type EnvTabProps, EnvTabs }
+export { EnvTab, type EnvTabProps, EnvTabs };

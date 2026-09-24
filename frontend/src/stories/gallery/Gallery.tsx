@@ -1,37 +1,37 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { cn } from '@/lib/cn'
-import type { Direction } from '@/lib/direction'
-import { Ember } from '@/components/platform'
-import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime'
-import { groups, storyFor, type Story } from './library'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { cn } from '@/lib/cn';
+import type { Direction } from '@/lib/direction';
+import { Ember } from '@/components/platform';
+import { getLocale, locales, setLocale, type Locale } from '@/paraglide/runtime';
+import { groups, storyFor, type Story } from './library';
 
-const localeLabels: Record<Locale, string> = { en: 'en', 'en-XA': 'en-XA' }
+const localeLabels: Record<Locale, string> = { en: 'en', 'en-XA': 'en-XA' };
 
 const widths = {
   sm: { label: 'Phone', maxWidth: '24rem' },
   md: { label: 'Panel', maxWidth: '42rem' },
   full: { label: 'Full', maxWidth: 'none' },
-} as const
+} as const;
 
-type Width = keyof typeof widths
+type Width = keyof typeof widths;
 
 const directions = [
   { value: 'ltr', label: 'LTR' },
   { value: 'rtl', label: 'RTL' },
-] as const satisfies readonly { value: Direction; label: string }[]
+] as const satisfies readonly { value: Direction; label: string }[];
 
 /** Remembers one preference in the top bar. A forgotten one is fine. */
 function stored(key: string): string | null {
   try {
-    return localStorage.getItem(`hearthkey.stories.${key}`)
+    return localStorage.getItem(`hearthkey.stories.${key}`);
   } catch {
-    return null
+    return null;
   }
 }
 
 function remember(key: string, value: string) {
   try {
-    localStorage.setItem(`hearthkey.stories.${key}`, value)
+    localStorage.setItem(`hearthkey.stories.${key}`, value);
   } catch {
     // A forgotten preference is fine.
   }
@@ -49,20 +49,20 @@ function remember(key: string, value: string) {
 export function useStoriesDirection() {
   const [direction, setDirection] = useState<Direction>(() =>
     stored('direction') === 'rtl' ? 'rtl' : 'ltr',
-  )
+  );
   useEffect(() => {
-    document.documentElement.dir = direction
-  }, [direction])
+    document.documentElement.dir = direction;
+  }, [direction]);
   function pick(next: Direction) {
-    setDirection(next)
-    remember('direction', next)
+    setDirection(next);
+    remember('direction', next);
   }
-  return [direction, pick] as const
+  return [direction, pick] as const;
 }
 
 function subscribe(cb: () => void) {
-  window.addEventListener('hashchange', cb)
-  return () => window.removeEventListener('hashchange', cb)
+  window.addEventListener('hashchange', cb);
+  return () => window.removeEventListener('hashchange', cb);
 }
 
 function useCurrentStory(): Story | undefined {
@@ -70,8 +70,8 @@ function useCurrentStory(): Story | undefined {
     subscribe,
     () => window.location.hash,
     () => '',
-  )
-  return storyFor(hash)
+  );
+  return storyFor(hash);
 }
 
 /**
@@ -81,13 +81,13 @@ function useCurrentStory(): Story | undefined {
  * in localStorage, so a reload costs nothing if `reload: false` is refused.
  */
 function LocaleSwitch() {
-  const [current, setCurrent] = useState<Locale>(() => getLocale())
+  const [current, setCurrent] = useState<Locale>(() => getLocale());
   function pick(locale: Locale) {
-    setCurrent(locale)
+    setCurrent(locale);
     try {
-      void setLocale(locale, { reload: false })
+      void setLocale(locale, { reload: false });
     } catch {
-      void setLocale(locale)
+      void setLocale(locale);
     }
   }
   return (
@@ -97,12 +97,12 @@ function LocaleSwitch() {
       value={current}
       onChange={pick}
     />
-  )
+  );
 }
 
 const navItem =
-  'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-[14px] text-label transition-colors outline-0 hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50'
-const navItemActive = 'bg-foreground/5 font-medium text-foreground'
+  'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-[14px] text-label transition-colors outline-0 hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+const navItemActive = 'bg-foreground/5 font-medium text-foreground';
 
 /** One option from a small set, for the switches in the top bar. */
 function Segmented<T extends string>({
@@ -112,11 +112,11 @@ function Segmented<T extends string>({
   onChange,
   className,
 }: {
-  label: string
-  options: readonly { value: T; label: string }[]
-  value: T
-  onChange: (value: T) => void
-  className?: string
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  className?: string;
 }) {
   return (
     <div
@@ -142,7 +142,7 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  )
+  );
 }
 
 /**
@@ -154,28 +154,28 @@ export function Gallery({
   direction,
   onDirectionChange,
 }: {
-  direction: Direction
-  onDirectionChange: (direction: Direction) => void
+  direction: Direction;
+  onDirectionChange: (direction: Direction) => void;
 }) {
-  const story = useCurrentStory()
+  const story = useCurrentStory();
   const [width, setWidth] = useState<Width>(() => {
-    const w = stored('width')
-    return w && w in widths ? (w as Width) : 'full'
-  })
+    const w = stored('width');
+    return w && w in widths ? (w as Width) : 'full';
+  });
 
   useEffect(() => {
-    document.title = story ? `${story.name} · Hearthkey stories` : 'Hearthkey stories'
-  }, [story])
+    document.title = story ? `${story.name} · Hearthkey stories` : 'Hearthkey stories';
+  }, [story]);
 
   function pickWidth(w: Width) {
-    setWidth(w)
-    remember('width', w)
+    setWidth(w);
+    remember('width', w);
   }
 
   const widthOptions = (Object.keys(widths) as Width[]).map((w) => ({
     value: w,
     label: widths[w].label,
-  }))
+  }));
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-page">
@@ -237,7 +237,7 @@ export function Gallery({
         </main>
       </div>
     </div>
-  )
+  );
 }
 
 function StoryPage({
@@ -245,9 +245,9 @@ function StoryPage({
   maxWidth,
   direction,
 }: {
-  story: Story
-  maxWidth: string
-  direction: Direction
+  story: Story;
+  maxWidth: string;
+  direction: Direction;
 }) {
   return (
     <article className="space-y-6">
@@ -263,7 +263,7 @@ function StoryPage({
         <story.Component />
       </Frame>
     </article>
-  )
+  );
 }
 
 function Frame({
@@ -271,9 +271,9 @@ function Frame({
   direction,
   children,
 }: {
-  maxWidth: string
-  direction: Direction
-  children: ReactNode
+  maxWidth: string;
+  direction: Direction;
+  children: ReactNode;
 }) {
   return (
     <div
@@ -287,5 +287,5 @@ function Frame({
     >
       {children}
     </div>
-  )
+  );
 }

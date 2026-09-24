@@ -1,7 +1,7 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
 
-type AuthPanelProps = React.ComponentProps<'section'> & { title: string; intro?: React.ReactNode }
+type AuthPanelProps = React.ComponentProps<'section'> & { title: string; intro?: React.ReactNode };
 
 /** Layout for the focused screens: sign in, setup, CLI authorization. */
 function AuthPanel({ title, intro, className, children, ...props }: AuthPanelProps) {
@@ -17,7 +17,7 @@ function AuthPanel({ title, intro, className, children, ...props }: AuthPanelPro
       ) : null}
       {children ? <div className="mt-8">{children}</div> : null}
     </section>
-  )
+  );
 }
 
-export { AuthPanel, type AuthPanelProps }
+export { AuthPanel, type AuthPanelProps };

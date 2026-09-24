@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
-import { useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { Badge, RadioGroup, RadioGroupItem, Switch } from '@/components/primitive'
-import { ConfirmDialog, PageHeader } from '@/components/platform'
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { Badge, RadioGroup, RadioGroupItem, Switch } from '@/components/primitive';
+import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
   describeError,
   instanceSettingsQueryOptions,
@@ -11,12 +11,12 @@ import {
   updateInstanceSettings,
   type HideableRole,
   type RequireMfa,
-} from '@/lib/api'
-import { requireInstanceAdmin } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { roleName } from '@/lib/roles'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { requireInstanceAdmin } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { roleName } from '@/lib/roles';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/settings')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
@@ -26,12 +26,12 @@ export const Route = createFileRoute('/admin/settings')({
       context.queryClient.ensureQueryData(statusQueryOptions),
     ]),
   component: AdminSettingsPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.shell_nav_instance_settings() }]
+const crumbs: Crumb[] = [{ label: m.shell_nav_instance_settings() }];
 
 function AdminSettingsPage() {
-  useHeader(crumbs)
+  useHeader(crumbs);
   return (
     <section className="max-w-2xl space-y-6">
       <PageHeader title={m.admin_settings_title()} description={m.admin_settings_intro()} />
@@ -39,35 +39,36 @@ function AdminSettingsPage() {
       <RolesCard />
       <ServerCard />
     </section>
-  )
+  );
 }
 
 /** What the row under the currently selected requirement says, and what a
  * confirmation before switching to it says: the same sentence either way. */
 function mfaDescription(value: RequireMfa, usersWithoutMfa: number): string {
-  if (value === 'off') return m.admin_settings_mfa_off_description()
-  if (value === 'admins') return m.admin_settings_mfa_admins_description({ count: usersWithoutMfa })
-  return m.admin_settings_mfa_everyone_description({ count: usersWithoutMfa })
+  if (value === 'off') return m.admin_settings_mfa_off_description();
+  if (value === 'admins')
+    return m.admin_settings_mfa_admins_description({ count: usersWithoutMfa });
+  return m.admin_settings_mfa_everyone_description({ count: usersWithoutMfa });
 }
 
 function TwoStepCard() {
-  const queryClient = useQueryClient()
-  const { data: settings } = useSuspenseQuery(instanceSettingsQueryOptions)
-  const [pending, setPending] = useState<RequireMfa | null>(null)
+  const queryClient = useQueryClient();
+  const { data: settings } = useSuspenseQuery(instanceSettingsQueryOptions);
+  const [pending, setPending] = useState<RequireMfa | null>(null);
 
   const update = useMutation({
     mutationFn: (requireMfa: RequireMfa) => updateInstanceSettings({ requireMfa }),
     onSuccess: (updated) => {
-      queryClient.setQueryData(instanceSettingsQueryOptions.queryKey, updated)
-      setPending(null)
+      queryClient.setQueryData(instanceSettingsQueryOptions.queryKey, updated);
+      setPending(null);
     },
-  })
+  });
 
   const options: { value: RequireMfa; title: string }[] = [
     { value: 'off', title: m.admin_settings_mfa_off_title() },
     { value: 'admins', title: m.admin_settings_mfa_admins_title() },
     { value: 'everyone', title: m.admin_settings_mfa_everyone_title() },
-  ]
+  ];
 
   return (
     <div className="rounded-lg border border-border bg-container p-5">
@@ -75,7 +76,7 @@ function TwoStepCard() {
       <RadioGroup<RequireMfa>
         value={pending ?? settings.requireMfa}
         onValueChange={(value) => {
-          if (value !== settings.requireMfa) setPending(value)
+          if (value !== settings.requireMfa) setPending(value);
         }}
       >
         {options.map((option) => (
@@ -97,7 +98,7 @@ function TwoStepCard() {
         isOpen={pending !== null}
         onOpenChange={(open) => !open && setPending(null)}
         onConfirm={() => {
-          if (pending) update.mutate(pending)
+          if (pending) update.mutate(pending);
         }}
         title={m.admin_settings_mfa_confirm_title()}
         description={pending ? mfaDescription(pending, settings.usersWithoutMfa) : null}
@@ -107,31 +108,31 @@ function TwoStepCard() {
         error={update.error ? describeError(update.error) : null}
       />
     </div>
-  )
+  );
 }
 
-const hideableRoles: HideableRole[] = ['member', 'viewer', 'no-access']
+const hideableRoles: HideableRole[] = ['member', 'viewer', 'no-access'];
 
 function RolesCard() {
-  const queryClient = useQueryClient()
-  const { data: settings } = useSuspenseQuery(instanceSettingsQueryOptions)
-  const [pendingHide, setPendingHide] = useState<HideableRole | null>(null)
+  const queryClient = useQueryClient();
+  const { data: settings } = useSuspenseQuery(instanceSettingsQueryOptions);
+  const [pendingHide, setPendingHide] = useState<HideableRole | null>(null);
 
   const update = useMutation({
     mutationFn: (hiddenBuiltInRoles: HideableRole[]) =>
       updateInstanceSettings({ hiddenBuiltInRoles }),
     onSuccess: (updated) => {
-      queryClient.setQueryData(instanceSettingsQueryOptions.queryKey, updated)
-      setPendingHide(null)
+      queryClient.setQueryData(instanceSettingsQueryOptions.queryKey, updated);
+      setPendingHide(null);
     },
-  })
+  });
 
   function toggle(role: HideableRole, nextShown: boolean) {
     if (!nextShown) {
-      setPendingHide(role)
-      return
+      setPendingHide(role);
+      return;
     }
-    update.mutate(settings.hiddenBuiltInRoles.filter((r) => r !== role))
+    update.mutate(settings.hiddenBuiltInRoles.filter((r) => r !== role));
   }
 
   return (
@@ -141,8 +142,8 @@ function RolesCard() {
       <div className="divide-y divide-border">
         <RoleRow name={roleName('admin')} note={m.admin_settings_roles_admin_note()} shown />
         {hideableRoles.map((role) => {
-          const hidden = settings.hiddenBuiltInRoles.includes(role)
-          const heldBy = settings.hiddenRoleAssignments[role] ?? 0
+          const hidden = settings.hiddenBuiltInRoles.includes(role);
+          const heldBy = settings.hiddenRoleAssignments[role] ?? 0;
           return (
             <RoleRow
               key={role}
@@ -151,7 +152,7 @@ function RolesCard() {
               shown={!hidden}
               onToggle={(next) => toggle(role, next)}
             />
-          )
+          );
         })}
       </div>
 
@@ -159,7 +160,7 @@ function RolesCard() {
         isOpen={pendingHide !== null}
         onOpenChange={(open) => !open && setPendingHide(null)}
         onConfirm={() => {
-          if (pendingHide) update.mutate([...settings.hiddenBuiltInRoles, pendingHide])
+          if (pendingHide) update.mutate([...settings.hiddenBuiltInRoles, pendingHide]);
         }}
         title={
           pendingHide ? (
@@ -182,7 +183,7 @@ function RolesCard() {
         error={update.error ? describeError(update.error) : null}
       />
     </div>
-  )
+  );
 }
 
 function RoleRow({
@@ -191,10 +192,10 @@ function RoleRow({
   shown,
   onToggle,
 }: {
-  name: string
-  note: ReactNode
-  shown: boolean
-  onToggle?: (nextShown: boolean) => void
+  name: string;
+  note: ReactNode;
+  shown: boolean;
+  onToggle?: (nextShown: boolean) => void;
 }) {
   return (
     <div className="flex items-center gap-3 py-2.5">
@@ -207,11 +208,11 @@ function RoleRow({
       </span>
       {onToggle ? <Switch checked={shown} onCheckedChange={onToggle} aria-label={name} /> : null}
     </div>
-  )
+  );
 }
 
 function ServerCard() {
-  const { data: facts } = useSuspenseQuery(statusQueryOptions)
+  const { data: facts } = useSuspenseQuery(statusQueryOptions);
   return (
     <div className="rounded-lg border border-border bg-container p-5">
       <h2 className="mb-3 text-sm font-semibold">{m.admin_settings_server_heading()}</h2>
@@ -255,5 +256,5 @@ function ServerCard() {
         </dd>
       </dl>
     </div>
-  )
+  );
 }

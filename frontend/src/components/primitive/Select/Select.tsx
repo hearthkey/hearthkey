@@ -1,7 +1,7 @@
-import { Select as SelectPrimitive } from '@base-ui/react/select'
-import { CheckIcon, ChevronDownIcon } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { inputVariants } from '../Input'
+import { Select as SelectPrimitive } from '@base-ui/react/select';
+import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { inputVariants } from '../Input';
 
 /**
  * A choice from a short list, shaped like an `Input` so a row of fields lines
@@ -9,12 +9,12 @@ import { inputVariants } from '../Input'
  * value; without it the trigger shows the value. With `multiple` it keeps an
  * array, which is how a rule names several environments at once.
  */
-const Select = SelectPrimitive.Root
+const Select = SelectPrimitive.Root;
 
 type SelectTriggerProps = Omit<SelectPrimitive.Trigger.Props, 'disabled'> & {
-  size?: 'sm' | 'md' | 'lg'
-  isDisabled?: boolean
-}
+  size?: 'sm' | 'md' | 'lg';
+  isDisabled?: boolean;
+};
 
 function SelectTrigger({ className, size, isDisabled, children, ...props }: SelectTriggerProps) {
   return (
@@ -34,7 +34,7 @@ function SelectTrigger({ className, size, isDisabled, children, ...props }: Sele
         <ChevronDownIcon className="size-4" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
-  )
+  );
 }
 
 function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
@@ -44,11 +44,11 @@ function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
       className={cn('min-w-0 truncate data-placeholder:text-muted', className)}
       {...props}
     />
-  )
+  );
 }
 
 type SelectContentProps = SelectPrimitive.Popup.Props &
-  Pick<SelectPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignItemWithTrigger'>
+  Pick<SelectPrimitive.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignItemWithTrigger'>;
 
 function SelectContent({
   className,
@@ -79,7 +79,7 @@ function SelectContent({
         />
       </SelectPrimitive.Positioner>
     </SelectPrimitive.Portal>
-  )
+  );
 }
 
 function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Props) {
@@ -100,7 +100,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
         {children}
       </SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
-  )
+  );
 }
 
 export {
@@ -111,4 +111,4 @@ export {
   SelectTrigger,
   type SelectTriggerProps,
   SelectValue,
-}
+};

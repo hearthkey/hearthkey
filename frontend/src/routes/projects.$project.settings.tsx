@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,8 +33,8 @@ import {
   TableEmpty,
   TableRow,
   TextArea,
-} from '@/components/primitive'
-import { ConfirmDialog, PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
   ApiError,
   createEnvironment,
@@ -51,28 +51,28 @@ import {
   type Project,
   type UpdateEnvironmentInput,
   type UpdateProjectInput,
-} from '@/lib/api'
-import { can } from '@/lib/can'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { requireProjectAccess } from '@/lib/project'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can } from '@/lib/can';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { requireProjectAccess } from '@/lib/project';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/projects/$project/settings')({
   beforeLoad: ({ context, params }) =>
     requireProjectAccess(context.queryClient, params.project, 'project', 'edit'),
   component: SettingsPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.shell_nav_settings() }]
+const crumbs: Crumb[] = [{ label: m.shell_nav_settings() }];
 
 function SettingsPage() {
-  const { project: ref } = Route.useParams()
-  const { data: project } = useSuspenseQuery(projectQueryOptions(ref))
-  const { data: permissionsData } = useSuspenseQuery(permissionsQueryOptions(ref))
-  const permissions = permissionsData.permissions
+  const { project: ref } = Route.useParams();
+  const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
+  const { data: permissionsData } = useSuspenseQuery(permissionsQueryOptions(ref));
+  const permissions = permissionsData.permissions;
 
-  useHeader(crumbs)
+  useHeader(crumbs);
 
   return (
     <section className="max-w-3xl space-y-6">
@@ -87,7 +87,7 @@ function SettingsPage() {
       {project.enforceMfa !== undefined ? <SecurityCard project={project} /> : null}
       <DangerZoneCard project={project} canDelete={can(permissions, 'project', 'delete')} />
     </section>
-  )
+  );
 }
 
 function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
@@ -96,54 +96,54 @@ function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
       {title ? <h2 className="text-[15px] font-semibold">{title}</h2> : null}
       {children}
     </div>
-  )
+  );
 }
 
 function GeneralCard({ project }: { project: Project }) {
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [name, setName] = useState(project.name)
-  const [slug, setSlug] = useState(project.slug)
-  const [description, setDescription] = useState(project.description)
-  const [saved, setSaved] = useState(false)
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [name, setName] = useState(project.name);
+  const [slug, setSlug] = useState(project.slug);
+  const [description, setDescription] = useState(project.description);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (!saved) return
-    const timer = setTimeout(() => setSaved(false), 4_000)
-    return () => clearTimeout(timer)
-  }, [saved])
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 4_000);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
   const invalidate = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
       queryClient.invalidateQueries({ queryKey: ['projects'] }),
-    ])
+    ]);
 
   const save = useMutation({
     mutationFn: () => {
-      const input: UpdateProjectInput = {}
-      if (name.trim() !== project.name) input.name = name.trim()
-      if (slug.trim() !== project.slug) input.slug = slug.trim()
-      if (description !== project.description) input.description = description
-      return Object.keys(input).length ? updateProject(project.slug, input) : Promise.resolve(null)
+      const input: UpdateProjectInput = {};
+      if (name.trim() !== project.name) input.name = name.trim();
+      if (slug.trim() !== project.slug) input.slug = slug.trim();
+      if (description !== project.description) input.description = description;
+      return Object.keys(input).length ? updateProject(project.slug, input) : Promise.resolve(null);
     },
     onSuccess: async (updated) => {
-      if (!updated) return
-      await invalidate()
-      setSaved(true)
+      if (!updated) return;
+      await invalidate();
+      setSaved(true);
       if (updated.slug !== project.slug) {
         void navigate({
           to: '/projects/$project/settings',
           params: { project: updated.slug },
           replace: true,
-        })
+        });
       }
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim()) save.mutate()
+    e.preventDefault();
+    if (name.trim()) save.mutate();
   }
 
   return (
@@ -193,7 +193,7 @@ function GeneralCard({ project }: { project: Project }) {
         </div>
       </form>
     </Card>
-  )
+  );
 }
 
 function EnvironmentsCard({
@@ -202,42 +202,42 @@ function EnvironmentsCard({
   canEdit,
   canDelete,
 }: {
-  project: Project
-  canCreate: boolean
-  canEdit: boolean
-  canDelete: boolean
+  project: Project;
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
 }) {
-  const queryClient = useQueryClient()
-  const [adding, setAdding] = useState(false)
-  const [editing, setEditing] = useState<Environment | null>(null)
-  const [deleting, setDeleting] = useState<Environment | null>(null)
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Environment | null>(null);
+  const [deleting, setDeleting] = useState<Environment | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) })
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) });
 
   const reorder = useMutation({
     mutationFn: ({ env, position }: { env: Environment; position: number }) =>
       updateEnvironment(project.slug, env.slug, { position }),
     onSuccess: invalidate,
-  })
+  });
 
   function moveTo(index: number, targetIndex: number) {
     if (targetIndex < 0 || targetIndex >= project.environments.length || targetIndex === index) {
-      return
+      return;
     }
     reorder.mutate({
       env: project.environments[index],
       position: project.environments[targetIndex].position,
-    })
+    });
   }
 
   const remove = useMutation({
     mutationFn: (env: Environment) => deleteEnvironment(project.slug, env.slug, env.slug),
     onSuccess: async () => {
-      setDeleting(null)
-      await invalidate()
+      setDeleting(null);
+      await invalidate();
     },
-  })
+  });
 
   return (
     <Card>
@@ -262,8 +262,8 @@ function EnvironmentsCard({
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(e) => canEdit && e.preventDefault()}
                 onDrop={() => {
-                  if (dragIndex !== null) moveTo(dragIndex, index)
-                  setDragIndex(null)
+                  if (dragIndex !== null) moveTo(dragIndex, index);
+                  setDragIndex(null);
                 }}
               >
                 <TableCell className="w-6">
@@ -351,7 +351,7 @@ function EnvironmentsCard({
         onConfirm={() => deleting && remove.mutate(deleting)}
       />
     </Card>
-  )
+  );
 }
 
 function AddEnvironmentDialog({
@@ -360,39 +360,39 @@ function AddEnvironmentDialog({
   onOpenChange,
   onCreated,
 }: {
-  project: Project
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  onCreated: () => void
+  project: Project;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: () => void;
 }) {
-  const [name, setName] = useState('')
-  const [slug, setSlug] = useState('')
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
 
   const create = useMutation({
     mutationFn: () => createEnvironment(project.slug, { name: name.trim(), slug: slug.trim() }),
     onSuccess: () => {
-      setName('')
-      setSlug('')
-      onCreated()
-      onOpenChange(false)
+      setName('');
+      setSlug('');
+      onCreated();
+      onOpenChange(false);
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim() && slug.trim()) create.mutate()
+    e.preventDefault();
+    if (name.trim() && slug.trim()) create.mutate();
   }
 
   // Shared by the backdrop, Escape, and the Cancel button (a plain button,
   // not Base UI's own close trigger, so it needs its own path to this).
   function handleOpenChange(open: boolean) {
-    if (!open && create.isPending) return
+    if (!open && create.isPending) return;
     if (!open) {
-      setName('')
-      setSlug('')
-      create.reset()
+      setName('');
+      setSlug('');
+      create.reset();
     }
-    onOpenChange(open)
+    onOpenChange(open);
   }
 
   return (
@@ -442,7 +442,7 @@ function AddEnvironmentDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -456,10 +456,10 @@ function EditEnvironmentDialog({
   onOpenChange,
   onSaved,
 }: {
-  project: Project
-  environment: Environment | null
-  onOpenChange: (open: boolean) => void
-  onSaved: () => void
+  project: Project;
+  environment: Environment | null;
+  onOpenChange: (open: boolean) => void;
+  onSaved: () => void;
 }) {
   return (
     <Dialog open={environment !== null} onOpenChange={onOpenChange}>
@@ -473,7 +473,7 @@ function EditEnvironmentDialog({
         />
       ) : null}
     </Dialog>
-  )
+  );
 }
 
 function EditEnvironmentForm({
@@ -482,50 +482,50 @@ function EditEnvironmentForm({
   onOpenChange,
   onSaved,
 }: {
-  project: Project
-  environment: Environment
-  onOpenChange: (open: boolean) => void
-  onSaved: () => void
+  project: Project;
+  environment: Environment;
+  onOpenChange: (open: boolean) => void;
+  onSaved: () => void;
 }) {
-  const [name, setName] = useState(environment.name)
-  const [slug, setSlug] = useState(environment.slug)
+  const [name, setName] = useState(environment.name);
+  const [slug, setSlug] = useState(environment.slug);
   const [rewritePrompt, setRewritePrompt] = useState<{ roles: number; privileges: number } | null>(
     null,
-  )
-  const [rewrite, setRewrite] = useState(true)
+  );
+  const [rewrite, setRewrite] = useState(true);
 
   const save = useMutation({
     mutationFn: (rewriteRules?: boolean) => {
-      const input: UpdateEnvironmentInput = {}
-      if (name.trim() !== environment.name) input.name = name.trim()
-      if (slug.trim() !== environment.slug) input.slug = slug.trim()
-      if (rewriteRules !== undefined) input.rewriteRules = rewriteRules
+      const input: UpdateEnvironmentInput = {};
+      if (name.trim() !== environment.name) input.name = name.trim();
+      if (slug.trim() !== environment.slug) input.slug = slug.trim();
+      if (rewriteRules !== undefined) input.rewriteRules = rewriteRules;
       return Object.keys(input).length
         ? updateEnvironment(project.slug, environment.slug, input)
-        : Promise.resolve(null)
+        : Promise.resolve(null);
     },
     onSuccess: (updated) => {
       if (!updated) {
-        onOpenChange(false)
-        return
+        onOpenChange(false);
+        return;
       }
-      setRewritePrompt(null)
-      onSaved()
-      onOpenChange(false)
+      setRewritePrompt(null);
+      onSaved();
+      onOpenChange(false);
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'environment_slug_in_use') {
         setRewritePrompt({
           roles: Number(error.params.roles ?? 0),
           privileges: Number(error.params.privileges ?? 0),
-        })
+        });
       }
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim() && slug.trim()) save.mutate(undefined)
+    e.preventDefault();
+    if (name.trim() && slug.trim()) save.mutate(undefined);
   }
 
   return (
@@ -619,8 +619,8 @@ function EditEnvironmentForm({
               variant="primary"
               isPending={save.isPending}
               onClick={(e) => {
-                e.preventDefault()
-                save.mutate(rewrite)
+                e.preventDefault();
+                save.mutate(rewrite);
               }}
             >
               {m.project_settings_environment_rewrite_confirm()}
@@ -629,19 +629,19 @@ function EditEnvironmentForm({
         </AlertDialogContent>
       </AlertDialog>
     </>
-  )
+  );
 }
 
 function SecurityCard({ project }: { project: Project }) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   const toggle = useMutation({
     mutationFn: (enforceMfa: boolean) => updateProject(project.slug, { enforceMfa }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
-  })
+  });
   // While the request is in flight the switch shows where it is headed;
   // once it settles, the project's own value is the truth again, reverted
   // by itself if the server refused the change.
-  const checked = toggle.isPending ? (toggle.variables ?? false) : (project.enforceMfa ?? false)
+  const checked = toggle.isPending ? (toggle.variables ?? false) : (project.enforceMfa ?? false);
   // Turning this on would lock the caller's own session out (it would no
   // longer meet the requirement it is about to set), so the server refuses
   // with the same code a project that already enforces it answers anywhere
@@ -649,7 +649,7 @@ function SecurityCard({ project }: { project: Project }) {
   const refusedByOwnMfa =
     toggle.isError &&
     toggle.error instanceof ApiError &&
-    toggle.error.code === 'mfa_required_for_project'
+    toggle.error.code === 'mfa_required_for_project';
 
   return (
     <Card title={m.project_settings_security_title()}>
@@ -680,7 +680,7 @@ function SecurityCard({ project }: { project: Project }) {
         />
       </div>
     </Card>
-  )
+  );
 }
 
 function DangerZoneCard({ project, canDelete }: { project: Project; canDelete: boolean }) {
@@ -695,25 +695,25 @@ function DangerZoneCard({ project, canDelete }: { project: Project; canDelete: b
         </>
       ) : null}
     </div>
-  )
+  );
 }
 
 function LeaveRow({ project }: { project: Project }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [confirmOpen, setConfirmOpen] = useState(false);
   // A person whose access is only through a group leaves it there instead
   // (D03); the last admin cannot leave at all, which the server also refuses.
-  const group = project.viaGroups[0]
+  const group = project.viaGroups[0];
 
   const leave = useMutation({
     mutationFn: () => leaveProject(project.slug),
     onSuccess: async () => {
-      setConfirmOpen(false)
-      await queryClient.invalidateQueries({ queryKey: ['projects'] })
-      void navigate({ to: '/projects' })
+      setConfirmOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void navigate({ to: '/projects' });
     },
-  })
+  });
 
   return (
     <div className="flex items-start justify-between gap-4">
@@ -750,21 +750,21 @@ function LeaveRow({ project }: { project: Project }) {
         onConfirm={() => leave.mutate()}
       />
     </div>
-  )
+  );
 }
 
 function DeleteRow({ project }: { project: Project }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const remove = useMutation({
     mutationFn: () => deleteProject(project.slug, project.slug),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['projects'] })
-      void navigate({ to: '/projects', replace: true })
+      await queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void navigate({ to: '/projects', replace: true });
     },
-  })
+  });
 
   return (
     <div className="flex items-start justify-between gap-4">
@@ -792,5 +792,5 @@ function DeleteRow({ project }: { project: Project }) {
         onConfirm={() => remove.mutate()}
       />
     </div>
-  )
+  );
 }

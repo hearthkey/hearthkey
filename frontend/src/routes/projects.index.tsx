@@ -1,7 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -20,8 +20,8 @@ import {
   Input,
   inputVariants,
   TextArea,
-} from '@/components/primitive'
-import { PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { PageHeader } from '@/components/platform';
 import {
   ApiError,
   createProject,
@@ -31,15 +31,15 @@ import {
   slugify,
   type NewEnvironmentInput,
   type Project,
-} from '@/lib/api'
-import { cn } from '@/lib/cn'
-import { isToday, shortDate } from '@/lib/format'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { projectHome } from '@/lib/project'
-import { roleName } from '@/lib/roles'
-import { useSession } from '@/lib/session'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { isToday, shortDate } from '@/lib/format';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { projectHome } from '@/lib/project';
+import { roleName } from '@/lib/roles';
+import { useSession } from '@/lib/session';
+import { m } from '@/paraglide/messages';
 
 /** The three environments a project starts with when nothing else is asked
  * for: the same set the server defaults to, shown here only as a preview.
@@ -49,7 +49,7 @@ const defaultEnvironments = (): NewEnvironmentInput[] => [
   { name: 'Development', slug: 'dev' },
   { name: 'Staging', slug: 'staging' },
   { name: 'Production', slug: 'prod' },
-]
+];
 
 export const Route = createFileRoute('/projects/')({
   validateSearch: (search: Record<string, unknown>): { new?: true } => ({
@@ -58,31 +58,31 @@ export const Route = createFileRoute('/projects/')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context }) => context.queryClient.ensureQueryData(projectsQueryOptions),
   component: ProjectsPage,
-})
+});
 
 function ProjectsPage() {
-  const { data: projects } = useSuspenseQuery(projectsQueryOptions)
-  const search = Route.useSearch()
-  const navigate = useNavigate()
-  const canCreate = useSession()?.user.canCreateProjects ?? false
-  const [query, setQuery] = useState('')
-  const [dialogOpen, setDialogOpen] = useState(search.new === true)
+  const { data: projects } = useSuspenseQuery(projectsQueryOptions);
+  const search = Route.useSearch();
+  const navigate = useNavigate();
+  const canCreate = useSession()?.user.canCreateProjects ?? false;
+  const [query, setQuery] = useState('');
+  const [dialogOpen, setDialogOpen] = useState(search.new === true);
 
-  const crumbs: Crumb[] = useMemo(() => [{ label: m.shell_nav_projects() }], [])
-  useHeader(crumbs)
+  const crumbs: Crumb[] = useMemo(() => [{ label: m.shell_nav_projects() }], []);
+  useHeader(crumbs);
 
   const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    if (!needle) return projects
+    const needle = query.trim().toLowerCase();
+    if (!needle) return projects;
     return projects.filter(
       (p) => p.name.toLowerCase().includes(needle) || p.slug.toLowerCase().includes(needle),
-    )
-  }, [query, projects])
+    );
+  }, [query, projects]);
 
   function closeDialog() {
-    setDialogOpen(false)
+    setDialogOpen(false);
     // Drop ?new=true so a reload or a share link does not reopen it.
-    if (search.new) void navigate({ to: '/projects', search: {}, replace: true })
+    if (search.new) void navigate({ to: '/projects', search: {}, replace: true });
   }
 
   return (
@@ -124,12 +124,12 @@ function ProjectsPage() {
         onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}
         projects={projects}
         onCreated={(project) => {
-          closeDialog()
-          void navigate(projectHome(project))
+          closeDialog();
+          void navigate(projectHome(project));
         }}
       />
     </section>
-  )
+  );
 }
 
 function EmptyState({ canCreate, onNew }: { canCreate: boolean; onNew: () => void }) {
@@ -146,11 +146,11 @@ function EmptyState({ canCreate, onNew }: { canCreate: boolean; onNew: () => voi
         </Button>
       ) : null}
     </div>
-  )
+  );
 }
 
 function ProjectCard({ project }: { project: Project }) {
-  const home = projectHome(project)
+  const home = projectHome(project);
   return (
     <Link
       to={home.to}
@@ -198,19 +198,19 @@ function ProjectCard({ project }: { project: Project }) {
         </div>
       ) : null}
     </Link>
-  )
+  );
 }
 
-type EnvMode = 'default' | 'custom' | 'copy'
+type EnvMode = 'default' | 'custom' | 'copy';
 
 function Segmented<T extends string>({
   value,
   onChange,
   options,
 }: {
-  value: T
-  onChange: (value: T) => void
-  options: { value: T; label: string }[]
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string }[];
 }) {
   return (
     <div
@@ -236,7 +236,7 @@ function Segmented<T extends string>({
         </button>
       ))}
     </div>
-  )
+  );
 }
 
 /**
@@ -247,9 +247,9 @@ function Segmented<T extends string>({
  */
 function describeCreateError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'permission_denied') {
-    return m.projects_create_permission_denied()
+    return m.projects_create_permission_denied();
   }
-  return describeError(error)
+  return describeError(error);
 }
 
 function NewProjectDialog({
@@ -258,18 +258,18 @@ function NewProjectDialog({
   projects,
   onCreated,
 }: {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  projects: Project[]
-  onCreated: (project: Project) => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  projects: Project[];
+  onCreated: (project: Project) => void;
 }) {
-  const [name, setName] = useState('')
-  const [slug, setSlug] = useState('')
-  const [slugEdited, setSlugEdited] = useState(false)
-  const [description, setDescription] = useState('')
-  const [mode, setMode] = useState<EnvMode>('default')
-  const [envs, setEnvs] = useState<NewEnvironmentInput[]>(defaultEnvironments())
-  const [copyFrom, setCopyFrom] = useState('')
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [description, setDescription] = useState('');
+  const [mode, setMode] = useState<EnvMode>('default');
+  const [envs, setEnvs] = useState<NewEnvironmentInput[]>(defaultEnvironments());
+  const [copyFrom, setCopyFrom] = useState('');
 
   const create = useMutation({
     mutationFn: () =>
@@ -284,74 +284,74 @@ function NewProjectDialog({
             : {}),
       }),
     onSuccess: (project) => {
-      reset()
-      onCreated(project)
+      reset();
+      onCreated(project);
     },
-  })
+  });
 
   function reset() {
-    setName('')
-    setSlug('')
-    setSlugEdited(false)
-    setDescription('')
-    setMode('default')
-    setEnvs(defaultEnvironments())
-    setCopyFrom('')
-    create.reset()
+    setName('');
+    setSlug('');
+    setSlugEdited(false);
+    setDescription('');
+    setMode('default');
+    setEnvs(defaultEnvironments());
+    setCopyFrom('');
+    create.reset();
   }
 
   function selectMode(next: EnvMode) {
-    if (next === 'default') setEnvs(defaultEnvironments())
-    setMode(next)
+    if (next === 'default') setEnvs(defaultEnvironments());
+    setMode(next);
   }
 
   function updateName(value: string) {
-    setName(value)
-    if (!slugEdited) setSlug(slugify(value))
+    setName(value);
+    if (!slugEdited) setSlug(slugify(value));
   }
 
   function removeEnv(index: number) {
-    setEnvs((prev) => prev.filter((_, i) => i !== index))
-    setMode('custom')
+    setEnvs((prev) => prev.filter((_, i) => i !== index));
+    setMode('custom');
   }
 
   function addEnv() {
-    setEnvs((prev) => [...prev, { name: '', slug: '' }])
-    setMode('custom')
+    setEnvs((prev) => [...prev, { name: '', slug: '' }]);
+    setMode('custom');
   }
 
   function updateEnv(index: number, patch: Partial<NewEnvironmentInput>) {
-    setEnvs((prev) => prev.map((env, i) => (i === index ? { ...env, ...patch } : env)))
+    setEnvs((prev) => prev.map((env, i) => (i === index ? { ...env, ...patch } : env)));
   }
 
   function moveEnv(index: number, by: -1 | 1) {
     setEnvs((prev) => {
-      const target = index + by
-      if (target < 0 || target >= prev.length) return prev
-      const next = [...prev]
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next
-    })
+      const target = index + by;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
   }
 
   const invalid =
     !name.trim() ||
     (mode === 'copy' && !copyFrom) ||
     (mode === 'custom' &&
-      (envs.length === 0 || envs.some((env) => !env.name.trim() || !env.slug.trim())))
+      (envs.length === 0 || envs.some((env) => !env.name.trim() || !env.slug.trim())));
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!invalid) create.mutate()
+    e.preventDefault();
+    if (!invalid) create.mutate();
   }
 
   // Shared by the backdrop, Escape, and the Cancel button (a plain button,
   // not Base UI's own close trigger, so it would otherwise skip this and
   // leave stale text in the fields for whoever opens the dialog next).
   function handleOpenChange(open: boolean) {
-    if (!open && create.isPending) return
-    if (!open) reset()
-    onOpenChange(open)
+    if (!open && create.isPending) return;
+    if (!open) reset();
+    onOpenChange(open);
   }
 
   return (
@@ -382,8 +382,8 @@ function NewProjectDialog({
                   dir="ltr"
                   value={slug}
                   onChange={(e) => {
-                    setSlug(e.target.value)
-                    setSlugEdited(true)
+                    setSlug(e.target.value);
+                    setSlugEdited(true);
                   }}
                   pattern={slugPattern.source}
                   autoComplete="off"
@@ -533,5 +533,5 @@ function NewProjectDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

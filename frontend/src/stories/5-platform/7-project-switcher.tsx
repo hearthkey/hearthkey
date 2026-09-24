@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ChevronsUpDownIcon } from 'lucide-react'
+import { useState } from 'react';
+import { ChevronsUpDownIcon } from 'lucide-react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -8,16 +8,16 @@ import {
   BreadcrumbSeparator,
   DropdownMenu,
   DropdownMenuTrigger,
-} from '@/components/primitive'
-import { ProjectChip, ProjectMenu } from '@/components/platform'
-import type { Project } from '@/lib/api'
-import { Example, Stack } from '../gallery/helpers'
+} from '@/components/primitive';
+import { ProjectChip, ProjectMenu } from '@/components/platform';
+import type { Project } from '@/lib/api';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Project switcher',
   description:
     'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. "New project" is absent when the caller may not create one.',
-}
+};
 
 const project = (id: string, name: string, slug: string, roles: string[]): Project => ({
   id,
@@ -32,17 +32,17 @@ const project = (id: string, name: string, slug: string, roles: string[]): Proje
   deletedAt: null,
   createdAt: '2026-09-07T10:00:00.000Z',
   updatedAt: '2026-09-07T10:00:00.000Z',
-})
+});
 
 const projects = [
   project('p1', 'Homelab', 'homelab', ['admin']),
   project('p2', 'Billing service', 'billing-service', ['admin']),
   project('p3', 'Platform', 'platform', ['member']),
   project('p4', 'مشروع الشبكة', 'network', ['viewer']),
-]
+];
 
 function Switcher({ canCreate }: { canCreate: boolean }) {
-  const [current, setCurrent] = useState(projects[0])
+  const [current, setCurrent] = useState(projects[0]);
   return (
     <Breadcrumb>
       <BreadcrumbList>
@@ -58,7 +58,7 @@ function Switcher({ canCreate }: { canCreate: boolean }) {
               projects={projects}
               canCreate={canCreate}
               onChoose={(choice) => {
-                if (typeof choice !== 'string') setCurrent(choice)
+                if (typeof choice !== 'string') setCurrent(choice);
               }}
             />
           </DropdownMenu>
@@ -69,7 +69,7 @@ function Switcher({ canCreate }: { canCreate: boolean }) {
         </BreadcrumbItem>
       </BreadcrumbList>
     </Breadcrumb>
-  )
+  );
 }
 
 export default function ProjectSwitcherStory() {
@@ -82,5 +82,5 @@ export default function ProjectSwitcherStory() {
         <Switcher canCreate={false} />
       </Example>
     </Stack>
-  )
+  );
 }

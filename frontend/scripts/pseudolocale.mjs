@@ -16,13 +16,13 @@
  * Runs as the first half of `pnpm i18n`, before Paraglide compiles the
  * catalogues, so it is never stale and is not committed.
  */
-import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const source = join(root, 'messages', 'en.json')
-const target = join(root, 'messages', 'en-XA.json')
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const source = join(root, 'messages', 'en.json');
+const target = join(root, 'messages', 'en-XA.json');
 
 /** One accented stand-in per ASCII letter; the shape stays readable. */
 const ACCENTS = {
@@ -78,81 +78,81 @@ const ACCENTS = {
   X: 'Ҳ',
   Y: 'Ý',
   Z: 'Ž',
-}
+};
 
 /** Padding words, repeated in order until the string is long enough. */
-const FILLER = ['ъеz', 'ïṅ', 'ŵóяđš', 'ӎöгe']
+const FILLER = ['ъеz', 'ïṅ', 'ŵóяđš', 'ӎöгe'];
 
 /** How much longer the pseudolocale is than the English, as a fraction. */
-const EXPANSION = 0.4
+const EXPANSION = 0.4;
 
 /** Splits a pattern into the runs that may be accented and the ones that may not. */
 function segments(text) {
-  const out = []
-  let i = 0
-  let plain = ''
+  const out = [];
+  let i = 0;
+  let plain = '';
   while (i < text.length) {
-    const ch = text[i]
-    const close = ch === '{' ? '}' : ch === '<' ? '>' : null
-    const end = close ? text.indexOf(close, i) : -1
+    const ch = text[i];
+    const close = ch === '{' ? '}' : ch === '<' ? '>' : null;
+    const end = close ? text.indexOf(close, i) : -1;
     if (close && end !== -1) {
-      if (plain) out.push({ accent: true, text: plain })
-      plain = ''
-      out.push({ accent: false, text: text.slice(i, end + 1) })
-      i = end + 1
-      continue
+      if (plain) out.push({ accent: true, text: plain });
+      plain = '';
+      out.push({ accent: false, text: text.slice(i, end + 1) });
+      i = end + 1;
+      continue;
     }
-    plain += ch
-    i += 1
+    plain += ch;
+    i += 1;
   }
-  if (plain) out.push({ accent: true, text: plain })
-  return out
+  if (plain) out.push({ accent: true, text: plain });
+  return out;
 }
 
 function accent(text) {
-  let out = ''
-  for (const ch of text) out += ACCENTS[ch] ?? ch
-  return out
+  let out = '';
+  for (const ch of text) out += ACCENTS[ch] ?? ch;
+  return out;
 }
 
 /** Enough filler, in whole words, to grow `length` characters by EXPANSION. */
 function padding(length) {
-  const wanted = Math.round(length * EXPANSION)
-  if (wanted <= 0) return ''
-  let out = ''
-  let i = 0
+  const wanted = Math.round(length * EXPANSION);
+  if (wanted <= 0) return '';
+  let out = '';
+  let i = 0;
   while (out.length < wanted) {
-    out += (out ? ' ' : '') + FILLER[i % FILLER.length]
-    i += 1
+    out += (out ? ' ' : '') + FILLER[i % FILLER.length];
+    i += 1;
   }
-  return ' ' + out
+  return ' ' + out;
 }
 
 /** `[Àççèñť èđ ъеz]` — accented, padded, and bracketed so truncation shows. */
 function pseudo(pattern) {
-  const parts = segments(pattern)
-  const accentable = parts.reduce((n, p) => n + (p.accent ? p.text.length : 0), 0)
-  const body = parts.map((p) => (p.accent ? accent(p.text) : p.text)).join('')
-  return '[' + body + padding(accentable) + ']'
+  const parts = segments(pattern);
+  const accentable = parts.reduce((n, p) => n + (p.accent ? p.text.length : 0), 0);
+  const body = parts.map((p) => (p.accent ? accent(p.text) : p.text)).join('');
+  return '[' + body + padding(accentable) + ']';
 }
 
 /** A message is a plain pattern, or variants whose every pattern is one. */
 function translate(message) {
-  if (typeof message === 'string') return pseudo(message)
+  if (typeof message === 'string') return pseudo(message);
   return message.map((variant) => ({
     ...variant,
     match: Object.fromEntries(
       Object.entries(variant.match).map(([key, pattern]) => [key, pseudo(pattern)]),
     ),
-  }))
+  }));
 }
 
-const en = JSON.parse(readFileSync(source, 'utf8'))
-const out = {}
+const en = JSON.parse(readFileSync(source, 'utf8'));
+const out = {};
 for (const [key, message] of Object.entries(en)) {
-  out[key] = key === '$schema' ? message : translate(message)
+  out[key] = key === '$schema' ? message : translate(message);
 }
 
-writeFileSync(target, JSON.stringify(out, null, 2) + '\n')
-const count = Object.keys(out).length - ('$schema' in out ? 1 : 0)
-console.log(`messages/en-XA.json: ${count} messages`)
+writeFileSync(target, JSON.stringify(out, null, 2) + '\n');
+const count = Object.keys(out).length - ('$schema' in out ? 1 : 0);
+console.log(`messages/en-XA.json: ${count} messages`);

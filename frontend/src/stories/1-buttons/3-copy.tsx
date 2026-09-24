@@ -1,11 +1,11 @@
-import { CopyButton, CopyTextButton } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { CopyButton, CopyTextButton } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Copy',
   description:
     'Two ways to put a value on the clipboard. The icon-only one sits beside an id in a table; the worded one goes under a field. Both confirm with a check for a moment.',
-}
+};
 
 export default function CopyStory() {
   return (
@@ -24,5 +24,5 @@ export default function CopyStory() {
         </Row>
       </Example>
     </>
-  )
+  );
 }

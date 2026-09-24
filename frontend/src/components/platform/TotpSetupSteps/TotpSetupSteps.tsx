@@ -1,12 +1,12 @@
-import { CopyTextButton, Field, FieldError, FieldGroup, FieldLabel } from '@/components/primitive'
-import type { TotpSetup } from '@/lib/api'
-import { m } from '@/paraglide/messages'
-import { OtpInput } from '../OtpInput'
-import { QrCode } from '../QrCode'
+import { CopyTextButton, Field, FieldError, FieldGroup, FieldLabel } from '@/components/primitive';
+import type { TotpSetup } from '@/lib/api';
+import { m } from '@/paraglide/messages';
+import { OtpInput } from '../OtpInput';
+import { QrCode } from '../QrCode';
 
 /** The base32 secret in groups of four, as M6.1 shows it, so it can be read
  * aloud and typed by hand. */
-const groupSecret = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ')
+const groupSecret = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ');
 
 interface TotpSetupStepsProps {
   /**
@@ -14,14 +14,14 @@ interface TotpSetupStepsProps {
    * asked for them. It is shown once and held in the caller's own state: it
    * is never a query, never storage and never a URL (D06).
    */
-  setup: TotpSetup
-  code: string
-  onCodeChange: (code: string) => void
+  setup: TotpSetup;
+  code: string;
+  onCodeChange: (code: string) => void;
   /** What went wrong with the last code, under the field. */
-  problem?: string | null
-  isError?: boolean
+  problem?: string | null;
+  isError?: boolean;
   /** The code field's id, so each screen can have its own label. */
-  id?: string
+  id?: string;
 }
 
 /**
@@ -70,7 +70,7 @@ function TotpSetupSteps({
         <FieldError>{problem}</FieldError>
       </FieldGroup>
     </>
-  )
+  );
 }
 
-export { TotpSetupSteps, type TotpSetupStepsProps }
+export { TotpSetupSteps, type TotpSetupStepsProps };

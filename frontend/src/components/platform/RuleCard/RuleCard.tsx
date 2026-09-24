@@ -1,5 +1,5 @@
-import { useId, type ReactNode } from 'react'
-import { AlertTriangleIcon, BanIcon, CheckIcon, Trash2Icon } from 'lucide-react'
+import { useId, type ReactNode } from 'react';
+import { AlertTriangleIcon, BanIcon, CheckIcon, Trash2Icon } from 'lucide-react';
 import {
   Badge,
   Checkbox,
@@ -15,10 +15,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@/components/primitive'
-import { matchGlob, type Rule } from '@/lib/can'
-import { cn } from '@/lib/cn'
-import { Rich } from '@/lib/i18n'
+} from '@/components/primitive';
+import { matchGlob, type Rule } from '@/lib/can';
+import { cn } from '@/lib/cn';
+import { Rich } from '@/lib/i18n';
 import {
   actionsOf,
   grantsPrivileges,
@@ -33,23 +33,23 @@ import {
   withSubject,
   writeText,
   writeValues,
-} from '@/lib/permissions'
-import { m } from '@/paraglide/messages'
-import { actionName, conditionName, subjectName } from './labels'
+} from '@/lib/permissions';
+import { m } from '@/paraglide/messages';
+import { actionName, conditionName, subjectName } from './labels';
 
 export interface RuleCardProps {
-  rule: Rule
+  rule: Rule;
   /** Where it sits in the document, from zero. Shown counted from one. */
-  index: number
+  index: number;
   /** The project's environment slugs, offered by the environment condition. */
-  environments: string[]
+  environments: string[];
   /** Every folder path in the project, for a path glob's live check; null while unknown. */
-  folderPaths?: string[] | null
-  isReadOnly?: boolean
+  folderPaths?: string[] | null;
+  isReadOnly?: boolean;
   /** What the server said about this rule, if it said anything. */
-  error?: string | null
-  onChange?: (rule: Rule) => void
-  onRemove?: () => void
+  error?: string | null;
+  onChange?: (rule: Rule) => void;
+  onRemove?: () => void;
 }
 
 /**
@@ -72,11 +72,11 @@ function RuleCard({
   onChange,
   onRemove,
 }: RuleCardProps) {
-  const isForbid = !!rule.inverted
-  const spec = subjectSpec(rule.subject)
-  const held = actionsOf(rule)
-  const change = (next: Rule) => onChange?.(next)
-  const subjectId = useId()
+  const isForbid = !!rule.inverted;
+  const spec = subjectSpec(rule.subject);
+  const held = actionsOf(rule);
+  const change = (next: Rule) => onChange?.(next);
+  const subjectId = useId();
 
   if (!spec || !isKnownSubject(rule.subject)) {
     return (
@@ -95,7 +95,7 @@ function RuleCard({
         </pre>
         <p className="text-xs leading-snug text-accent">{m.roles_unknown_subject_hint()}</p>
       </Shell>
-    )
+    );
   }
 
   return (
@@ -210,7 +210,7 @@ function RuleCard({
         </div>
       ) : null}
     </Shell>
-  )
+  );
 }
 
 /**
@@ -222,12 +222,12 @@ function RoleCards({
   environments,
   folderPaths = null,
 }: {
-  permissions: Rule[]
-  environments: string[]
-  folderPaths?: string[] | null
+  permissions: Rule[];
+  environments: string[];
+  folderPaths?: string[] | null;
 }) {
   if (permissions.length === 0) {
-    return <p className="text-sm text-accent">{m.roles_no_rules()}</p>
+    return <p className="text-sm text-accent">{m.roles_no_rules()}</p>;
   }
   return (
     <ul aria-label={m.roles_tab_rules()} className="flex flex-col gap-3">
@@ -242,7 +242,7 @@ function RoleCards({
         />
       ))}
     </ul>
-  )
+  );
 }
 
 function Shell({
@@ -252,11 +252,11 @@ function Shell({
   error,
   children,
 }: {
-  index: number
-  isForbid: boolean
-  isUnknown?: boolean
-  error: string | null
-  children: ReactNode
+  index: number;
+  isForbid: boolean;
+  isUnknown?: boolean;
+  error: string | null;
+  children: ReactNode;
 }) {
   return (
     <li
@@ -272,7 +272,7 @@ function Shell({
       {children}
       <FieldError>{error}</FieldError>
     </li>
-  )
+  );
 }
 
 function EnvironmentCondition({
@@ -281,18 +281,18 @@ function EnvironmentCondition({
   isReadOnly,
   onChange,
 }: {
-  rule: Rule
-  environments: string[]
-  isReadOnly: boolean
-  onChange: (rule: Rule) => void
+  rule: Rule;
+  environments: string[];
+  isReadOnly: boolean;
+  onChange: (rule: Rule) => void;
 }) {
-  const read = readValues(rule.conditions?.environment)
-  const label = conditionName('environment')
-  const id = useId()
-  if (read.kind !== 'values') return <Unsupported label={label} />
+  const read = readValues(rule.conditions?.environment);
+  const label = conditionName('environment');
+  const id = useId();
+  if (read.kind !== 'values') return <Unsupported label={label} />;
   // A slug the project no longer has is still offered, so that opening a role
   // and saving it does not silently drop what the document says.
-  const options = [...new Set([...environments, ...read.values])]
+  const options = [...new Set([...environments, ...read.values])];
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -325,7 +325,7 @@ function EnvironmentCondition({
         </SelectContent>
       </Select>
     </Field>
-  )
+  );
 }
 
 function PatternCondition({
@@ -335,16 +335,16 @@ function PatternCondition({
   isReadOnly,
   onChange,
 }: {
-  rule: Rule
-  field: string
-  folderPaths: string[] | null
-  isReadOnly: boolean
-  onChange: (rule: Rule) => void
+  rule: Rule;
+  field: string;
+  folderPaths: string[] | null;
+  isReadOnly: boolean;
+  onChange: (rule: Rule) => void;
 }) {
-  const read = readText(rule.conditions?.[field])
-  const label = conditionName(field)
-  const id = useId()
-  if (read.kind !== 'text') return <Unsupported label={label} />
+  const read = readText(rule.conditions?.[field]);
+  const label = conditionName(field);
+  const id = useId();
+  if (read.kind !== 'text') return <Unsupported label={label} />;
   return (
     <Field>
       <FieldLabel htmlFor={id} hint={read.isGlob ? m.roles_condition_glob() : undefined}>
@@ -364,14 +364,14 @@ function PatternCondition({
       />
       {read.isGlob && folderPaths ? <GlobMatches glob={read.text} paths={folderPaths} /> : null}
     </Field>
-  )
+  );
 }
 
 /** What the glob being typed matches in this project, right now. */
 function GlobMatches({ glob, paths }: { glob: string; paths: string[] }) {
-  const matched = paths.filter((path) => matchGlob(glob, path))
+  const matched = paths.filter((path) => matchGlob(glob, path));
   if (matched.length === 0) {
-    return <p className="text-xs leading-snug text-accent">{m.roles_glob_matches_none()}</p>
+    return <p className="text-xs leading-snug text-accent">{m.roles_glob_matches_none()}</p>;
   }
   return (
     <p className="text-xs leading-snug text-success">
@@ -380,7 +380,7 @@ function GlobMatches({ glob, paths }: { glob: string; paths: string[] }) {
         tags={{ paths: (inner) => <span dir="ltr">{inner}</span> }}
       />
     </p>
-  )
+  );
 }
 
 function Unsupported({ label }: { label: string }) {
@@ -389,7 +389,7 @@ function Unsupported({ label }: { label: string }) {
       <FieldLabel>{label}</FieldLabel>
       <p className="text-xs leading-snug text-accent">{m.roles_condition_unsupported()}</p>
     </Field>
-  )
+  );
 }
 
-export { RoleCards, RuleCard }
+export { RoleCards, RuleCard };

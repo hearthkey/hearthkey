@@ -1,1 +1,1 @@
-export * from './RecoveryCodesDialog'
+export * from './RecoveryCodesDialog';

@@ -1,13 +1,13 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { useMemo, useState, type FormEvent } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
 import {
   useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQueries,
   useSuspenseQuery,
-} from '@tanstack/react-query'
-import { MoreHorizontalIcon, PlusIcon, XIcon } from 'lucide-react'
+} from '@tanstack/react-query';
+import { MoreHorizontalIcon, PlusIcon, XIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -55,7 +55,7 @@ import {
   TabsPanel,
   TabsTab,
   TextArea,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   ConfirmDialog,
   EffectiveAccess,
@@ -65,7 +65,7 @@ import {
   RolePicker,
   RuleWords,
   heldRules,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   assignmentSlug,
   checkPermission,
@@ -90,13 +90,13 @@ import {
   type Privilege,
   type ProjectRole,
   type RoleAssignmentInput,
-} from '@/lib/api'
-import { can, type Rule } from '@/lib/can'
-import { durationLeft, shortDate } from '@/lib/format'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { requireProjectAccess } from '@/lib/project'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can, type Rule } from '@/lib/can';
+import { durationLeft, shortDate } from '@/lib/format';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { requireProjectAccess } from '@/lib/project';
+import { m } from '@/paraglide/messages';
 
 /**
  * A tab: one kind of member, and the subject its permissions are keyed by. The
@@ -104,11 +104,11 @@ import { m } from '@/paraglide/messages'
  * frozen in whatever locale happened to be current when the file loaded.
  */
 interface Kind {
-  kind: MemberKind
-  subject: string
-  label: () => string
-  column: () => string
-  empty: () => string
+  kind: MemberKind;
+  subject: string;
+  label: () => string;
+  column: () => string;
+  empty: () => string;
 }
 
 const kinds: Kind[] = [
@@ -133,11 +133,11 @@ const kinds: Kind[] = [
     column: () => m.access_column_group(),
     empty: () => m.access_empty_groups(),
   },
-]
+];
 
 /** A tab the caller cannot read is not shown, and its list is not asked for. */
 const readableKinds = (permissions: Rule[]) =>
-  kinds.filter((k) => can(permissions, k.subject, 'read'))
+  kinds.filter((k) => can(permissions, k.subject, 'read'));
 
 export const Route = createFileRoute('/projects/$project/access')({
   beforeLoad: ({ context, params }) =>
@@ -145,49 +145,49 @@ export const Route = createFileRoute('/projects/$project/access')({
   loader: async ({ context, params }) => {
     const permissions = await context.queryClient.ensureQueryData(
       permissionsQueryOptions(params.project),
-    )
+    );
     await Promise.all([
       context.queryClient.ensureQueryData(projectRolesQueryOptions(params.project)),
       ...readableKinds(permissions.permissions).map((k) =>
         context.queryClient.ensureQueryData(membershipsQueryOptions(params.project, k.kind)),
       ),
-    ])
+    ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: AccessPage,
-})
+});
 
 /** What is open beside the table. */
 type Panel =
   | null
   | { mode: 'add'; kind: MemberKind }
-  | { mode: 'roles' | 'grant' | 'privileges' | 'effective' | 'remove'; membership: Membership }
+  | { mode: 'roles' | 'grant' | 'privileges' | 'effective' | 'remove'; membership: Membership };
 
 function AccessPage() {
-  const { project: ref } = Route.useParams()
-  const { data: project } = useSuspenseQuery(projectQueryOptions(ref))
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(ref))
-  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(ref))
-  const tabs = useMemo(() => readableKinds(permissions.permissions), [permissions.permissions])
+  const { project: ref } = Route.useParams();
+  const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(ref));
+  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(ref));
+  const tabs = useMemo(() => readableKinds(permissions.permissions), [permissions.permissions]);
   const lists = useSuspenseQueries({
     queries: tabs.map((k) => membershipsQueryOptions(ref, k.kind)),
-  })
-  const [tab, setTab] = useState<MemberKind>(tabs[0]?.kind ?? 'user')
-  const [panel, setPanel] = useState<Panel>(null)
-  const crumbs: Crumb[] = useMemo(() => [{ label: m.access_title() }], [])
-  useHeader(crumbs)
+  });
+  const [tab, setTab] = useState<MemberKind>(tabs[0]?.kind ?? 'user');
+  const [panel, setPanel] = useState<Panel>(null);
+  const crumbs: Crumb[] = useMemo(() => [{ label: m.access_title() }], []);
+  useHeader(crumbs);
 
-  const current = tabs.find((k) => k.kind === tab) ?? tabs[0]
-  const may = (subject: string, action: string) => can(permissions.permissions, subject, action)
+  const current = tabs.find((k) => k.kind === tab) ?? tabs[0];
+  const may = (subject: string, action: string) => can(permissions.permissions, subject, action);
   // Giving someone a role is a grant, so adding a member needs both the
   // create action and grant-privileges on that subject (D09, D10).
   const mayAdd =
     current !== undefined &&
     may(current.subject, 'create') &&
-    may(current.subject, 'grant-privileges')
+    may(current.subject, 'grant-privileges');
   const addableKinds = tabs.filter(
     (k) => may(k.subject, 'create') && may(k.subject, 'grant-privileges'),
-  )
+  );
 
   // A project keeps one non-temporary admin held by a user or by a group with
   // someone in it; the server refuses to drop the last one with last_admin.
@@ -201,9 +201,9 @@ function AccessPage() {
           member.roles.some(
             (role) => assignmentSlug(role) === 'admin' && !role.isTemporary && !role.expired,
           ),
-      )
-    return admins.length === 1 ? admins[0].id : null
-  }, [lists])
+      );
+    return admins.length === 1 ? admins[0].id : null;
+  }, [lists]);
 
   return (
     <section className="space-y-4">
@@ -288,7 +288,7 @@ function AccessPage() {
         <RemoveDialog project={ref} membership={panel.membership} onClose={() => setPanel(null)} />
       ) : null}
     </section>
-  )
+  );
 }
 
 /** The name of whoever a membership belongs to, for a title or a confirmation. */
@@ -298,7 +298,7 @@ function memberName(membership: Membership): string {
     membership.identity?.name ??
     membership.group?.name ??
     membership.subject.id
-  )
+  );
 }
 
 function MemberTable({
@@ -310,15 +310,15 @@ function MemberTable({
   mayRemove,
   onOpen,
 }: {
-  kind: Kind
-  memberships: Membership[]
-  roles: ProjectRole[]
-  lastAdmin: string | null
-  mayGrant: boolean
-  mayRemove: boolean
-  onOpen: (panel: Panel) => void
+  kind: Kind;
+  memberships: Membership[];
+  roles: ProjectRole[];
+  lastAdmin: string | null;
+  mayGrant: boolean;
+  mayRemove: boolean;
+  onOpen: (panel: Panel) => void;
 }) {
-  const columns = kind.kind === 'group' ? 4 : 5
+  const columns = kind.kind === 'group' ? 4 : 5;
   return (
     <Table>
       <TableHeader>
@@ -349,7 +349,7 @@ function MemberTable({
         )}
       </TableBody>
     </Table>
-  )
+  );
 }
 
 function MemberRow({
@@ -361,18 +361,18 @@ function MemberRow({
   mayRemove,
   onOpen,
 }: {
-  kind: Kind
-  membership: Membership
-  roles: ProjectRole[]
-  isLastAdmin: boolean
-  mayGrant: boolean
-  mayRemove: boolean
-  onOpen: (panel: Panel) => void
+  kind: Kind;
+  membership: Membership;
+  roles: ProjectRole[];
+  isLastAdmin: boolean;
+  mayGrant: boolean;
+  mayRemove: boolean;
+  onOpen: (panel: Panel) => void;
 }) {
-  const name = memberName(membership)
+  const name = memberName(membership);
   // Every grant this membership carries has run out, so the row is a leftover
   // record: the one thing to do with it is take it away.
-  const allExpired = membership.roles.length > 0 && membership.roles.every((role) => role.expired)
+  const allExpired = membership.roles.length > 0 && membership.roles.every((role) => role.expired);
 
   const through = [
     ...membership.viaGroups.map((group) => (
@@ -383,7 +383,7 @@ function MemberRow({
       />
     )),
     ...(membership.roles.length > 0 ? [m.access_through_direct()] : []),
-  ]
+  ];
 
   return (
     <TableRow>
@@ -476,7 +476,7 @@ function MemberRow({
         )}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 /** The relative ranges a grant can be given for, as the server words them. */
@@ -488,7 +488,7 @@ const durations = [
   { value: '1d', label: () => m.access_duration_1d() },
   { value: '7d', label: () => m.access_duration_7d() },
   { value: '30d', label: () => m.access_duration_30d() },
-]
+];
 
 function DurationField({
   id,
@@ -496,13 +496,13 @@ function DurationField({
   onChange,
   withoutEnd = true,
 }: {
-  id: string
-  value: string
-  onChange: (value: string) => void
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
   /** A temporary grant has to end, so its picker leaves "No end" out. */
-  withoutEnd?: boolean
+  withoutEnd?: boolean;
 }) {
-  const offered = durations.filter((d) => withoutEnd || d.value !== '')
+  const offered = durations.filter((d) => withoutEnd || d.value !== '');
   return (
     <Field>
       <FieldLabel htmlFor={id}>{m.access_duration_label()}</FieldLabel>
@@ -523,16 +523,16 @@ function DurationField({
         </SelectContent>
       </Select>
     </Field>
-  )
+  );
 }
 
 /** One role, as a write names it: a built-in by slug, a custom one by id. */
 function roleInput(slug: string, roles: ProjectRole[], range: string): RoleAssignmentInput {
-  const role = roles.find((r) => r.slug === slug)
+  const role = roles.find((r) => r.slug === slug);
   const input: RoleAssignmentInput =
-    role && !role.builtIn && role.id ? { role: 'custom', customRoleId: role.id } : { role: slug }
-  if (range) input.temporaryRange = range
-  return input
+    role && !role.builtIn && role.id ? { role: 'custom', customRoleId: role.id } : { role: slug };
+  if (range) input.temporaryRange = range;
+  return input;
 }
 
 function AddDialog({
@@ -543,29 +543,29 @@ function AddDialog({
   members,
   onClose,
 }: {
-  project: string
-  kind: MemberKind
-  kinds: Kind[]
-  roles: ProjectRole[]
-  members: Membership[]
-  onClose: () => void
+  project: string;
+  kind: MemberKind;
+  kinds: Kind[];
+  roles: ProjectRole[];
+  members: Membership[];
+  onClose: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const [pick, setPick] = useState<MemberKind>(kind)
-  const [subject, setSubject] = useState<{ id: string; name: string } | null>(null)
-  const [chosen, setChosen] = useState<string[]>([])
-  const [range, setRange] = useState('')
-  const [search, setSearch] = useState('')
+  const queryClient = useQueryClient();
+  const [pick, setPick] = useState<MemberKind>(kind);
+  const [subject, setSubject] = useState<{ id: string; name: string } | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [range, setRange] = useState('');
+  const [search, setSearch] = useState('');
 
   const alreadyMember = (id: string) =>
-    members.some((member) => member.subject.type === pick && member.subject.id === id)
+    members.some((member) => member.subject.type === pick && member.subject.id === id);
 
   const directory = useQuery({
     ...directoryQueryOptions(search.trim()),
     enabled: pick === 'user' && search.trim().length > 1,
-  })
-  const identities = useQuery({ ...identitiesQueryOptions, enabled: pick === 'identity' })
-  const groups = useQuery({ ...groupsQueryOptions, enabled: pick === 'group' })
+  });
+  const identities = useQuery({ ...identitiesQueryOptions, enabled: pick === 'identity' });
+  const groups = useQuery({ ...groupsQueryOptions, enabled: pick === 'group' });
 
   const add = useMutation({
     mutationFn: () =>
@@ -574,20 +574,20 @@ function AddDialog({
         roles: chosen.map((slug) => roleInput(slug, roles, range)),
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['project', project, 'memberships', pick] })
-      onClose()
+      await queryClient.invalidateQueries({ queryKey: ['project', project, 'memberships', pick] });
+      onClose();
     },
-  })
+  });
 
   function choose(next: MemberKind) {
-    setPick(next)
-    setSubject(null)
-    setSearch('')
+    setPick(next);
+    setSubject(null);
+    setSearch('');
   }
 
   function submit(event: FormEvent) {
-    event.preventDefault()
-    if (subject && chosen.length > 0) add.mutate()
+    event.preventDefault();
+    if (subject && chosen.length > 0) add.mutate();
   }
 
   return (
@@ -716,7 +716,7 @@ function AddDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /** A list to pick one principal from. */
@@ -727,14 +727,14 @@ function Choices({
   empty,
   isPending,
 }: {
-  options: { id: string; name: string; note?: string }[]
-  chosen: string | undefined
-  onChoose: (option: { id: string; name: string }) => void
-  empty: string
-  isPending?: boolean
+  options: { id: string; name: string; note?: string }[];
+  chosen: string | undefined;
+  onChoose: (option: { id: string; name: string }) => void;
+  empty: string;
+  isPending?: boolean;
 }) {
-  if (isPending) return <Spinner className="text-accent" />
-  if (options.length === 0) return <FieldDescription>{empty}</FieldDescription>
+  if (isPending) return <Spinner className="text-accent" />;
+  if (options.length === 0) return <FieldDescription>{empty}</FieldDescription>;
   return (
     <ul className="max-h-56 space-y-1 overflow-y-auto rounded-md border border-border p-1">
       {options.map((option) => (
@@ -756,7 +756,7 @@ function Choices({
         </li>
       ))}
     </ul>
-  )
+  );
 }
 
 function ChangeRolesDialog({
@@ -766,17 +766,17 @@ function ChangeRolesDialog({
   isLastAdmin,
   onClose,
 }: {
-  project: string
-  membership: Membership
-  roles: ProjectRole[]
-  isLastAdmin: boolean
-  onClose: () => void
+  project: string;
+  membership: Membership;
+  roles: ProjectRole[];
+  isLastAdmin: boolean;
+  onClose: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const permanent = membership.roles.filter((role) => !role.isTemporary)
-  const temporary = membership.roles.filter((role) => role.isTemporary)
-  const [chosen, setChosen] = useState(permanent.map(assignmentSlug))
-  const [dropped, setDropped] = useState<string[]>([])
+  const queryClient = useQueryClient();
+  const permanent = membership.roles.filter((role) => !role.isTemporary);
+  const temporary = membership.roles.filter((role) => role.isTemporary);
+  const [chosen, setChosen] = useState(permanent.map(assignmentSlug));
+  const [dropped, setDropped] = useState<string[]>([]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -791,10 +791,10 @@ function ChangeRolesDialog({
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ['project', project, 'memberships', membership.subject.type],
-      })
-      onClose()
+      });
+      onClose();
     },
-  })
+  });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -859,7 +859,7 @@ function ChangeRolesDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function GrantDialog({
@@ -868,15 +868,15 @@ function GrantDialog({
   roles,
   onClose,
 }: {
-  project: string
-  membership: Membership
-  roles: ProjectRole[]
-  onClose: () => void
+  project: string;
+  membership: Membership;
+  roles: ProjectRole[];
+  onClose: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const offered = roles.filter((role) => !role.hidden)
-  const [slug, setSlug] = useState(offered[0]?.slug ?? '')
-  const [range, setRange] = useState('4h')
+  const queryClient = useQueryClient();
+  const offered = roles.filter((role) => !role.hidden);
+  const [slug, setSlug] = useState(offered[0]?.slug ?? '');
+  const [range, setRange] = useState('4h');
 
   const grant = useMutation({
     mutationFn: () =>
@@ -887,10 +887,10 @@ function GrantDialog({
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ['project', project, 'memberships', membership.subject.type],
-      })
-      onClose()
+      });
+      onClose();
     },
-  })
+  });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -944,22 +944,22 @@ function GrantDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /** The two shorthands the add form offers, beside the document itself. */
 const shorthands = {
   read: ['describeSecret', 'readValue'],
   write: ['describeSecret', 'readValue', 'create', 'edit', 'delete'],
-}
+};
 
 function shorthandDocument(shape: 'read' | 'write', environment: string, path: string): Rule[] {
-  const conditions: Record<string, unknown> = {}
-  if (environment) conditions.environment = environment
-  if (path.trim()) conditions.secretPath = { $glob: path.trim() }
-  const rule: Rule = { subject: 'secrets', action: shorthands[shape] }
-  if (Object.keys(conditions).length > 0) rule.conditions = conditions as Rule['conditions']
-  return [rule]
+  const conditions: Record<string, unknown> = {};
+  if (environment) conditions.environment = environment;
+  if (path.trim()) conditions.secretPath = { $glob: path.trim() };
+  const rule: Rule = { subject: 'secrets', action: shorthands[shape] };
+  if (Object.keys(conditions).length > 0) rule.conditions = conditions as Rule['conditions'];
+  return [rule];
 }
 
 function PrivilegesSheet({
@@ -968,19 +968,19 @@ function PrivilegesSheet({
   environments,
   onClose,
 }: {
-  project: string
-  membership: Membership
-  environments: { slug: string; name: string }[]
-  onClose: () => void
+  project: string;
+  membership: Membership;
+  environments: { slug: string; name: string }[];
+  onClose: () => void;
 }) {
-  const queryClient = useQueryClient()
-  const privileges = useQuery(privilegesQueryOptions(project, membership.id))
-  const [slug, setSlug] = useState('')
-  const [shape, setShape] = useState<'read' | 'write' | 'json'>('read')
-  const [environment, setEnvironment] = useState('')
-  const [path, setPath] = useState('')
-  const [range, setRange] = useState('')
-  const [text, setText] = useState('')
+  const queryClient = useQueryClient();
+  const privileges = useQuery(privilegesQueryOptions(project, membership.id));
+  const [slug, setSlug] = useState('');
+  const [shape, setShape] = useState<'read' | 'write' | 'json'>('read');
+  const [environment, setEnvironment] = useState('');
+  const [path, setPath] = useState('');
+  const [range, setRange] = useState('');
+  const [text, setText] = useState('');
 
   const invalidate = () =>
     Promise.all([
@@ -990,17 +990,17 @@ function PrivilegesSheet({
       queryClient.invalidateQueries({
         queryKey: ['project', project, 'memberships', membership.subject.type],
       }),
-    ])
+    ]);
 
   const parsed = useMemo(() => {
-    if (shape !== 'json') return shorthandDocument(shape, environment, path)
+    if (shape !== 'json') return shorthandDocument(shape, environment, path);
     try {
-      const document: unknown = JSON.parse(text)
-      return Array.isArray(document) ? (document as Rule[]) : null
+      const document: unknown = JSON.parse(text);
+      return Array.isArray(document) ? (document as Rule[]) : null;
     } catch {
-      return null
+      return null;
     }
-  }, [shape, environment, path, text])
+  }, [shape, environment, path, text]);
 
   const add = useMutation({
     mutationFn: () =>
@@ -1010,29 +1010,29 @@ function PrivilegesSheet({
         ...(range ? { temporaryRange: range } : {}),
       }),
     onSuccess: async () => {
-      setSlug('')
-      setText('')
-      await invalidate()
+      setSlug('');
+      setText('');
+      await invalidate();
     },
-  })
+  });
 
   const remove = useMutation({
     mutationFn: (privilege: Privilege) => deletePrivilege(project, membership.id, privilege.slug),
     onSuccess: invalidate,
-  })
+  });
 
   function pickShape(next: 'read' | 'write' | 'json') {
     // The JSON tab opens on the document the shorthand describes, so the two
     // views are always the same document.
     if (next === 'json' && shape !== 'json') {
-      setText(JSON.stringify(shorthandDocument(shape, environment, path), null, 2))
+      setText(JSON.stringify(shorthandDocument(shape, environment, path), null, 2));
     }
-    setShape(next)
+    setShape(next);
   }
 
   function submit(event: FormEvent) {
-    event.preventDefault()
-    if (slug.trim() && parsed) add.mutate()
+    event.preventDefault();
+    if (slug.trim() && parsed) add.mutate();
   }
 
   return (
@@ -1210,7 +1210,7 @@ function PrivilegesSheet({
         </SheetBody>
       </SheetContent>
     </Sheet>
-  )
+  );
 }
 
 function EffectiveAccessSheet({
@@ -1221,22 +1221,22 @@ function EffectiveAccessSheet({
   environments,
   onClose,
 }: {
-  project: string
-  projectName: string
-  membership: Membership
-  roles: ProjectRole[]
-  environments: { slug: string; name: string }[]
-  onClose: () => void
+  project: string;
+  projectName: string;
+  membership: Membership;
+  roles: ProjectRole[];
+  environments: { slug: string; name: string }[];
+  onClose: () => void;
 }) {
-  const privileges = useQuery(privilegesQueryOptions(project, membership.id))
+  const privileges = useQuery(privilegesQueryOptions(project, membership.id));
   const check = useMutation({
     mutationFn: (query: Omit<PermissionQuery, 'subject'>) =>
       checkPermission(project, { ...query, subject: membership.subject }),
-  })
+  });
   const rules = useMemo(
     () => heldRules(membership, roles, privileges.data ?? []),
     [membership, roles, privileges.data],
-  )
+  );
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -1276,7 +1276,7 @@ function EffectiveAccessSheet({
         </SheetBody>
       </SheetContent>
     </Sheet>
-  )
+  );
 }
 
 function RemoveDialog({
@@ -1284,20 +1284,20 @@ function RemoveDialog({
   membership,
   onClose,
 }: {
-  project: string
-  membership: Membership
-  onClose: () => void
+  project: string;
+  membership: Membership;
+  onClose: () => void;
 }) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   const remove = useMutation({
     mutationFn: () => deleteMembership(project, membership.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ['project', project, 'memberships', membership.subject.type],
-      })
-      onClose()
+      });
+      onClose();
     },
-  })
+  });
   return (
     <ConfirmDialog
       isOpen
@@ -1314,5 +1314,5 @@ function RemoveDialog({
       isPending={remove.isPending}
       error={remove.error}
     />
-  )
+  );
 }

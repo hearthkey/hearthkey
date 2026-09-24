@@ -1,2 +1,2 @@
-export * from './EffectiveAccess'
-export * from './RuleWords'
+export * from './EffectiveAccess';
+export * from './RuleWords';

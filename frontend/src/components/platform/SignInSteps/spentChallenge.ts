@@ -1,5 +1,5 @@
-import { ApiError, describeError } from '@/lib/api'
-import { m } from '@/paraglide/messages'
+import { ApiError, describeError } from '@/lib/api';
+import { m } from '@/paraglide/messages';
 
 /**
  * Whether a failure means the half-finished sign-in is over, and the sentence
@@ -13,8 +13,8 @@ import { m } from '@/paraglide/messages'
  * the one sentence the catalogue gives that code.
  */
 export function spentChallenge(error: unknown): string | null {
-  if (!(error instanceof ApiError)) return null
-  if (error.code === 'mfa_token_invalid') return describeError(error)
-  const wrongCode = error.code === 'mfa_code_invalid' || error.code === 'recovery_code_invalid'
-  return wrongCode && error.params.attemptsLeft === 0 ? m.sign_in_too_many_attempts() : null
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === 'mfa_token_invalid') return describeError(error);
+  const wrongCode = error.code === 'mfa_code_invalid' || error.code === 'recovery_code_invalid';
+  return wrongCode && error.params.attemptsLeft === 0 ? m.sign_in_too_many_attempts() : null;
 }

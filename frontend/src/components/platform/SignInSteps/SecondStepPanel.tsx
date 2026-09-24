@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { KeyRoundIcon } from 'lucide-react'
+import * as React from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { KeyRoundIcon } from 'lucide-react';
 import {
   Button,
   Field,
@@ -10,7 +10,7 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   describeError,
   mfaPasskey,
@@ -19,37 +19,37 @@ import {
   mfaTotp,
   type MfaMethod,
   type MfaRequired,
-} from '@/lib/api'
-import type { Session } from '@/lib/session'
-import { PasskeyAbandoned, getCredential, webauthnAvailable } from '@/lib/webauthn'
-import { m } from '@/paraglide/messages'
-import { AuthPanel } from '../AuthPanel'
-import { OrDivider } from '../OrDivider'
-import { OtpInput } from '../OtpInput'
-import { spentChallenge } from './spentChallenge'
+} from '@/lib/api';
+import type { Session } from '@/lib/session';
+import { PasskeyAbandoned, getCredential, webauthnAvailable } from '@/lib/webauthn';
+import { m } from '@/paraglide/messages';
+import { AuthPanel } from '../AuthPanel';
+import { OrDivider } from '../OrDivider';
+import { OtpInput } from '../OtpInput';
+import { spentChallenge } from './spentChallenge';
 
 /** How the second step went: the session the password step withheld, and
  * which method finished it. A recovery code says how many are left, which is
  * what the account page's banner reports. */
 export interface SecondStepDone {
-  session: Session
-  method: MfaMethod
-  recoveryCodesRemaining?: number
+  session: Session;
+  method: MfaMethod;
+  recoveryCodesRemaining?: number;
 }
 
 export interface SecondStepPanelProps {
   /** The challenge, with its `mfaToken`. It is held by the page in component
    * state and reaches no URL, no history entry and no storage (D06). */
-  challenge: MfaRequired
+  challenge: MfaRequired;
   /** The address the password went in under, shown above the code field. */
-  email: string
+  email: string;
   /**
    * Back to the first step. `message` is the sentence to show there: the
    * challenge is gone, either because the person said "not you?" or because
    * five wrong codes burnt it (M7.1).
    */
-  onRestart: (message?: string) => void
-  onSignedIn: (done: SecondStepDone) => void
+  onRestart: (message?: string) => void;
+  onSignedIn: (done: SecondStepDone) => void;
 }
 
 /**
@@ -61,59 +61,59 @@ export interface SecondStepPanelProps {
  * session yet: the call that succeeds is what makes one.
  */
 export function SecondStepPanel({ challenge, email, onRestart, onSignedIn }: SecondStepPanelProps) {
-  const passkeyOffered = challenge.methods.includes('passkey') && webauthnAvailable()
-  const totpOffered = challenge.methods.includes('totp')
-  const recoveryOffered = challenge.methods.includes('recovery')
+  const passkeyOffered = challenge.methods.includes('passkey') && webauthnAvailable();
+  const totpOffered = challenge.methods.includes('totp');
+  const recoveryOffered = challenge.methods.includes('recovery');
   const [method, setMethod] = React.useState<MfaMethod>(() =>
     passkeyOffered ? 'passkey' : totpOffered ? 'totp' : 'recovery',
-  )
-  const [code, setCode] = React.useState('')
+  );
+  const [code, setCode] = React.useState('');
 
   const onError = (error: unknown) => {
-    const gone = spentChallenge(error)
-    if (gone) onRestart(gone)
-  }
+    const gone = spentChallenge(error);
+    if (gone) onRestart(gone);
+  };
 
   const withCode = useMutation({
     mutationFn: async (): Promise<SecondStepDone> => {
       if (method !== 'recovery') {
-        return { session: await mfaTotp({ mfaToken: challenge.mfaToken, code }), method }
+        return { session: await mfaTotp({ mfaToken: challenge.mfaToken, code }), method };
       }
       // The count comes away from the session it arrived with: the page hands
       // one to the session store and the other to the account page's banner.
       const { recoveryCodesRemaining, ...session } = await mfaRecovery({
         mfaToken: challenge.mfaToken,
         code,
-      })
-      return { session, method, recoveryCodesRemaining }
+      });
+      return { session, method, recoveryCodesRemaining };
     },
     onSuccess: onSignedIn,
     onError,
-  })
+  });
 
   const withPasskey = useMutation({
     mutationFn: async () => {
-      const { publicKey } = await mfaPasskeyOptions(challenge.mfaToken)
+      const { publicKey } = await mfaPasskeyOptions(challenge.mfaToken);
       return mfaPasskey({
         mfaToken: challenge.mfaToken,
         credential: await getCredential(publicKey),
-      })
+      });
     },
     onSuccess: (session) => onSignedIn({ session, method: 'passkey' }),
     onError,
-  })
+  });
 
   // The passkey prompt opens by itself, which is what "the strongest
   // available method" means for a browser that can raise one.
   React.useEffect(() => {
-    if (method === 'passkey' && withPasskey.isIdle) withPasskey.mutate()
-  }, [method, withPasskey])
+    if (method === 'passkey' && withPasskey.isIdle) withPasskey.mutate();
+  }, [method, withPasskey]);
 
   function choose(next: MfaMethod) {
-    setCode('')
-    withCode.reset()
-    withPasskey.reset()
-    setMethod(next)
+    setCode('');
+    withCode.reset();
+    withPasskey.reset();
+    setMethod(next);
   }
 
   const problem = withCode.isError
@@ -122,14 +122,14 @@ export function SecondStepPanel({ challenge, email, onRestart, onSignedIn }: Sec
       ? m.sign_in_passkey_failed()
       : withPasskey.isError
         ? describeError(withPasskey.error)
-        : null
+        : null;
 
-  const incomplete = method === 'totp' ? code.length < 6 : code.trim() === ''
+  const incomplete = method === 'totp' ? code.length < 6 : code.trim() === '';
   const others = [
     passkeyOffered && method !== 'passkey' ? ('passkey' as const) : null,
     totpOffered && method !== 'totp' ? ('totp' as const) : null,
     recoveryOffered && method !== 'recovery' ? ('recovery' as const) : null,
-  ].filter((one) => one !== null)
+  ].filter((one) => one !== null);
 
   return (
     <AuthPanel
@@ -170,8 +170,8 @@ export function SecondStepPanel({ challenge, email, onRestart, onSignedIn }: Sec
       ) : (
         <form
           onSubmit={(e) => {
-            e.preventDefault()
-            if (!incomplete) withCode.mutate()
+            e.preventDefault();
+            if (!incomplete) withCode.mutate();
           }}
         >
           <FieldGroup>
@@ -241,5 +241,5 @@ export function SecondStepPanel({ challenge, email, onRestart, onSignedIn }: Sec
         </div>
       ) : null}
     </AuthPanel>
-  )
+  );
 }

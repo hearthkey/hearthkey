@@ -5,15 +5,15 @@ import {
   type FormEvent,
   type MouseEvent,
   type ReactNode,
-} from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+} from 'react';
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
-} from '@tanstack/react-query'
+} from '@tanstack/react-query';
 import {
   EllipsisIcon,
   FolderIcon,
@@ -23,7 +23,7 @@ import {
   PlusIcon,
   ShieldIcon,
   Trash2Icon,
-} from 'lucide-react'
+} from 'lucide-react';
 import {
   Badge,
   Button,
@@ -59,7 +59,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   ConfirmDialog,
   EnvTab,
@@ -68,7 +68,7 @@ import {
   KeyName,
   PageHeader,
   SecretField,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   createFolder,
   deleteFolder,
@@ -100,13 +100,13 @@ import {
   type Secret,
   type SecretsIn,
   type SecretVersion,
-} from '@/lib/api'
-import { can, type Rule } from '@/lib/can'
-import { fullTime, timeAgo } from '@/lib/format'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can, type Rule } from '@/lib/can';
+import { fullTime, timeAgo } from '@/lib/format';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
   // `key` names a key another page (the overview grid) already knows the
@@ -117,18 +117,18 @@ export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
   }),
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context, params }) => {
-    const where = { project: params.project, env: params.env, path: splatPath(params._splat) }
+    const where = { project: params.project, env: params.env, path: splatPath(params._splat) };
     return Promise.all([
       context.queryClient.ensureQueryData(foldersQueryOptions(where)),
       context.queryClient.ensureQueryData(secretsQueryOptions(where)),
-    ])
+    ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: SecretsPage,
-})
+});
 
 /** The side panel: a key being written, or one being looked at. */
-type PanelState = null | { mode: 'new'; key?: string } | { mode: 'edit'; key: string }
+type PanelState = null | { mode: 'new'; key?: string } | { mode: 'edit'; key: string };
 
 /** The one dialog that can be open over the table. */
 type DialogState =
@@ -138,72 +138,72 @@ type DialogState =
   | { kind: 'move-folder'; folder: Folder }
   | { kind: 'delete-folder'; folder: Folder }
   | { kind: 'move-secret'; secret: Secret }
-  | { kind: 'delete-secret'; secret: Secret }
+  | { kind: 'delete-secret'; secret: Secret };
 
 /** A click on the row itself, never one that landed on a control inside it. */
 const onRow = (open: () => void) => (e: MouseEvent) => {
-  if (!(e.target as HTMLElement).closest('a,button')) open()
-}
+  if (!(e.target as HTMLElement).closest('a,button')) open();
+};
 
 /** What the table shows in place of a value it never loaded. */
-const MASK = '••••••••••••'
+const MASK = '••••••••••••';
 
 function SecretsPage() {
-  const params = Route.useParams()
-  const { key: openKey } = Route.useSearch()
+  const params = Route.useParams();
+  const { key: openKey } = Route.useSearch();
   const where = useMemo(
     () => ({ project: params.project, env: params.env, path: splatPath(params._splat) }),
     [params.project, params.env, params._splat],
-  )
-  const { data: project } = useSuspenseQuery(projectQueryOptions(where.project))
+  );
+  const { data: project } = useSuspenseQuery(projectQueryOptions(where.project));
   // The caller's own rules, loaded by the project layout. They decide which
   // controls are offered here; the server decides what is allowed.
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project))
-  const rules = permissions.permissions
-  const at = { environment: where.env, secretPath: where.path }
-  const mayCreateSecret = can(rules, 'secrets', 'create', at)
-  const mayCreateFolder = can(rules, 'secret-folders', 'create', at)
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
+  const rules = permissions.permissions;
+  const at = { environment: where.env, secretPath: where.path };
+  const mayCreateSecret = can(rules, 'secrets', 'create', at);
+  const mayCreateFolder = can(rules, 'secret-folders', 'create', at);
 
   // What the folder holds, as the loader fetched it.
-  const { data: allFolders } = useSuspenseQuery(foldersQueryOptions(where))
-  const { data: allSecrets } = useSuspenseQuery(secretsQueryOptions(where))
+  const { data: allFolders } = useSuspenseQuery(foldersQueryOptions(where));
+  const { data: allSecrets } = useSuspenseQuery(secretsQueryOptions(where));
 
   // The filter belongs to the folder it was typed in, and the server applies
   // it: a folder may hold more keys than one page carries, so a filter that
   // only looked at what arrived would lie. The narrowed answer is its own
   // query; until it comes back the folder's own listing stays on screen.
-  const [filter, setFilter] = useState('')
-  const [filteredAt, setFilteredAt] = useState(`${where.env}${where.path}`)
+  const [filter, setFilter] = useState('');
+  const [filteredAt, setFilteredAt] = useState(`${where.env}${where.path}`);
   if (filteredAt !== `${where.env}${where.path}`) {
-    setFilteredAt(`${where.env}${where.path}`)
-    setFilter('')
+    setFilteredAt(`${where.env}${where.path}`);
+    setFilter('');
   }
-  const search = filter.trim()
-  const filtering = search !== ''
+  const search = filter.trim();
+  const filtering = search !== '';
   const folders = useQuery({
     ...foldersQueryOptions(where, { search }),
     enabled: filtering,
     placeholderData: keepPreviousData,
-  })
+  });
   const secrets = useQuery({
     ...secretsQueryOptions(where, { search }),
     enabled: filtering,
     placeholderData: keepPreviousData,
-  })
-  const folderRows = (filtering ? (folders.data ?? allFolders) : allFolders).folders
-  const secretRows = (filtering ? (secrets.data ?? allSecrets) : allSecrets).secrets
+  });
+  const folderRows = (filtering ? (folders.data ?? allFolders) : allFolders).folders;
+  const secretRows = (filtering ? (secrets.data ?? allSecrets) : allSecrets).secrets;
 
   // The panel is the address. `?key=` names the key it is showing, so a
   // reload, a shared link or the Back button all land on what is on screen,
   // and closing the panel takes it back out rather than leaving a key that
   // reopens itself. Every change goes through the router (`replace`, so
   // opening and closing a panel does not fill the history), never around it.
-  const navigate = Route.useNavigate()
+  const navigate = Route.useNavigate();
   const setOpenKey = useCallback(
     (key: string | undefined) => void navigate({ search: { key }, replace: true }),
     [navigate],
-  )
-  const [newPanelOpen, setNewPanelOpen] = useState(false)
+  );
+  const [newPanelOpen, setNewPanelOpen] = useState(false);
   const panel: PanelState = openKey
     ? allSecrets.secrets.some((s) => s.key === openKey)
       ? { mode: 'edit', key: openKey }
@@ -212,20 +212,20 @@ function SecretsPage() {
         { mode: 'new', key: openKey }
     : newPanelOpen
       ? { mode: 'new' }
-      : null
-  const openPanel = useCallback((key: string) => setOpenKey(key), [setOpenKey])
+      : null;
+  const openPanel = useCallback((key: string) => setOpenKey(key), [setOpenKey]);
   const openNewPanel = useCallback(() => {
-    setNewPanelOpen(true)
-    setOpenKey(undefined)
-  }, [setOpenKey])
+    setNewPanelOpen(true);
+    setOpenKey(undefined);
+  }, [setOpenKey]);
   const closePanel = useCallback(() => {
-    setNewPanelOpen(false)
-    setOpenKey(undefined)
-  }, [setOpenKey])
-  const [dialog, setDialog] = useState<DialogState>(null)
-  const closeDialog = useCallback(() => setDialog(null), [])
+    setNewPanelOpen(false);
+    setOpenKey(undefined);
+  }, [setOpenKey]);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
 
-  const editing = panel?.mode === 'edit' ? secretRows.find((s) => s.key === panel.key) : undefined
+  const editing = panel?.mode === 'edit' ? secretRows.find((s) => s.key === panel.key) : undefined;
 
   // The project's own crumb comes from the layout route; this page adds where
   // in the project it is.
@@ -233,20 +233,20 @@ function SecretsPage() {
     const crumbs: Crumb[] = [
       { label: m.secrets_title() },
       { label: <bdi dir="ltr">{where.env}</bdi> },
-    ]
+    ];
     if (where.path !== rootPath) {
-      crumbs.push({ label: <bdi dir="ltr">{where.path}</bdi> })
+      crumbs.push({ label: <bdi dir="ltr">{where.path}</bdi> });
     }
-    return crumbs
-  }, [where])
-  useHeader(crumbs)
+    return crumbs;
+  }, [where]);
+  useHeader(crumbs);
 
   const summary = [
     folderRows.length > 0 ? m.secrets_count_folders({ count: folderRows.length }) : null,
     m.secrets_count({ count: secretRows.length }),
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(' · ');
 
   return (
     <section className="space-y-4">
@@ -390,20 +390,20 @@ function SecretsPage() {
           isOpen
           onOpenChange={(open) => !open && closeDialog()}
           onDeleted={() => {
-            closeDialog()
+            closeDialog();
             // The panel is looking at the key that just went; nothing is left
             // in it to read or write.
-            if (panel?.mode === 'edit' && panel.key === dialog.secret.key) closePanel()
+            if (panel?.mode === 'edit' && panel.key === dialog.secret.key) closePanel();
           }}
         />
       ) : null}
     </section>
-  )
+  );
 }
 
 /** Invalidates everything a write to one project can have changed. */
 function useInvalidate(project: string) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return useCallback(async () => {
     // A folder carries its keys with it, so both listings are stale after one,
     // and so is the overview grid, which shows the same presence by folder.
@@ -411,8 +411,8 @@ function useInvalidate(project: string) {
       queryClient.invalidateQueries({ queryKey: foldersKey(project) }),
       queryClient.invalidateQueries({ queryKey: secretsKey(project) }),
       queryClient.invalidateQueries({ queryKey: overviewKey(project) }),
-    ])
-  }, [queryClient, project])
+    ]);
+  }, [queryClient, project]);
 }
 
 function RowMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -425,7 +425,7 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">{children}</DropdownMenuContent>
     </DropdownMenu>
-  )
+  );
 }
 
 function FolderRow({
@@ -436,23 +436,23 @@ function FolderRow({
   onMove,
   onDelete,
 }: {
-  folder: Folder
-  where: SecretsIn & { path: string }
-  rules: Rule[]
-  onRename: () => void
-  onMove: () => void
-  onDelete: () => void
+  folder: Folder;
+  where: SecretsIn & { path: string };
+  rules: Rule[];
+  onRename: () => void;
+  onMove: () => void;
+  onDelete: () => void;
 }) {
-  const navigate = useNavigate()
+  const navigate = useNavigate();
   const to = {
     to: '/projects/$project/secrets/$env/$',
     params: { project: where.project, env: where.env, _splat: pathSplat(folder.path) },
-  } as const
+  } as const;
   // Moving or renaming a folder changes which rules cover everything under it,
   // so the server checks the subtree as well; `edit` is what offers the item.
-  const at = { environment: where.env, secretPath: folder.path }
-  const mayEdit = can(rules, 'secret-folders', 'edit', at)
-  const mayDelete = can(rules, 'secret-folders', 'delete', at)
+  const at = { environment: where.env, secretPath: folder.path };
+  const mayEdit = can(rules, 'secret-folders', 'edit', at);
+  const mayDelete = can(rules, 'secret-folders', 'delete', at);
   const holds =
     folder.folderCount === 0 && folder.secretCount === 0
       ? m.secrets_folder_empty()
@@ -461,7 +461,7 @@ function FolderRow({
           folder.secretCount > 0 ? m.secrets_count({ count: folder.secretCount }) : null,
         ]
           .filter(Boolean)
-          .join(' · ')
+          .join(' · ');
 
   return (
     <TableRow onClick={onRow(() => void navigate(to))}>
@@ -512,7 +512,7 @@ function FolderRow({
         ) : null}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 /** The badge a key the caller may describe but not read carries, in place of a mask. */
@@ -522,7 +522,7 @@ function HiddenValue() {
       <ShieldIcon />
       {m.secrets_value_hidden()}
     </Badge>
-  )
+  );
 }
 
 function SecretRow({
@@ -533,12 +533,12 @@ function SecretRow({
   onMove,
   onDelete,
 }: {
-  secret: Secret
-  where: SecretsIn & { path: string }
-  rules: Rule[]
-  onOpen: () => void
-  onMove: () => void
-  onDelete: () => void
+  secret: Secret;
+  where: SecretsIn & { path: string };
+  rules: Rule[];
+  onOpen: () => void;
+  onMove: () => void;
+  onDelete: () => void;
 }) {
   // Moving a key is checked as a delete here and a create there (D08), and
   // deleting one is the same check, so the whole menu is offered to whoever
@@ -548,7 +548,7 @@ function SecretRow({
     environment: where.env,
     secretPath: where.path,
     secretName: secret.key,
-  })
+  });
   return (
     <TableRow onClick={onRow(onOpen)}>
       <TableCell>
@@ -596,11 +596,11 @@ function SecretRow({
         ) : null}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 /** A folder name as the server takes one: one segment, no `/` and no `*`. */
-const badFolderName = (name: string) => name.includes('/') || name.includes(keyWildcard)
+const badFolderName = (name: string) => name.includes('/') || name.includes(keyWildcard);
 
 /** New folder, and rename: the same two fields either way. */
 function FolderDialog({
@@ -608,29 +608,29 @@ function FolderDialog({
   folder,
   onDone,
 }: {
-  where: SecretsIn & { path: string }
-  folder?: Folder
-  onDone: () => void
+  where: SecretsIn & { path: string };
+  folder?: Folder;
+  onDone: () => void;
 }) {
-  const invalidate = useInvalidate(where.project)
-  const [name, setName] = useState(folder?.name ?? '')
-  const [description, setDescription] = useState(folder?.description ?? '')
+  const invalidate = useInvalidate(where.project);
+  const [name, setName] = useState(folder?.name ?? '');
+  const [description, setDescription] = useState(folder?.description ?? '');
   const save = useMutation({
     mutationFn: () =>
       folder
         ? updateFolder(where, folder.id, { name: name.trim(), description })
         : createFolder(where, { name: name.trim(), description }),
     onSuccess: async () => {
-      await invalidate()
-      onDone()
+      await invalidate();
+      onDone();
     },
-  })
-  const problem = name !== '' && badFolderName(name) ? m.secrets_folder_name_invalid() : null
-  const canSave = name.trim() !== '' && !problem
+  });
+  const problem = name !== '' && badFolderName(name) ? m.secrets_folder_name_invalid() : null;
+  const canSave = name.trim() !== '' && !problem;
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (canSave) save.mutate()
+    e.preventDefault();
+    if (canSave) save.mutate();
   }
 
   return (
@@ -710,7 +710,7 @@ function FolderDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -724,25 +724,25 @@ function MoveDialog({
   secret,
   onDone,
 }: {
-  where: SecretsIn & { path: string }
-  folder?: Folder
-  secret?: Secret
-  onDone: () => void
+  where: SecretsIn & { path: string };
+  folder?: Folder;
+  secret?: Secret;
+  onDone: () => void;
 }) {
-  const invalidate = useInvalidate(where.project)
+  const invalidate = useInvalidate(where.project);
   const [destination, setDestination] = useState(
     folder ? parentPath(folder.path) : (secret?.path ?? where.path),
-  )
+  );
   const move = useMutation({
     mutationFn: async () => {
-      if (folder) await updateFolder(where, folder.id, { parentPath: destination })
-      else await moveSecrets(where, { from: where.path, to: destination, keys: [secret!.key] })
+      if (folder) await updateFolder(where, folder.id, { parentPath: destination });
+      else await moveSecrets(where, { from: where.path, to: destination, keys: [secret!.key] });
     },
     onSuccess: async () => {
-      await invalidate()
-      onDone()
+      await invalidate();
+      onDone();
     },
-  })
+  });
 
   // Its own parent is a destination: that is where the dialog opens. Itself,
   // and anything under it, is not.
@@ -750,11 +750,11 @@ function MoveDialog({
     ? m.secrets_path_invalid()
     : folder && (destination === folder.path || destination.startsWith(folder.path + '/'))
       ? m.secrets_move_into_itself()
-      : null
+      : null;
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!problem) move.mutate()
+    e.preventDefault();
+    if (!problem) move.mutate();
   }
 
   return (
@@ -818,7 +818,7 @@ function MoveDialog({
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -831,25 +831,25 @@ function DeleteFolderDialog({
   folder,
   onDone,
 }: {
-  where: SecretsIn & { path: string }
-  folder: Folder
-  onDone: () => void
+  where: SecretsIn & { path: string };
+  folder: Folder;
+  onDone: () => void;
 }) {
-  const invalidate = useInvalidate(where.project)
-  const holds = folder.folderCount + folder.secretCount > 0
+  const invalidate = useInvalidate(where.project);
+  const holds = folder.folderCount + folder.secretCount > 0;
   const remove = useMutation({
     mutationFn: () => deleteFolder(where, folder.id, holds),
     onSuccess: async () => {
-      await invalidate()
-      onDone()
+      await invalidate();
+      onDone();
     },
-  })
+  });
   const contents = [
     folder.folderCount > 0 ? m.secrets_count_folders({ count: folder.folderCount }) : null,
     folder.secretCount > 0 ? m.secrets_count({ count: folder.secretCount }) : null,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(' · ');
 
   return (
     <ConfirmDialog
@@ -875,7 +875,7 @@ function DeleteFolderDialog({
       isPending={remove.isPending}
       error={remove.error}
     />
-  )
+  );
 }
 
 /**
@@ -890,20 +890,20 @@ function DeleteSecretDialog({
   onOpenChange,
   onDeleted,
 }: {
-  where: SecretsIn & { path: string }
-  secret: Secret
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
-  onDeleted: () => void
+  where: SecretsIn & { path: string };
+  secret: Secret;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onDeleted: () => void;
 }) {
-  const invalidate = useInvalidate(where.project)
+  const invalidate = useInvalidate(where.project);
   const remove = useMutation({
     mutationFn: () => deleteSecret(where, secret.key),
     onSuccess: async () => {
-      await invalidate()
-      onDeleted()
+      await invalidate();
+      onDeleted();
     },
-  })
+  });
 
   return (
     <ConfirmDialog
@@ -918,7 +918,7 @@ function DeleteSecretDialog({
       isPending={remove.isPending}
       error={remove.error}
     />
-  )
+  );
 }
 
 /**
@@ -934,65 +934,65 @@ function SecretForm({
   initialKey,
   onDone,
 }: {
-  where: SecretsIn & { path: string }
-  secret?: Secret
+  where: SecretsIn & { path: string };
+  secret?: Secret;
   /** Prefills a new secret's key, for instance from the overview grid's Missing button. */
-  initialKey?: string
-  onDone: () => void
+  initialKey?: string;
+  onDone: () => void;
 }) {
-  const invalidate = useInvalidate(where.project)
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project))
-  const hidden = secret?.secretValueHidden ?? false
+  const invalidate = useInvalidate(where.project);
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
+  const hidden = secret?.secretValueHidden ?? false;
   const mayDelete =
     !!secret &&
     can(permissions.permissions, 'secrets', 'delete', {
       environment: where.env,
       secretPath: where.path,
       secretName: secret.key,
-    })
-  const [key, setKey] = useState(secret?.key ?? initialKey ?? '')
-  const [value, setValue] = useState('')
-  const [loaded, setLoaded] = useState(false)
-  const [comment, setComment] = useState(secret?.comment ?? '')
-  const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<unknown>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [showHistory, setShowHistory] = useState(false)
+    });
+  const [key, setKey] = useState(secret?.key ?? initialKey ?? '');
+  const [value, setValue] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [comment, setComment] = useState(secret?.comment ?? '');
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   // The findings the server wants acknowledged before it writes this key;
   // the next save carries the acknowledgement. Editing the key starts over.
-  const [flagged, setFlagged] = useState<ErrorBody[] | null>(null)
+  const [flagged, setFlagged] = useState<ErrorBody[] | null>(null);
 
   const save = useMutation({
     mutationFn: async () => {
-      const k = key.trim()
-      let v = value
+      const k = key.trim();
+      let v = value;
       if (secret && !loaded && v === '') {
-        v = (await getSecretValue(where, secret.key)).value ?? ''
+        v = (await getSecretValue(where, secret.key)).value ?? '';
       }
-      const input = secret && comment === secret.comment ? { value: v } : { value: v, comment }
-      return putSecret(where, k, flagged ? { ...input, acknowledgeWarnings: true } : input)
+      const input = secret && comment === secret.comment ? { value: v } : { value: v, comment };
+      return putSecret(where, k, flagged ? { ...input, acknowledgeWarnings: true } : input);
     },
     onSuccess: async () => {
-      await invalidate()
-      onDone()
+      await invalidate();
+      onDone();
     },
     onError: (e) => {
-      const warnings = flaggedWarnings(e)
-      if (warnings) setFlagged(warnings)
+      const warnings = flaggedWarnings(e);
+      if (warnings) setFlagged(warnings);
     },
-  })
+  });
   async function load() {
-    if (!secret || loaded) return
-    setLoading(true)
-    setLoadError(null)
+    if (!secret || loaded) return;
+    setLoading(true);
+    setLoadError(null);
     try {
-      setValue((await getSecretValue(where, secret.key)).value ?? '')
-      setLoaded(true)
+      setValue((await getSecretValue(where, secret.key)).value ?? '');
+      setLoaded(true);
     } catch (e) {
-      setLoadError(e)
-      throw e
+      setLoadError(e);
+      throw e;
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
@@ -1003,12 +1003,12 @@ function SecretForm({
         ? m.secrets_key_too_long({ max: maxKeyLength })
         : key.includes(keyWildcard)
           ? m.secrets_key_wildcard()
-          : null
-  const canSave = hidden ? false : secret ? true : key !== '' && !keyProblem && value !== ''
+          : null;
+  const canSave = hidden ? false : secret ? true : key !== '' && !keyProblem && value !== '';
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (canSave) save.mutate()
+    e.preventDefault();
+    if (canSave) save.mutate();
   }
 
   return (
@@ -1025,8 +1025,8 @@ function SecretForm({
               dir="ltr"
               value={key}
               onChange={(e) => {
-                setKey(e.target.value)
-                setFlagged(null)
+                setKey(e.target.value);
+                setFlagged(null);
               }}
               autoFocus
               required
@@ -1051,8 +1051,8 @@ function SecretForm({
             hint={secret ? m.secrets_field_value_hint() : undefined}
             value={value}
             onChange={(v) => {
-              setValue(v)
-              if (secret) setLoaded(true)
+              setValue(v);
+              if (secret) setLoaded(true);
             }}
             onLoad={secret ? load : undefined}
             isLoading={loading}
@@ -1144,7 +1144,7 @@ function SecretForm({
         />
       ) : null}
     </form>
-  )
+  );
 }
 
 function History({
@@ -1152,13 +1152,13 @@ function History({
   secretKey,
   canReveal,
 }: {
-  where: SecretsIn
-  secretKey: string
-  canReveal: boolean
+  where: SecretsIn;
+  secretKey: string;
+  canReveal: boolean;
 }) {
-  const history = useQuery(secretHistoryQueryOptions(where, secretKey))
-  if (history.isPending) return <Spinner className="mt-3 text-accent" />
-  if (history.isError) return <FieldError>{describeError(history.error)}</FieldError>
+  const history = useQuery(secretHistoryQueryOptions(where, secretKey));
+  if (history.isPending) return <Spinner className="mt-3 text-accent" />;
+  if (history.isError) return <FieldError>{describeError(history.error)}</FieldError>;
   return (
     <ol className="mt-3 space-y-2">
       {history.data.versions.map((v) => (
@@ -1172,7 +1172,7 @@ function History({
         />
       ))}
     </ol>
-  )
+  );
 }
 
 function HistoryEntry({
@@ -1182,17 +1182,17 @@ function HistoryEntry({
   current,
   canReveal,
 }: {
-  where: SecretsIn
-  secretKey: string
-  entry: SecretVersion
-  current: boolean
-  canReveal: boolean
+  where: SecretsIn;
+  secretKey: string;
+  entry: SecretVersion;
+  current: boolean;
+  canReveal: boolean;
 }) {
-  const [value, setValue] = useState<string | null>(null)
+  const [value, setValue] = useState<string | null>(null);
   const reveal = useMutation({
     mutationFn: () => getSecretValue(where, secretKey, entry.version),
     onSuccess: (v) => setValue(v.value ?? ''),
-  })
+  });
   return (
     <li className="rounded-md border border-border px-3 py-2 text-sm">
       <div className="flex items-center gap-3">
@@ -1243,5 +1243,5 @@ function HistoryEntry({
         </pre>
       ) : null}
     </li>
-  )
+  );
 }

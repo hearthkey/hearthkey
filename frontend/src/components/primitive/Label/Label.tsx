@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
 
 /** A native label that does not select its text when double-clicked. */
 function Label({ className, onMouseDown, ...props }: React.ComponentProps<'label'>) {
@@ -11,12 +11,12 @@ function Label({ className, onMouseDown, ...props }: React.ComponentProps<'label
         className,
       )}
       onMouseDown={(e) => {
-        onMouseDown?.(e)
-        if (!e.defaultPrevented && e.detail > 1) e.preventDefault()
+        onMouseDown?.(e);
+        if (!e.defaultPrevented && e.detail > 1) e.preventDefault();
       }}
       {...props}
     />
-  )
+  );
 }
 
-export { Label }
+export { Label };

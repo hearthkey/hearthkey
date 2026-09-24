@@ -1,1 +1,1 @@
-export * from './StepUpDialog'
+export * from './StepUpDialog';

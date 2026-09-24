@@ -1,7 +1,7 @@
-import { Outlet, createFileRoute } from '@tanstack/react-router'
-import { Spinner } from '@/components/primitive'
-import { rolesQueryOptions } from '@/lib/api'
-import { requireProjectAccess } from '@/lib/project'
+import { Outlet, createFileRoute } from '@tanstack/react-router';
+import { Spinner } from '@/components/primitive';
+import { rolesQueryOptions } from '@/lib/api';
+import { requireProjectAccess } from '@/lib/project';
 
 /**
  * The project's roles: the list and the editor under it. The role list is
@@ -15,4 +15,4 @@ export const Route = createFileRoute('/projects/$project/roles')({
     context.queryClient.ensureQueryData(rolesQueryOptions(params.project)),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: () => <Outlet />,
-})
+});

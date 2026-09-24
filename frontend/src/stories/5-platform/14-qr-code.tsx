@@ -1,14 +1,14 @@
-import { QrCode } from '@/components/platform'
-import { Example, Row } from '../gallery/helpers'
+import { QrCode } from '@/components/platform';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'QR code',
   description:
     'The authenticator set-up code, encoded in the browser from an otpauth:// URI so the secret never becomes an image URL. value, ecc (L, M, Q or H; M is what an authenticator expects) and quietZone are the props. It is ink on paper in both themes: scanners expect dark on light.',
-}
+};
 
 const otpauth =
-  'otpauth://totp/Hearthkey:erik%40example.com?secret=JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E&issuer=Hearthkey'
+  'otpauth://totp/Hearthkey:erik%40example.com?secret=JBSWY3DPEHPK3PXP6QTM2ZLA7RNCVX4E&issuer=Hearthkey';
 
 export default function QrCodeStory() {
   return (
@@ -31,5 +31,5 @@ export default function QrCodeStory() {
         </Row>
       </Example>
     </>
-  )
+  );
 }

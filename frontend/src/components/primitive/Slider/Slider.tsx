@@ -1,5 +1,5 @@
-import { Slider as SliderPrimitive } from '@base-ui/react/slider'
-import { cn } from '@/lib/cn'
+import { Slider as SliderPrimitive } from '@base-ui/react/slider';
+import { cn } from '@/lib/cn';
 
 type SliderProps = Omit<SliderPrimitive.Root.Props<number>, 'children'> & {
   /**
@@ -7,8 +7,8 @@ type SliderProps = Omit<SliderPrimitive.Root.Props<number>, 'children'> & {
    * rather than under a written label, so the name is given here and lands on
    * the range input a keyboard and a screen reader actually reach.
    */
-  label: string
-}
+  label: string;
+};
 
 /**
  * One value dragged along a track, for a setting that has no meaningful
@@ -42,7 +42,7 @@ function Slider({ label, className, ...props }: SliderProps) {
         </SliderPrimitive.Track>
       </SliderPrimitive.Control>
     </SliderPrimitive.Root>
-  )
+  );
 }
 
-export { Slider, type SliderProps }
+export { Slider, type SliderProps };

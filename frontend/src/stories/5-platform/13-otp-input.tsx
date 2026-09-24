@@ -1,13 +1,13 @@
-import { useState } from 'react'
-import { Field, FieldDescription, FieldLabel } from '@/components/primitive'
-import { OtpInput } from '@/components/platform'
-import { Example, Stack } from '../gallery/helpers'
+import { useState } from 'react';
+import { Field, FieldDescription, FieldLabel } from '@/components/primitive';
+import { OtpInput } from '@/components/platform';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'OTP input',
   description:
     'The six-digit code from an authenticator app. Six cells, one real input behind them, so paste and a password manager still work; try pasting "492031" into any of them. length, isError and isDisabled are the props; onComplete fires when the last cell fills.',
-}
+};
 
 function Demo({
   label,
@@ -15,13 +15,13 @@ function Demo({
   isError,
   isDisabled,
 }: {
-  label: string
-  length?: number
-  isError?: boolean
-  isDisabled?: boolean
+  label: string;
+  length?: number;
+  isError?: boolean;
+  isDisabled?: boolean;
 }) {
-  const [value, setValue] = useState('')
-  const [done, setDone] = useState<string | null>(null)
+  const [value, setValue] = useState('');
+  const [done, setDone] = useState<string | null>(null);
   return (
     <Field>
       <FieldLabel htmlFor={`otp-${label}`}>{label}</FieldLabel>
@@ -29,8 +29,8 @@ function Demo({
         id={`otp-${label}`}
         value={value}
         onChange={(v) => {
-          setValue(v)
-          setDone(null)
+          setValue(v);
+          setDone(null);
         }}
         length={length}
         isError={isError}
@@ -39,7 +39,7 @@ function Demo({
       />
       <FieldDescription>{done ? `complete: ${done}` : 'waiting'}</FieldDescription>
     </Field>
-  )
+  );
 }
 
 export default function OtpInputStory() {
@@ -52,5 +52,5 @@ export default function OtpInputStory() {
         <Demo label="Four digits" length={4} />
       </Stack>
     </Example>
-  )
+  );
 }

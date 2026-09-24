@@ -1,1 +1,1 @@
-export * from './GroupFormDialog'
+export * from './GroupFormDialog';

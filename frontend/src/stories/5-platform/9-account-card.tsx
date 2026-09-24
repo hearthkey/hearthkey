@@ -1,12 +1,12 @@
-import { Badge, Button } from '@/components/primitive'
-import { AccountCard } from '@/components/platform'
-import { Example, Stack } from '../gallery/helpers'
+import { Badge, Button } from '@/components/primitive';
+import { AccountCard } from '@/components/platform';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Account card',
   description:
     'One section of the account page: a title, an optional badge and section-level actions, saved on its own. `padded` false drops the body padding for a card whose content is a table.',
-}
+};
 
 export default function AccountCardStory() {
   return (
@@ -41,5 +41,5 @@ export default function AccountCardStory() {
         </AccountCard>
       </Example>
     </Stack>
-  )
+  );
 }

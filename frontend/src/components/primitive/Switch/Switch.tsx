@@ -1,7 +1,7 @@
-import { Switch as SwitchPrimitive } from '@base-ui/react/switch'
-import { cn } from '@/lib/cn'
+import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
+import { cn } from '@/lib/cn';
 
-type SwitchProps = SwitchPrimitive.Root.Props
+type SwitchProps = SwitchPrimitive.Root.Props;
 
 /** An on/off control for a setting that takes effect immediately, no form to submit. */
 function Switch({ className, ...props }: SwitchProps) {
@@ -25,7 +25,7 @@ function Switch({ className, ...props }: SwitchProps) {
         )}
       />
     </SwitchPrimitive.Root>
-  )
+  );
 }
 
-export { Switch, type SwitchProps }
+export { Switch, type SwitchProps };

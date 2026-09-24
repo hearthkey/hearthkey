@@ -1,15 +1,15 @@
-import { useState } from 'react'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive'
-import { Example } from '../gallery/helpers'
+import { useState } from 'react';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Tabs',
   description:
     'Related panels on one page, one at a time, with an indicator that travels to the active tab. A tab takes an optional count, which is how the access page shows how many rows each holds. Controlled with value, which is how the role editor refuses to leave the JSON tab while the document does not parse.',
-}
+};
 
 export default function TabsStory() {
-  const [tab, setTab] = useState('rules')
+  const [tab, setTab] = useState('rules');
   return (
     <>
       <Example label="Three panels">
@@ -60,5 +60,5 @@ export default function TabsStory() {
         </Tabs>
       </Example>
     </>
-  )
+  );
 }

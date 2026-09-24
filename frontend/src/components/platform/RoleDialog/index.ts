@@ -1,1 +1,1 @@
-export * from './RoleDialog'
+export * from './RoleDialog';

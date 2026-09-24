@@ -1,20 +1,20 @@
-import type { ReactNode } from 'react'
-import { cn } from '@/lib/cn'
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/cn';
 
 export interface AccountCardProps {
   /** The in-page anchor the sidebar on `/account` links to. */
-  id: string
-  title: ReactNode
+  id: string;
+  title: ReactNode;
   /** Shown after the title, for instance a two-step or instance-role badge. */
-  badge?: ReactNode
+  badge?: ReactNode;
   /** A control that belongs to the whole section, at the top right (for
    * instance "Sign out everywhere else"), never a per-row action. */
-  actions?: ReactNode
+  actions?: ReactNode;
   /** False for a card whose content is a table with its own header row and
    * no outer padding (Sessions, Your access); true (the default) pads the
    * body for a card of fields (Profile, Sign-in, Preferences). */
-  padded?: boolean
-  children: ReactNode
+  padded?: boolean;
+  children: ReactNode;
 }
 
 /**
@@ -47,5 +47,5 @@ export function AccountCard({
       </div>
       <div className={padded ? 'space-y-5 p-5 pt-4' : ''}>{children}</div>
     </section>
-  )
+  );
 }

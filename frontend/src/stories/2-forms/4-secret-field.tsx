@@ -1,19 +1,19 @@
-import { useState } from 'react'
-import { SecretField } from '@/components/platform'
-import { Example, Stack } from '../gallery/helpers'
+import { useState } from 'react';
+import { SecretField } from '@/components/platform';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Secret field',
   description:
     'The value of a secret, readable while the cursor is in it or after Reveal until Hide. With onLoad it starts masked and fetches on first focus or reveal; without, it is a plain new value. Click into each one.',
-}
+};
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function Existing({ fails = false }: { fails?: boolean }) {
-  const [value, setValue] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [value, setValue] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
     <SecretField
       label="Value"
@@ -23,23 +23,23 @@ function Existing({ fails = false }: { fails?: boolean }) {
       isLoading={loading}
       error={error}
       onLoad={async () => {
-        setLoading(true)
-        setError(null)
-        await wait(700)
-        setLoading(false)
+        setLoading(true);
+        setError(null);
+        await wait(700);
+        setLoading(false);
         if (fails) {
-          setError('The server did not answer.')
-          throw new Error('unreachable')
+          setError('The server did not answer.');
+          throw new Error('unreachable');
         }
-        setValue('hunter2\n# second line')
+        setValue('hunter2\n# second line');
       }}
     />
-  )
+  );
 }
 
 function Fresh() {
-  const [value, setValue] = useState('')
-  return <SecretField label="Value" value={value} onChange={setValue} />
+  const [value, setValue] = useState('');
+  return <SecretField label="Value" value={value} onChange={setValue} />;
 }
 
 export default function SecretFieldStory() {
@@ -67,5 +67,5 @@ export default function SecretFieldStory() {
         </Stack>
       </Example>
     </>
-  )
+  );
 }

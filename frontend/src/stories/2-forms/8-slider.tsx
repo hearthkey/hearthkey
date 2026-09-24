@@ -1,16 +1,16 @@
-import { useState } from 'react'
-import { MinusIcon, PlusIcon } from 'lucide-react'
-import { Slider } from '@/components/primitive'
-import { Example, Stack } from '../gallery/helpers'
+import { useState } from 'react';
+import { MinusIcon, PlusIcon } from 'lucide-react';
+import { Slider } from '@/components/primitive';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Slider',
   description:
     'One value dragged along a track, for a setting with no numbers worth typing. `label` names the thumb, since a slider usually sits between two marks rather than under a written label; arrow keys step by `step`, Page Up and Page Down by `largeStep`.',
-}
+};
 
 function Zoom() {
-  const [value, setValue] = useState(1.6)
+  const [value, setValue] = useState(1.6);
   return (
     <div className="flex w-72 items-center gap-3">
       <MinusIcon aria-hidden="true" className="size-4 shrink-0 text-accent" />
@@ -25,7 +25,7 @@ function Zoom() {
       />
       <PlusIcon aria-hidden="true" className="size-4 shrink-0 text-accent" />
     </div>
-  )
+  );
 }
 
 export default function SliderStory() {
@@ -41,5 +41,5 @@ export default function SliderStory() {
         </Stack>
       </Example>
     </Stack>
-  )
+  );
 }

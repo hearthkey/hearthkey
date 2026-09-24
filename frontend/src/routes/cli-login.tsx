@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
 import {
   Button,
   Field,
@@ -10,22 +10,22 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@/components/primitive'
-import { AuthPanel, Ember, noAutofill } from '@/components/platform'
+} from '@/components/primitive';
+import { AuthPanel, Ember, noAutofill } from '@/components/platform';
 import {
   approveCliLogin,
   cliLoginQueryOptions,
   denyCliLogin,
   describeError,
   type CliLogin,
-} from '@/lib/api'
-import { timeAgo } from '@/lib/format'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { timeAgo } from '@/lib/format';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
-const crumbs: Crumb[] = [{ label: m.cli_login_crumb() }]
+const crumbs: Crumb[] = [{ label: m.cli_login_crumb() }];
 
 export const Route = createFileRoute('/cli-login')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -41,9 +41,9 @@ export const Route = createFileRoute('/cli-login')({
     </AuthPanel>
   ),
   component: CliLoginPage,
-})
+});
 
-type Outcome = 'approved' | 'denied'
+type Outcome = 'approved' | 'denied';
 
 /**
  * The device-flow half of `hk login`. The link only names the request; what
@@ -52,35 +52,35 @@ type Outcome = 'approved' | 'denied'
  * observed about the request beside what the terminal claimed about itself.
  */
 function CliLoginPage() {
-  useHeader(crumbs)
-  const { id } = Route.useSearch()
-  const { data: request } = useSuspenseQuery(cliLoginQueryOptions(id))
-  const [code, setCode] = useState('')
-  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  useHeader(crumbs);
+  const { id } = Route.useSearch();
+  const { data: request } = useSuspenseQuery(cliLoginQueryOptions(id));
+  const [code, setCode] = useState('');
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   const approve = useMutation({
     mutationFn: () => approveCliLogin(id, code),
     onSuccess: () => setOutcome('approved'),
-  })
+  });
   const deny = useMutation({
     mutationFn: () => denyCliLogin(id),
     onSuccess: () => setOutcome('denied'),
-  })
+  });
 
   if (outcome === 'approved') {
-    return <AuthPanel title={m.cli_login_approved_title()} intro={m.cli_login_approved_intro()} />
+    return <AuthPanel title={m.cli_login_approved_title()} intro={m.cli_login_approved_intro()} />;
   }
   if (outcome === 'denied') {
-    return <AuthPanel title={m.cli_login_denied_title()} intro={m.cli_login_denied_intro()} />
+    return <AuthPanel title={m.cli_login_denied_title()} intro={m.cli_login_denied_intro()} />;
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    approve.mutate()
+    e.preventDefault();
+    approve.mutate();
   }
 
-  const busy = approve.isPending || deny.isPending
-  const error = approve.error ?? deny.error
+  const busy = approve.isPending || deny.isPending;
+  const error = approve.error ?? deny.error;
   return (
     <AuthPanel title={m.cli_login_title()} intro={m.cli_login_intro()}>
       <RequestSummary request={request} />
@@ -129,11 +129,11 @@ function CliLoginPage() {
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }
 
 function RequestSummary({ request }: { request: CliLogin }) {
-  const elsewhere = request.startedFrom !== '' && request.startedFrom !== request.viewedFrom
+  const elsewhere = request.startedFrom !== '' && request.startedFrom !== request.viewedFrom;
   return (
     <div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
@@ -162,5 +162,5 @@ function RequestSummary({ request }: { request: CliLogin }) {
         </p>
       ) : null}
     </div>
-  )
+  );
 }

@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react'
-import { cn } from '@/lib/cn'
-import type { ServerStatus } from '@/lib/api'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/cn';
+import type { ServerStatus } from '@/lib/api';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 export function StatusCard({ status }: { status: ServerStatus }) {
-  const dbOk = status.database === 'ok'
+  const dbOk = status.database === 'ok';
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
       <Row label={m.status_version()}>
@@ -38,7 +38,7 @@ export function StatusCard({ status }: { status: ServerStatus }) {
         </span>
       </Row>
     </dl>
-  )
+  );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -47,5 +47,5 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-accent">{label}</dt>
       <dd>{children}</dd>
     </>
-  )
+  );
 }

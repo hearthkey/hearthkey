@@ -1,8 +1,8 @@
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
-import { Spinner } from '../Spinner'
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
+import { Spinner } from '../Spinner';
 
 const iconButtonVariants = cva(
   cn(
@@ -33,15 +33,15 @@ const iconButtonVariants = cva(
     },
     defaultVariants: { variant: 'outline', size: 'md' },
   },
-)
+);
 
 type IconButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof iconButtonVariants> & {
     /** Icon-only controls need a name; it becomes the accessible label. */
-    'aria-label': string
-    isPending?: boolean
-    isDisabled?: boolean
-  }
+    'aria-label': string;
+    isPending?: boolean;
+    isDisabled?: boolean;
+  };
 
 function IconButton({
   className,
@@ -76,7 +76,7 @@ function IconButton({
         ),
       }),
     },
-  })
+  });
 }
 
-export { IconButton, type IconButtonProps, iconButtonVariants }
+export { IconButton, type IconButtonProps, iconButtonVariants };

@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { MinusIcon, PlusIcon } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { MinusIcon, PlusIcon } from 'lucide-react';
 import {
   Button,
   Dialog,
@@ -10,9 +10,9 @@ import {
   FieldError,
   Slider,
   Spinner,
-} from '@/components/primitive'
-import { describeCode, describeError } from '@/lib/api'
-import { cn } from '@/lib/cn'
+} from '@/components/primitive';
+import { describeCode, describeError } from '@/lib/api';
+import { cn } from '@/lib/cn';
 import {
   centredView,
   cropToBlob,
@@ -25,30 +25,30 @@ import {
   photoZoomStep,
   zoomTo,
   type CropView,
-} from '@/lib/photo'
-import { m } from '@/paraglide/messages'
+} from '@/lib/photo';
+import { m } from '@/paraglide/messages';
 
 /** The side of the crop window, in CSS pixels. It fits a phone-width dialog. */
-const viewport = 256
+const viewport = 256;
 
 /** The three sizes an avatar is drawn at, largest first (M5.3). */
-const previewSizes = [56, 32, 24] as const
+const previewSizes = [56, 32, 24] as const;
 
 export interface PhotoCropperProps {
   /** The picture being cropped. A new file resets the window. */
-  file: File
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
+  file: File;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   /** The upload the caller owns: the dialog stays open and shows `error`. */
-  isPending?: boolean
-  error?: unknown
+  isPending?: boolean;
+  error?: unknown;
   /**
    * The chosen square as a JPEG — or the file unchanged, where the browser
    * cannot draw one. The server crops and re-encodes either way.
    */
-  onSave: (photo: Blob) => void
+  onSave: (photo: Blob) => void;
   /** Reopens the file picker without closing the dialog. */
-  onChooseAnother: () => void
+  onChooseAnother: () => void;
 }
 
 /**
@@ -70,106 +70,106 @@ function PhotoCropper({
   onSave,
   onChooseAnother,
 }: PhotoCropperProps) {
-  const [view, setView] = useState<CropView | null>(null)
-  const [isUnreadable, setIsUnreadable] = useState(false)
-  const image = useRef<HTMLImageElement>(null)
-  const hintId = useId()
+  const [view, setView] = useState<CropView | null>(null);
+  const [isUnreadable, setIsUnreadable] = useState(false);
+  const image = useRef<HTMLImageElement>(null);
+  const hintId = useId();
   /** Live pointers on the window: one drags, two pinch. */
-  const pointers = useRef(new Map<number, { x: number; y: number }>())
-  const pinch = useRef<{ distance: number; zoom: number } | null>(null)
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; zoom: number } | null>(null);
 
   // One object URL per file, revoked when that file is no longer the one on
   // screen. A different file resets the window during render, which is
   // React's own answer to a prop-driven reset: an effect would first paint
   // the new picture through the old window's numbers.
-  const [source, setSource] = useState(() => ({ file, url: URL.createObjectURL(file) }))
+  const [source, setSource] = useState(() => ({ file, url: URL.createObjectURL(file) }));
   if (source.file !== file) {
-    setSource({ file, url: URL.createObjectURL(file) })
-    setView(null)
-    setIsUnreadable(false)
+    setSource({ file, url: URL.createObjectURL(file) });
+    setView(null);
+    setIsUnreadable(false);
   }
   useEffect(() => {
-    const { url } = source
-    return () => URL.revokeObjectURL(url)
-  }, [source])
+    const { url } = source;
+    return () => URL.revokeObjectURL(url);
+  }, [source]);
 
-  const url = source.url
-  const drawn = view ? drawnSize(view) : null
+  const url = source.url;
+  const drawn = view ? drawnSize(view) : null;
 
   function nudge(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? photoNudge * 3 : photoNudge
+    const step = event.shiftKey ? photoNudge * 3 : photoNudge;
     const moves: Record<string, [number, number]> = {
       ArrowLeft: [-step, 0],
       ArrowRight: [step, 0],
       ArrowUp: [0, -step],
       ArrowDown: [0, step],
-    }
-    const move = moves[event.key]
+    };
+    const move = moves[event.key];
     if (move) {
-      setView((current) => (current ? moveBy(current, move[0], move[1]) : current))
+      setView((current) => (current ? moveBy(current, move[0], move[1]) : current));
     } else if (event.key === '+' || event.key === '=') {
-      setView((current) => (current ? zoomTo(current, current.zoom + photoZoomStep) : current))
+      setView((current) => (current ? zoomTo(current, current.zoom + photoZoomStep) : current));
     } else if (event.key === '-' || event.key === '_') {
-      setView((current) => (current ? zoomTo(current, current.zoom - photoZoomStep) : current))
+      setView((current) => (current ? zoomTo(current, current.zoom - photoZoomStep) : current));
     } else {
-      return
+      return;
     }
-    event.preventDefault()
+    event.preventDefault();
   }
 
   function startPointer(event: PointerEvent<HTMLDivElement>) {
-    if (!view) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (!view) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }
 
   function movePointer(event: PointerEvent<HTMLDivElement>) {
-    const previous = pointers.current.get(event.pointerId)
-    if (!previous) return
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
-    const points = [...pointers.current.values()]
+    const previous = pointers.current.get(event.pointerId);
+    if (!previous) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const points = [...pointers.current.values()];
     if (points.length >= 2) {
-      const distance = Math.hypot(points[0]!.x - points[1]!.x, points[0]!.y - points[1]!.y)
-      const start = pinch.current
+      const distance = Math.hypot(points[0]!.x - points[1]!.x, points[0]!.y - points[1]!.y);
+      const start = pinch.current;
       if (!start || start.distance === 0) {
-        pinch.current = { distance, zoom: view?.zoom ?? photoMinZoom }
-        return
+        pinch.current = { distance, zoom: view?.zoom ?? photoMinZoom };
+        return;
       }
-      const ratio = distance / start.distance
-      setView((current) => (current ? zoomTo(current, start.zoom * ratio) : current))
-      return
+      const ratio = distance / start.distance;
+      setView((current) => (current ? zoomTo(current, start.zoom * ratio) : current));
+      return;
     }
-    pinch.current = null
-    const dx = event.clientX - previous.x
-    const dy = event.clientY - previous.y
-    setView((current) => (current ? moveBy(current, dx, dy) : current))
+    pinch.current = null;
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    setView((current) => (current ? moveBy(current, dx, dy) : current));
   }
 
   function endPointer(event: PointerEvent<HTMLDivElement>) {
-    pointers.current.delete(event.pointerId)
-    if (pointers.current.size < 2) pinch.current = null
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
+      event.currentTarget.releasePointerCapture(event.pointerId);
     }
   }
 
   async function save() {
-    if (!view || !image.current) return
-    const cropped = await cropToBlob(image.current, view)
-    onSave(cropped ?? file)
+    if (!view || !image.current) return;
+    const cropped = await cropToBlob(image.current, view);
+    onSave(cropped ?? file);
   }
 
   const problem = isUnreadable
     ? describeCode('photo_unreadable')
     : error
       ? describeError(error)
-      : null
+      : null;
 
   return (
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open && !isPending) onOpenChange(false)
+        if (!open && !isPending) onOpenChange(false);
       }}
     >
       <DialogContent>
@@ -203,11 +203,11 @@ function PhotoCropper({
               draggable={false}
               data-slot="photo-cropper-image"
               onLoad={(event) => {
-                const loaded = event.currentTarget
+                const loaded = event.currentTarget;
                 if (loaded.naturalWidth > 0 && loaded.naturalHeight > 0) {
-                  setView(centredView(viewport, loaded.naturalWidth, loaded.naturalHeight))
+                  setView(centredView(viewport, loaded.naturalWidth, loaded.naturalHeight));
                 } else {
-                  setIsUnreadable(true)
+                  setIsUnreadable(true);
                 }
               }}
               onError={() => setIsUnreadable(true)}
@@ -301,7 +301,7 @@ function PhotoCropper({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
-export { PhotoCropper }
+export { PhotoCropper };

@@ -1,15 +1,15 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
 
 interface OtpInputProps extends Omit<React.ComponentProps<'input'>, 'value' | 'onChange'> {
-  value: string
-  onChange: (value: string) => void
+  value: string;
+  onChange: (value: string) => void;
   /** How many digits. Six everywhere in this design (D06). */
-  length?: number
+  length?: number;
   /** Called once the last cell is filled, so a form can submit itself. */
-  onComplete?: (value: string) => void
-  isDisabled?: boolean
-  isError?: boolean
+  onComplete?: (value: string) => void;
+  isDisabled?: boolean;
+  isError?: boolean;
 }
 
 /**
@@ -32,11 +32,11 @@ function OtpInput({
   id,
   ...props
 }: OtpInputProps) {
-  const generated = React.useId()
-  const inputId = id ?? generated
-  const digits = value.slice(0, length).split('')
+  const generated = React.useId();
+  const inputId = id ?? generated;
+  const digits = value.slice(0, length).split('');
   // The cell the next digit lands in, kept inside the row once it is full.
-  const active = Math.min(digits.length, length - 1)
+  const active = Math.min(digits.length, length - 1);
 
   return (
     <div
@@ -55,9 +55,9 @@ function OtpInput({
         aria-invalid={isError || undefined}
         value={value}
         onChange={(e) => {
-          const next = e.target.value.replace(/\D/g, '').slice(0, length)
-          onChange(next)
-          if (next.length === length) onComplete?.(next)
+          const next = e.target.value.replace(/\D/g, '').slice(0, length);
+          onChange(next);
+          if (next.length === length) onComplete?.(next);
         }}
         // The real field sits over the cells and is invisible, not hidden: it
         // keeps focus, the caret and every browser affordance the cells draw.
@@ -87,7 +87,7 @@ function OtpInput({
         ))}
       </div>
     </div>
-  )
+  );
 }
 
-export { OtpInput, type OtpInputProps }
+export { OtpInput, type OtpInputProps };

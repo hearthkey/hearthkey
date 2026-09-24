@@ -1,1 +1,1 @@
-export * from './PrincipalLabel'
+export * from './PrincipalLabel';

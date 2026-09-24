@@ -1,13 +1,13 @@
-import { useCallback, useMemo, useState } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useCallback, useMemo, useState } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   useMutation,
   useQueries,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
-} from '@tanstack/react-query'
-import { CopyIcon, PlusIcon } from 'lucide-react'
+} from '@tanstack/react-query';
+import { CopyIcon, PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -28,8 +28,8 @@ import {
   TableRow,
   Tabs,
   TextArea,
-} from '@/components/primitive'
-import { PageHeader, RoleCards, RoleDialog, RuleCard, type RoleDraft } from '@/components/platform'
+} from '@/components/primitive';
+import { PageHeader, RoleCards, RoleDialog, RuleCard, type RoleDraft } from '@/components/platform';
 import {
   ApiError,
   createRole,
@@ -43,43 +43,43 @@ import {
   updateRole,
   type Role,
   type RoleAssignee,
-} from '@/lib/api'
-import { can, type Rule } from '@/lib/can'
-import { fullTime } from '@/lib/format'
-import { useHeader, type Crumb } from '@/lib/header'
-import { formatDocument, newRule, parseDocument, subjectSpec, actionsOf } from '@/lib/permissions'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can, type Rule } from '@/lib/can';
+import { fullTime } from '@/lib/format';
+import { useHeader, type Crumb } from '@/lib/header';
+import { formatDocument, newRule, parseDocument, subjectSpec, actionsOf } from '@/lib/permissions';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/projects/$project/roles/$slug')({
   loader: async ({ context, params }) => {
     const [project] = await Promise.all([
       context.queryClient.ensureQueryData(projectQueryOptions(params.project)),
       context.queryClient.ensureQueryData(roleQueryOptions(params.project, params.slug)),
-    ])
+    ]);
     // The glob fields check themselves against the project's real folders.
     // Advisory only, so a failure here is not the page's failure.
     await Promise.all(
       project.environments.map((e) =>
         context.queryClient.prefetchQuery(roleGlobFoldersQueryOptions(params.project, e.slug)),
       ),
-    )
+    );
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: RoleEditorRoute,
-})
+});
 
 function RoleEditorRoute() {
-  const { project, slug } = Route.useParams()
+  const { project, slug } = Route.useParams();
   // Keyed on the role, so opening another one starts from its own document.
-  return <RoleEditor key={`${project}/${slug}`} project={project} slug={slug} />
+  return <RoleEditor key={`${project}/${slug}`} project={project} slug={slug} />;
 }
 
 /** The document and the three fields above it, as they are being edited. */
 interface Draft {
-  name: string
-  slug: string
-  description: string
-  rules: Rule[]
+  name: string;
+  slug: string;
+  description: string;
+  rules: Rule[];
 }
 
 const draftOf = (role: Role): Draft => ({
@@ -87,60 +87,64 @@ const draftOf = (role: Role): Draft => ({
   slug: role.slug,
   description: role.description,
   rules: role.permissions,
-})
+});
 
 function RoleEditor({ project, slug }: { project: string; slug: string }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const { data: role } = useSuspenseQuery(roleQueryOptions(project, slug))
-  const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project))
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project))
-  const mayEdit = !role.builtIn && can(permissions.permissions, 'role', 'edit')
-  const mayCreate = can(permissions.permissions, 'role', 'create')
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: role } = useSuspenseQuery(roleQueryOptions(project, slug));
+  const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project));
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
+  const mayEdit = !role.builtIn && can(permissions.permissions, 'role', 'edit');
+  const mayCreate = can(permissions.permissions, 'role', 'create');
 
   const environments = useMemo(
     () => projectRow.environments.map((e) => e.slug),
     [projectRow.environments],
-  )
+  );
   const folderPaths = useQueries({
     queries: environments.map((env) => ({
       ...roleGlobFoldersQueryOptions(project, env),
       retry: false,
     })),
     combine: (results) => {
-      const paths = new Set<string>()
-      let anyLoaded = false
+      const paths = new Set<string>();
+      let anyLoaded = false;
       for (const result of results) {
-        if (!result.data) continue
-        anyLoaded = true
-        for (const path of result.data) paths.add(path)
+        if (!result.data) continue;
+        anyLoaded = true;
+        for (const path of result.data) paths.add(path);
       }
-      return anyLoaded ? [...paths].sort() : null
+      return anyLoaded ? [...paths].sort() : null;
     },
-  })
+  });
 
-  const [draft, setDraft] = useState<Draft>(() => draftOf(role))
-  const [tab, setTab] = useState('rules')
+  const [draft, setDraft] = useState<Draft>(() => draftOf(role));
+  const [tab, setTab] = useState('rules');
   // The document as text, while the JSON tab is the one being edited.
-  const [json, setJson] = useState<string | null>(null)
-  const [jsonProblem, setJsonProblem] = useState<string | null>(null)
-  const [isSaved, setIsSaved] = useState(false)
-  const [isDuplicating, setIsDuplicating] = useState(false)
+  const [json, setJson] = useState<string | null>(null);
+  const [jsonProblem, setJsonProblem] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const [isDuplicating, setIsDuplicating] = useState(false);
 
-  const saved = draftOf(role)
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  const saved = draftOf(role);
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
   // A rule the cards understand with nothing ticked would be refused; one the
   // cards do not understand is somebody else's and is sent back untouched.
   const hasEmptyRule = draft.rules.some(
     (r) => subjectSpec(r.subject) !== undefined && actionsOf(r).length === 0,
-  )
+  );
   const canSave =
-    isDirty && !jsonProblem && !hasEmptyRule && draft.name.trim() !== '' && draft.slug.trim() !== ''
+    isDirty &&
+    !jsonProblem &&
+    !hasEmptyRule &&
+    draft.name.trim() !== '' &&
+    draft.slug.trim() !== '';
 
   const change = useCallback((next: Partial<Draft>) => {
-    setIsSaved(false)
-    setDraft((d) => ({ ...d, ...next }))
-  }, [])
+    setIsSaved(false);
+    setDraft((d) => ({ ...d, ...next }));
+  }, []);
 
   const save = useMutation({
     mutationFn: () =>
@@ -151,42 +155,42 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
         permissions: draft.rules,
       }),
     onSuccess: async (updated) => {
-      setIsSaved(true)
+      setIsSaved(true);
       if (updated.slug === slug) {
-        await queryClient.invalidateQueries({ queryKey: rolesKey(project) })
-        return
+        await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
+        return;
       }
       // The slug is the address: move there before the old query refetches
       // into a role that no longer answers.
-      queryClient.setQueryData([...rolesKey(project), updated.slug], updated)
+      queryClient.setQueryData([...rolesKey(project), updated.slug], updated);
       await navigate({
         to: '/projects/$project/roles/$slug',
         params: { project, slug: updated.slug },
         replace: true,
-      })
-      queryClient.removeQueries({ queryKey: [...rolesKey(project), slug] })
-      await queryClient.invalidateQueries({ queryKey: rolesKey(project) })
+      });
+      queryClient.removeQueries({ queryKey: [...rolesKey(project), slug] });
+      await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
     },
-  })
+  });
 
   const duplicate = useMutation({
     mutationFn: (input: RoleDraft) => createRole(project, { ...input, permissions: draft.rules }),
     onSuccess: async (created) => {
-      await queryClient.invalidateQueries({ queryKey: rolesKey(project) })
-      setIsDuplicating(false)
+      await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
+      setIsDuplicating(false);
       await navigate({
         to: '/projects/$project/roles/$slug',
         params: { project, slug: created.slug },
-      })
+      });
     },
-  })
+  });
 
   const discard = useCallback(() => {
-    setDraft(draftOf(role))
-    setJson(null)
-    setJsonProblem(null)
-    setIsSaved(false)
-  }, [role])
+    setDraft(draftOf(role));
+    setJson(null);
+    setJsonProblem(null);
+    setIsSaved(false);
+  }, [role]);
 
   const crumbs: Crumb[] = useMemo(
     () => [
@@ -197,7 +201,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       { label: <bdi>{role.name}</bdi> },
     ],
     [navigate, project, role.name],
-  )
+  );
   const actions = useMemo(() => {
     if (!mayEdit) {
       return mayCreate && role.builtIn ? (
@@ -205,7 +209,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
           <CopyIcon />
           {m.roles_duplicate()}
         </Button>
-      ) : null
+      ) : null;
     }
     return (
       <>
@@ -221,41 +225,41 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
           {m.roles_save()}
         </Button>
       </>
-    )
-  }, [mayEdit, mayCreate, role.builtIn, isDirty, canSave, save, discard])
-  useHeader(crumbs, actions)
+    );
+  }, [mayEdit, mayCreate, role.builtIn, isDirty, canSave, save, discard]);
+  useHeader(crumbs, actions);
 
   /** Moving between tabs. The JSON tab keeps the caller until its text parses. */
   function chooseTab(next: string) {
-    if (tab === 'json' && next !== 'json' && jsonProblem) return
-    if (next === 'json') setJson(formatDocument(draft.rules))
-    setTab(next)
+    if (tab === 'json' && next !== 'json' && jsonProblem) return;
+    if (next === 'json') setJson(formatDocument(draft.rules));
+    setTab(next);
   }
 
   function changeJson(text: string) {
-    setIsSaved(false)
-    setJson(text)
-    const parsed = parseDocument(text)
+    setIsSaved(false);
+    setJson(text);
+    const parsed = parseDocument(text);
     if (!parsed.ok) {
       setJsonProblem(
         parsed.reason === 'malformed' ? m.roles_json_invalid() : m.roles_json_not_a_list(),
-      )
-      return
+      );
+      return;
     }
-    setJsonProblem(null)
-    setDraft((d) => ({ ...d, rules: parsed.rules }))
+    setJsonProblem(null);
+    setDraft((d) => ({ ...d, rules: parsed.rules }));
   }
 
   /** What the server said about one rule, when it pointed at one. */
   function ruleError(index: number): string | null {
-    const error = save.error
-    if (!(error instanceof ApiError) || error.code !== 'permissions_invalid') return null
-    return error.params.index === index ? describeError(error) : null
+    const error = save.error;
+    if (!(error instanceof ApiError) || error.code !== 'permissions_invalid') return null;
+    return error.params.index === index ? describeError(error) : null;
   }
   const isRuleError =
     save.error instanceof ApiError &&
     save.error.code === 'permissions_invalid' &&
-    typeof save.error.params.index === 'number'
+    typeof save.error.params.index === 'number';
 
   return (
     <section className="space-y-6">
@@ -392,14 +396,14 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
         onSubmit={(input) => duplicate.mutate(input)}
       />
     </section>
-  )
+  );
 }
 
 /** Who holds this role: the memberships that name it, temporary ones marked. */
 function AssignedTo({ project, slug }: { project: string; slug: string }) {
-  const assignees = useQuery(roleAssigneesQueryOptions(project, slug))
-  if (assignees.isPending) return <Spinner className="text-accent" />
-  if (assignees.isError) return <FieldError>{describeError(assignees.error)}</FieldError>
+  const assignees = useQuery(roleAssigneesQueryOptions(project, slug));
+  if (assignees.isPending) return <Spinner className="text-accent" />;
+  if (assignees.isError) return <FieldError>{describeError(assignees.error)}</FieldError>;
   return (
     <Table>
       <TableHeader>
@@ -433,11 +437,11 @@ function AssignedTo({ project, slug }: { project: string; slug: string }) {
         )}
       </TableBody>
     </Table>
-  )
+  );
 }
 
 function kindName(kind: RoleAssignee['kind']): string {
-  if (kind === 'identity') return m.roles_assigned_kind_identity()
-  if (kind === 'group') return m.roles_assigned_kind_group()
-  return m.roles_assigned_kind_user()
+  if (kind === 'identity') return m.roles_assigned_kind_identity();
+  if (kind === 'group') return m.roles_assigned_kind_group();
+  return m.roles_assigned_kind_user();
 }

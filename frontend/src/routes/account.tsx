@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
   ClockIcon,
   KeyRoundIcon,
@@ -11,7 +11,7 @@ import {
   SmartphoneIcon,
   TerminalIcon,
   UsersRoundIcon,
-} from 'lucide-react'
+} from 'lucide-react';
 import {
   Avatar,
   Badge,
@@ -43,7 +43,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   AccountCard,
   ConfirmDialog,
@@ -53,7 +53,7 @@ import {
   RecoveryCodesDialog,
   TotpSetupSteps,
   useStepUp,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   accountKey,
   accountMfaKey,
@@ -84,27 +84,27 @@ import {
   type AccountSession,
   type Passkey,
   type TotpSetup,
-} from '@/lib/api'
-import { cn } from '@/lib/cn'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { fullTime, shortDate, timeAgo } from '@/lib/format'
-import { photoAccept, photoFileProblem } from '@/lib/photo'
-import { Rich } from '@/lib/i18n'
-import { localeNames, pickableLocales } from '@/lib/locale'
-import { isBuiltInRole, roleName } from '@/lib/roles'
-import { getSession, setSession, useSession, userLabel, type SessionUser } from '@/lib/session'
-import { useRecoveryNotice } from '@/lib/signInNotice'
-import { parseUserAgent } from '@/lib/userAgent'
+} from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { fullTime, shortDate, timeAgo } from '@/lib/format';
+import { photoAccept, photoFileProblem } from '@/lib/photo';
+import { Rich } from '@/lib/i18n';
+import { localeNames, pickableLocales } from '@/lib/locale';
+import { isBuiltInRole, roleName } from '@/lib/roles';
+import { getSession, setSession, useSession, userLabel, type SessionUser } from '@/lib/session';
+import { useRecoveryNotice } from '@/lib/signInNotice';
+import { parseUserAgent } from '@/lib/userAgent';
 import {
   createCredential,
   credentialSynced,
   PasskeyAbandoned,
   suggestedPasskeyName,
   webauthnAvailable,
-} from '@/lib/webauthn'
-import { m } from '@/paraglide/messages'
-import { getLocale, setLocale, type Locale } from '@/paraglide/runtime'
+} from '@/lib/webauthn';
+import { m } from '@/paraglide/messages';
+import { getLocale, setLocale, type Locale } from '@/paraglide/runtime';
 
 export const Route = createFileRoute('/account')({
   beforeLoad: ({ location }) => requireSession(location.href),
@@ -116,9 +116,9 @@ export const Route = createFileRoute('/account')({
     ]),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: AccountPage,
-})
+});
 
-const crumbs: Crumb[] = [{ label: m.account_page_title() }]
+const crumbs: Crumb[] = [{ label: m.account_page_title() }];
 
 /** Every card gets a message pair; the label is what the mock (M5.2) calls
  * this in-page anchor, kept plain text since it points nowhere but down. */
@@ -129,7 +129,7 @@ const sections = [
   { id: 'sessions', label: m.account_page_nav_sessions },
   { id: 'preferences', label: m.account_page_nav_preferences },
   { id: 'access', label: m.account_page_nav_access },
-] as const
+] as const;
 
 /**
  * `/account`: the six sections of D05 on one page, each saving on its own
@@ -137,12 +137,12 @@ const sections = [
  * plain list of `<a href="#…">`, not the router's `Link`.
  */
 function AccountPage() {
-  useHeader(crumbs)
-  const { data: account } = useSuspenseQuery(accountQueryOptions)
-  const status = useQuery(statusQueryOptions)
+  useHeader(crumbs);
+  const { data: account } = useSuspenseQuery(accountQueryOptions);
+  const status = useQuery(statusQueryOptions);
   // Until `/status` has answered, assume the server can send mail: the card
   // offers the change and the server refuses it with `mail_not_configured`.
-  const mailConfigured = status.data?.mailConfigured ?? true
+  const mailConfigured = status.data?.mailConfigured ?? true;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[13rem_1fr]">
@@ -166,56 +166,56 @@ function AccountPage() {
         <AccessCard account={account} />
       </div>
     </div>
-  )
+  );
 }
 
 /** Applies a patch to the app-wide session store, so the shell's top bar
  * shows a new name or photo without waiting for its own next fetch. */
 function patchSessionUser(patch: Partial<SessionUser>) {
-  const current = getSession()
-  if (current) setSession({ ...current, user: { ...current.user, ...patch } })
+  const current = getSession();
+  if (current) setSession({ ...current, user: { ...current.user, ...patch } });
 }
 
 function ProfileCard({ account }: { account: Account }) {
-  const queryClient = useQueryClient()
-  const [firstName, setFirstName] = useState(account.user.firstName)
-  const [lastName, setLastName] = useState(account.user.lastName)
-  const [displayName, setDisplayName] = useState(account.user.displayName)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const queryClient = useQueryClient();
+  const [firstName, setFirstName] = useState(account.user.firstName);
+  const [lastName, setLastName] = useState(account.user.lastName);
+  const [displayName, setDisplayName] = useState(account.user.displayName);
+  const fileInput = useRef<HTMLInputElement>(null);
   // The picture waiting in the cropper, and the refusal this browser made on
   // its own (too big, or a type the server does not decode) before anything
   // was sent. A server refusal shows inside the cropper instead (M5.3).
-  const [cropping, setCropping] = useState<File | null>(null)
-  const [refusedCode, setRefusedCode] = useState<string | null>(null)
-  const [isDropTarget, setIsDropTarget] = useState(false)
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: accountKey })
+  const [cropping, setCropping] = useState<File | null>(null);
+  const [refusedCode, setRefusedCode] = useState<string | null>(null);
+  const [isDropTarget, setIsDropTarget] = useState(false);
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: accountKey });
 
   const save = useMutation({
     mutationFn: () => {
-      const input: { firstName?: string; lastName?: string; displayName?: string } = {}
-      if (firstName.trim() !== account.user.firstName) input.firstName = firstName.trim()
-      if (lastName.trim() !== account.user.lastName) input.lastName = lastName.trim()
-      if (displayName.trim() !== account.user.displayName) input.displayName = displayName.trim()
-      return updateAccount(input)
+      const input: { firstName?: string; lastName?: string; displayName?: string } = {};
+      if (firstName.trim() !== account.user.firstName) input.firstName = firstName.trim();
+      if (lastName.trim() !== account.user.lastName) input.lastName = lastName.trim();
+      if (displayName.trim() !== account.user.displayName) input.displayName = displayName.trim();
+      return updateAccount(input);
     },
     onSuccess: async (updated) => {
       patchSessionUser({
         firstName: updated.user.firstName,
         lastName: updated.user.lastName,
         displayName: updated.user.displayName,
-      })
-      await invalidate()
+      });
+      await invalidate();
     },
-  })
+  });
 
   const upload = useMutation({
     mutationFn: (photo: Blob) => uploadAccountPhoto(photo),
     onSuccess: async ({ photoUrl }) => {
-      patchSessionUser({ photoUrl })
-      setCropping(null)
-      await invalidate()
+      patchSessionUser({ photoUrl });
+      setCropping(null);
+      await invalidate();
     },
-  })
+  });
 
   /**
    * A file the person picked or dropped. The size and the type are checked
@@ -223,37 +223,37 @@ function ProfileCard({ account }: { account: Account }) {
    * and the cropper shows its answer without closing.
    */
   function accept(file: File | undefined) {
-    if (!file) return
-    upload.reset()
-    const problem = photoFileProblem(file)
-    setRefusedCode(problem)
-    setCropping(problem ? null : file)
+    if (!file) return;
+    upload.reset();
+    const problem = photoFileProblem(file);
+    setRefusedCode(problem);
+    setCropping(problem ? null : file);
   }
 
   const removePhoto = useMutation({
     mutationFn: deleteAccountPhoto,
     onSuccess: async () => {
-      patchSessionUser({ photoUrl: null })
-      await invalidate()
+      patchSessionUser({ photoUrl: null });
+      await invalidate();
     },
-  })
+  });
 
   const dirty =
     firstName.trim() !== account.user.firstName ||
     lastName.trim() !== account.user.lastName ||
-    displayName.trim() !== account.user.displayName
-  const canSave = dirty && firstName.trim() !== '' && lastName.trim() !== ''
+    displayName.trim() !== account.user.displayName;
+  const canSave = dirty && firstName.trim() !== '' && lastName.trim() !== '';
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (canSave) save.mutate()
+    e.preventDefault();
+    if (canSave) save.mutate();
   }
 
   const photoProblem = refusedCode
     ? describeCode(refusedCode)
     : removePhoto.isError
       ? describeError(removePhoto.error)
-      : null
+      : null;
 
   return (
     <AccountCard id="profile" title={m.account_page_profile_title()}>
@@ -264,14 +264,14 @@ function ProfileCard({ account }: { account: Account }) {
         <div
           data-slot="account-photo-drop"
           onDragOver={(e) => {
-            e.preventDefault()
-            setIsDropTarget(true)
+            e.preventDefault();
+            setIsDropTarget(true);
           }}
           onDragLeave={() => setIsDropTarget(false)}
           onDrop={(e) => {
-            e.preventDefault()
-            setIsDropTarget(false)
-            accept(e.dataTransfer.files[0])
+            e.preventDefault();
+            setIsDropTarget(false);
+            accept(e.dataTransfer.files[0]);
           }}
           className={cn(
             'rounded-full ring-offset-2 ring-offset-container',
@@ -302,9 +302,9 @@ function ProfileCard({ account }: { account: Account }) {
               accept={photoAccept}
               className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0]
-                e.target.value = ''
-                accept(file)
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                accept(file);
               }}
             />
           </div>
@@ -376,16 +376,16 @@ function ProfileCard({ account }: { account: Account }) {
         </div>
       </form>
     </AccountCard>
-  )
+  );
 }
 
 function SignInCard({ account, mailConfigured }: { account: Account; mailConfigured: boolean }) {
-  const queryClient = useQueryClient()
-  const [dialog, setDialog] = useState<null | 'email' | 'password'>(null)
+  const queryClient = useQueryClient();
+  const [dialog, setDialog] = useState<null | 'email' | 'password'>(null);
   const cancelPending = useMutation({
     mutationFn: cancelEmailChange,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accountKey }),
-  })
+  });
 
   return (
     <AccountCard id="sign-in" title={m.account_page_sign_in_title()}>
@@ -440,20 +440,20 @@ function SignInCard({ account, mailConfigured }: { account: Account; mailConfigu
       <EmailDialog isOpen={dialog === 'email'} onClose={() => setDialog(null)} />
       <PasswordDialog isOpen={dialog === 'password'} onClose={() => setDialog(null)} />
     </AccountCard>
-  )
+  );
 }
 
 function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const stepUp = useStepUp()
-  const [newEmail, setNewEmail] = useState('')
-  const [currentPassword, setCurrentPassword] = useState('')
+  const queryClient = useQueryClient();
+  const stepUp = useStepUp();
+  const [newEmail, setNewEmail] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
 
   function close() {
-    setNewEmail('')
-    setCurrentPassword('')
-    change.reset()
-    onClose()
+    setNewEmail('');
+    setCurrentPassword('');
+    change.reset();
+    onClose();
   }
 
   // The current password is asked for here as well, and is a different thing
@@ -465,14 +465,14 @@ function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
         changeEmail({ newEmail, currentPassword }),
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: accountKey })
-      close()
+      await queryClient.invalidateQueries({ queryKey: accountKey });
+      close();
     },
-  })
+  });
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    change.mutate()
+    e.preventDefault();
+    change.mutate();
   }
 
   return (
@@ -525,7 +525,7 @@ function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
         </form>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -533,40 +533,40 @@ function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
  * behaviour, its fields dropped on every close.
  */
 function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const stepUp = useStepUp()
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [confirm, setConfirm] = useState('')
+  const stepUp = useStepUp();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
   const change = useMutation({
     mutationFn: (input: { currentPassword: string; newPassword: string }) =>
       stepUp.run(m.account_page_step_up_change_password(), () => changePassword(input)),
     onSuccess: () => {
-      setCurrent('')
-      setNext('')
-      setConfirm('')
+      setCurrent('');
+      setNext('');
+      setConfirm('');
     },
-  })
-  const mismatch = confirm !== '' && confirm !== next
+  });
+  const mismatch = confirm !== '' && confirm !== next;
 
   function close() {
-    setCurrent('')
-    setNext('')
-    setConfirm('')
-    change.reset()
-    onClose()
+    setCurrent('');
+    setNext('');
+    setConfirm('');
+    change.reset();
+    onClose();
   }
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (mismatch) return
-    change.mutate({ currentPassword: current, newPassword: next })
+    e.preventDefault();
+    if (mismatch) return;
+    change.mutate({ currentPassword: current, newPassword: next });
   }
 
   const problem = mismatch
     ? m.account_page_password_dialog_mismatch()
     : change.isError
       ? describeError(change.error)
-      : null
+      : null;
 
   return (
     <Dialog open={isOpen} onOpenChange={(o) => !o && close()}>
@@ -651,7 +651,7 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -659,15 +659,15 @@ function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
  * they are, said no, and nothing happened. It is dropped here rather than
  * worded, so no dialog is left showing an error for something it did not do.
  */
-const quietError = (error: unknown) => (isStepUpCancelled(error) ? null : error)
+const quietError = (error: unknown) => (isStepUpCancelled(error) ? null : error);
 
 /** The first real failure among some mutations, as a sentence. */
 function failureOf(...mutations: { error: unknown }[]): string | null {
   for (const mutation of mutations) {
-    const error = quietError(mutation.error)
-    if (error) return describeError(error)
+    const error = quietError(mutation.error);
+    if (error) return describeError(error);
   }
-  return null
+  return null;
 }
 
 /**
@@ -677,10 +677,10 @@ function failureOf(...mutations: { error: unknown }[]): string | null {
  * the code is never shown raw.
  */
 function passkeyFailure(error: unknown): string | null {
-  if (quietError(error) === null) return null
-  if (error instanceof PasskeyAbandoned) return m.passkey_failed()
-  const described = describeError(error)
-  return described === m.error_passkey_registration_failed() ? m.passkey_failed() : described
+  if (quietError(error) === null) return null;
+  if (error instanceof PasskeyAbandoned) return m.passkey_failed();
+  const described = describeError(error);
+  return described === m.error_passkey_registration_failed() ? m.passkey_failed() : described;
 }
 
 /** One row of the Security card: an icon, a title with a line under it, and
@@ -692,11 +692,11 @@ function SecurityRow({
   action,
   isMuted,
 }: {
-  icon: typeof SmartphoneIcon
-  title: string
-  children: ReactNode
-  action?: ReactNode
-  isMuted?: boolean
+  icon: typeof SmartphoneIcon;
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+  isMuted?: boolean;
 }) {
   return (
     <div
@@ -712,7 +712,7 @@ function SecurityRow({
       </div>
       {action}
     </div>
-  )
+  );
 }
 
 /**
@@ -726,38 +726,38 @@ function SecurityRow({
  * dialog closes.
  */
 function SecurityCard() {
-  const queryClient = useQueryClient()
-  const { data: mfa } = useSuspenseQuery(accountMfaQueryOptions)
-  const stepUp = useStepUp()
-  const [dialog, setDialog] = useState<null | 'totp' | 'passkey'>(null)
-  const [renaming, setRenaming] = useState<Passkey | null>(null)
-  const [removingPasskey, setRemovingPasskey] = useState<Passkey | null>(null)
-  const [removingTotp, setRemovingTotp] = useState(false)
-  const [makingCodes, setMakingCodes] = useState(false)
+  const queryClient = useQueryClient();
+  const { data: mfa } = useSuspenseQuery(accountMfaQueryOptions);
+  const stepUp = useStepUp();
+  const [dialog, setDialog] = useState<null | 'totp' | 'passkey'>(null);
+  const [renaming, setRenaming] = useState<Passkey | null>(null);
+  const [removingPasskey, setRemovingPasskey] = useState<Passkey | null>(null);
+  const [removingTotp, setRemovingTotp] = useState(false);
+  const [makingCodes, setMakingCodes] = useState(false);
   // Shown once, then gone: never written to storage, a URL or the cache.
-  const [codes, setCodes] = useState<string[] | null>(null)
+  const [codes, setCodes] = useState<string[] | null>(null);
   // Set by a sign-in with a recovery code, which lands here (M7.1). It is
   // held in memory for the one page load that follows that sign-in.
-  const recoveryCodesLeft = useRecoveryNotice()
+  const recoveryCodesLeft = useRecoveryNotice();
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: accountMfaKey })
-  const canUsePasskeys = mfa.passkeysAvailable && webauthnAvailable()
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: accountMfaKey });
+  const canUsePasskeys = mfa.passkeysAvailable && webauthnAvailable();
 
   const removeTotpNow = useMutation({
     mutationFn: () => stepUp.run(m.account_security_step_up_remove_authenticator(), removeTotp),
     onSuccess: async () => {
-      setRemovingTotp(false)
-      await invalidate()
+      setRemovingTotp(false);
+      await invalidate();
     },
-  })
+  });
   const removePasskeyNow = useMutation({
     mutationFn: (id: string) =>
       stepUp.run(m.account_security_step_up_remove_passkey(), () => removePasskey(id)),
     onSuccess: async () => {
-      setRemovingPasskey(null)
-      await invalidate()
+      setRemovingPasskey(null);
+      await invalidate();
     },
-  })
+  });
   const newCodes = useMutation({
     // `gcTime: 0` drops the answer from the mutation cache the moment this
     // component lets go of it, so ten codes do not sit in memory behind a
@@ -765,13 +765,13 @@ function SecurityCard() {
     gcTime: 0,
     mutationFn: () => stepUp.run(m.account_security_step_up_new_codes(), regenerateRecoveryCodes),
     onSuccess: async ({ recoveryCodes }) => {
-      setMakingCodes(false)
-      setCodes(recoveryCodes)
-      await invalidate()
+      setMakingCodes(false);
+      setCodes(recoveryCodes);
+      await invalidate();
     },
-  })
+  });
 
-  const problem = failureOf(removeTotpNow, removePasskeyNow)
+  const problem = failureOf(removeTotpNow, removePasskeyNow);
 
   return (
     <AccountCard
@@ -893,18 +893,18 @@ function SecurityCard() {
         isOpen={dialog === 'totp'}
         onClose={() => setDialog(null)}
         onEnabled={async (recoveryCodes) => {
-          setDialog(null)
-          setCodes(recoveryCodes)
-          await invalidate()
+          setDialog(null);
+          setCodes(recoveryCodes);
+          await invalidate();
         }}
       />
       <AddPasskeyDialog
         isOpen={dialog === 'passkey'}
         onClose={() => setDialog(null)}
         onAdded={async (recoveryCodes) => {
-          setDialog(null)
-          setCodes(recoveryCodes)
-          await invalidate()
+          setDialog(null);
+          setCodes(recoveryCodes);
+          await invalidate();
         }}
       />
       <RenamePasskeyDialog passkey={renaming} onClose={() => setRenaming(null)} />
@@ -949,12 +949,12 @@ function SecurityCard() {
       <RecoveryCodesDialog
         codes={codes}
         onDone={() => {
-          setCodes(null)
-          newCodes.reset()
+          setCodes(null);
+          newCodes.reset();
         }}
       />
     </AccountCard>
-  )
+  );
 }
 
 /**
@@ -968,13 +968,13 @@ function TotpDialog({
   onClose,
   onEnabled,
 }: {
-  isOpen: boolean
-  onClose: () => void
-  onEnabled: (recoveryCodes: string[] | null) => void
+  isOpen: boolean;
+  onClose: () => void;
+  onEnabled: (recoveryCodes: string[] | null) => void;
 }) {
-  const stepUp = useStepUp()
-  const [setup, setSetup] = useState<TotpSetup | null>(null)
-  const [code, setCode] = useState('')
+  const stepUp = useStepUp();
+  const [setup, setSetup] = useState<TotpSetup | null>(null);
+  const [code, setCode] = useState('');
 
   // Both of these answer with something shown once, so neither is allowed to
   // outlive the dialog: `gcTime: 0` and the `reset()` in `close` together mean
@@ -986,38 +986,38 @@ function TotpDialog({
     // This one runs as the dialog opens, so there is nothing on screen yet: if
     // the person refuses to step up, close rather than leave an empty dialog.
     onError: (error) => {
-      if (isStepUpCancelled(error)) dismiss()
+      if (isStepUpCancelled(error)) dismiss();
     },
-  })
+  });
   const confirm = useMutation({
     gcTime: 0,
     mutationFn: () =>
       stepUp.run(m.account_security_step_up_add_authenticator(), () => confirmTotp(code)),
     onSuccess: ({ recoveryCodes }) => {
-      close()
-      onEnabled(recoveryCodes)
+      close();
+      onEnabled(recoveryCodes);
     },
-  })
+  });
 
   // Asked for as the dialog opens, and never again while it is open: starting
   // twice would replace the secret the person has already scanned.
   useEffect(() => {
-    if (isOpen && !start.isPending && start.isIdle) start.mutate()
-  }, [isOpen, start])
+    if (isOpen && !start.isPending && start.isIdle) start.mutate();
+  }, [isOpen, start]);
 
   function close() {
-    setSetup(null)
-    setCode('')
-    start.reset()
-    confirm.reset()
+    setSetup(null);
+    setCode('');
+    start.reset();
+    confirm.reset();
   }
 
   function dismiss() {
-    close()
-    onClose()
+    close();
+    onClose();
   }
 
-  const problem = failureOf(start, confirm)
+  const problem = failureOf(start, confirm);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && dismiss()}>
@@ -1032,8 +1032,8 @@ function TotpDialog({
         ) : (
           <form
             onSubmit={(e) => {
-              e.preventDefault()
-              confirm.mutate()
+              e.preventDefault();
+              confirm.mutate();
             }}
             className="contents"
           >
@@ -1061,7 +1061,7 @@ function TotpDialog({
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 /**
@@ -1074,30 +1074,30 @@ function AddPasskeyDialog({
   onClose,
   onAdded,
 }: {
-  isOpen: boolean
-  onClose: () => void
-  onAdded: (recoveryCodes: string[] | null) => void
+  isOpen: boolean;
+  onClose: () => void;
+  onAdded: (recoveryCodes: string[] | null) => void;
 }) {
-  const stepUp = useStepUp()
-  const [credential, setCredential] = useState<unknown>(null)
-  const [name, setName] = useState('')
+  const stepUp = useStepUp();
+  const [credential, setCredential] = useState<unknown>(null);
+  const [name, setName] = useState('');
 
   const ask = useMutation({
     mutationFn: () =>
       stepUp.run(m.account_security_step_up_add_passkey(), async () => {
-        const { publicKey } = await passkeyRegistrationOptions()
-        return createCredential(publicKey)
+        const { publicKey } = await passkeyRegistrationOptions();
+        return createCredential(publicKey);
       }),
     onSuccess: (made) => {
-      setCredential(made)
-      setName(suggestedPasskeyName(made, m.passkey_this_device_name()))
+      setCredential(made);
+      setName(suggestedPasskeyName(made, m.passkey_this_device_name()));
     },
     // Asked for as the dialog opens, before there is anything to look at: a
     // refused step-up closes it rather than leaving an empty dialog behind.
     onError: (error) => {
-      if (isStepUpCancelled(error)) dismiss()
+      if (isStepUpCancelled(error)) dismiss();
     },
-  })
+  });
   const save = useMutation({
     // It answers with the ten recovery codes when this is the first factor.
     gcTime: 0,
@@ -1106,28 +1106,28 @@ function AddPasskeyDialog({
         addPasskey({ credential, name: name.trim() }),
       ),
     onSuccess: ({ recoveryCodes }) => {
-      close()
-      onAdded(recoveryCodes)
+      close();
+      onAdded(recoveryCodes);
     },
-  })
+  });
 
   useEffect(() => {
-    if (isOpen && ask.isIdle) ask.mutate()
-  }, [isOpen, ask])
+    if (isOpen && ask.isIdle) ask.mutate();
+  }, [isOpen, ask]);
 
   function close() {
-    setCredential(null)
-    setName('')
-    ask.reset()
-    save.reset()
+    setCredential(null);
+    setName('');
+    ask.reset();
+    save.reset();
   }
 
   function dismiss() {
-    close()
-    onClose()
+    close();
+    onClose();
   }
 
-  const synced = credential === null ? null : credentialSynced(credential)
+  const synced = credential === null ? null : credentialSynced(credential);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && dismiss()}>
@@ -1163,8 +1163,8 @@ function AddPasskeyDialog({
         ) : (
           <form
             onSubmit={(e) => {
-              e.preventDefault()
-              save.mutate()
+              e.preventDefault();
+              save.mutate();
             }}
             className="contents"
           >
@@ -1207,15 +1207,15 @@ function AddPasskeyDialog({
         )}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function RenamePasskeyDialog({
   passkey,
   onClose,
 }: {
-  passkey: Passkey | null
-  onClose: () => void
+  passkey: Passkey | null;
+  onClose: () => void;
 }) {
   return (
     <Dialog open={passkey !== null} onOpenChange={(open) => !open && onClose()}>
@@ -1230,13 +1230,13 @@ function RenamePasskeyDialog({
         ) : null}
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function RenamePasskeyForm({ passkey, onClose }: { passkey: Passkey; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const stepUp = useStepUp()
-  const [name, setName] = useState(passkey.name)
+  const queryClient = useQueryClient();
+  const stepUp = useStepUp();
+  const [name, setName] = useState(passkey.name);
 
   const rename = useMutation({
     mutationFn: () =>
@@ -1244,17 +1244,17 @@ function RenamePasskeyForm({ passkey, onClose }: { passkey: Passkey; onClose: ()
         renamePasskey(passkey.id, name.trim()),
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: accountMfaKey })
-      onClose()
+      await queryClient.invalidateQueries({ queryKey: accountMfaKey });
+      onClose();
     },
-  })
+  });
 
   return (
     <>
       <form
         onSubmit={(e) => {
-          e.preventDefault()
-          rename.mutate()
+          e.preventDefault();
+          rename.mutate();
         }}
         className="contents"
       >
@@ -1287,49 +1287,49 @@ function RenamePasskeyForm({ passkey, onClose }: { passkey: Passkey; onClose: ()
         </DialogFooter>
       </form>
     </>
-  )
+  );
 }
 
 function authMethodLabel(method: string): string {
   switch (method) {
     case 'pwd':
-      return m.account_page_auth_method_pwd()
+      return m.account_page_auth_method_pwd();
     case 'otp':
-      return m.account_page_auth_method_otp()
+      return m.account_page_auth_method_otp();
     case 'passkey':
-      return m.account_page_auth_method_passkey()
+      return m.account_page_auth_method_passkey();
     case 'recovery':
-      return m.account_page_auth_method_recovery()
+      return m.account_page_auth_method_recovery();
     default:
-      return method
+      return method;
   }
 }
 
 function SessionsCard() {
-  const queryClient = useQueryClient()
-  const { data: sessions } = useSuspenseQuery(accountSessionsQueryOptions)
-  const [confirmEverywhere, setConfirmEverywhere] = useState(false)
-  const session = useSession()
-  const name = session ? userLabel(session.user) : ''
+  const queryClient = useQueryClient();
+  const { data: sessions } = useSuspenseQuery(accountSessionsQueryOptions);
+  const [confirmEverywhere, setConfirmEverywhere] = useState(false);
+  const session = useSession();
+  const name = session ? userLabel(session.user) : '';
 
-  const invalidateSessions = () => queryClient.invalidateQueries({ queryKey: accountSessionsKey })
+  const invalidateSessions = () => queryClient.invalidateQueries({ queryKey: accountSessionsKey });
 
   const revokeOne = useMutation({
     mutationFn: (id: string) => revokeSession(id),
     onSuccess: invalidateSessions,
-  })
+  });
   const revokeOthers = useMutation({
     mutationFn: revokeOtherSessions,
     onSuccess: async () => {
-      setConfirmEverywhere(false)
-      await invalidateSessions()
+      setConfirmEverywhere(false);
+      await invalidateSessions();
     },
-  })
+  });
   const problem = revokeOne.isError
     ? describeError(revokeOne.error)
     : revokeOthers.isError
       ? describeError(revokeOthers.error)
-      : null
+      : null;
 
   return (
     <AccountCard
@@ -1377,7 +1377,7 @@ function SessionsCard() {
         error={revokeOthers.error}
       />
     </AccountCard>
-  )
+  );
 }
 
 function SessionRow({
@@ -1385,20 +1385,20 @@ function SessionRow({
   onRevoke,
   isRevoking,
 }: {
-  session: AccountSession
-  onRevoke: () => void
-  isRevoking: boolean
+  session: AccountSession;
+  onRevoke: () => void;
+  isRevoking: boolean;
 }) {
-  const { browser, os } = parseUserAgent(session.userAgent)
+  const { browser, os } = parseUserAgent(session.userAgent);
   const title =
     session.kind === 'cli'
       ? m.account_page_session_cli()
       : m.account_page_session_browser_on_os({
           browser: browser ?? m.account_page_session_unknown_browser(),
           os: os ?? m.account_page_session_unknown_os(),
-        })
-  const Icon = session.kind === 'cli' ? TerminalIcon : MonitorIcon
-  const methods = session.authMethods.map(authMethodLabel).join(', ')
+        });
+  const Icon = session.kind === 'cli' ? TerminalIcon : MonitorIcon;
+  const methods = session.authMethods.map(authMethodLabel).join(', ');
 
   return (
     <TableRow>
@@ -1442,25 +1442,25 @@ function SessionRow({
         )}
       </TableCell>
     </TableRow>
-  )
+  );
 }
 
 function PreferencesCard({ account }: { account: Account }) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   const current = useMemo(() => {
-    const fromServer = account.locale
+    const fromServer = account.locale;
     return fromServer && (pickableLocales as readonly string[]).includes(fromServer)
       ? (fromServer as Locale)
-      : getLocale()
-  }, [account.locale])
+      : getLocale();
+  }, [account.locale]);
 
   const change = useMutation({
     mutationFn: (locale: Locale) => updateAccount({ locale }),
     onSuccess: async (_, locale) => {
-      await queryClient.invalidateQueries({ queryKey: accountKey })
-      void setLocale(locale)
+      await queryClient.invalidateQueries({ queryKey: accountKey });
+      void setLocale(locale);
     },
-  })
+  });
 
   return (
     <AccountCard id="preferences" title={m.account_page_preferences_title()}>
@@ -1483,27 +1483,27 @@ function PreferencesCard({ account }: { account: Account }) {
         <FieldError>{change.isError ? describeError(change.error) : null}</FieldError>
       </Field>
     </AccountCard>
-  )
+  );
 }
 
 function shortTime(iso: string): string {
-  const d = new Date(iso)
+  const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? ''
     : d.toLocaleTimeString(getLocale(), {
         hour: '2-digit',
         minute: '2-digit',
-      })
+      });
 }
 
 function AccessCard({ account }: { account: Account }) {
-  const session = useSession()
+  const session = useSession();
   const reached = useMemo(
     () => new Set(account.projects.flatMap((p) => p.viaGroups)),
     [account.projects],
-  )
-  const soloGroups = account.groups.filter((g) => !reached.has(g.slug))
-  const empty = account.projects.length === 0 && soloGroups.length === 0
+  );
+  const soloGroups = account.groups.filter((g) => !reached.has(g.slug));
+  const empty = account.projects.length === 0 && soloGroups.length === 0;
 
   return (
     <AccountCard
@@ -1581,5 +1581,5 @@ function AccessCard({ account }: { account: Account }) {
         </TableBody>
       </Table>
     </AccountCard>
-  )
+  );
 }

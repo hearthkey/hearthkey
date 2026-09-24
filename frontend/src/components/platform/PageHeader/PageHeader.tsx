@@ -1,10 +1,10 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
 
 type PageHeaderProps = Omit<React.ComponentProps<'header'>, 'title'> & {
-  title: React.ReactNode
-  description?: React.ReactNode
-}
+  title: React.ReactNode;
+  description?: React.ReactNode;
+};
 
 /** The row a page opens with: what it is, in a sentence or two. Children sit at the right. */
 function PageHeader({ title, description, className, children, ...props }: PageHeaderProps) {
@@ -22,7 +22,7 @@ function PageHeader({ title, description, className, children, ...props }: PageH
       </div>
       {children ? <div className="ms-auto flex items-center gap-2">{children}</div> : null}
     </header>
-  )
+  );
 }
 
-export { PageHeader, type PageHeaderProps }
+export { PageHeader, type PageHeaderProps };

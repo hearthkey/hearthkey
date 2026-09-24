@@ -1,4 +1,4 @@
-import { m } from '@/paraglide/messages'
+import { m } from '@/paraglide/messages';
 
 /**
  * What a role is called on screen. The four built-in slugs are the same
@@ -11,11 +11,11 @@ const builtIn: Record<string, () => string> = {
   member: () => m.role_member(),
   viewer: () => m.role_viewer(),
   'no-access': () => m.role_no_access(),
-}
+};
 
 export function roleName(slug: string): string {
-  return builtIn[slug]?.() ?? slug
+  return builtIn[slug]?.() ?? slug;
 }
 
 /** Whether a role slug is one of the four the server ships. */
-export const isBuiltInRole = (slug: string) => slug in builtIn
+export const isBuiltInRole = (slug: string) => slug in builtIn;

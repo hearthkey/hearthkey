@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { ChevronRightIcon, KeyRoundIcon, SmartphoneIcon } from 'lucide-react'
+import * as React from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { ChevronRightIcon, KeyRoundIcon, SmartphoneIcon } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -12,7 +12,7 @@ import {
   Icon,
   Input,
   Spinner,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   describeError,
   enrollPasskey,
@@ -21,28 +21,28 @@ import {
   enrollTotpSetup,
   type MfaEnrollmentRequired,
   type TotpSetup,
-} from '@/lib/api'
-import type { Session } from '@/lib/session'
+} from '@/lib/api';
+import type { Session } from '@/lib/session';
 import {
   PasskeyAbandoned,
   createCredential,
   credentialSynced,
   suggestedPasskeyName,
   webauthnAvailable,
-} from '@/lib/webauthn'
-import { m } from '@/paraglide/messages'
-import { AuthPanel } from '../AuthPanel'
-import { RecoveryCodesDialog } from '../RecoveryCodesDialog'
-import { TotpSetupSteps } from '../TotpSetupSteps'
-import { spentChallenge } from './spentChallenge'
+} from '@/lib/webauthn';
+import { m } from '@/paraglide/messages';
+import { AuthPanel } from '../AuthPanel';
+import { RecoveryCodesDialog } from '../RecoveryCodesDialog';
+import { TotpSetupSteps } from '../TotpSetupSteps';
+import { spentChallenge } from './spentChallenge';
 
 export interface EnrolmentPanelProps {
   /** The `mfa_enroll` challenge, with its `mfaToken`: component state only. */
-  challenge: MfaEnrollmentRequired
+  challenge: MfaEnrollmentRequired;
   /** Back to the first step, with the sentence to show there. */
-  onRestart: (message?: string) => void
+  onRestart: (message?: string) => void;
   /** The session, once the factor is on and the codes have been saved. */
-  onSignedIn: (session: Session) => void
+  onSignedIn: (session: Session) => void;
 }
 
 /** One of the two ways to set up a factor, as M7.1 draws them: an icon, a
@@ -54,11 +54,11 @@ function Choice({
   children,
   onClick,
 }: {
-  icon: typeof KeyRoundIcon
-  title: string
-  badge?: React.ReactNode
-  children: React.ReactNode
-  onClick: () => void
+  icon: typeof KeyRoundIcon;
+  title: string;
+  badge?: React.ReactNode;
+  children: React.ReactNode;
+  onClick: () => void;
 }) {
   return (
     <button
@@ -76,7 +76,7 @@ function Choice({
       </span>
       <Icon icon={ChevronRightIcon} className="size-4 shrink-0 text-accent" mirrors />
     </button>
-  )
+  );
 }
 
 /**
@@ -91,74 +91,74 @@ function Choice({
  * both mutations carry `gcTime: 0`, so neither answer outlives the panel.
  */
 export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPanelProps) {
-  const passkeyOffered = challenge.methods.includes('passkey') && webauthnAvailable()
-  const [choice, setChoice] = React.useState<null | 'passkey' | 'totp'>(null)
-  const [setup, setSetup] = React.useState<TotpSetup | null>(null)
-  const [code, setCode] = React.useState('')
-  const [credential, setCredential] = React.useState<unknown>(null)
-  const [name, setName] = React.useState('')
+  const passkeyOffered = challenge.methods.includes('passkey') && webauthnAvailable();
+  const [choice, setChoice] = React.useState<null | 'passkey' | 'totp'>(null);
+  const [setup, setSetup] = React.useState<TotpSetup | null>(null);
+  const [code, setCode] = React.useState('');
+  const [credential, setCredential] = React.useState<unknown>(null);
+  const [name, setName] = React.useState('');
   // Shown once, then gone: never a query, never storage, never a URL.
-  const [done, setDone] = React.useState<{ session: Session; codes: string[] } | null>(null)
+  const [done, setDone] = React.useState<{ session: Session; codes: string[] } | null>(null);
 
   const onError = (error: unknown) => {
-    const gone = spentChallenge(error)
-    if (gone) onRestart(gone)
-  }
+    const gone = spentChallenge(error);
+    if (gone) onRestart(gone);
+  };
 
   const start = useMutation({
     gcTime: 0,
     mutationFn: () => enrollTotpSetup(challenge.mfaToken),
     onSuccess: setSetup,
     onError,
-  })
+  });
   const confirm = useMutation({
     gcTime: 0,
     mutationFn: () => enrollTotpConfirm({ mfaToken: challenge.mfaToken, code }),
     onSuccess: ({ recoveryCodes, ...session }) => setDone({ session, codes: recoveryCodes }),
     onError,
-  })
+  });
   const ask = useMutation({
     mutationFn: async () => {
-      const { publicKey } = await enrollPasskeyOptions(challenge.mfaToken)
-      return createCredential(publicKey)
+      const { publicKey } = await enrollPasskeyOptions(challenge.mfaToken);
+      return createCredential(publicKey);
     },
     onSuccess: (made) => {
-      setCredential(made)
-      setName(suggestedPasskeyName(made, m.passkey_this_device_name()))
+      setCredential(made);
+      setName(suggestedPasskeyName(made, m.passkey_this_device_name()));
     },
     onError,
-  })
+  });
   const save = useMutation({
     gcTime: 0,
     mutationFn: () =>
       enrollPasskey({ mfaToken: challenge.mfaToken, credential, name: name.trim() }),
     onSuccess: ({ recoveryCodes, ...session }) => setDone({ session, codes: recoveryCodes }),
     onError,
-  })
+  });
 
   function choose(next: 'passkey' | 'totp') {
-    setChoice(next)
-    if (next === 'totp') start.mutate()
-    else ask.mutate()
+    setChoice(next);
+    if (next === 'totp') start.mutate();
+    else ask.mutate();
   }
 
   function back() {
-    setChoice(null)
-    setSetup(null)
-    setCode('')
-    setCredential(null)
-    setName('')
-    start.reset()
-    confirm.reset()
-    ask.reset()
-    save.reset()
+    setChoice(null);
+    setSetup(null);
+    setCode('');
+    setCredential(null);
+    setName('');
+    start.reset();
+    confirm.reset();
+    ask.reset();
+    save.reset();
   }
 
   const goBack = (
     <Button variant="ghost" size="lg" isFullWidth onClick={back}>
       {m.sign_in_enrol_back()}
     </Button>
-  )
+  );
 
   // The codes go when the dialog does, out of this panel's state and out of
   // the mutation that fetched them; only then does the app open.
@@ -166,14 +166,14 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
     <RecoveryCodesDialog
       codes={done?.codes ?? null}
       onDone={() => {
-        const session = done?.session
-        setDone(null)
-        confirm.reset()
-        save.reset()
-        if (session) onSignedIn(session)
+        const session = done?.session;
+        setDone(null);
+        confirm.reset();
+        save.reset();
+        if (session) onSignedIn(session);
       }}
     />
-  )
+  );
 
   if (choice === 'totp') {
     return (
@@ -189,8 +189,8 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
         ) : (
           <form
             onSubmit={(e) => {
-              e.preventDefault()
-              confirm.mutate()
+              e.preventDefault();
+              confirm.mutate();
             }}
             className="space-y-5"
           >
@@ -217,7 +217,7 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
         {goBack}
         {codesDialog}
       </AuthPanel>
-    )
+    );
   }
 
   if (choice === 'passkey') {
@@ -257,8 +257,8 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
         ) : (
           <form
             onSubmit={(e) => {
-              e.preventDefault()
-              save.mutate()
+              e.preventDefault();
+              save.mutate();
             }}
             className="space-y-5"
           >
@@ -300,7 +300,7 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
         )}
         {codesDialog}
       </AuthPanel>
-    )
+    );
   }
 
   return (
@@ -326,5 +326,5 @@ export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPa
         </Button>
       </div>
     </AuthPanel>
-  )
+  );
 }

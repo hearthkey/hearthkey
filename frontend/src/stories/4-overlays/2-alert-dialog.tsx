@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,24 +11,24 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
   Button,
-} from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+} from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Alert dialog',
   description:
     'A question that interrupts. Clicking outside does nothing; Escape counts as Cancel. With confirmationValue the action stays disabled until that text is typed. An action whose handler calls preventDefault keeps the dialog open, for callers that close it themselves when the work is done.',
-}
+};
 
 function Slow() {
-  const [open, setOpen] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
   return (
     <AlertDialog
       open={open}
       onOpenChange={(o) => {
-        if (!o && pending) return
-        setOpen(o)
+        if (!o && pending) return;
+        setOpen(o);
       }}
     >
       <AlertDialogTrigger render={<Button variant="danger" />}>Slow action</AlertDialogTrigger>
@@ -44,12 +44,12 @@ function Slow() {
           <AlertDialogAction
             isPending={pending}
             onClick={(e) => {
-              e.preventDefault()
-              setPending(true)
+              e.preventDefault();
+              setPending(true);
               setTimeout(() => {
-                setPending(false)
-                setOpen(false)
-              }, 1200)
+                setPending(false);
+                setOpen(false);
+              }, 1200);
             }}
           >
             Sign out everywhere
@@ -57,7 +57,7 @@ function Slow() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  )
+  );
 }
 
 export default function AlertDialogStory() {
@@ -118,5 +118,5 @@ export default function AlertDialogStory() {
         <Slow />
       </Row>
     </Example>
-  )
+  );
 }

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { IdCardIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react';
+import { IdCardIcon } from 'lucide-react';
 import {
   Avatar,
   Button,
@@ -12,26 +12,26 @@ import {
   FieldError,
   FieldLabel,
   Input,
-} from '@/components/primitive'
-import { describeError } from '@/lib/api'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { describeError } from '@/lib/api';
+import { m } from '@/paraglide/messages';
 
 export interface DirectoryResult {
-  id: string
-  name: string
-  email: string
+  id: string;
+  name: string;
+  email: string;
   /** Their photo, when they have one; the directory answers a `PersonRef`. */
-  photoUrl?: string | null
+  photoUrl?: string | null;
 }
 
 export interface AddGroupMemberDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   /** Identities not already a member, offered alongside the directory search. */
-  identities: { id: string; name: string }[]
-  onSearchUsers: (query: string) => Promise<DirectoryResult[]>
-  onAddUser: (id: string) => Promise<unknown>
-  onAddIdentity: (id: string) => Promise<unknown>
+  identities: { id: string; name: string }[];
+  onSearchUsers: (query: string) => Promise<DirectoryResult[]>;
+  onAddUser: (id: string) => Promise<unknown>;
+  onAddIdentity: (id: string) => Promise<unknown>;
 }
 
 /**
@@ -50,58 +50,58 @@ function AddGroupMemberDialog({
   onAddUser,
   onAddIdentity,
 }: AddGroupMemberDialogProps) {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<DirectoryResult[]>([])
-  const [searching, setSearching] = useState(false)
-  const [pending, setPending] = useState<string | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<DirectoryResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Only ever clears a timer left running when the dialog goes away, never
   // sets state itself: nothing here is a state sync, so the rule against
   // deriving state from an effect does not apply.
-  useEffect(() => () => (debounce.current ? clearTimeout(debounce.current) : undefined), [])
+  useEffect(() => () => (debounce.current ? clearTimeout(debounce.current) : undefined), []);
 
   function search(value: string) {
-    setQuery(value)
-    if (debounce.current) clearTimeout(debounce.current)
-    const needle = value.trim()
+    setQuery(value);
+    if (debounce.current) clearTimeout(debounce.current);
+    const needle = value.trim();
     if (!needle) {
-      setResults([])
-      setSearching(false)
-      return
+      setResults([]);
+      setSearching(false);
+      return;
     }
-    setSearching(true)
+    setSearching(true);
     debounce.current = setTimeout(() => {
       onSearchUsers(needle)
         .then((found) => setResults(found))
         .catch((err: unknown) => setError(err))
-        .finally(() => setSearching(false))
-    }, 150)
+        .finally(() => setSearching(false));
+    }, 150);
   }
 
   async function addUser(user: DirectoryResult) {
-    setPending(`user:${user.id}`)
-    setError(null)
+    setPending(`user:${user.id}`);
+    setError(null);
     try {
-      await onAddUser(user.id)
-      setResults((r) => r.filter((u) => u.id !== user.id))
+      await onAddUser(user.id);
+      setResults((r) => r.filter((u) => u.id !== user.id));
     } catch (err) {
-      setError(err)
+      setError(err);
     } finally {
-      setPending(null)
+      setPending(null);
     }
   }
 
   async function addIdentity(id: string) {
-    setPending(`identity:${id}`)
-    setError(null)
+    setPending(`identity:${id}`);
+    setError(null);
     try {
-      await onAddIdentity(id)
+      await onAddIdentity(id);
     } catch (err) {
-      setError(err)
+      setError(err);
     } finally {
-      setPending(null)
+      setPending(null);
     }
   }
 
@@ -191,7 +191,7 @@ function AddGroupMemberDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
-export { AddGroupMemberDialog }
+export { AddGroupMemberDialog };

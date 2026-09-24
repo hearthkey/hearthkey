@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { cn } from '@/lib/cn'
-import { Label } from '../Label'
+import * as React from 'react';
+import { cn } from '@/lib/cn';
+import { Label } from '../Label';
 
 /** A labelled control with optional description and error, stacked. */
 function Field({ className, ...props }: React.ComponentProps<'div'>) {
@@ -11,7 +11,7 @@ function Field({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('flex w-full flex-col gap-1.5', className)}
       {...props}
     />
-  )
+  );
 }
 
 /** Several fields with consistent spacing. */
@@ -22,7 +22,7 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('flex w-full flex-col gap-5', className)}
       {...props}
     />
-  )
+  );
 }
 
 function FieldLabel({
@@ -36,7 +36,7 @@ function FieldLabel({
       {children}
       {hint ? <span className="font-normal text-accent">{hint}</span> : null}
     </Label>
-  )
+  );
 }
 
 function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
@@ -46,12 +46,12 @@ function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
       className={cn('text-xs leading-snug text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 /** Renders nothing without content, so it can sit in a form unconditionally. */
 function FieldError({ className, children, ...props }: React.ComponentProps<'p'>) {
-  if (!children) return null
+  if (!children) return null;
   return (
     <p
       role="alert"
@@ -61,12 +61,12 @@ function FieldError({ className, children, ...props }: React.ComponentProps<'p'>
     >
       {children}
     </p>
-  )
+  );
 }
 
 /** A quiet confirmation that something happened. */
 function FieldNotice({ className, children, ...props }: React.ComponentProps<'p'>) {
-  if (!children) return null
+  if (!children) return null;
   return (
     <p
       role="status"
@@ -76,7 +76,7 @@ function FieldNotice({ className, children, ...props }: React.ComponentProps<'p'
     >
       {children}
     </p>
-  )
+  );
 }
 
-export { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldNotice }
+export { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldNotice };

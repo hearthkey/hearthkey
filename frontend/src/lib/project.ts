@@ -1,13 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
-import type { QueryClient } from '@tanstack/react-query'
-import { redirect, useParams } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { redirect, useParams } from '@tanstack/react-router';
 import {
   permissionsQueryOptions,
   projectQueryOptions,
   projectsQueryOptions,
   type Project,
-} from './api'
-import { can } from './can'
+} from './api';
+import { can } from './can';
 
 /**
  * Which project the app is in, and which one it should open next time.
@@ -16,20 +16,20 @@ import { can } from './can'
  * a click for someone who works in one project, and losing it costs a click.
  * It is never a credential and never decides what anyone may see.
  */
-const storageKey = 'hearthkey.project'
+const storageKey = 'hearthkey.project';
 
 export function lastProject(): string | null {
   try {
-    return localStorage.getItem(storageKey)
+    return localStorage.getItem(storageKey);
   } catch {
     // A private window or blocked site data: there is simply no memory.
-    return null
+    return null;
   }
 }
 
 export function rememberProject(slug: string) {
   try {
-    localStorage.setItem(storageKey, slug)
+    localStorage.setItem(storageKey, slug);
   } catch {
     // As above: remembering is optional.
   }
@@ -37,22 +37,22 @@ export function rememberProject(slug: string) {
 
 /** The page a project opens on: its first environment's secrets, else its overview. */
 export function projectHome(project: Project) {
-  const env = project.environments[0]
+  const env = project.environments[0];
   return env
     ? ({
         to: '/projects/$project/secrets/$env/$',
         params: { project: project.slug, env: env.slug, _splat: '' },
       } as const)
-    : ({ to: '/projects/$project/overview', params: { project: project.slug } } as const)
+    : ({ to: '/projects/$project/overview', params: { project: project.slug } } as const);
 }
 
 /** The project to open with no page in mind: the last one, else the only one. */
 export function chooseProject(projects: Project[]): Project | undefined {
-  const remembered = lastProject()
+  const remembered = lastProject();
   return (
     projects.find((p) => p.id === remembered || p.slug === remembered) ??
     (projects.length === 1 ? projects[0] : undefined)
-  )
+  );
 }
 
 /**
@@ -61,11 +61,11 @@ export function chooseProject(projects: Project[]): Project | undefined {
  * an admin creates one.
  */
 export async function landingRedirect(queryClient: QueryClient) {
-  const projects = await queryClient.ensureQueryData(projectsQueryOptions)
-  const project = chooseProject(projects)
+  const projects = await queryClient.ensureQueryData(projectsQueryOptions);
+  const project = chooseProject(projects);
   return redirect(
     project ? { ...projectHome(project), replace: true } : { to: '/projects', replace: true },
-  )
+  );
 }
 
 /**
@@ -83,9 +83,9 @@ export async function requireProjectAccess(
   const [project, permissions] = await Promise.all([
     queryClient.ensureQueryData(projectQueryOptions(ref)),
     queryClient.ensureQueryData(permissionsQueryOptions(ref)),
-  ])
+  ]);
   if (!can(permissions.permissions, subject, action)) {
-    throw redirect({ ...projectHome(project), replace: true })
+    throw redirect({ ...projectHome(project), replace: true });
   }
 }
 
@@ -95,9 +95,9 @@ export async function requireProjectAccess(
  * the administration pages).
  */
 export function useProjectContext() {
-  const params = useParams({ strict: false }) as { project?: string }
-  const projects = useQuery(projectsQueryOptions).data ?? []
-  const ref = params.project ?? lastProject() ?? undefined
-  const project = ref ? projects.find((p) => p.id === ref || p.slug === ref) : undefined
-  return { projects, project, inProject: params.project !== undefined }
+  const params = useParams({ strict: false }) as { project?: string };
+  const projects = useQuery(projectsQueryOptions).data ?? [];
+  const ref = params.project ?? lastProject() ?? undefined;
+  const project = ref ? projects.find((p) => p.id === ref || p.slug === ref) : undefined;
+  return { projects, project, inProject: params.project !== undefined };
 }

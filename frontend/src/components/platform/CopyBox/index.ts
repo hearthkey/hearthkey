@@ -1,1 +1,1 @@
-export * from './CopyBox'
+export * from './CopyBox';

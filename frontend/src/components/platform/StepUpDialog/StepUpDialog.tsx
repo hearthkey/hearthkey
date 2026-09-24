@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { KeyRoundIcon } from 'lucide-react'
+import * as React from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { KeyRoundIcon } from 'lucide-react';
 import {
   Button,
   Dialog,
@@ -14,7 +14,7 @@ import {
   FieldGroup,
   FieldLabel,
   Input,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   describeError,
   stepUp,
@@ -22,11 +22,11 @@ import {
   stepUpRequirement,
   stepUpWithPasskey,
   type StepUpRequirement,
-} from '@/lib/api'
-import { getCredential, webauthnAvailable } from '@/lib/webauthn'
-import { m } from '@/paraglide/messages'
-import { OrDivider } from '../OrDivider'
-import { OtpInput } from '../OtpInput'
+} from '@/lib/api';
+import { getCredential, webauthnAvailable } from '@/lib/webauthn';
+import { m } from '@/paraglide/messages';
+import { OrDivider } from '../OrDivider';
+import { OtpInput } from '../OtpInput';
 
 /**
  * Step-up (D06, M6.3). Adding or removing a factor, making new recovery
@@ -40,12 +40,12 @@ import { OtpInput } from '../OtpInput'
  * action never happened, and there is nothing to word as a failure. */
 export class StepUpCancelled extends Error {
   constructor() {
-    super('step-up was cancelled')
-    this.name = 'StepUpCancelled'
+    super('step-up was cancelled');
+    this.name = 'StepUpCancelled';
   }
 }
 
-export const isStepUpCancelled = (error: unknown) => error instanceof StepUpCancelled
+export const isStepUpCancelled = (error: unknown) => error instanceof StepUpCancelled;
 
 export interface StepUpRunner {
   /**
@@ -54,54 +54,54 @@ export interface StepUpRunner {
    * never repeats what they asked for. `reason` is the sentence under the
    * title, which says what is about to happen.
    */
-  run<T>(reason: string, action: () => Promise<T>): Promise<T>
+  run<T>(reason: string, action: () => Promise<T>): Promise<T>;
 }
 
-const StepUpContext = React.createContext<StepUpRunner | null>(null)
+const StepUpContext = React.createContext<StepUpRunner | null>(null);
 
 /** The runner for the page's mutations. Outside a provider it simply runs the
  * action, so a page that raises no step-up needs no provider. */
 export function useStepUp(): StepUpRunner {
-  const runner = React.useContext(StepUpContext)
-  return runner ?? passthrough
+  const runner = React.useContext(StepUpContext);
+  return runner ?? passthrough;
 }
 
-const passthrough: StepUpRunner = { run: (_reason, action) => action() }
+const passthrough: StepUpRunner = { run: (_reason, action) => action() };
 
 interface Prompt extends StepUpRequirement {
-  reason: string
-  resolve: () => void
-  reject: (error: unknown) => void
+  reason: string;
+  resolve: () => void;
+  reject: (error: unknown) => void;
 }
 
 export function StepUpProvider({ children }: { children: React.ReactNode }) {
-  const [prompt, setPrompt] = React.useState<Prompt | null>(null)
+  const [prompt, setPrompt] = React.useState<Prompt | null>(null);
 
   const runner = React.useMemo<StepUpRunner>(
     () => ({
       async run(reason, action) {
         try {
-          return await action()
+          return await action();
         } catch (error) {
-          const needed = stepUpRequirement(error)
-          if (!needed) throw error
+          const needed = stepUpRequirement(error);
+          if (!needed) throw error;
           await new Promise<void>((resolve, reject) => {
-            setPrompt({ ...needed, reason, resolve, reject })
-          })
+            setPrompt({ ...needed, reason, resolve, reject });
+          });
           // Once only: a second refusal is a real failure, not a loop.
-          return await action()
+          return await action();
         }
       },
     }),
     [],
-  )
+  );
 
   const close = (settle: (p: Prompt) => void) => {
     setPrompt((current) => {
-      if (current) settle(current)
-      return null
-    })
-  }
+      if (current) settle(current);
+      return null;
+    });
+  };
 
   return (
     <StepUpContext.Provider value={runner}>
@@ -109,7 +109,7 @@ export function StepUpProvider({ children }: { children: React.ReactNode }) {
       <Dialog
         open={prompt !== null}
         onOpenChange={(open) => {
-          if (!open) close((p) => p.reject(new StepUpCancelled()))
+          if (!open) close((p) => p.reject(new StepUpCancelled()));
         }}
       >
         <DialogContent>
@@ -126,7 +126,7 @@ export function StepUpProvider({ children }: { children: React.ReactNode }) {
         </DialogContent>
       </Dialog>
     </StepUpContext.Provider>
-  )
+  );
 }
 
 function StepUpForm({
@@ -134,32 +134,32 @@ function StepUpForm({
   onCancel,
   onDone,
 }: {
-  prompt: Prompt
-  onCancel: () => void
-  onDone: () => void
+  prompt: Prompt;
+  onCancel: () => void;
+  onDone: () => void;
 }) {
-  const [password, setPassword] = React.useState('')
-  const [code, setCode] = React.useState('')
-  const passkeyOffered = prompt.methods.includes('passkey') && webauthnAvailable()
+  const [password, setPassword] = React.useState('');
+  const [code, setCode] = React.useState('');
+  const passkeyOffered = prompt.methods.includes('passkey') && webauthnAvailable();
 
   const withPassword = useMutation({
     mutationFn: () => stepUp(prompt.totpRequired ? { password, code } : { password }),
     onSuccess: onDone,
-  })
+  });
   const withPasskey = useMutation({
     mutationFn: async () => {
-      const { publicKey } = await stepUpPasskeyOptions()
-      return stepUpWithPasskey(await getCredential(publicKey))
+      const { publicKey } = await stepUpPasskeyOptions();
+      return stepUpWithPasskey(await getCredential(publicKey));
     },
     onSuccess: onDone,
-  })
+  });
 
-  const pending = withPassword.isPending || withPasskey.isPending
+  const pending = withPassword.isPending || withPasskey.isPending;
   const problem = withPassword.isError
     ? describeError(withPassword.error)
     : withPasskey.isError
       ? describeError(withPasskey.error)
-      : null
+      : null;
 
   return (
     <>
@@ -169,8 +169,8 @@ function StepUpForm({
       </DialogHeader>
       <form
         onSubmit={(e) => {
-          e.preventDefault()
-          withPassword.mutate()
+          e.preventDefault();
+          withPassword.mutate();
         }}
         className="contents"
       >
@@ -225,5 +225,5 @@ function StepUpForm({
         </DialogFooter>
       </form>
     </>
-  )
+  );
 }

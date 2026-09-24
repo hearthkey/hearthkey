@@ -147,6 +147,6 @@ export const errorCodes = [
   'unavailable',
   // 500
   'internal_error',
-] as const
+] as const;
 
-export type ErrorCode = (typeof errorCodes)[number]
+export type ErrorCode = (typeof errorCodes)[number];

@@ -1,1 +1,1 @@
-export * from './ProjectSwitcher'
+export * from './ProjectSwitcher';

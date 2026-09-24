@@ -1,8 +1,8 @@
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
-import { Spinner } from '../Spinner'
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
+import { Spinner } from '../Spinner';
 
 const buttonVariants = cva(
   cn(
@@ -35,14 +35,14 @@ const buttonVariants = cva(
     },
     defaultVariants: { variant: 'outline', size: 'md', isFullWidth: false },
   },
-)
+);
 
 type ButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
-    isPending?: boolean
-    isFullWidth?: boolean
-    isDisabled?: boolean
-  }
+    isPending?: boolean;
+    isFullWidth?: boolean;
+    isDisabled?: boolean;
+  };
 
 /**
  * The one button. `render={<a />}` (or a router Link) keeps the styling and
@@ -90,7 +90,7 @@ function Button({
         ),
       }),
     },
-  })
+  });
 }
 
-export { Button, type ButtonProps, buttonVariants }
+export { Button, type ButtonProps, buttonVariants };

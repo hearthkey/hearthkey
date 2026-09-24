@@ -1,34 +1,34 @@
-import * as React from 'react'
-import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
-import { cn } from '@/lib/cn'
-import { Button } from '../Button'
+import * as React from 'react';
+import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog';
+import { cn } from '@/lib/cn';
+import { Button } from '../Button';
 import {
   DIALOG_CONTENT_WIDTH_CLASSNAME,
   DIALOG_OVERLAY_CLASSNAME,
   DIALOG_POPUP_CLASSNAME,
-} from '../Dialog'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
-import { Field, FieldLabel } from '../Field'
-import { Input } from '../Input'
+} from '../Dialog';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
+import { Field, FieldLabel } from '../Field';
+import { Input } from '../Input';
 
 type ConfirmationContextValue = {
-  confirmationValue?: string
-  inputValue: string
-  isConfirmed: boolean
-  setInputValue: React.Dispatch<React.SetStateAction<string>>
-}
+  confirmationValue?: string;
+  inputValue: string;
+  isConfirmed: boolean;
+  setInputValue: React.Dispatch<React.SetStateAction<string>>;
+};
 
 const ConfirmationContext = React.createContext<ConfirmationContextValue>({
   inputValue: '',
   isConfirmed: true,
   setInputValue: () => undefined,
-})
+});
 
 type AlertDialogProps = AlertDialogPrimitive.Root.Props & {
   /** When set, the action stays disabled until this exact text is typed. */
-  confirmationValue?: string
-}
+  confirmationValue?: string;
+};
 
 /**
  * A question that interrupts: clicking outside does not dismiss it, the person
@@ -36,27 +36,27 @@ type AlertDialogProps = AlertDialogPrimitive.Root.Props & {
  * confirmation first.
  */
 function AlertDialog({ confirmationValue, onOpenChange, ...props }: AlertDialogProps) {
-  const [inputValue, setInputValue] = React.useState('')
-  const isConfirmed = confirmationValue === undefined || inputValue === confirmationValue
+  const [inputValue, setInputValue] = React.useState('');
+  const isConfirmed = confirmationValue === undefined || inputValue === confirmationValue;
   const value = React.useMemo(
     () => ({ confirmationValue, inputValue, isConfirmed, setInputValue }),
     [confirmationValue, inputValue, isConfirmed],
-  )
+  );
   return (
     <ConfirmationContext.Provider value={value}>
       <AlertDialogPrimitive.Root
         onOpenChange={(open, details) => {
-          if (!open) setInputValue('')
-          onOpenChange?.(open, details)
+          if (!open) setInputValue('');
+          onOpenChange?.(open, details);
         }}
         {...props}
       />
     </ConfirmationContext.Provider>
-  )
+  );
 }
 
 function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
-  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
+  return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />;
 }
 
 function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdrop.Props) {
@@ -66,7 +66,7 @@ function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Backdr
       className={cn(DIALOG_OVERLAY_CLASSNAME, className)}
       {...props}
     />
-  )
+  );
 }
 
 function AlertDialogContent({ className, ...props }: AlertDialogPrimitive.Popup.Props) {
@@ -84,7 +84,7 @@ function AlertDialogContent({ className, ...props }: AlertDialogPrimitive.Popup.
         {...props}
       />
     </AlertDialogPrimitive.Portal>
-  )
+  );
 }
 
 function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
@@ -94,7 +94,7 @@ function AlertDialogHeader({ className, ...props }: React.ComponentProps<'div'>)
       className={cn('flex flex-col gap-1.5 text-start', className)}
       {...props}
     />
-  )
+  );
 }
 
 function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
@@ -104,7 +104,7 @@ function AlertDialogFooter({ className, ...props }: React.ComponentProps<'div'>)
       className={cn('flex flex-row flex-wrap justify-end gap-2', className)}
       {...props}
     />
-  )
+  );
 }
 
 function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props) {
@@ -114,7 +114,7 @@ function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Pr
       className={cn('text-lg leading-tight font-semibold tracking-tight break-words', className)}
       {...props}
     />
-  )
+  );
 }
 
 function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.Description.Props) {
@@ -124,14 +124,14 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
       className={cn('text-[15px] leading-relaxed text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 /** The typed-confirmation input; reads the value the AlertDialog was given. */
 function AlertDialogConfirmationField({ className, ...props }: React.ComponentProps<'div'>) {
-  const id = React.useId()
-  const { confirmationValue, inputValue, setInputValue } = React.useContext(ConfirmationContext)
-  if (confirmationValue === undefined) return null
+  const id = React.useId();
+  const { confirmationValue, inputValue, setInputValue } = React.useContext(ConfirmationContext);
+  if (confirmationValue === undefined) return null;
   return (
     <div data-slot="alert-dialog-confirmation-field" className={cn(className)} {...props}>
       <Field>
@@ -154,11 +154,11 @@ function AlertDialogConfirmationField({ className, ...props }: React.ComponentPr
         />
       </Field>
     </div>
-  )
+  );
 }
 
 type AlertDialogButtonProps = Omit<AlertDialogPrimitive.Close.Props, 'render' | 'disabled'> &
-  Pick<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'isDisabled' | 'isPending'>
+  Pick<React.ComponentProps<typeof Button>, 'variant' | 'size' | 'isDisabled' | 'isPending'>;
 
 /**
  * The committing button. Closes the dialog on click unless the handler calls
@@ -172,20 +172,20 @@ function AlertDialogAction({
   onClick,
   ...props
 }: AlertDialogButtonProps) {
-  const { isConfirmed } = React.useContext(ConfirmationContext)
-  const disabled = isDisabled || isPending || !isConfirmed
+  const { isConfirmed } = React.useContext(ConfirmationContext);
+  const disabled = isDisabled || isPending || !isConfirmed;
   return (
     <AlertDialogPrimitive.Close
       data-slot="alert-dialog-action"
       disabled={disabled}
       onClick={(e) => {
-        onClick?.(e)
-        if (e.defaultPrevented) e.preventBaseUIHandler()
+        onClick?.(e);
+        if (e.defaultPrevented) e.preventBaseUIHandler();
       }}
       render={<Button variant={variant} size={size} isPending={isPending} isDisabled={disabled} />}
       {...props}
     />
-  )
+  );
 }
 
 function AlertDialogCancel({
@@ -201,7 +201,7 @@ function AlertDialogCancel({
       render={<Button variant={variant} size={size} isDisabled={isDisabled} />}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -216,4 +216,4 @@ export {
   AlertDialogOverlay,
   AlertDialogTitle,
   AlertDialogTrigger,
-}
+};

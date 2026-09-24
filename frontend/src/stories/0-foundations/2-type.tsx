@@ -1,10 +1,10 @@
-import { Example } from '../gallery/helpers'
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Type',
   description:
     'Inter for everything a person reads, the system monospace for keys and values. These are the sizes the pages and the library use.',
-}
+};
 
 export default function TypeStory() {
   return (
@@ -41,5 +41,5 @@ export default function TypeStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

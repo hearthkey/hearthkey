@@ -1,15 +1,15 @@
-import { m } from '@/paraglide/messages'
-import type { ErrorCode } from '../errorCodes'
-import { roleName } from '../roles'
-import { ApiError, type ErrorBody } from './client'
+import { m } from '@/paraglide/messages';
+import type { ErrorCode } from '../errorCodes';
+import { roleName } from '../roles';
+import { ApiError, type ErrorBody } from './client';
 
-type Params = Record<string, unknown>
+type Params = Record<string, unknown>;
 
-const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback)
-const str = (v: unknown) => (typeof v === 'string' ? v : '')
+const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /** The key rules no server configuration turns off; `secrets.ts` uses them too. */
-export const maxKeyLength = 256
+export const maxKeyLength = 256;
 
 /**
  * One sentence per backend error code. `errorCodes.ts` is the list copied from
@@ -165,7 +165,7 @@ const byCode: Record<string, (p: Params) => string> = {
   rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
   unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),
   internal_error: () => m.error_internal_error(),
-} satisfies Record<ErrorCode, (p: Params) => string>
+} satisfies Record<ErrorCode, (p: Params) => string>;
 
 /**
  * The one place a failure becomes words. The server's own English never
@@ -174,15 +174,15 @@ const byCode: Record<string, (p: Params) => string> = {
  * visible to whoever reports it.
  */
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) return describeCode(error.code, error.params)
-  if (error instanceof TypeError) return m.error_unreachable()
-  return m.error_generic()
+  if (error instanceof ApiError) return describeCode(error.code, error.params);
+  if (error instanceof TypeError) return m.error_unreachable();
+  return m.error_generic();
 }
 
 /** The sentence for one code and its params: an error, or a warning the server reported. */
 export function describeCode(code: string, params: Params = {}): string {
-  const render = byCode[code]
-  return render ? render(params) : m.error_unknown_code({ code })
+  const render = byCode[code];
+  return render ? render(params) : m.error_unknown_code({ code });
 }
 
 /**
@@ -191,12 +191,12 @@ export function describeCode(code: string, params: Params = {}): string {
  * the request is repeated with `acknowledgeWarnings: true`.
  */
 export function flaggedWarnings(error: unknown): ErrorBody[] | null {
-  if (!(error instanceof ApiError) || error.code !== 'key_acknowledgement_required') return null
-  const raw = error.params.warnings
+  if (!(error instanceof ApiError) || error.code !== 'key_acknowledgement_required') return null;
+  const raw = error.params.warnings;
   return Array.isArray(raw)
     ? raw.filter((w): w is ErrorBody => typeof w === 'object' && w !== null && 'code' in w)
-    : []
+    : [];
 }
 
 /** For the coverage test: the codes this table words. */
-export const describedCodes = () => Object.keys(byCode)
+export const describedCodes = () => Object.keys(byCode);

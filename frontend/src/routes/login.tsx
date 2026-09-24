@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { KeyRoundIcon } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query';
+import { KeyRoundIcon } from 'lucide-react';
 import {
   Button,
   Field,
@@ -10,14 +10,14 @@ import {
   FieldLabel,
   Input,
   Spinner,
-} from '@/components/primitive'
+} from '@/components/primitive';
 import {
   AuthPanel,
   EnrolmentPanel,
   OrDivider,
   SecondStepPanel,
   type SecondStepDone,
-} from '@/components/platform'
+} from '@/components/platform';
 import {
   describeError,
   isMfaRequired,
@@ -29,12 +29,12 @@ import {
   type LoginResult,
   type MfaEnrollmentRequired,
   type MfaRequired,
-} from '@/lib/api'
-import { safeRedirect, restoreSession } from '@/lib/guard'
-import { getSession, setSession, type Session } from '@/lib/session'
-import { recoverySignIn } from '@/lib/signInNotice'
-import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { safeRedirect, restoreSession } from '@/lib/guard';
+import { getSession, setSession, type Session } from '@/lib/session';
+import { recoverySignIn } from '@/lib/signInNotice';
+import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn';
+import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/login')({
   // The key is always returned, as undefined when unsafe: a child's validated
@@ -44,16 +44,16 @@ export const Route = createFileRoute('/login')({
     redirect: safeRedirect(search.redirect),
   }),
   beforeLoad: async ({ context, search }) => {
-    await restoreSession()
+    await restoreSession();
     if (getSession()) {
-      throw redirect({ to: search.redirect ?? '/', replace: true })
+      throw redirect({ to: search.redirect ?? '/', replace: true });
     }
     // A fresh server has nobody to sign in; it wants an admin first. The same
     // answer says whether this server can send mail and verify a passkey,
     // which is what the panel below leaves out when it cannot.
-    const status = await context.queryClient.ensureQueryData(statusQueryOptions)
+    const status = await context.queryClient.ensureQueryData(statusQueryOptions);
     if (status.setupRequired) {
-      throw redirect({ to: '/setup', search, replace: true })
+      throw redirect({ to: '/setup', search, replace: true });
     }
   },
   // The same `['status']` entry `beforeLoad` already filled, read here the
@@ -61,7 +61,7 @@ export const Route = createFileRoute('/login')({
   loader: ({ context }) => context.queryClient.ensureQueryData(statusQueryOptions),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: LoginPage,
-})
+});
 
 /**
  * Where a sign-in has got to. The `mfaToken` of a challenge lives here, in
@@ -73,52 +73,52 @@ export const Route = createFileRoute('/login')({
 type Step =
   | { at: 'credentials' }
   | { at: 'second'; challenge: MfaRequired; email: string }
-  | { at: 'enrol'; challenge: MfaEnrollmentRequired }
+  | { at: 'enrol'; challenge: MfaEnrollmentRequired };
 
 function LoginPage() {
-  const { redirect } = Route.useSearch()
-  const navigate = useNavigate()
-  const { data: facts } = useSuspenseQuery(statusQueryOptions)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [step, setStep] = useState<Step>({ at: 'credentials' })
+  const { redirect } = Route.useSearch();
+  const navigate = useNavigate();
+  const { data: facts } = useSuspenseQuery(statusQueryOptions);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [step, setStep] = useState<Step>({ at: 'credentials' });
   // Why the person is back at the first step, when they did not ask to be.
-  const [restarted, setRestarted] = useState<string | null>(null)
+  const [restarted, setRestarted] = useState<string | null>(null);
 
   const finish = useCallback(
     (session: Session) => {
-      setSession(session)
-      void navigate({ to: redirect ?? '/', replace: true })
+      setSession(session);
+      void navigate({ to: redirect ?? '/', replace: true });
     },
     [navigate, redirect],
-  )
+  );
 
   const arrive = useCallback(
     (result: LoginResult) => {
-      if (isSession(result)) return finish(result)
+      if (isSession(result)) return finish(result);
       // The password is done with either way; nothing keeps it about.
-      setPassword('')
-      setRestarted(null)
+      setPassword('');
+      setRestarted(null);
       setStep(
         isMfaRequired(result)
           ? { at: 'second', challenge: result, email }
           : { at: 'enrol', challenge: result },
-      )
+      );
     },
     [email, finish],
-  )
+  );
 
-  const signIn = useMutation({ mutationFn: login, onSuccess: arrive })
+  const signIn = useMutation({ mutationFn: login, onSuccess: arrive });
 
   const withPasskey = useMutation({
     mutationFn: async () => {
-      const { challengeId, publicKey } = await passkeyLoginOptions()
-      return passkeyLogin({ challengeId, credential: await getCredential(publicKey) })
+      const { challengeId, publicKey } = await passkeyLoginOptions();
+      return passkeyLogin({ challengeId, credential: await getCredential(publicKey) });
     },
     onSuccess: finish,
-  })
+  });
 
-  const passkeysOffered = facts.passkeysAvailable && webauthnAvailable()
+  const passkeysOffered = facts.passkeysAvailable && webauthnAvailable();
 
   /**
    * Passkey autofill (D06, M7.1): the browser offers a saved passkey in the
@@ -130,44 +130,44 @@ function LoginPage() {
    */
   // Through a ref, so that a re-render — every keystroke in the email field
   // is one — cannot abort and restart the offer while it is on screen.
-  const finishRef = useRef(finish)
+  const finishRef = useRef(finish);
   useEffect(() => {
-    finishRef.current = finish
-  }, [finish])
+    finishRef.current = finish;
+  }, [finish]);
 
   useEffect(() => {
     // getSession() rather than a dependency: signing in re-renders the root,
     // which mounts this page again for the moment before the navigation
     // lands, and nobody already signed in should be offered a passkey.
-    if (step.at !== 'credentials' || !passkeysOffered || getSession()) return
-    const abort = new AbortController()
+    if (step.at !== 'credentials' || !passkeysOffered || getSession()) return;
+    const abort = new AbortController();
     void (async () => {
-      if (!(await conditionalMediationAvailable()) || abort.signal.aborted) return
+      if (!(await conditionalMediationAvailable()) || abort.signal.aborted) return;
       try {
-        const { challengeId, publicKey } = await passkeyLoginOptions()
+        const { challengeId, publicKey } = await passkeyLoginOptions();
         const credential = await getCredential(publicKey, {
           mediation: 'conditional',
           signal: abort.signal,
-        })
+        });
         if (!abort.signal.aborted)
-          finishRef.current(await passkeyLogin({ challengeId, credential }))
+          finishRef.current(await passkeyLogin({ challengeId, credential }));
       } catch {
         // Dismissed, abandoned, or the person typed a password instead:
         // there is nothing to report about an offer that was not taken.
       }
-    })()
-    return () => abort.abort()
-  }, [step.at, passkeysOffered])
+    })();
+    return () => abort.abort();
+  }, [step.at, passkeysOffered]);
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    signIn.mutate({ email, password })
+    e.preventDefault();
+    signIn.mutate({ email, password });
   }
 
   /** Back to the password, with the sentence saying why (M7.1). */
   function restart(message?: string) {
-    setStep({ at: 'credentials' })
-    setRestarted(message ?? null)
+    setStep({ at: 'credentials' });
+    setRestarted(message ?? null);
   }
 
   /**
@@ -176,9 +176,9 @@ function LoginPage() {
    * the thing to do about it is set a factor up again (M7.1).
    */
   function afterSecondStep(done: SecondStepDone) {
-    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session)
-    setSession(done.session)
-    void navigate({ to: '/account', hash: 'security', replace: true })
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session);
+    setSession(done.session);
+    void navigate({ to: '/account', hash: 'security', replace: true });
   }
 
   if (step.at === 'second') {
@@ -189,11 +189,11 @@ function LoginPage() {
         onRestart={restart}
         onSignedIn={afterSecondStep}
       />
-    )
+    );
   }
 
   if (step.at === 'enrol') {
-    return <EnrolmentPanel challenge={step.challenge} onRestart={restart} onSignedIn={finish} />
+    return <EnrolmentPanel challenge={step.challenge} onRestart={restart} onSignedIn={finish} />;
   }
 
   return (
@@ -282,5 +282,5 @@ function LoginPage() {
         </FieldGroup>
       </form>
     </AuthPanel>
-  )
+  );
 }

@@ -1,12 +1,12 @@
-import { ChevronRightIcon, KeyRoundIcon } from 'lucide-react'
-import { Icon } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { ChevronRightIcon, KeyRoundIcon } from 'lucide-react';
+import { Icon } from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Icon',
   description:
     'A lucide drawing with one question attached: does it point somewhere? An icon that means forward, back, next or expand takes mirrors and is flipped where the page reads right to left; an icon that depicts an object — a key, a lock, a door — keeps its drawing and takes nothing. Both panels below are the same markup; only the dir around them differs.',
-}
+};
 
 function Pair() {
   return (
@@ -19,7 +19,7 @@ function Pair() {
         <Icon icon={KeyRoundIcon} className="size-4 text-accent" />a key, so it does not
       </span>
     </Row>
-  )
+  );
 }
 
 export default function IconStory() {
@@ -36,5 +36,5 @@ export default function IconStory() {
         </div>
       </Example>
     </>
-  )
+  );
 }

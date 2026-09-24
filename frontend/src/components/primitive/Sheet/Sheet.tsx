@@ -1,19 +1,19 @@
-import * as React from 'react'
-import { Dialog as SheetPrimitive } from '@base-ui/react/dialog'
-import { XIcon } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { m } from '@/paraglide/messages'
-import { IconButton } from '../IconButton'
+import * as React from 'react';
+import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
+import { XIcon } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
+import { IconButton } from '../IconButton';
 
-const DismissableContext = React.createContext(true)
+const DismissableContext = React.createContext(true);
 
 type SheetProps = SheetPrimitive.Root.Props & {
   /**
    * `false` removes the close button and ignores Escape and outside clicks,
    * for content that must be acknowledged with its own button (a secret shown once).
    */
-  isDismissable?: boolean
-}
+  isDismissable?: boolean;
+};
 
 /** A panel from an edge, for editing beside the page. */
 function Sheet({ isDismissable = true, onOpenChange, ...props }: SheetProps) {
@@ -23,23 +23,23 @@ function Sheet({ isDismissable = true, onOpenChange, ...props }: SheetProps) {
         disablePointerDismissal={!isDismissable}
         onOpenChange={(open, details) => {
           if (!open && !isDismissable && details.reason === 'escape-key') {
-            details.cancel()
-            return
+            details.cancel();
+            return;
           }
-          onOpenChange?.(open, details)
+          onOpenChange?.(open, details);
         }}
         {...props}
       />
     </DismissableContext.Provider>
-  )
+  );
 }
 
 function SheetTrigger(props: SheetPrimitive.Trigger.Props) {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
+  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />;
 }
 
 function SheetClose(props: SheetPrimitive.Close.Props) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
+  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
@@ -52,15 +52,15 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
       )}
       {...props}
     />
-  )
+  );
 }
 
 type SheetContentProps = Omit<SheetPrimitive.Popup.Props, 'initialFocus'> & {
   /** The edge it comes from. `start` and `end` follow the reading direction. */
-  side?: 'top' | 'end' | 'bottom' | 'start'
+  side?: 'top' | 'end' | 'bottom' | 'start';
   /** Where focus lands on open; `'panel'` keeps it on the panel itself rather than its first field. */
-  initialFocus?: SheetPrimitive.Popup.Props['initialFocus'] | 'panel'
-}
+  initialFocus?: SheetPrimitive.Popup.Props['initialFocus'] | 'panel';
+};
 
 function SheetContent({
   className,
@@ -69,8 +69,8 @@ function SheetContent({
   initialFocus,
   ...props
 }: SheetContentProps) {
-  const isDismissable = React.useContext(DismissableContext)
-  const panelRef = React.useRef<HTMLDivElement>(null)
+  const isDismissable = React.useContext(DismissableContext);
+  const panelRef = React.useRef<HTMLDivElement>(null);
   return (
     <SheetPrimitive.Portal>
       <SheetOverlay />
@@ -111,7 +111,7 @@ function SheetContent({
         ) : null}
       </SheetPrimitive.Popup>
     </SheetPrimitive.Portal>
-  )
+  );
 }
 
 function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
@@ -121,7 +121,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('flex flex-col gap-1.5 px-6 pt-5 pe-14 pb-4', className)}
       {...props}
     />
-  )
+  );
 }
 
 function SheetBody({ className, ...props }: React.ComponentProps<'div'>) {
@@ -131,7 +131,7 @@ function SheetBody({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('min-h-0 flex-1 overflow-y-auto px-6 pb-6', className)}
       {...props}
     />
-  )
+  );
 }
 
 function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
@@ -141,7 +141,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
       className={cn('mt-auto flex gap-2 border-t border-border px-6 py-4', className)}
       {...props}
     />
-  )
+  );
 }
 
 function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
@@ -151,7 +151,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
       className={cn('text-lg leading-tight font-semibold tracking-tight break-all', className)}
       {...props}
     />
-  )
+  );
 }
 
 function SheetDescription({ className, ...props }: SheetPrimitive.Description.Props) {
@@ -161,7 +161,7 @@ function SheetDescription({ className, ...props }: SheetPrimitive.Description.Pr
       className={cn('text-[15px] leading-relaxed text-accent', className)}
       {...props}
     />
-  )
+  );
 }
 
 export {
@@ -176,4 +176,4 @@ export {
   type SheetProps,
   SheetTitle,
   SheetTrigger,
-}
+};

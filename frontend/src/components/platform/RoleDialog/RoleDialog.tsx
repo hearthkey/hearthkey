@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react';
 import {
   Button,
   Dialog,
@@ -13,33 +13,33 @@ import {
   FieldGroup,
   FieldLabel,
   Input,
-} from '@/components/primitive'
-import { describeError, slugify } from '@/lib/api'
-import { Rich } from '@/lib/i18n'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { describeError, slugify } from '@/lib/api';
+import { Rich } from '@/lib/i18n';
+import { m } from '@/paraglide/messages';
 
 /** What a new custom role is named, before its rules are edited. */
 export interface RoleDraft {
-  name: string
-  slug: string
-  description: string
+  name: string;
+  slug: string;
+  description: string;
 }
 
 export interface RoleDialogProps {
-  isOpen: boolean
-  onOpenChange: (open: boolean) => void
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
   /**
    * The role this one is copied from, when it is a duplicate: its name and
    * description fill the form and its rules come along, which is how a team
    * starts a custom role from a built-in one.
    */
-  from?: { name: string; description: string } | null
-  isPending?: boolean
-  error?: unknown
-  onSubmit: (draft: RoleDraft) => void
+  from?: { name: string; description: string } | null;
+  isPending?: boolean;
+  error?: unknown;
+  onSubmit: (draft: RoleDraft) => void;
 }
 
-const formId = 'role-dialog-form'
+const formId = 'role-dialog-form';
 
 /** Name, slug and description for a new custom role. The rules come next, in the editor. */
 function RoleDialog({
@@ -54,8 +54,8 @@ function RoleDialog({
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open && isPending) return
-        onOpenChange(open)
+        if (!open && isPending) return;
+        onOpenChange(open);
       }}
     >
       <DialogContent>
@@ -85,20 +85,20 @@ function RoleDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
 
 function RoleForm({ from, error, onSubmit }: Pick<RoleDialogProps, 'from' | 'error' | 'onSubmit'>) {
-  const [name, setName] = useState(from?.name ?? '')
-  const [slug, setSlug] = useState(from ? slugify(from.name) : '')
-  const [description, setDescription] = useState(from?.description ?? '')
+  const [name, setName] = useState(from?.name ?? '');
+  const [slug, setSlug] = useState(from ? slugify(from.name) : '');
+  const [description, setDescription] = useState(from?.description ?? '');
   // The slug follows the name until someone types one of their own.
-  const [isSlugOwn, setIsSlugOwn] = useState(false)
+  const [isSlugOwn, setIsSlugOwn] = useState(false);
 
   function submit(e: FormEvent) {
-    e.preventDefault()
-    if (name.trim() === '' || slug.trim() === '') return
-    onSubmit({ name: name.trim(), slug: slug.trim(), description })
+    e.preventDefault();
+    if (name.trim() === '' || slug.trim() === '') return;
+    onSubmit({ name: name.trim(), slug: slug.trim(), description });
   }
 
   return (
@@ -114,8 +114,8 @@ function RoleForm({ from, error, onSubmit }: Pick<RoleDialogProps, 'from' | 'err
             required
             autoComplete="off"
             onChange={(e) => {
-              setName(e.target.value)
-              if (!isSlugOwn) setSlug(slugify(e.target.value))
+              setName(e.target.value);
+              if (!isSlugOwn) setSlug(slugify(e.target.value));
             }}
           />
         </Field>
@@ -132,8 +132,8 @@ function RoleForm({ from, error, onSubmit }: Pick<RoleDialogProps, 'from' | 'err
             spellCheck={false}
             autoComplete="off"
             onChange={(e) => {
-              setIsSlugOwn(true)
-              setSlug(e.target.value)
+              setIsSlugOwn(true);
+              setSlug(e.target.value);
             }}
           />
         </Field>
@@ -152,7 +152,7 @@ function RoleForm({ from, error, onSubmit }: Pick<RoleDialogProps, 'from' | 'err
         <FieldError>{error ? describeError(error) : null}</FieldError>
       </FieldGroup>
     </form>
-  )
+  );
 }
 
-export { RoleDialog }
+export { RoleDialog };

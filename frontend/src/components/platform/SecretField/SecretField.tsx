@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { EyeIcon, EyeOffIcon } from 'lucide-react'
+import * as React from 'react';
+import { EyeIcon, EyeOffIcon } from 'lucide-react';
 import {
   Button,
   CopyTextButton,
@@ -9,8 +9,8 @@ import {
   FieldLabel,
   Spinner,
   TextArea,
-} from '@/components/primitive'
-import { m } from '@/paraglide/messages'
+} from '@/components/primitive';
+import { m } from '@/paraglide/messages';
 
 /** Attributes that keep password managers and browser autofill away from a field. */
 export const noAutofill = {
@@ -20,24 +20,24 @@ export const noAutofill = {
   'data-1p-ignore': true,
   'data-lpignore': 'true',
   'data-form-type': 'other',
-} as const
+} as const;
 
 type SecretFieldProps = {
-  label: string
-  hint?: React.ReactNode
-  value: string
-  onChange: (value: string) => void
+  label: string;
+  hint?: React.ReactNode;
+  value: string;
+  onChange: (value: string) => void;
   /**
    * Loads the real value the first time the field is focused, so nothing is
    * fetched that nobody asked to see. Until then the field shows a mask.
    */
-  onLoad?: () => Promise<void>
-  isLoading?: boolean
-  error?: React.ReactNode
-  autoFocus?: boolean
-}
+  onLoad?: () => Promise<void>;
+  isLoading?: boolean;
+  error?: React.ReactNode;
+  autoFocus?: boolean;
+};
 
-const MASK = '••••••••'
+const MASK = '••••••••';
 
 /**
  * A value that is readable while the cursor is in it, or after Reveal until
@@ -54,35 +54,35 @@ function SecretField({
   error,
   autoFocus,
 }: SecretFieldProps) {
-  const id = React.useId()
-  const [focused, setFocused] = React.useState(false)
-  const [revealed, setRevealed] = React.useState(false)
-  const [loaded, setLoaded] = React.useState(!onLoad)
-  const ref = React.useRef<HTMLTextAreaElement>(null)
+  const id = React.useId();
+  const [focused, setFocused] = React.useState(false);
+  const [revealed, setRevealed] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(!onLoad);
+  const ref = React.useRef<HTMLTextAreaElement>(null);
 
   /** Fetches the value once; false when the caller's loader failed. */
   async function load(): Promise<boolean> {
-    if (loaded) return true
+    if (loaded) return true;
     try {
-      await onLoad?.()
-      setLoaded(true)
-      return true
+      await onLoad?.();
+      setLoaded(true);
+      return true;
     } catch {
-      return false // the caller reports the failure through `error`
+      return false; // the caller reports the failure through `error`
     }
   }
 
   async function focus() {
-    setFocused(true)
-    if (!(await load())) ref.current?.blur()
+    setFocused(true);
+    if (!(await load())) ref.current?.blur();
   }
 
   async function reveal() {
-    if (await load()) setRevealed(true)
+    if (await load()) setRevealed(true);
   }
 
-  const shown = loaded && (focused || revealed)
-  const display = shown ? value : value === '' && loaded ? '' : MASK
+  const shown = loaded && (focused || revealed);
+  const display = shown ? value : value === '' && loaded ? '' : MASK;
 
   return (
     <Field>
@@ -98,7 +98,7 @@ function SecretField({
           dir="auto"
           value={display}
           onChange={(e) => {
-            if (shown) onChange(e.target.value)
+            if (shown) onChange(e.target.value);
           }}
           onFocus={focus}
           onBlur={() => setFocused(false)}
@@ -133,7 +133,7 @@ function SecretField({
         </FieldDescription>
       </div>
     </Field>
-  )
+  );
 }
 
-export { SecretField, type SecretFieldProps }
+export { SecretField, type SecretFieldProps };

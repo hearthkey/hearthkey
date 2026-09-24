@@ -9,8 +9,8 @@
  */
 
 interface Pattern {
-  name: string
-  test: RegExp
+  name: string;
+  test: RegExp;
 }
 
 // Order matters: an engine that also carries another browser's token (Edge
@@ -22,7 +22,7 @@ const browsers: Pattern[] = [
   { name: 'Chrome', test: /CriOS\/|Chrome\// },
   { name: 'Firefox', test: /FxiOS\/|Firefox\// },
   { name: 'Safari', test: /Version\/.*Safari\/|Safari\// },
-]
+];
 
 const systems: Pattern[] = [
   { name: 'iPhone', test: /iPhone/ },
@@ -32,17 +32,17 @@ const systems: Pattern[] = [
   { name: 'Windows', test: /Windows/ },
   { name: 'Linux', test: /Linux/ },
   { name: 'ChromeOS', test: /CrOS/ },
-]
+];
 
 export interface ParsedUserAgent {
-  browser: string | null
-  os: string | null
+  browser: string | null;
+  os: string | null;
 }
 
 export function parseUserAgent(userAgent: string): ParsedUserAgent {
-  const ua = userAgent.trim()
+  const ua = userAgent.trim();
   return {
     browser: browsers.find((b) => b.test.test(ua))?.name ?? null,
     os: systems.find((s) => s.test.test(ua))?.name ?? null,
-  }
+  };
 }

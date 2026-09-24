@@ -1,12 +1,18 @@
-import { InfoIcon } from 'lucide-react'
-import { Button, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@/components/primitive'
-import { Example, Row } from '../gallery/helpers'
+import { InfoIcon } from 'lucide-react';
+import {
+  Button,
+  IconButton,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/primitive';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Tooltip',
   description:
     'A hint on hover or focus, dark on light and light on dark, with an arrow. It opens after a short delay and instantly when moving between neighbours.',
-}
+};
 
 export default function TooltipStory() {
   return (
@@ -32,5 +38,5 @@ export default function TooltipStory() {
         </Tooltip>
       </Row>
     </Example>
-  )
+  );
 }

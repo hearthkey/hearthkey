@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react';
 
 /**
  * The single-use tokens that arrive in a path: an invitation, a password
  * reset, an email change. One slot each, because only one such link can be
  * open at a time and a second arrival should replace the first.
  */
-export type LinkKind = 'invitation' | 'password-reset' | 'email-change'
+export type LinkKind = 'invitation' | 'password-reset' | 'email-change';
 
 /**
  * Where a single-use link token lives between the route that reads it out of
@@ -24,26 +24,26 @@ export type LinkKind = 'invitation' | 'password-reset' | 'email-change'
  * the intended trade (D04, M7.2) and the reason a token cannot be recovered
  * from a browser that merely has the URL.
  */
-const held = new Map<LinkKind, string>()
+const held = new Map<LinkKind, string>();
 
 /** For the `$token` route's `beforeLoad`, just before it redirects. */
 export function holdLinkToken(kind: LinkKind, token: string): void {
-  held.set(kind, token)
+  held.set(kind, token);
 }
 
 /** The held token, if the page was reached through its link this page load. */
 export function peekLinkToken(kind: LinkKind): string | undefined {
-  return held.get(kind)
+  return held.get(kind);
 }
 
 /** Empties one slot. The page does this when it unmounts. */
 export function releaseLinkToken(kind: LinkKind): void {
-  held.delete(kind)
+  held.delete(kind);
 }
 
 /** Empties every slot; for a test setting up a fresh page load. */
 export function clearLinkTokens(): void {
-  held.clear()
+  held.clear();
 }
 
 /**
@@ -52,7 +52,7 @@ export function clearLinkTokens(): void {
  * `undefined` means there is nothing to spend: the dead-link panel.
  */
 export function useLinkToken(kind: LinkKind): string | undefined {
-  const [token] = useState(() => peekLinkToken(kind))
-  useEffect(() => () => releaseLinkToken(kind), [kind])
-  return token
+  const [token] = useState(() => peekLinkToken(kind));
+  useEffect(() => () => releaseLinkToken(kind), [kind]);
+  return token;
 }

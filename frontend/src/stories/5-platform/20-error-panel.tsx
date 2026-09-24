@@ -1,12 +1,12 @@
-import { ErrorPanel } from '@/components/platform'
-import { ApiError } from '@/lib/api'
-import { Example, Stack } from '../gallery/helpers'
+import { ErrorPanel } from '@/components/platform';
+import { ApiError } from '@/lib/api';
+import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
   name: 'Error panel',
   description:
     "What a page shows when its loader or one of its queries fails and it has nothing more specific to say. This is the router's defaultErrorComponent: the sentence is worded from the error's code through the catalogue, never from the server's own message, Try again re-runs the loaders, and a 404-class code adds the way home, since retrying something that is not there rarely helps. Signed out the same panel sits inside an AuthPanel instead of the shell.",
-}
+};
 
 export default function ErrorPanelStory() {
   return (
@@ -42,5 +42,5 @@ export default function ErrorPanelStory() {
         />
       </Example>
     </Stack>
-  )
+  );
 }

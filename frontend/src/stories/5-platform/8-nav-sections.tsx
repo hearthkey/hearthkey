@@ -9,15 +9,15 @@ import {
   ShieldIcon,
   UserRoundIcon,
   UsersRoundIcon,
-} from 'lucide-react'
-import { NavItem, NavSection } from '@/components/platform'
-import { Example, Row } from '../gallery/helpers'
+} from 'lucide-react';
+import { NavItem, NavSection } from '@/components/platform';
+import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Navigation sections',
   description:
     'The left navigation\'s three sections: the project\'s own pages under its name as plain text, then Instance, then Administration for instance admins only. A row marks itself with data-status="active" when its route is the one on screen; here that is set by hand.',
-}
+};
 
 function ProjectSection({ heading }: { heading: string }) {
   return (
@@ -43,7 +43,7 @@ function ProjectSection({ heading }: { heading: string }) {
         Settings
       </NavItem>
     </NavSection>
-  )
+  );
 }
 
 export default function NavSectionsStory() {
@@ -86,5 +86,5 @@ export default function NavSectionsStory() {
         </nav>
       </Row>
     </Example>
-  )
+  );
 }

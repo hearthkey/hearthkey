@@ -1,1 +1,1 @@
-export * from './RouteError'
+export * from './RouteError';

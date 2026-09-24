@@ -1,9 +1,9 @@
-import { lazy, Suspense } from 'react'
-import { useRouter } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
-import { BookOpenIcon, WrenchIcon } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { closeDevtoolsPanel, toggleDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools'
+import { lazy, Suspense } from 'react';
+import { useRouter } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { BookOpenIcon, WrenchIcon } from 'lucide-react';
+import { cn } from '@/lib/cn';
+import { closeDevtoolsPanel, toggleDevtoolsPanel, useDevtoolsPanel } from '@/lib/devtools';
 
 // The panels are stripped from production bundles, and nothing in the shell
 // offers to open them there.
@@ -13,7 +13,7 @@ const RouterPanel = import.meta.env.PROD
       import('@tanstack/react-router-devtools').then((m) => ({
         default: m.TanStackRouterDevtoolsPanel,
       })),
-    )
+    );
 
 const QueryPanel = import.meta.env.PROD
   ? () => null
@@ -21,7 +21,7 @@ const QueryPanel = import.meta.env.PROD
       import('@tanstack/react-query-devtools').then((m) => ({
         default: m.ReactQueryDevtoolsPanel,
       })),
-    )
+    );
 
 /**
  * A drawer along the bottom of the shell holding the TanStack devtools,
@@ -29,10 +29,10 @@ const QueryPanel = import.meta.env.PROD
  * room rather than floating over the page.
  */
 export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
-  const panel = useDevtoolsPanel()
-  const router = useRouter()
-  const queryClient = useQueryClient()
-  if (import.meta.env.PROD || !panel) return null
+  const panel = useDevtoolsPanel();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  if (import.meta.env.PROD || !panel) return null;
   return (
     <div
       className={cn(
@@ -55,7 +55,7 @@ export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
             router={router}
             isOpen
             setIsOpen={(open) => {
-              if (!open) closeDevtoolsPanel()
+              if (!open) closeDevtoolsPanel();
             }}
             style={{ height: '100%' }}
           />
@@ -68,7 +68,7 @@ export function DevtoolsDrawer({ floating = false }: { floating?: boolean }) {
         )}
       </Suspense>
     </div>
-  )
+  );
 }
 
 /** The two devtools switches, as buttons for the nav or the floating pill. */
@@ -76,10 +76,10 @@ export function DevtoolsButtons({
   className,
   activeClassName,
 }: {
-  className: string
-  activeClassName: string
+  className: string;
+  activeClassName: string;
 }) {
-  const panel = useDevtoolsPanel()
+  const panel = useDevtoolsPanel();
   return (
     <>
       {(
@@ -100,7 +100,7 @@ export function DevtoolsButtons({
         </button>
       ))}
     </>
-  )
+  );
 }
 
 /** Opens the component gallery (`/stories/`, served by the dev server) in a new tab. */
@@ -113,7 +113,7 @@ export function StoriesLink({ className }: { className: string }) {
         'Stories'
       }
     </a>
-  )
+  );
 }
 
 /**
@@ -121,9 +121,9 @@ export function StoriesLink({ className }: { className: string }) {
  * devtools stay reachable there too. Dev builds only.
  */
 export function DevPanel() {
-  if (import.meta.env.PROD) return null
+  if (import.meta.env.PROD) return null;
   const pill =
-    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-label hover:bg-foreground/5 hover:text-foreground [&>svg]:size-3.5'
+    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-label hover:bg-foreground/5 hover:text-foreground [&>svg]:size-3.5';
   return (
     <>
       <div className="fixed end-4 bottom-4 z-30 flex items-center gap-1 rounded-full border border-border bg-popover p-1 shadow-lg">
@@ -141,5 +141,5 @@ export function DevPanel() {
       </div>
       <DevtoolsDrawer floating />
     </>
-  )
+  );
 }

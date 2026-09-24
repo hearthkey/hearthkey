@@ -1,1 +1,1 @@
-export * from './RoleChips'
+export * from './RoleChips';

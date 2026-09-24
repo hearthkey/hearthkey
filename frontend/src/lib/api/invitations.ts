@@ -1,5 +1,5 @@
-import type { LoginResult } from './auth'
-import { api, base, post } from './client'
+import type { LoginResult } from './auth';
+import { api, base, post } from './client';
 
 /**
  * Who invited the person at this link and until when it works: enough to
@@ -8,9 +8,9 @@ import { api, base, post } from './client'
  * expired, worded the same as any other reason a link stopped working.
  */
 export interface Invitation {
-  email: string
-  invitedByName: string
-  expiresAt: string
+  email: string;
+  invitedByName: string;
+  expiresAt: string;
 }
 
 /**
@@ -20,7 +20,7 @@ export interface Invitation {
  * token and dies with the route match.
  */
 export function getInvitation(token: string) {
-  return api<Invitation>(`${base}/invitations/${encodeURIComponent(token)}`)
+  return api<Invitation>(`${base}/invitations/${encodeURIComponent(token)}`);
 }
 
 /**
@@ -36,17 +36,17 @@ export function acceptInvitation(
   return post<LoginResult>(`${base}/invitations/${encodeURIComponent(token)}:accept`, {
     ...input,
     cookie: true,
-  })
+  });
 }
 
 /** Always answers with nothing to read: the same amount of work and the same
  * response whether or not the address has an account. */
 export function forgotPassword(email: string) {
-  return post<void>(`${base}/auth/password/forgot`, { email })
+  return post<void>(`${base}/auth/password/forgot`, { email });
 }
 
 /** A token that is used, superseded, expired or never valid answers
  * `reset_token_invalid`: the same dead-link wording, never which reason. */
 export function resetPassword(token: string, newPassword: string) {
-  return post<void>(`${base}/auth/password/reset`, { token, newPassword })
+  return post<void>(`${base}/auth/password/reset`, { token, newPassword });
 }

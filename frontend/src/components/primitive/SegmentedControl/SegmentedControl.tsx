@@ -1,7 +1,7 @@
-import { Radio as RadioPrimitive } from '@base-ui/react/radio'
-import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import { Radio as RadioPrimitive } from '@base-ui/react/radio';
+import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 /**
  * A small row of mutually exclusive choices, shown side by side rather than in
@@ -19,7 +19,7 @@ function SegmentedControl({ className, ...props }: RadioGroupPrimitive.Props<str
       )}
       {...props}
     />
-  )
+  );
 }
 
 const segmentVariants = cva(
@@ -40,10 +40,10 @@ const segmentVariants = cva(
     },
     defaultVariants: { tone: 'default' },
   },
-)
+);
 
 type SegmentedControlItemProps = Omit<RadioPrimitive.Root.Props<string>, 'disabled'> &
-  VariantProps<typeof segmentVariants> & { isDisabled?: boolean }
+  VariantProps<typeof segmentVariants> & { isDisabled?: boolean };
 
 function SegmentedControlItem({
   className,
@@ -58,7 +58,7 @@ function SegmentedControlItem({
       className={cn(segmentVariants({ tone }), className)}
       {...props}
     />
-  )
+  );
 }
 
-export { SegmentedControl, SegmentedControlItem, type SegmentedControlItemProps, segmentVariants }
+export { SegmentedControl, SegmentedControlItem, type SegmentedControlItemProps, segmentVariants };

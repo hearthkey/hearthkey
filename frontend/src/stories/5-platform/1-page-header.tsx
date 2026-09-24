@@ -1,13 +1,13 @@
-import { PlusIcon } from 'lucide-react'
-import { Button, Input } from '@/components/primitive'
-import { PageHeader } from '@/components/platform'
-import { Example } from '../gallery/helpers'
+import { PlusIcon } from 'lucide-react';
+import { Button, Input } from '@/components/primitive';
+import { PageHeader } from '@/components/platform';
+import { Example } from '../gallery/helpers';
 
 export const story = {
   name: 'Page header',
   description:
     'What a page opens with: a title and a sentence or two, with room at the right. Under it comes the controls row, whose primary action sits at the top right of the table.',
-}
+};
 
 export default function PageHeaderStory() {
   return (
@@ -27,5 +27,5 @@ export default function PageHeaderStory() {
         </div>
       </div>
     </Example>
-  )
+  );
 }

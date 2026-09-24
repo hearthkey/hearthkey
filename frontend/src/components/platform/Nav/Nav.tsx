@@ -1,8 +1,8 @@
-import * as React from 'react'
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
-import { cva } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { mergeProps } from '@base-ui/react/merge-props';
+import { useRender } from '@base-ui/react/use-render';
+import { cva } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 /**
  * One row of the left navigation. It renders an `<a>` by default; the shell
@@ -16,7 +16,7 @@ export const navItemVariants = cva(
       isActive: { true: 'bg-foreground/5 font-medium text-foreground [&>svg]:text-foreground' },
     },
   },
-)
+);
 
 function NavItem({ className, render, ref, ...props }: useRender.ComponentProps<'a'>) {
   return useRender({
@@ -27,7 +27,7 @@ function NavItem({ className, render, ref, ...props }: useRender.ComponentProps<
       'data-slot': 'nav-item',
       ...mergeProps<'a'>(props, { className: cn(navItemVariants(), className) }),
     },
-  })
+  });
 }
 
 /**
@@ -49,7 +49,7 @@ function NavSection({
       </div>
       {children}
     </div>
-  )
+  );
 }
 
-export { NavItem, NavSection }
+export { NavItem, NavSection };

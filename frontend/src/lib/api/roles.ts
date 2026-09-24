@@ -1,7 +1,7 @@
-import { queryOptions } from '@tanstack/react-query'
-import type { Rule } from '../can'
-import { api, post, send } from './client'
-import { environmentPath, projectKey, projectPath } from './projects'
+import { queryOptions } from '@tanstack/react-query';
+import type { Rule } from '../can';
+import { api, post, send } from './client';
+import { environmentPath, projectKey, projectPath } from './projects';
 
 // Roles in one project: the four built-ins the server ships as Go values and
 // the custom roles that are rows. A role is a name and a permission document;
@@ -9,96 +9,96 @@ import { environmentPath, projectKey, projectPath } from './projects'
 
 export interface Role {
   /** Null on a built-in role: it is not a row. */
-  id: string | null
-  slug: string
-  name: string
-  description: string
-  builtIn: boolean
-  permissions: Rule[]
+  id: string | null;
+  slug: string;
+  name: string;
+  description: string;
+  builtIn: boolean;
+  permissions: Rule[];
   /** How many memberships hold it. */
-  assignedCount: number
+  assignedCount: number;
   /** Built-ins only, and never `admin`: a hidden role is offered in no picker. */
-  hidden: boolean
+  hidden: boolean;
   /** Which level hid it. `instance` is a ceiling a project cannot lift. */
-  hiddenBy: 'instance' | 'project' | null
-  createdAt: string
-  updatedAt: string
+  hiddenBy: 'instance' | 'project' | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
-const rolesPath = (project: string) => `${projectPath(project)}/roles`
+const rolesPath = (project: string) => `${projectPath(project)}/roles`;
 
 const rolePath = (project: string, slug: string) =>
-  `${rolesPath(project)}/${encodeURIComponent(slug)}`
+  `${rolesPath(project)}/${encodeURIComponent(slug)}`;
 
 /** Everything about this project's roles, for invalidating after a write. */
-export const rolesKey = (project: string) => projectKey(project, 'roles')
+export const rolesKey = (project: string) => projectKey(project, 'roles');
 
 /** Built-ins first, then the custom roles. */
 export const rolesQueryOptions = (project: string) =>
   queryOptions({
     queryKey: rolesKey(project),
     queryFn: () => api<{ roles: Role[] }>(rolesPath(project)).then((r) => r.roles),
-  })
+  });
 
 export const roleQueryOptions = (project: string, slug: string) =>
   queryOptions({
     queryKey: [...rolesKey(project), slug],
     queryFn: () => api<Role>(rolePath(project, slug)),
-  })
+  });
 
 /** What a custom role is created and updated with. A built-in accepts none of it. */
 export interface RoleInput {
-  slug: string
-  name: string
-  description: string
-  permissions: Rule[]
+  slug: string;
+  name: string;
+  description: string;
+  permissions: Rule[];
 }
 
 export const createRole = (project: string, input: RoleInput) =>
-  post<Role>(rolesPath(project), input)
+  post<Role>(rolesPath(project), input);
 
 export const updateRole = (project: string, slug: string, input: Partial<RoleInput>) =>
-  send<Role>('PATCH', rolePath(project, slug), input)
+  send<Role>('PATCH', rolePath(project, slug), input);
 
 /** The one field a built-in accepts. Needs `role: edit`; `admin` answers role_cannot_be_hidden. */
 export const setRoleHidden = (project: string, slug: string, hidden: boolean) =>
-  send<Role>('PATCH', rolePath(project, slug), { hidden })
+  send<Role>('PATCH', rolePath(project, slug), { hidden });
 
 export const deleteRole = (project: string, slug: string) =>
-  send<void>('DELETE', rolePath(project, slug))
+  send<void>('DELETE', rolePath(project, slug));
 
 /** Who holds one role, for the editor's "Assigned to" tab. */
 export interface RoleAssignee {
   /** The membership the assignment sits on. */
-  id: string
-  kind: 'user' | 'identity' | 'group'
-  name: string
+  id: string;
+  kind: 'user' | 'identity' | 'group';
+  name: string;
   /** Set only while the assignment is temporary. */
-  endsAt: string | null
-  expired: boolean
+  endsAt: string | null;
+  expired: boolean;
 }
 
 // The membership shape of P2 §5, read here for the one question this page
 // asks: who holds this role. The access page owns memberships; only the
 // fields that answer that question are named.
 interface WireAssignment {
-  role: string
-  customRoleSlug: string | null
-  temporaryAccessEndTime: string | null
-  expired: boolean
+  role: string;
+  customRoleSlug: string | null;
+  temporaryAccessEndTime: string | null;
+  expired: boolean;
 }
 
 interface WireMembership {
-  id: string
-  subject: { type: 'user' | 'identity' | 'group'; id: string }
-  user: { name: string } | null
-  identity: { name: string } | null
-  group: { name: string } | null
-  roles: WireAssignment[]
+  id: string;
+  subject: { type: 'user' | 'identity' | 'group'; id: string };
+  user: { name: string } | null;
+  identity: { name: string } | null;
+  group: { name: string } | null;
+  roles: WireAssignment[];
 }
 
 const assigneeName = (m: WireMembership) =>
-  m.user?.name ?? m.identity?.name ?? m.group?.name ?? m.subject.id
+  m.user?.name ?? m.identity?.name ?? m.group?.name ?? m.subject.id;
 
 export const roleAssigneesQueryOptions = (project: string, slug: string) =>
   queryOptions({
@@ -106,7 +106,7 @@ export const roleAssigneesQueryOptions = (project: string, slug: string) =>
     queryFn: async () => {
       const { memberships } = await api<{ memberships: WireMembership[] }>(
         `${projectPath(project)}/memberships`,
-      )
+      );
       return memberships.flatMap((m) =>
         m.roles
           .filter((r) => r.role === slug || r.customRoleSlug === slug)
@@ -117,9 +117,9 @@ export const roleAssigneesQueryOptions = (project: string, slug: string) =>
             endsAt: r.temporaryAccessEndTime,
             expired: r.expired,
           })),
-      )
+      );
     },
-  })
+  });
 
 /**
  * Every folder path in one environment, for the glob fields in the role
@@ -134,4 +134,4 @@ export const roleGlobFoldersQueryOptions = (project: string, env: string) =>
       api<{ folders: { path: string }[] }>(
         `${environmentPath(project, env)}/folders?path=%2F&recursive=true`,
       ).then((r) => r.folders.map((f) => f.path)),
-  })
+  });

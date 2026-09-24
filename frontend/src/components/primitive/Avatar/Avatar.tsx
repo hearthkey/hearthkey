@@ -1,6 +1,6 @@
-import * as React from 'react'
-import { cva, type VariantProps } from 'class-variance-authority'
-import { cn } from '@/lib/cn'
+import * as React from 'react';
+import { cva, type VariantProps } from 'class-variance-authority';
+import { cn } from '@/lib/cn';
 
 const avatarVariants = cva(
   'inline-flex shrink-0 items-center justify-center bg-primary font-semibold text-primary-foreground select-none',
@@ -12,7 +12,7 @@ const avatarVariants = cva(
     },
     defaultVariants: { size: 'md', shape: 'circle' },
   },
-)
+);
 
 /** Up to two initials from a name or email. */
 function initialsOf(name: string): string {
@@ -23,15 +23,15 @@ function initialsOf(name: string): string {
       .slice(0, 2)
       .map((p) => p[0]!.toUpperCase())
       .join('') || '?'
-  )
+  );
 }
 
 type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
   VariantProps<typeof avatarVariants> & {
-    name: string
+    name: string;
     /** `photoUrl` from a `User` or `PersonRef`; initials draw when it is null or absent. */
-    photoUrl?: string | null
-  }
+    photoUrl?: string | null;
+  };
 
 /**
  * A person's photo when they have one, else their initials — or `children` (a
@@ -44,7 +44,7 @@ type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
  * photo's hash, so a new photo is a new URL and shows itself again.
  */
 function Avatar({ name, photoUrl, size, shape, className, children, ...props }: AvatarProps) {
-  const [brokenUrl, setBrokenUrl] = React.useState<string | null>(null)
+  const [brokenUrl, setBrokenUrl] = React.useState<string | null>(null);
   if (photoUrl && photoUrl !== brokenUrl) {
     return (
       <img
@@ -56,7 +56,7 @@ function Avatar({ name, photoUrl, size, shape, className, children, ...props }: 
         className={cn(avatarVariants({ size, shape }), 'object-cover', className)}
         {...props}
       />
-    )
+    );
   }
   return (
     <span
@@ -67,7 +67,7 @@ function Avatar({ name, photoUrl, size, shape, className, children, ...props }: 
     >
       {children ?? initialsOf(name)}
     </span>
-  )
+  );
 }
 
-export { Avatar, type AvatarProps, avatarVariants, initialsOf }
+export { Avatar, type AvatarProps, avatarVariants, initialsOf };

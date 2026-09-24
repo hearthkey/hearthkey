@@ -1,7 +1,7 @@
-import { Fragment, useMemo, useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { CheckIcon, ChevronRightIcon, EyeOffIcon, FolderIcon, PlusIcon } from 'lucide-react'
+import { Fragment, useMemo, useState } from 'react';
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { CheckIcon, ChevronRightIcon, EyeOffIcon, FolderIcon, PlusIcon } from 'lucide-react';
 import {
   Button,
   Icon,
@@ -16,23 +16,23 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@/components/primitive'
-import { KeyName, PageHeader } from '@/components/platform'
+} from '@/components/primitive';
+import { KeyName, PageHeader } from '@/components/platform';
 import {
   overviewQueryOptions,
   permissionsQueryOptions,
   type Overview,
   type OverviewFolder,
   type OverviewKey,
-} from '@/lib/api'
-import { can, type Rule } from '@/lib/can'
-import { requireSession } from '@/lib/guard'
-import { useHeader, type Crumb } from '@/lib/header'
-import { m } from '@/paraglide/messages'
+} from '@/lib/api';
+import { can, type Rule } from '@/lib/can';
+import { requireSession } from '@/lib/guard';
+import { useHeader, type Crumb } from '@/lib/header';
+import { m } from '@/paraglide/messages';
 
 /** A folder path from the address; omitted (so a plain link here needs no search) below the root. */
 const folderPath = (raw: unknown): string | undefined =>
-  typeof raw === 'string' && raw.startsWith('/') && raw !== '/' ? raw : undefined
+  typeof raw === 'string' && raw.startsWith('/') && raw !== '/' ? raw : undefined;
 
 export const Route = createFileRoute('/projects/$project/overview')({
   // The folder being compared. A query parameter, as the API itself takes it
@@ -49,35 +49,35 @@ export const Route = createFileRoute('/projects/$project/overview')({
     context.queryClient.ensureQueryData(overviewQueryOptions(params.project, deps.path)),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: OverviewPage,
-})
+});
 
-const differs = (values: Array<boolean | number | null>) => new Set(values).size > 1
+const differs = (values: Array<boolean | number | null>) => new Set(values).size > 1;
 
-const crumbs: Crumb[] = [{ label: m.shell_nav_overview() }]
+const crumbs: Crumb[] = [{ label: m.shell_nav_overview() }];
 
 function OverviewPage() {
-  const { project } = Route.useParams()
-  const path = Route.useSearch({ select: (s) => s.path ?? '/' })
-  const { data } = useSuspenseQuery(overviewQueryOptions(project, path))
+  const { project } = Route.useParams();
+  const path = Route.useSearch({ select: (s) => s.path ?? '/' });
+  const { data } = useSuspenseQuery(overviewQueryOptions(project, path));
   // The caller's own rules, loaded by the project layout: they decide whether
   // a missing key's control is offered here. The server decides what is
   // actually allowed, on the page this leads to.
-  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project))
-  const [onlyDifferences, setOnlyDifferences] = useState(true)
+  const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
+  const [onlyDifferences, setOnlyDifferences] = useState(true);
 
-  const segments = useMemo(() => (path === '/' ? [] : path.slice(1).split('/')), [path])
+  const segments = useMemo(() => (path === '/' ? [] : path.slice(1).split('/')), [path]);
   const folders = useMemo(
     () =>
       onlyDifferences ? data.folders.filter((f) => differs(Object.values(f.counts))) : data.folders,
     [data.folders, onlyDifferences],
-  )
+  );
   const keys = useMemo(
     () =>
       onlyDifferences ? data.keys.filter((k) => differs(Object.values(k.present))) : data.keys,
     [data.keys, onlyDifferences],
-  )
+  );
 
-  useHeader(crumbs)
+  useHeader(crumbs);
 
   return (
     <section className="space-y-4">
@@ -151,7 +151,7 @@ function OverviewPage() {
         </TableBody>
       </Table>
     </section>
-  )
+  );
 }
 
 /**
@@ -160,11 +160,11 @@ function OverviewPage() {
  * but the last leads back up; the last is where the caller already is.
  */
 function FolderPath({ path, segments }: { path: string; segments: string[] }) {
-  const navigate = useNavigate({ from: Route.fullPath })
-  const go = (next: string) => navigate({ search: { path: next === '/' ? undefined : next } })
+  const navigate = useNavigate({ from: Route.fullPath });
+  const go = (next: string) => navigate({ search: { path: next === '/' ? undefined : next } });
   const linkClassName =
-    'cursor-pointer rounded px-1 py-0.5 outline-0 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50'
-  const currentClassName = 'truncate rounded px-1 py-0.5 font-medium text-foreground'
+    'cursor-pointer rounded px-1 py-0.5 outline-0 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50';
+  const currentClassName = 'truncate rounded px-1 py-0.5 font-medium text-foreground';
   return (
     <nav
       aria-label={m.overview_path_label()}
@@ -180,8 +180,8 @@ function FolderPath({ path, segments }: { path: string; segments: string[] }) {
         </button>
       )}
       {segments.map((segment, i) => {
-        const isLast = i === segments.length - 1
-        const target = '/' + segments.slice(0, i + 1).join('/')
+        const isLast = i === segments.length - 1;
+        const target = '/' + segments.slice(0, i + 1).join('/');
         return (
           <Fragment key={target}>
             <Icon
@@ -200,10 +200,10 @@ function FolderPath({ path, segments }: { path: string; segments: string[] }) {
               </button>
             )}
           </Fragment>
-        )
+        );
       })}
     </nav>
-  )
+  );
 }
 
 function FolderRow({
@@ -211,12 +211,12 @@ function FolderRow({
   environments,
   path,
 }: {
-  folder: OverviewFolder
-  environments: Overview['environments']
-  path: string
+  folder: OverviewFolder;
+  environments: Overview['environments'];
+  path: string;
 }) {
-  const navigate = useNavigate({ from: Route.fullPath })
-  const target = path === '/' ? `/${folder.name}` : `${path}/${folder.name}`
+  const navigate = useNavigate({ from: Route.fullPath });
+  const target = path === '/' ? `/${folder.name}` : `${path}/${folder.name}`;
   return (
     <TableRow onClick={() => navigate({ search: { path: target } })}>
       <TableCell>
@@ -239,7 +239,7 @@ function FolderRow({
         </TableCell>
       ))}
     </TableRow>
-  )
+  );
 }
 
 function KeyRow({
@@ -249,11 +249,11 @@ function KeyRow({
   path,
   permissions,
 }: {
-  keyRow: OverviewKey
-  environments: Overview['environments']
-  project: string
-  path: string
-  permissions: Rule[]
+  keyRow: OverviewKey;
+  environments: Overview['environments'];
+  project: string;
+  path: string;
+  permissions: Rule[];
 }) {
   return (
     <TableRow>
@@ -276,7 +276,7 @@ function KeyRow({
         </TableCell>
       ))}
     </TableRow>
-  )
+  );
 }
 
 /**
@@ -292,20 +292,20 @@ function PresenceControl({
   secretKey,
   mayCreate,
 }: {
-  present: boolean | null
-  project: string
-  env: Overview['environments'][number]
-  path: string
-  secretKey: string
-  mayCreate: boolean
+  present: boolean | null;
+  project: string;
+  env: Overview['environments'][number];
+  path: string;
+  secretKey: string;
+  mayCreate: boolean;
 }) {
   if (present === null) {
-    return <span className="text-sm text-accent">{m.overview_no_access()}</span>
+    return <span className="text-sm text-accent">{m.overview_no_access()}</span>;
   }
-  const splat = path === '/' ? '' : path.slice(1)
-  const to = '/projects/$project/secrets/$env/$' as const
-  const params = { project, env: env.slug, _splat: splat }
-  const search = { key: secretKey }
+  const splat = path === '/' ? '' : path.slice(1);
+  const to = '/projects/$project/secrets/$env/$' as const;
+  const params = { project, env: env.slug, _splat: splat };
+  const search = { key: secretKey };
   if (present) {
     return (
       <IconButton
@@ -316,10 +316,10 @@ function PresenceControl({
       >
         <Icon icon={CheckIcon} className="text-success" />
       </IconButton>
-    )
+    );
   }
   if (!mayCreate) {
-    return <span className="text-sm text-accent">{m.overview_missing()}</span>
+    return <span className="text-sm text-accent">{m.overview_missing()}</span>;
   }
   return (
     <Button
@@ -331,5 +331,5 @@ function PresenceControl({
       <PlusIcon />
       {m.overview_missing()}
     </Button>
-  )
+  );
 }

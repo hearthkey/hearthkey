@@ -1,8 +1,8 @@
-import { Radio } from '@base-ui/react/radio'
-import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group'
-import { cn } from '@/lib/cn'
+import { Radio } from '@base-ui/react/radio';
+import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group';
+import { cn } from '@/lib/cn';
 
-type RadioGroupProps<Value> = RadioGroupPrimitive.Props<Value>
+type RadioGroupProps<Value> = RadioGroupPrimitive.Props<Value>;
 
 /** A set of mutually exclusive choices, stacked. Wrap each `RadioGroupItem` in a `<label>`. */
 function RadioGroup<Value>({ className, ...props }: RadioGroupProps<Value>) {
@@ -12,10 +12,10 @@ function RadioGroup<Value>({ className, ...props }: RadioGroupProps<Value>) {
       className={cn('flex flex-col gap-3', className)}
       {...props}
     />
-  )
+  );
 }
 
-type RadioGroupItemProps<Value> = Radio.Root.Props<Value>
+type RadioGroupItemProps<Value> = Radio.Root.Props<Value>;
 
 /** One choice's circle. */
 function RadioGroupItem<Value>({ className, ...props }: RadioGroupItemProps<Value>) {
@@ -36,7 +36,7 @@ function RadioGroupItem<Value>({ className, ...props }: RadioGroupItemProps<Valu
         className="size-2 rounded-full bg-primary transition-transform data-starting-style:scale-0 data-ending-style:scale-0"
       />
     </Radio.Root>
-  )
+  );
 }
 
-export { RadioGroup, type RadioGroupProps, RadioGroupItem, type RadioGroupItemProps }
+export { RadioGroup, type RadioGroupProps, RadioGroupItem, type RadioGroupItemProps };

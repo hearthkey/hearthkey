@@ -1,5 +1,5 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
-import { holdLinkToken } from '@/lib/linkToken'
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { holdLinkToken } from '@/lib/linkToken';
 
 /**
  * Where an invitation mail lands. This route only takes the token out of the
@@ -10,7 +10,7 @@ import { holdLinkToken } from '@/lib/linkToken'
  */
 export const Route = createFileRoute('/invite/$token')({
   beforeLoad: ({ params }) => {
-    holdLinkToken('invitation', params.token)
-    throw redirect({ to: '/invite', replace: true })
+    holdLinkToken('invitation', params.token);
+    throw redirect({ to: '/invite', replace: true });
   },
-})
+});
