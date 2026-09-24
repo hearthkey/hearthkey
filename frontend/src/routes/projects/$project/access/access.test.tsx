@@ -224,8 +224,10 @@ describe('project access', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add user' }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(/Search the directory/), 'noor');
-    await user.click(await within(dialog).findByRole('button', { name: /Noor Haddad/ }));
+    const search = within(dialog).getByRole('combobox', { name: /Search the directory/ });
+    await user.type(search, 'noor');
+    await user.click(await screen.findByRole('option', { name: /Noor Haddad/ }));
+    expect(search).toHaveValue('Noor Haddad');
     expect(within(dialog).getByText('noor@example.com')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Developer' }));
     await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));

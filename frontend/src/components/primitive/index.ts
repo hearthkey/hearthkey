@@ -4,6 +4,7 @@ export * from './Badge';
 export * from './Breadcrumb';
 export * from './Button';
 export * from './Checkbox';
+export * from './Combobox';
 export * from './CopyButton';
 export * from './Dialog';
 export * from './DropdownMenu';

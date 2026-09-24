@@ -3,10 +3,16 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Button,
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
   Field,
   FieldDescription,
   FieldLabel,
-  Input,
+  Spinner,
   Table,
   TableBody,
   TableCell,
@@ -22,12 +28,11 @@ import {
   permissionsQueryOptions,
   projectRolesQueryOptions,
 } from '@/lib/api';
-import type { Membership } from '@/lib/api';
+import type { DirectoryUser, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { Choices } from '../Choices';
 import { ActionsCell, PrivilegesCell, ThroughCell } from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
@@ -145,38 +150,65 @@ function DirectoryPicker({
 }: {
   members: Membership[];
   chosen: Candidate | null;
-  onChoose: (candidate: Candidate) => void;
+  onChoose: (candidate: Candidate | null) => void;
 }) {
   const [search, setSearch] = useState('');
-  const directory = useQuery({
-    ...directoryQueryOptions(search.trim()),
-    enabled: search.trim().length > 1,
-  });
+  const [person, setPerson] = useState<DirectoryUser | null>(null);
+  const query = search.trim();
+  const directory = useQuery({ ...directoryQueryOptions(query), enabled: query.length > 1 });
+  const found = (directory.data ?? []).filter(
+    (candidate) => !members.some((member) => member.subject.id === candidate.id),
+  );
+  // The chosen person stays an item while the field shows their name, so the
+  // search that name starts never drops them.
+  const items = person && !found.some(({ id }) => id === person.id) ? [person, ...found] : found;
 
   return (
     <Field>
       <FieldLabel htmlFor="add-search" hint={m.access_add_search_hint()}>
         {m.access_add_search_label()}
       </FieldLabel>
-      <Input
-        id="add-search"
-        value={search}
-        autoComplete="off"
-        onChange={(event) => setSearch(event.target.value)}
-      />
-      {search.trim().length < 2 ? (
-        <FieldDescription>{m.access_add_search_prompt()}</FieldDescription>
-      ) : (
-        <Choices
-          empty={m.access_add_search_empty()}
-          isPending={directory.isPending}
-          options={(directory.data ?? [])
-            .filter((person) => !members.some((member) => member.subject.id === person.id))
-            .map((person) => ({ id: person.id, name: person.name, note: person.email }))}
-          chosen={chosen?.id}
-          onChoose={onChoose}
-        />
-      )}
+      <Combobox<DirectoryUser>
+        items={items}
+        filter={null}
+        value={chosen?.id === person?.id ? person : null}
+        onValueChange={(value) => {
+          setPerson(value);
+          onChoose(value && { id: value.id, name: value.name });
+        }}
+        inputValue={search}
+        onInputValueChange={setSearch}
+        itemToStringLabel={(value) => value.name}
+        isItemEqualToValue={(item, value) => item.id === value.id}
+      >
+        <ComboboxInput id="add-search" autoComplete="off" />
+        <ComboboxContent>
+          <ComboboxEmpty>
+            {query.length < 2 ? (
+              m.access_add_search_prompt()
+            ) : directory.isPending ? (
+              <Spinner className="text-accent" />
+            ) : (
+              m.access_add_search_empty()
+            )}
+          </ComboboxEmpty>
+          <ComboboxList>
+            {(item: DirectoryUser) => (
+              <ComboboxItem key={item.id} value={item}>
+                <bdi className="truncate">{item.name}</bdi>
+                <bdi dir="ltr" className="truncate text-xs text-muted">
+                  {item.email}
+                </bdi>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      {person && chosen?.id === person.id ? (
+        <FieldDescription>
+          <bdi dir="ltr">{person.email}</bdi>
+        </FieldDescription>
+      ) : null}
     </Field>
   );
 }

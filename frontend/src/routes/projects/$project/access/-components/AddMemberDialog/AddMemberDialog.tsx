@@ -45,7 +45,7 @@ export function AddMemberDialog({
   kind: MemberKind;
   title: string;
   roles: ProjectRole[];
-  picker: (chosen: Candidate | null, onChoose: (candidate: Candidate) => void) => ReactNode;
+  picker: (chosen: Candidate | null, onChoose: (candidate: Candidate | null) => void) => ReactNode;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
