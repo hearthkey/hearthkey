@@ -13,7 +13,7 @@ import {
   type FakeApiOptions,
   type FakeRole,
 } from '@/test/harness';
-import en from '../../messages/en.json';
+import en from '../../../../../messages/en.json';
 
 // The editor puts several Base UI popups on screen per rule, which jsdom is
 // slow to mount: one second is not enough for a page to settle here.
