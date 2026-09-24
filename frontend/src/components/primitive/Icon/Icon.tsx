@@ -30,4 +30,5 @@ function Icon({ icon: Drawing, mirrors, className, ...props }: IconProps) {
   );
 }
 
-export { Icon, type IconProps };
+export { Icon };
+export type { IconProps };

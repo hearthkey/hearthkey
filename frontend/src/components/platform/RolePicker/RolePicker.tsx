@@ -68,4 +68,5 @@ function RolePicker({
   );
 }
 
-export { RolePicker, type RolePickerProps };
+export { RolePicker };
+export type { RolePickerProps };

@@ -25,4 +25,5 @@ function PageHeader({ title, description, className, children, ...props }: PageH
   );
 }
 
-export { PageHeader, type PageHeaderProps };
+export { PageHeader };
+export type { PageHeaderProps };

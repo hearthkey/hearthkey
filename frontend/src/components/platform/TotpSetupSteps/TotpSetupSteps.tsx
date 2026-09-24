@@ -73,4 +73,5 @@ function TotpSetupSteps({
   );
 }
 
-export { TotpSetupSteps, type TotpSetupStepsProps };
+export { TotpSetupSteps };
+export type { TotpSetupStepsProps };

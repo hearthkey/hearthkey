@@ -39,4 +39,5 @@ function RadioGroupItem<Value>({ className, ...props }: RadioGroupItemProps<Valu
   );
 }
 
-export { RadioGroup, type RadioGroupProps, RadioGroupItem, type RadioGroupItemProps };
+export { RadioGroup, RadioGroupItem };
+export type { RadioGroupProps, RadioGroupItemProps };

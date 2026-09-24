@@ -292,4 +292,5 @@ function RuleRow({ matched, roles }: { matched: MatchedRule; roles: ProjectRole[
   );
 }
 
-export { EffectiveAccess, type EffectiveAccessProps };
+export { EffectiveAccess };
+export type { EffectiveAccessProps };

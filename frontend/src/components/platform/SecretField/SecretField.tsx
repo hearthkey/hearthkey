@@ -136,4 +136,5 @@ function SecretField({
   );
 }
 
-export { SecretField, type SecretFieldProps };
+export { SecretField };
+export type { SecretFieldProps };

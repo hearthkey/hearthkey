@@ -59,4 +59,5 @@ function QrCode({ value, ecc = 'M', quietZone = 4, label, className, ...props }:
   );
 }
 
-export { QrCode, type QrCodeProps };
+export { QrCode };
+export type { QrCodeProps };

@@ -159,4 +159,5 @@ function RecoveryCodesDialog({ codes, onDone }: RecoveryCodesDialogProps) {
   );
 }
 
-export { RecoveryCodesDialog, type RecoveryCodesDialogProps };
+export { RecoveryCodesDialog };
+export type { RecoveryCodesDialogProps };

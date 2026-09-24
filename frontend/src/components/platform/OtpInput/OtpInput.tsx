@@ -90,4 +90,5 @@ function OtpInput({
   );
 }
 
-export { OtpInput, type OtpInputProps };
+export { OtpInput };
+export type { OtpInputProps };

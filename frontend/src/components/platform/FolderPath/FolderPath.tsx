@@ -83,4 +83,5 @@ function FolderPath({ env, path, linkTo, summary, className, ...props }: FolderP
   );
 }
 
-export { FolderPath, type FolderPathProps };
+export { FolderPath };
+export type { FolderPathProps };

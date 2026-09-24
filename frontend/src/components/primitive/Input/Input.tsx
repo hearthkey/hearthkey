@@ -33,4 +33,5 @@ function Input({ className, size, isMono, isError, ...props }: InputProps) {
   );
 }
 
-export { Input, type InputProps, inputVariants };
+export { Input, inputVariants };
+export type { InputProps };

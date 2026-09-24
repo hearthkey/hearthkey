@@ -67,4 +67,5 @@ function RoleChips({ assignments, roles, className }: RoleChipsProps) {
   );
 }
 
-export { RoleChips, type RoleChipsProps };
+export { RoleChips };
+export type { RoleChipsProps };

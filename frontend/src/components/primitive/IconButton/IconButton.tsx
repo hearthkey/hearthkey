@@ -80,4 +80,5 @@ function IconButton({
   });
 }
 
-export { IconButton, type IconButtonProps, iconButtonVariants };
+export { IconButton, iconButtonVariants };
+export type { IconButtonProps };

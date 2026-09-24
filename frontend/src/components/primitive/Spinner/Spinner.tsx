@@ -33,4 +33,5 @@ function Spinner({ className, size, ...props }: SpinnerProps) {
   );
 }
 
-export { Spinner, type SpinnerProps, spinnerVariants };
+export { Spinner, spinnerVariants };
+export type { SpinnerProps };

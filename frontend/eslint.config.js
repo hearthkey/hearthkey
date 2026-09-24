@@ -6,12 +6,12 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import noPhysicalDirection from './eslint/no-physical-direction.js';
-import separateTypeImports from './eslint/separate-type-imports.js';
+import separateTypeSpecifiers from './eslint/separate-type-specifiers.js';
 
 const hearthkey = {
   rules: {
     'no-physical-direction': noPhysicalDirection,
-    'separate-type-imports': separateTypeImports,
+    'separate-type-specifiers': separateTypeSpecifiers,
   },
 };
 
@@ -29,10 +29,10 @@ export default defineConfig([
       ecmaVersion: 2022,
       globals: globals.browser,
     },
-    // Types come in through their own `import type { … }`, never an inline
-    // `type` qualifier beside the values.
+    // Types come in and go out through their own `import type { … }` and
+    // `export type { … }`, never an inline `type` qualifier beside the values.
     plugins: { hearthkey },
-    rules: { 'hearthkey/separate-type-imports': 'error' },
+    rules: { 'hearthkey/separate-type-specifiers': 'error' },
   },
   {
     // TanStack file routes export the Route object next to its component, and

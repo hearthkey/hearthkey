@@ -73,4 +73,5 @@ function PrincipalLabel({
   );
 }
 
-export { PrincipalLabel, type PrincipalLabelProps };
+export { PrincipalLabel };
+export type { PrincipalLabelProps };

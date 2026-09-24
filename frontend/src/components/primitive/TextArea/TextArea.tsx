@@ -29,4 +29,5 @@ function TextArea({ className, isMono, isError, ...props }: TextAreaProps) {
   );
 }
 
-export { TextArea, type TextAreaProps, textAreaVariants };
+export { TextArea, textAreaVariants };
+export type { TextAreaProps };

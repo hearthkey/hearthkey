@@ -26,4 +26,5 @@ function OrDivider({ label, className, ...props }: OrDividerProps) {
   );
 }
 
-export { OrDivider, type OrDividerProps };
+export { OrDivider };
+export type { OrDividerProps };

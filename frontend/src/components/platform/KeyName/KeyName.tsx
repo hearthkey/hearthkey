@@ -28,4 +28,5 @@ function KeyName({ name, className, ...props }: KeyNameProps) {
   );
 }
 
-export { KeyName, type KeyNameProps, splitKey };
+export { KeyName, splitKey };
+export type { KeyNameProps };

@@ -88,4 +88,5 @@ function CopyTextButton({
   );
 }
 
-export { CopyButton, type CopyButtonProps, CopyTextButton, type CopyTextButtonProps, copyText };
+export { CopyButton, CopyTextButton, copyText };
+export type { CopyButtonProps, CopyTextButtonProps };

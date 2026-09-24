@@ -20,4 +20,5 @@ function AuthPanel({ title, intro, className, children, ...props }: AuthPanelPro
   );
 }
 
-export { AuthPanel, type AuthPanelProps };
+export { AuthPanel };
+export type { AuthPanelProps };

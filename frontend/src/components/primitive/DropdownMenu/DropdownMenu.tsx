@@ -110,12 +110,11 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'spa
 export {
   DropdownMenu,
   DropdownMenuContent,
-  type DropdownMenuContentProps,
   DropdownMenuGroup,
   DropdownMenuItem,
-  type DropdownMenuItemProps,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 };
+export type { DropdownMenuContentProps, DropdownMenuItemProps };

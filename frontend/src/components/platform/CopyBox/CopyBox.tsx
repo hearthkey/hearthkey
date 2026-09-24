@@ -28,4 +28,5 @@ function CopyBox({ label, value, className, ...props }: CopyBoxProps) {
   );
 }
 
-export { CopyBox, type CopyBoxProps };
+export { CopyBox };
+export type { CopyBoxProps };

@@ -169,11 +169,10 @@ export {
   SheetBody,
   SheetClose,
   SheetContent,
-  type SheetContentProps,
   SheetDescription,
   SheetFooter,
   SheetHeader,
-  type SheetProps,
   SheetTitle,
   SheetTrigger,
 };
+export type { SheetContentProps, SheetProps };

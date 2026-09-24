@@ -103,12 +103,5 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
   );
 }
 
-export {
-  Select,
-  SelectContent,
-  type SelectContentProps,
-  SelectItem,
-  SelectTrigger,
-  type SelectTriggerProps,
-  SelectValue,
-};
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };
+export type { SelectContentProps, SelectTriggerProps };

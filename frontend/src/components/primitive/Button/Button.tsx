@@ -94,4 +94,5 @@ function Button({
   });
 }
 
-export { Button, type ButtonProps, buttonVariants };
+export { Button, buttonVariants };
+export type { ButtonProps };

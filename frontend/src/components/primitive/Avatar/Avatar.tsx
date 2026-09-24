@@ -71,4 +71,5 @@ function Avatar({ name, photoUrl, size, shape, className, children, ...props }: 
   );
 }
 
-export { Avatar, type AvatarProps, avatarVariants, initialsOf };
+export { Avatar, avatarVariants, initialsOf };
+export type { AvatarProps };

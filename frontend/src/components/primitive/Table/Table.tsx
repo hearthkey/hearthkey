@@ -124,14 +124,5 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
   );
 }
 
-export {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  type TableColumnVariant,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-};
+export { Table, TableBody, TableCaption, TableCell, TableEmpty, TableHead, TableHeader, TableRow };
+export type { TableColumnVariant };

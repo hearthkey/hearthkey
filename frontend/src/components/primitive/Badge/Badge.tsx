@@ -43,4 +43,5 @@ function Badge({ className, variant, isTruncatable, render, ref, ...props }: Bad
   });
 }
 
-export { Badge, type BadgeProps, badgeVariants };
+export { Badge, badgeVariants };
+export type { BadgeProps };

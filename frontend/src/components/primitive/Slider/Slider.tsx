@@ -45,4 +45,5 @@ function Slider({ label, className, ...props }: SliderProps) {
   );
 }
 
-export { Slider, type SliderProps };
+export { Slider };
+export type { SliderProps };

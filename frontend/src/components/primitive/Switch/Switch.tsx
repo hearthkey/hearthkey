@@ -28,4 +28,5 @@ function Switch({ className, ...props }: SwitchProps) {
   );
 }
 
-export { Switch, type SwitchProps };
+export { Switch };
+export type { SwitchProps };

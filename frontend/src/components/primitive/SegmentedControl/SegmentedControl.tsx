@@ -62,4 +62,5 @@ function SegmentedControlItem({
   );
 }
 
-export { SegmentedControl, SegmentedControlItem, type SegmentedControlItemProps, segmentVariants };
+export { SegmentedControl, SegmentedControlItem, segmentVariants };
+export type { SegmentedControlItemProps };

@@ -78,4 +78,5 @@ function ConfirmDialog({
   );
 }
 
-export { ConfirmDialog, type ConfirmDialogProps };
+export { ConfirmDialog };
+export type { ConfirmDialogProps };

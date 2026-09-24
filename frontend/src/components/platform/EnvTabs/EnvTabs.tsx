@@ -60,4 +60,5 @@ function EnvTabs({ className, ...props }: React.ComponentProps<'nav'>) {
   );
 }
 
-export { EnvTab, type EnvTabProps, EnvTabs };
+export { EnvTab, EnvTabs };
+export type { EnvTabProps };

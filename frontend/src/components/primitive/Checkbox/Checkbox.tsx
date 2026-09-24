@@ -83,4 +83,5 @@ function Checkbox({
   );
 }
 
-export { Checkbox, type CheckboxProps, checkboxVariants };
+export { Checkbox, checkboxVariants };
+export type { CheckboxProps };
