@@ -2854,7 +2854,16 @@ export function renderApp(api: FakeApi, path: string) {
   clearLinkTokens()
   clearSignInNotice()
   vi.stubGlobal('fetch', api.fetch)
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // `staleTime` as `src/main.tsx` has it, because caching is part of what is
+  // under test: with 0, every query is stale the moment it lands, so a second
+  // observer of one — a loader that runs again, a component that mounts twice
+  // behind a pending state — fetches again where the real app reads the cache,
+  // and a test that counts calls then passes or fails on how fast the machine
+  // is. `retry` is the one deliberate difference: a test must not wait out a
+  // retry to see a failure.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { staleTime: 5_000, retry: false } },
+  })
   const router = createRouter({
     routeTree,
     context: { queryClient },
@@ -2923,7 +2932,9 @@ export function renderAppInBrowser(api: FakeApi, path: string) {
   window.history.pushState(null, '', path)
   const history = createBrowserHistory()
   lastBrowserHistory = history
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { staleTime: 5_000, retry: false } },
+  })
   // `scrollRestoration` as `src/main.tsx` has it: it keys what it puts in
   // sessionStorage off the location, so it is one of the things a token in a
   // path could leak into, and a browser-faithful render should include it.
