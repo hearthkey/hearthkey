@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
 import { api, base, post, send } from './client';
+import { fetchAll } from './paging';
 
 // Projects and environments. Every project route takes an id or a slug; a
 // caller who is not a member gets 404 project_not_found on all of them.
@@ -54,10 +55,7 @@ export const environmentPath = (project: string, env: string) =>
 /** Every project the caller is a member of. */
 export const projectsQueryOptions = queryOptions({
   queryKey: ['projects'],
-  queryFn: () =>
-    api<{ projects: Project[]; nextCursor: string | null }>(`${base}/projects`).then(
-      (r) => r.projects,
-    ),
+  queryFn: () => fetchAll<Project>(`${base}/projects`, 'projects'),
 });
 
 export const projectQueryOptions = (project: string) =>

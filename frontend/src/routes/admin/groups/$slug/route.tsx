@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { IdCardIcon, PlusIcon } from 'lucide-react';
 import {
   Avatar,
   Badge,
   Button,
+  Input,
   Pagination,
   Spinner,
   Table,
@@ -25,6 +26,7 @@ import {
   deleteGroup,
   groupBySlug,
   groupKey,
+  groupMemberPageQueryOptions,
   groupMembersQueryOptions,
   groupQueryOptions,
   groupsQueryOptions,
@@ -36,7 +38,7 @@ import {
 import type { PersonRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
-import { usePagination } from '@/lib/pagination';
+import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
@@ -50,8 +52,9 @@ export const Route = createFileRoute('/admin/groups/$slug')({
     if (!ref) throw redirect({ to: '/admin/groups' });
     await Promise.all([
       context.queryClient.ensureQueryData(groupQueryOptions(ref.id)),
-      context.queryClient.ensureQueryData(groupMembersQueryOptions(ref.id)),
-      context.queryClient.ensureQueryData(identitiesQueryOptions),
+      context.queryClient.ensureQueryData(
+        groupMemberPageQueryOptions(ref.id, { search: '', limit: storedPageSize(), cursor: null }),
+      ),
     ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
@@ -77,9 +80,13 @@ function sourceLabel(source: GroupSource): string {
 
 function GroupDetail({ id }: { id: string }) {
   const { data: group } = useSuspenseQuery(groupQueryOptions(id));
-  const { data: members } = useSuspenseQuery(groupMembersQueryOptions(id));
-  const page = usePagination(members, id);
-  const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
+  const [search, setSearch] = useState('');
+  const typed = useSearchText(search);
+  const { data: page, pagination } = usePagination(
+    { search: typed },
+    (params) => groupMemberPageQueryOptions(id, params),
+    (d) => d.items.length,
+  );
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
@@ -94,8 +101,8 @@ function GroupDetail({ id }: { id: string }) {
 
   const canWrite = group.source === 'local';
   const invalidateGroups = () => queryClient.invalidateQueries({ queryKey: ['groups'] });
-  const invalidateMembers = () =>
-    queryClient.invalidateQueries({ queryKey: groupKey(id, 'members') });
+  // The group itself too: its member count heads the members card.
+  const invalidateMembers = () => queryClient.invalidateQueries({ queryKey: groupKey(id) });
 
   const save = useMutation({
     mutationFn: (values: { name: string; slug: string; description: string }) => {
@@ -142,8 +149,13 @@ function GroupDetail({ id }: { id: string }) {
       Promise.all([invalidateMembers(), invalidateGroups()]),
     );
 
-  const availableIdentities = identities.filter(
-    (i) => !members.some((member) => member.identity?.id === i.id),
+  // The add dialog offers the identities not in the group yet, which takes
+  // every identity and every member, not a page of either: read only while
+  // it is open.
+  const identities = useQuery({ ...identitiesQueryOptions, enabled: adding });
+  const allMembers = useQuery({ ...groupMembersQueryOptions(id), enabled: adding });
+  const availableIdentities = (identities.data ?? []).filter(
+    (i) => !(allMembers.data ?? []).some((member) => member.identity?.id === i.id),
   );
 
   return (
@@ -183,7 +195,7 @@ function GroupDetail({ id }: { id: string }) {
           <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
             <h3 className="flex-1 text-sm font-semibold">
               {m.groups_members_title()}{' '}
-              <span className="font-normal text-accent">{members.length}</span>
+              <span className="font-normal text-accent">{group.memberCount}</span>
             </h3>
             {canWrite ? (
               <Button
@@ -198,10 +210,24 @@ function GroupDetail({ id }: { id: string }) {
               </Button>
             ) : null}
           </div>
+          {group.memberCount > 0 ? (
+            <div className="border-b border-border px-4 py-2.5">
+              <Input
+                type="search"
+                size="sm"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={m.groups_members_search()}
+                aria-label={m.groups_members_search()}
+              />
+            </div>
+          ) : null}
           <Table containerClassName="rounded-none border-0">
             <TableBody>
-              {members.length === 0 ? (
-                <TableEmpty colSpan={2}>{m.groups_members_empty()}</TableEmpty>
+              {page.items.length === 0 ? (
+                <TableEmpty colSpan={2}>
+                  {typed === '' ? m.groups_members_empty() : m.groups_members_empty_filtered()}
+                </TableEmpty>
               ) : (
                 page.items.map((member) => (
                   <MemberRow
@@ -215,7 +241,7 @@ function GroupDetail({ id }: { id: string }) {
               )}
             </TableBody>
           </Table>
-          <Pagination {...page} className="mt-0 border-t border-border px-4 py-2" />
+          <Pagination {...pagination} className="mt-0 border-t border-border px-4 py-2" />
         </section>
 
         <section className="rounded-lg border border-border bg-container">

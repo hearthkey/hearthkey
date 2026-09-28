@@ -1,21 +1,29 @@
 import { useMemo } from 'react';
 import type { ComponentType } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQueries,
+  useQuery,
+  useSuspenseQueries,
+  useSuspenseQuery,
+} from '@tanstack/react-query';
 import { Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { PageHeader } from '@/components/platform';
 import {
+  adminMembershipsQueryOptions,
   assignmentSlug,
-  membershipsQueryOptions,
+  membershipPageQueryOptions,
   permissionsQueryOptions,
   projectRolesQueryOptions,
-  rolesQueryOptions,
+  rolePageQueryOptions,
 } from '@/lib/api';
 import type { MemberKind } from '@/lib/api';
 import { can } from '@/lib/can';
 import type { Rule } from '@/lib/can';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
+import { storedPageSize, usePageSize } from '@/lib/pagination';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';
 import { GroupsTab } from './-components/GroupsTab';
@@ -68,6 +76,13 @@ const kinds: Kind[] = [
 const readableKinds = (permissions: Rule[]) =>
   kinds.filter((k) => can(permissions, k.subject, 'read'));
 
+/** The kinds a project admin can be: a person, or a group with someone in it. */
+const adminKinds = (tabs: Kind[]) => tabs.filter((k) => k.kind !== 'identity');
+
+/** A tab's first page with nothing narrowed: what it opens on, and whose total its count is. */
+const firstPage = (project: string, kind: MemberKind, limit: number) =>
+  membershipPageQueryOptions(project, kind, { search: '', role: '', limit, cursor: null });
+
 export const Route = createFileRoute('/projects/$project/access')({
   // The tab is in the address, so the role editor's way back, a reload and a
   // shared link all land on the tab that was open. Absent means the first one
@@ -86,13 +101,20 @@ export const Route = createFileRoute('/projects/$project/access')({
     const permissions = await context.queryClient.ensureQueryData(
       permissionsQueryOptions(params.project),
     );
+    const tabs = readableKinds(permissions.permissions);
+    const limit = storedPageSize();
     await Promise.all([
       context.queryClient.ensureQueryData(projectRolesQueryOptions(params.project)),
-      ...readableKinds(permissions.permissions).map((k) =>
-        context.queryClient.ensureQueryData(membershipsQueryOptions(params.project, k.kind)),
+      ...tabs.map((k) =>
+        context.queryClient.ensureQueryData(firstPage(params.project, k.kind, limit)),
+      ),
+      ...adminKinds(tabs).map((k) =>
+        context.queryClient.ensureQueryData(adminMembershipsQueryOptions(params.project, k.kind)),
       ),
       can(permissions.permissions, 'role', 'read')
-        ? context.queryClient.ensureQueryData(rolesQueryOptions(params.project))
+        ? context.queryClient.ensureQueryData(
+            rolePageQueryOptions(params.project, { search: '', limit, cursor: null }),
+          )
         : null,
     ]);
   },
@@ -107,10 +129,23 @@ function AccessPage() {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(ref));
   const tabs = useMemo(() => readableKinds(permissions.permissions), [permissions.permissions]);
   const mayReadRoles = can(permissions.permissions, 'role', 'read');
-  const lists = useSuspenseQueries({
-    queries: tabs.map((k) => membershipsQueryOptions(ref, k.kind)),
+  // Each tab's count is its unfiltered total, from the first page it opens
+  // on (the same query, so no request of its own).
+  const size = usePageSize();
+  const totals = useQueries({
+    queries: tabs.map((k) => ({
+      ...firstPage(ref, k.kind, size),
+      placeholderData: keepPreviousData,
+    })),
   });
-  const roles = useQuery({ ...rolesQueryOptions(ref), enabled: mayReadRoles });
+  const roles = useQuery({
+    ...rolePageQueryOptions(ref, { search: '', limit: size, cursor: null }),
+    enabled: mayReadRoles,
+    placeholderData: keepPreviousData,
+  });
+  const admins = useSuspenseQueries({
+    queries: adminKinds(tabs).map((k) => adminMembershipsQueryOptions(ref, k.kind)),
+  });
   const shown = [...tabs.map((k) => k.tab), ...(mayReadRoles ? ['roles' as const] : [])];
   const tab = search.tab && shown.includes(search.tab) ? search.tab : shown[0];
   const setTab = (next: AccessTab) =>
@@ -120,9 +155,13 @@ function AccessPage() {
 
   // A project keeps one non-temporary admin held by a user or by a group with
   // someone in it; the server refuses to drop the last one with last_admin.
-  // Users and groups are separate tabs, so this is worked out across them here.
+  // Users and groups are separate tabs, each showing a page, so this is worked
+  // out here across both kinds, from every member who holds `admin` (asked
+  // for with `role=admin`, every page of it), never from a page on screen.
+  // That query also returns people who hold it only through a group; the
+  // direct, standing assignment is what counts.
   const lastAdmin = useMemo(() => {
-    const admins = lists
+    const direct = admins
       .flatMap((list) => list.data)
       .filter(
         (member) =>
@@ -132,8 +171,8 @@ function AccessPage() {
             (role) => assignmentSlug(role) === 'admin' && !role.isTemporary && !role.expired,
           ),
       );
-    return admins.length === 1 ? admins[0].id : null;
-  }, [lists]);
+    return direct.length === 1 ? direct[0].id : null;
+  }, [admins]);
 
   return (
     <section className="space-y-4">
@@ -142,12 +181,12 @@ function AccessPage() {
       <Tabs value={tab} onValueChange={(value) => setTab(value as AccessTab)}>
         <TabsList>
           {tabs.map((k, index) => (
-            <TabsTab key={k.tab} value={k.tab} count={lists[index].data.length}>
+            <TabsTab key={k.tab} value={k.tab} count={totals[index]?.data?.totalCount}>
               {k.label()}
             </TabsTab>
           ))}
           {mayReadRoles ? (
-            <TabsTab value="roles" count={roles.data?.length}>
+            <TabsTab value="roles" count={roles.data?.totalCount}>
               {m.access_tab_roles()}
             </TabsTab>
           ) : null}

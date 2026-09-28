@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Badge,
@@ -33,7 +33,7 @@ import {
   createIdentity,
   deleteIdentity,
   describeError,
-  identitiesQueryOptions,
+  identityPageQueryOptions,
   rotateIdentity,
   updateIdentity,
 } from '@/lib/api';
@@ -42,13 +42,17 @@ import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
-import { usePagination } from '@/lib/pagination';
+import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
-  loader: ({ context }) => context.queryClient.ensureQueryData(identitiesQueryOptions),
+  // The first page, at the size this browser last chose, so it paints at once.
+  loader: ({ context }) =>
+    context.queryClient.ensureQueryData(
+      identityPageQueryOptions({ search: '', limit: storedPageSize(), cursor: null }),
+    ),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: IdentitiesPage,
 });
@@ -61,8 +65,13 @@ type PanelState =
   | { mode: 'credentials'; creds: IdentityCredentials; why: 'created' | 'rotated' };
 
 function IdentitiesPage() {
-  const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
-  const page = usePagination(identities, '');
+  const [search, setSearch] = useState('');
+  const typed = useSearchText(search);
+  const { data: page, pagination } = usePagination(
+    { search: typed },
+    identityPageQueryOptions,
+    (d) => d.items.length,
+  );
   const [panel, setPanel] = useState<PanelState>(null);
   const closePanel = useCallback(() => setPanel(null), []);
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
@@ -72,8 +81,16 @@ function IdentitiesPage() {
   return (
     <section className="space-y-4">
       <PageHeader title={m.identities_title()} description={m.identities_intro()} />
-      <div className="flex justify-end">
-        <Button variant="primary" onClick={() => setPanel({ mode: 'new' })}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={m.identities_search()}
+          aria-label={m.identities_search()}
+          className="max-w-56"
+        />
+        <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
           <PlusIcon />
           {m.identities_new()}
         </Button>
@@ -89,8 +106,10 @@ function IdentitiesPage() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {identities.length === 0 ? (
-            <TableEmpty colSpan={4}>{m.identities_empty()}</TableEmpty>
+          {page.items.length === 0 ? (
+            <TableEmpty colSpan={4}>
+              {typed === '' ? m.identities_empty() : m.identities_empty_filtered()}
+            </TableEmpty>
           ) : (
             page.items.map((i) => (
               <IdentityRow
@@ -102,7 +121,7 @@ function IdentitiesPage() {
           )}
         </TableBody>
       </Table>
-      <Pagination {...page} />
+      <Pagination {...pagination} />
 
       <Sheet
         open={panel !== null}

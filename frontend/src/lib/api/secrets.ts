@@ -2,7 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import { api, send } from './client';
 import type { ErrorBody, Principal } from './client';
 import { maxKeyLength } from './errors';
-import { listQuery, rootPath } from './folders';
+import { listFilters, rootPath } from './folders';
+import { fetchAll } from './paging';
 import { environmentPath, projectKey } from './projects';
 
 // Secrets. A secret lives in one environment of one project, in a folder of
@@ -33,11 +34,6 @@ export interface Secret {
   warnings?: ErrorBody[];
   /** Folders a write with `createFolders` made on the way; only a PUT returns them. */
   createdFolders?: string[];
-}
-
-export interface SecretList {
-  secrets: Secret[];
-  nextCursor: string | null;
 }
 
 export interface SecretValue extends Secret {
@@ -82,7 +78,7 @@ export const secretsQueryOptions = (where: SecretsIn) => {
   const path = where.path ?? rootPath;
   return queryOptions({
     queryKey: projectKey(where.project, 'secrets', where.env, path),
-    queryFn: () => api<SecretList>(`${secretsPath(where)}?${listQuery(path)}`),
+    queryFn: () => fetchAll<Secret>(secretsPath(where), 'secrets', listFilters(path)),
     staleTime: 5_000,
   });
 };

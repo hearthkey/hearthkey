@@ -177,11 +177,13 @@ describe('the Roles tab', () => {
   it('narrows the table by name or slug', async () => {
     const { user } = await openRoles();
     await user.type(screen.getByRole('searchbox', { name: 'Search roles' }), 'jellyfin');
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Viewer' })).not.toBeInTheDocument(),
+    );
     expect(screen.getByRole('link', { name: 'Jellyfin operator' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Viewer' })).not.toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox', { name: 'Search roles' }));
     await user.type(screen.getByRole('searchbox', { name: 'Search roles' }), 'nothing-here');
-    expect(screen.getByText('No role matches.')).toBeInTheDocument();
+    expect(await screen.findByText('No role matches.')).toBeInTheDocument();
   });
 
   it('leaves out every control a reader may not use', async () => {

@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import type { RoleAssignment } from './access';
 import { api, base, post, send } from './client';
 import type { PersonRef } from './client';
+import { fetchAll, fetchPage } from './paging';
+import type { PageAt } from './paging';
 
 /**
  * Groups: instance-level sets of users and identities that join projects as
@@ -44,9 +46,10 @@ export interface GroupMember {
   createdAt: string;
 }
 
+/** Every group: the list beside a group's page, and the pickers that offer one. */
 export const groupsQueryOptions = queryOptions({
   queryKey: ['groups'],
-  queryFn: () => api<{ groups: Group[] }>(`${base}/groups`).then((r) => r.groups),
+  queryFn: () => fetchAll<Group>(`${base}/groups`, 'groups'),
 });
 
 /** Every query about one group is keyed under it, so its rows are never served to another. */
@@ -60,11 +63,29 @@ export const groupQueryOptions = (id: string) =>
     queryFn: () => api<GroupDetail>(groupPath(id)),
   });
 
+/** Every member of one group, for leaving the ones already in it out of the add dialog. */
 export const groupMembersQueryOptions = (id: string) =>
   queryOptions({
     queryKey: groupKey(id, 'members'),
+    queryFn: () => fetchAll<GroupMember>(`${groupPath(id)}/members`, 'members'),
+  });
+
+/** What a group's members table narrows by: a piece of a member's name. */
+export interface GroupMemberFilters {
+  search: string;
+}
+
+/** One page of a group's members table. */
+export const groupMemberPageQueryOptions = (id: string, params: GroupMemberFilters & PageAt) =>
+  queryOptions({
+    queryKey: groupKey(id, 'members', params),
     queryFn: () =>
-      api<{ members: GroupMember[] }>(`${groupPath(id)}/members`).then((r) => r.members),
+      fetchPage<GroupMember>(
+        `${groupPath(id)}/members`,
+        'members',
+        { search: params.search },
+        params,
+      ),
   });
 
 /** The group in `groups` whose address-bar slug is `slug`, for resolving the route param to an id. */

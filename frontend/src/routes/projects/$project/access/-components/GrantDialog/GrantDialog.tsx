@@ -19,12 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/primitive';
-import {
-  describeError,
-  membershipsQueryOptions,
-  sameAssignment,
-  updateMembershipRoles,
-} from '@/lib/api';
+import { describeError, membershipsKey, sameAssignment, updateMembershipRoles } from '@/lib/api';
 import type { Membership, ProjectRole } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
@@ -54,7 +49,7 @@ export function GrantDialog({
       ]),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: membershipsQueryOptions(project, membership.subject.type).queryKey,
+        queryKey: membershipsKey(project),
       });
       onClose();
     },

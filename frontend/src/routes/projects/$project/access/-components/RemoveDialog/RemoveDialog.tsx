@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/platform';
-import { deleteMembership, membershipsQueryOptions } from '@/lib/api';
+import { deleteMembership, membershipsKey } from '@/lib/api';
 import type { Membership } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
@@ -20,7 +20,7 @@ export function RemoveDialog({
     mutationFn: () => deleteMembership(project, membership.id),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: membershipsQueryOptions(project, membership.subject.type).queryKey,
+        queryKey: membershipsKey(project),
       });
       onClose();
     },

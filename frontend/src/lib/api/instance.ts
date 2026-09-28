@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
 import { api, base, post, send } from './client';
 import type { PersonRef } from './client';
+import { fetchAll } from './paging';
 import { projectPath } from './projects';
 import type { Project } from './projects';
 
@@ -60,10 +61,7 @@ export interface InstancePrivilege {
 
 export const instancePrivilegesQueryOptions = queryOptions({
   queryKey: ['instance-privileges'],
-  queryFn: () =>
-    api<{ privileges: InstancePrivilege[]; nextCursor: string | null }>(
-      `${base}/instance/privileges`,
-    ).then((r) => r.privileges),
+  queryFn: () => fetchAll<InstancePrivilege>(`${base}/instance/privileges`, 'privileges'),
 });
 
 /** The only document the server accepts today (P2 §8): create a project. */
@@ -106,10 +104,7 @@ export interface AdminProject extends Project {
 /** Every project, including deleted ones. Instance admin only (P2 §1, ?all=true). */
 export const allProjectsQueryOptions = queryOptions({
   queryKey: ['projects', 'all'],
-  queryFn: () =>
-    api<{ projects: AdminProject[]; nextCursor: string | null }>(`${base}/projects?all=true`).then(
-      (r) => r.projects,
-    ),
+  queryFn: () => fetchAll<AdminProject>(`${base}/projects`, 'projects', { all: 'true' }),
 });
 
 export function joinProject(project: string) {

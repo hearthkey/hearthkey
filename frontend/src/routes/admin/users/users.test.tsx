@@ -91,20 +91,18 @@ describe('admin users', () => {
     expect(screen.getByText('App')).toBeInTheDocument(); // Sam's authenticator
   });
 
-  it('follows nextCursor until the whole list has arrived, not just the first page', async () => {
-    const api = seeded({ usersPageSize: 2 });
+  it('asks the server for one page, and counts each status with one row', async () => {
+    const api = seeded();
     await openPage(api);
-    // Every user (5, the caller included) shows up client-side search would
-    // otherwise be searching only the first page of, same as the unpaged case.
-    expect(screen.getByText('3 active · 1 invited · 1 disabled')).toBeInTheDocument();
-    expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
-    expect(screen.getByText('Lee Marchetti')).toBeInTheDocument();
-
-    const calls = api.find('GET', '/api/v1/users');
-    expect(calls).toHaveLength(3); // 5 users at 2 per page: 2, 2, 1
-    expect(calls[0].query.get('cursor')).toBeNull();
-    expect(calls[1].query.get('cursor')).toBe('2');
-    expect(calls[2].query.get('cursor')).toBe('4');
+    const pages = api.find('GET', '/api/v1/users').filter((c) => c.query.get('limit') !== '1');
+    expect(pages).toHaveLength(1);
+    expect(pages[0].query.toString()).toBe('limit=50');
+    const counts = api.find('GET', '/api/v1/users').filter((c) => c.query.get('limit') === '1');
+    expect(counts.map((c) => c.query.get('status')).sort()).toEqual([
+      'active',
+      'disabled',
+      'invited',
+    ]);
   });
 
   it('leaves "None" a plain dash when nothing requires two-step verification', async () => {
@@ -171,14 +169,21 @@ describe('admin users', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByPlaceholderText('Name or email'), 'sam');
+    await waitFor(() => expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument());
     expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
-    expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument();
+    // The server does the searching, on what was typed once it settled.
+    const searched = api.find('GET', '/api/v1/users').filter((c) => c.query.has('search'));
+    expect(searched.at(-1)!.query.get('search')).toBe('sam');
+    expect(searched.length).toBeLessThan(3);
     await user.clear(screen.getByPlaceholderText('Name or email'));
 
     const menu = await openMenu(user, screen.getByRole('button', { name: 'All statuses' }));
     await user.click(within(menu).getByRole('menuitemradio', { name: 'Disabled' }));
+    await waitFor(() => expect(screen.queryByText('Sam Whitfield')).not.toBeInTheDocument());
     expect(screen.getByText('Lee Marchetti')).toBeInTheDocument();
-    expect(screen.queryByText('Sam Whitfield')).not.toBeInTheDocument();
+    const last = api.find('GET', '/api/v1/users').at(-1)!;
+    expect(last.query.get('status')).toBe('disabled');
+    expect(last.query.has('search')).toBe(false);
   });
 
   it('invites a user, and the link is never kept in the query cache once the dialog closes', async () => {
@@ -394,18 +399,34 @@ describe('admin users', () => {
       instanceRole: 'member' as const,
     }));
     localStorage.setItem('hearthkey.pageSize', '25');
-    renderApp(fakeApi({ signedIn: true, users }), '/admin/users');
+    const api = fakeApi({ signedIn: true, users });
+    renderApp(api, '/admin/users');
     const user = userEvent.setup();
 
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
     // Thirty people and the signed-in admin, at the size stored from before.
     expect(pages).toHaveTextContent('1–25 of 31');
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(pages).toHaveTextContent('26–31 of 31');
+    await waitFor(() => expect(pages).toHaveTextContent('26–31 of 31'));
     expect(within(pages).getByRole('button', { name: 'Next page' })).toBeDisabled();
+    const second = api.find('GET', '/api/v1/users').at(-1)!;
+    expect(second.query.get('limit')).toBe('25');
+    expect(second.query.get('cursor')).toBeTruthy();
 
+    // A search starts again at the first page, without the cursor.
     await user.type(screen.getByPlaceholderText('Name or email'), 'person0');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('person00@example.com')).toBeInTheDocument();
+    const searched = api.find('GET', '/api/v1/users').at(-1)!;
+    expect(searched.query.get('search')).toBe('person0');
+    expect(searched.query.has('cursor')).toBe(false);
+
+    // Previous comes back through the cursors already visited.
+    await user.clear(screen.getByPlaceholderText('Name or email'));
+    await waitFor(() => expect(pages).toHaveTextContent('1–25 of 31'));
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('26–31 of 31'));
+    await user.click(within(pages).getByRole('button', { name: 'Previous page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('1–25 of 31'));
   });
 });

@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
 import { api, post, send } from './client';
+import { fetchAll, fetchPage } from './paging';
+import type { PageAt } from './paging';
 import { projectKey, projectPath } from './projects';
 
 // Roles in one project: the four built-ins the server ships as Go values and
@@ -33,11 +35,26 @@ const rolePath = (project: string, slug: string) =>
 /** Everything about this project's roles, for invalidating after a write. */
 export const rolesKey = (project: string) => projectKey(project, 'roles');
 
-/** Built-ins first, then the custom roles. */
+/** Every role, built-ins first, then the custom roles. */
 export const rolesQueryOptions = (project: string) =>
   queryOptions({
     queryKey: rolesKey(project),
-    queryFn: () => api<{ roles: Role[] }>(rolesPath(project)).then((r) => r.roles),
+    queryFn: () => fetchAll<Role>(rolesPath(project), 'roles'),
+  });
+
+/** What the roles table narrows by: a piece of the name or slug. */
+export interface RoleFilters {
+  search: string;
+}
+
+/**
+ * One page of the roles table: the built-ins in their fixed order, then the
+ * custom roles by slug, one sequence the page cuts wherever it falls.
+ */
+export const rolePageQueryOptions = (project: string, params: RoleFilters & PageAt) =>
+  queryOptions({
+    queryKey: projectKey(project, 'roles', params),
+    queryFn: () => fetchPage<Role>(rolesPath(project), 'roles', { search: params.search }, params),
   });
 
 export const roleQueryOptions = (project: string, slug: string) =>
@@ -104,8 +121,9 @@ export const roleAssigneesQueryOptions = (project: string, slug: string) =>
   queryOptions({
     queryKey: projectKey(project, 'role-assignees', slug),
     queryFn: async () => {
-      const { memberships } = await api<{ memberships: WireMembership[] }>(
+      const memberships = await fetchAll<WireMembership>(
         `${projectPath(project)}/memberships`,
+        'memberships',
       );
       return memberships.flatMap((m) =>
         m.roles
@@ -132,7 +150,8 @@ export const roleGlobFoldersQueryOptions = (project: string) =>
   queryOptions({
     queryKey: projectKey(project, 'role-glob-folders'),
     queryFn: () =>
-      api<{ folders: { path: string }[] }>(
-        `${projectPath(project)}/folders?path=%2F&recursive=true`,
-      ).then((r) => r.folders.map((f) => f.path)),
+      fetchAll<{ path: string }>(`${projectPath(project)}/folders`, 'folders', {
+        path: '/',
+        recursive: 'true',
+      }).then((folders) => folders.map((f) => f.path)),
   });

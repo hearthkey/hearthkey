@@ -133,12 +133,66 @@ describe('identities', () => {
     let pages = await screen.findByRole('navigation', { name: 'Pages' });
     expect(pages).toHaveTextContent('1–27 of 27');
     await choosePageSize(user, 10, pages);
-    expect(screen.queryByText('service-10')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('service-10')).not.toBeInTheDocument());
+    expect(pages).toHaveTextContent('1–10 of 27');
+    expect(api.find('GET', '/api/v1/identities').at(-1)!.query.get('limit')).toBe('10');
     first.unmount();
 
     // The choice is the browser's, so another table, or this one next time, opens with it.
     renderApp(api, '/projects/homelab/access?tab=roles');
     pages = await screen.findByRole('navigation', { name: 'Pages' });
     expect(within(pages).getByRole('combobox', { name: 'Rows per page' })).toHaveTextContent('10');
+  });
+
+  it('searches on the server, and starts again at the first page', async () => {
+    const identities = Array.from({ length: 15 }, (_, i) => ({
+      id: `i-page-${i}`,
+      name: `${i % 2 ? 'batch' : 'service'}-${String(i).padStart(2, '0')}`,
+      clientId: `c-${i}`,
+      lastLoginAt: null,
+    }));
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const api = fakeApi({ signedIn: true, identities });
+    renderApp(api, '/identities');
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(pages).toHaveTextContent('1–10 of 15');
+    // By name: the batch ones first.
+    expect(screen.getByText('batch-01')).toBeInTheDocument();
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–15 of 15'));
+    expect(api.find('GET', '/api/v1/identities').at(-1)!.query.get('cursor')).toBeTruthy();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search identities' }), 'service');
+    await waitFor(() => expect(pages).toHaveTextContent('1–8 of 8'));
+    const last = api.find('GET', '/api/v1/identities').at(-1)!;
+    expect(last.query.get('search')).toBe('service');
+    expect(last.query.has('cursor')).toBe(false);
+    expect(screen.queryByText('batch-01')).not.toBeInTheDocument();
+  });
+
+  it('steps back a page when a delete empties the last one', async () => {
+    const identities = Array.from({ length: 11 }, (_, i) => ({
+      id: `i-page-${i}`,
+      name: `service-${String(i).padStart(2, '0')}`,
+      clientId: `c-${i}`,
+      lastLoginAt: null,
+    }));
+    localStorage.setItem('hearthkey.pageSize', '10');
+    renderApp(fakeApi({ signedIn: true, identities }), '/identities');
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–11 of 11'));
+    const row = screen.getByText('service-10').closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    // Not an empty second page: the first, where the rows still are.
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
+    expect(screen.getByText('service-00')).toBeInTheDocument();
   });
 });

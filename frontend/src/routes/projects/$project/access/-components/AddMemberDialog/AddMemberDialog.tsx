@@ -17,7 +17,7 @@ import {
   FieldLabel,
 } from '@/components/primitive';
 import { RolePicker } from '@/components/platform';
-import { createMembership, describeError, membershipsQueryOptions } from '@/lib/api';
+import { createMembership, describeError, membershipsKey } from '@/lib/api';
 import type { MemberKind, ProjectRole } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
@@ -75,7 +75,7 @@ export function AddMemberDialog({
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: membershipsQueryOptions(project, kind).queryKey,
+        queryKey: membershipsKey(project),
       });
       onClose();
     },

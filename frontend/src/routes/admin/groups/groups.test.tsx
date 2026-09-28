@@ -203,6 +203,23 @@ describe('admin groups', () => {
     expect(screen.getByText('Billing service').closest('table')?.textContent).toBe(reaches);
   });
 
+  it('searches the members on the server, by name or email', async () => {
+    const api = seeded();
+    await openGroup(api);
+    const user = userEvent.setup();
+    expect(api.find('GET', '/api/v1/groups/g1/members')[0].query.toString()).toBe('limit=50');
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search members' }), 'dana@');
+    await waitFor(() => expect(screen.queryByText('Sam Whitfield')).not.toBeInTheDocument());
+    expect(screen.getByText('Dana Okafor')).toBeInTheDocument();
+    expect(api.find('GET', '/api/v1/groups/g1/members').at(-1)!.query.get('search')).toBe('dana@');
+    // The heading still counts the whole group.
+    expect(screen.getByRole('heading', { name: 'Members 3' })).toBeInTheDocument();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search members' }), 'nobody');
+    expect(await screen.findByText('No member matches.')).toBeInTheDocument();
+  });
+
   it('shows a synced group as read-only, with no write controls', async () => {
     await openGroup(seeded(), 'ops');
     expect(screen.getByText(/Synced from OIDC/)).toBeInTheDocument();

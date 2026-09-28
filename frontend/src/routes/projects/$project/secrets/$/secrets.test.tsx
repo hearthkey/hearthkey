@@ -126,11 +126,21 @@ describe('secrets', () => {
 
   it('shows the default error screen when the folder fails to load', async () => {
     const api = seeded();
-    api.fails('GET', foldersPath, 403, 'permission_denied');
+    api.fails('GET', overviewUrl, 403, 'permission_denied');
     renderApp(api, secretsPath());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('keeps the table when the folder listing beside it fails', async () => {
+    // The rows, their ids and their menus are the overview's; the listing only
+    // adds how many folders each folder holds.
+    const api = seeded();
+    api.fails('GET', foldersPath, 500, 'internal');
+    await openPage(api);
+    expect(screen.getByRole('link', { name: 'jellyfin' })).toBeInTheDocument();
+    expect(screen.getByText('API_KEY')).toBeInTheDocument();
   });
 
   it('names the project and the folder in the header, and no environment', async () => {
@@ -243,8 +253,10 @@ describe('secrets', () => {
     await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument());
     expect(screen.getByText('API_KEY')).toBeInTheDocument();
     expect(screen.queryByText('jellyfin')).not.toBeInTheDocument();
-    // The overview is the whole folder, so nothing is asked of the server.
-    expect(api.find('GET', overviewUrl)).toHaveLength(overviews);
+    // The server narrows the folder, once the typing has settled.
+    const asked = api.find('GET', overviewUrl).slice(overviews);
+    expect(asked.at(-1)!.query.get('search')).toBe('api');
+    expect(asked.at(-1)!.query.get('path')).toBe('/');
 
     await user.clear(box);
     await user.type(box, 'nothing-like-it');
@@ -641,7 +653,13 @@ describe('secrets', () => {
     // As if another folder's overview had already been fetched: a write here
     // should leave that cache stale. Priming and reading it back need the
     // query's own exact key; invalidating matches on the shared prefix.
-    const other = overviewQueryOptions('homelab', '/jellyfin');
+    const other = overviewQueryOptions('homelab', {
+      path: '/jellyfin',
+      search: '',
+      env: [],
+      limit: 50,
+      cursor: null,
+    });
     await app.queryClient.ensureQueryData(other);
     expect(app.queryClient.getQueryState(other.queryKey)?.isInvalidated).toBe(false);
 
@@ -973,6 +991,45 @@ describe('secrets', () => {
     expect(columns().slice(1, -1)).toEqual(['Production']);
   });
 
+  it('reopens a key from a real address when it sits on another page, and closes it for good', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 10; i < 30; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const app = renderAppInBrowser(api, `${secretsPath()}?key=KEY_27&keyEnv=dev`);
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('heading', { name: 'KEY_27' })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(app.location().search).toEqual({});
+    expect(window.location.search).toBe('');
+    await settle(150);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('pages in a handful of commits and then stays quiet', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 10; i < 40; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const app = await openPage(api);
+    await settle();
+    const before = app.commits();
+    const user = userEvent.setup();
+    const pages = screen.getByRole('navigation', { name: 'Pages' });
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–20 of 30'));
+    await settle();
+    const paged = app.commits();
+    expect(paged - before).toBeLessThan(30);
+    await settle(150);
+    expect(app.commits()).toBe(paged);
+  });
+
   // A render, effect or focus loop in the page or in the sheet would leave the
   // tree committing forever: the panel would be on screen but the tab would be
   // spinning, which no other assertion here notices. Counting commits does.
@@ -994,7 +1051,7 @@ describe('secrets', () => {
     expect(app.commits()).toBe(opened);
   });
 
-  it('pages folders then keys, and starts again at the first page when filtered', async () => {
+  it('pages folders then keys on the server, and starts again at the first page when filtered', async () => {
     const api = fakeApi({ signedIn: true });
     api.folders.push({ path: '/alpha', updatedAt: at }, { path: '/beta', updatedAt: at });
     for (let i = 10; i < 40; i++) {
@@ -1007,10 +1064,12 @@ describe('secrets', () => {
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
     expect(pages).toHaveTextContent('1–32 of 32');
     expect(within(pages).getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(folderPath()).toHaveTextContent('2 folders · 30 keys');
 
     await choosePageSize(user, 10, pages);
-    expect(pages).toHaveTextContent('1–10 of 32');
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 32'));
     expect(localStorage.getItem('hearthkey.pageSize')).toBe('10');
+    expect(api.find('GET', overviewUrl).at(-1)!.query.toString()).toBe('path=%2F&limit=10');
     // Both folders come first; the page ends with the eighth key.
     expect(screen.getByRole('link', { name: 'alpha' })).toBeInTheDocument();
     expect(screen.getByText('KEY_17')).toBeInTheDocument();
@@ -1018,9 +1077,12 @@ describe('secrets', () => {
     expect(within(pages).getByRole('button', { name: 'Previous page' })).toBeDisabled();
 
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(pages).toHaveTextContent('11–20 of 32');
+    await waitFor(() => expect(pages).toHaveTextContent('11–20 of 32'));
     expect(screen.getByText('KEY_18')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'alpha' })).not.toBeInTheDocument();
+    expect(api.find('GET', overviewUrl).at(-1)!.query.get('cursor')).toBeTruthy();
+    // The summary counts the whole folder, not the page.
+    expect(folderPath()).toHaveTextContent('2 folders · 30 keys');
 
     // Opening a key on the second page keeps the table where it was.
     await user.click(screen.getByRole('button', { name: 'Open KEY_18 in Development' }));
@@ -1031,9 +1093,12 @@ describe('secrets', () => {
     await user.type(screen.getByPlaceholderText('Filter this folder'), 'KEY_1');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('KEY_10')).toBeInTheDocument();
+    const filtered = api.find('GET', overviewUrl).at(-1)!;
+    expect(filtered.query.get('search')).toBe('KEY_1');
+    expect(filtered.query.has('cursor')).toBe(false);
   });
 
-  it('keeps a larger page size on the page that holds the first row shown', async () => {
+  it('starts again at the first page when the page size changes', async () => {
     const api = fakeApi({ signedIn: true });
     for (let i = 10; i < 70; i++) {
       api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
@@ -1043,18 +1108,60 @@ describe('secrets', () => {
     const user = userEvent.setup();
 
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
-    for (let i = 0; i < 3; i++) {
+    for (let n = 2; n <= 4; n++) {
       await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+      await waitFor(() => expect(pages).toHaveTextContent(`${n * 10 - 9}–${n * 10} of 60`));
     }
-    expect(pages).toHaveTextContent('31–40 of 60');
-    // Row 31 is on the first page of 50.
-    await choosePageSize(user, 50, pages);
-    expect(pages).toHaveTextContent('1–50 of 60');
     await choosePageSize(user, 25, pages);
-    expect(pages).toHaveTextContent('1–25 of 60');
+    await waitFor(() => expect(pages).toHaveTextContent('1–25 of 60'));
+    const last = api.find('GET', overviewUrl).at(-1)!;
+    expect(last.query.get('limit')).toBe('25');
+    expect(last.query.has('cursor')).toBe(false);
+  });
+
+  it('asks for the environments shown, and keeps a key row only where one holds it', async () => {
+    const api = seeded();
+    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["prod","dev"]')}`);
+    // In the project's order, once each, whatever order the address had.
+    expect(api.find('GET', overviewUrl).at(-1)!.query.getAll('env')).toEqual(['dev', 'prod']);
+  });
+
+  it('opens a key the address names when it is not on the page on screen', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 10; i < 30; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    // Straight onto the panel for a key on the second page, as a reload would.
+    renderApp(api, `${secretsPath()}?key=KEY_25&keyEnv=dev`);
+
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('KEY_25')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Pages' })).toHaveTextContent('1–10 of 20');
+    // Found on its own, by searching for it, not by paging through the folder.
+    const lookup = api.find('GET', overviewUrl).find((c) => c.query.get('search') === 'KEY_25');
+    expect(lookup?.query.has('env')).toBe(false);
+  });
+
+  it('steps back a page when a delete empties the last one', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 10; i < 21; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    renderApp(api, secretsPath());
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    // Row 26 is on the third page of 10.
-    await choosePageSize(user, 10, pages);
-    expect(pages).toHaveTextContent('21–30 of 60');
+    await waitFor(() => expect(pages).toHaveTextContent('11–11 of 11'));
+    await user.click(screen.getByRole('button', { name: 'Open KEY_20 in Development' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(await within(sheet).findByRole('button', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
+    expect(screen.getByText('KEY_10')).toBeInTheDocument();
   });
 });

@@ -1,10 +1,13 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import type { QueryKey, UseSuspenseQueryOptions } from '@tanstack/react-query';
+import type { PageAt, PageInfo } from './api/paging';
 
 /**
- * Tables page in the browser. Every list here arrives whole (the overview is
- * never paged and `/admin/users` follows its cursor to the end), is filtered
- * client-side, and is then cut into pages: paging is how many rows are drawn,
- * never what is fetched.
+ * Tables page on the server (P2 §9): each page is one request for `limit`
+ * rows from a cursor, with the table's filters sent along, so a filter is
+ * honest about rows on pages not fetched yet. The table holds the cursors of
+ * the pages it has visited, so Previous goes back without a cursor of its own.
  */
 export const pageSizes = [10, 25, 50] as const;
 export type PageSize = (typeof pageSizes)[number];
@@ -62,63 +65,151 @@ export function usePageSize(): PageSize {
   return useSyncExternalStore(subscribe, storedPageSize, () => defaultPageSize);
 }
 
-/** A list's slice for one page, and what the `Pagination` control shows. */
-export interface Page<T> {
-  items: T[];
+/** What the `Pagination` control under a table is drawn from. */
+export interface PaginationControl {
+  /** One-based. */
   page: number;
   pageCount: number;
   total: number;
   /** One-based positions of the first and last row on this page. */
   first: number;
   last: number;
+  onPageChange: (page: number) => void;
+  pageSize: number;
+  pageSizes: readonly number[];
+  onPageSizeChange: (size: number) => void;
 }
 
+/** Where a table is: the cursors of the pages visited so far, and which one is showing. */
+export interface PagingState {
+  /** What the pages were fetched under: the filters and the page size. */
+  key: string;
+  /** `cursors[i]` starts page `i + 1`; the first is always null. */
+  cursors: (string | null)[];
+  index: number;
+}
+
+export const firstPage = (key: string): PagingState => ({ key, cursors: [null], index: 0 });
+
 /**
- * The slice of `items` on `page`, one-based. A page past the end is the last
- * page, so a list that shrank under it (a delete, a narrower filter) still
- * shows rows rather than nothing.
+ * The control's numbers for one page, from where it sits, the page size and
+ * what the server said: the rows before it are the full pages visited, and
+ * there is a next page exactly when the server gave a cursor for one.
  */
-export function pageOf<T>(items: T[], page: number, size: number = defaultPageSize): Page<T> {
-  const total = items.length;
-  const pageCount = Math.max(1, Math.ceil(total / size));
-  const current = Math.min(Math.max(1, Math.floor(page)), pageCount);
-  const start = (current - 1) * size;
-  const end = Math.min(start + size, total);
+export function pageControl(
+  state: PagingState,
+  size: number,
+  info: PageInfo,
+  rows: number,
+): Omit<PaginationControl, 'onPageChange' | 'onPageSizeChange' | 'pageSizes'> {
+  const page = state.index + 1;
+  const before = state.index * size;
   return {
-    items: items.slice(start, end),
-    page: current,
-    pageCount,
-    total,
-    first: total === 0 ? 0 : start + 1,
-    last: end,
+    page,
+    pageCount: info.nextCursor ? page + 1 : page,
+    total: info.totalCount,
+    first: rows === 0 ? 0 : before + 1,
+    last: before + rows,
+    pageSize: size,
   };
 }
 
-/**
- * Pages over a list the caller has already filtered. `resetKey` is whatever
- * narrows the list (the search text, a filter, the folder): when it changes,
- * paging starts again at the first page. The page lives in component state,
- * not the URL, like the filters it follows; the page size is the one stored
- * choice every table shares.
- */
-export function usePagination<T>(items: T[], resetKey: string) {
-  const size = usePageSize();
-  const [state, setState] = useState({ page: 1, key: resetKey });
-  // Reset while rendering rather than in an effect, so no frame shows page 3
-  // of a list that has just been narrowed to one page.
-  if (state.key !== resetKey) setState({ page: 1, key: resetKey });
-  const current = pageOf(items, state.key === resetKey ? state.page : 1, size);
+/** The state after moving one page on, to the page `nextCursor` starts. */
+export function nextPage(state: PagingState, nextCursor: string): PagingState {
   return {
-    ...current,
-    pageSize: size,
+    ...state,
+    cursors: [...state.cursors.slice(0, state.index + 1), nextCursor],
+    index: state.index + 1,
+  };
+}
+
+/** The state after moving one page back, which keeps the cursor it came from. */
+export const previousPage = (state: PagingState): PagingState => ({
+  ...state,
+  index: Math.max(0, state.index - 1),
+});
+
+/** A value that stays the same object while its JSON does, so it can be a dependency. */
+function useStable<T>(value: T): T {
+  const [held, setHeld] = useState(value);
+  if (JSON.stringify(held) !== JSON.stringify(value)) {
+    setHeld(value);
+    return value;
+  }
+  return held;
+}
+
+/**
+ * What a search field sends: the text trimmed, once it has stopped changing
+ * for `ms` (so every keystroke is not a request of its own), and nothing at
+ * once when the field is cleared.
+ */
+export function useSearchText(raw: string, ms = 250): string {
+  const text = raw.trim();
+  const [settled, setSettled] = useState(text);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(text), ms);
+    return () => clearTimeout(timer);
+  }, [text, ms]);
+  return text === '' ? '' : settled;
+}
+
+/**
+ * One page of a table, fetched on the server. `filters` is whatever narrows
+ * the list (the search text, a status, a role, the folder): when it or the
+ * page size changes, paging starts again at the first page without a cursor,
+ * since a cursor is only good with the filters it came from. `options` makes
+ * the page's query from the filters and where the page starts; `rowsOf` says
+ * how many rows an answer holds.
+ *
+ * Moving to another page, or narrowing the list, keeps the page on screen
+ * until the next one has arrived (a deferred value, so the suspense fallback
+ * never flashes); `isStale` says one is on its way. A page a delete has
+ * emptied, past the first, steps back to the one before it. The page lives in
+ * component state, not the URL, like the filters it follows.
+ */
+export function usePagination<F extends object, T extends PageInfo, K extends QueryKey>(
+  filters: F,
+  options: (params: F & PageAt) => UseSuspenseQueryOptions<T, Error, T, K>,
+  rowsOf: (data: T) => number,
+) {
+  const size = usePageSize();
+  const key = JSON.stringify([filters, size]);
+  const [state, setState] = useState(() => firstPage(key));
+  // Reset while rendering rather than in an effect, so no frame asks for page 3
+  // of a list that has just been narrowed to one page.
+  let current = state;
+  if (state.key !== key) {
+    current = firstPage(key);
+    setState(current);
+  }
+  const wanted = useStable({ filters, size, state: current });
+  const shown = useDeferredValue(wanted);
+  const params = {
+    ...shown.filters,
+    limit: shown.size,
+    cursor: shown.state.cursors[shown.state.index] ?? null,
+  };
+  const { data } = useSuspenseQuery(options(params));
+  const rows = rowsOf(data);
+  const isStale = shown !== wanted;
+
+  // A delete took the last rows of a page past the first: show the one before.
+  if (!isStale && rows === 0 && current.index > 0) setState(previousPage(current));
+
+  const pagination: PaginationControl = {
+    ...pageControl(shown.state, shown.size, data, rows),
     pageSizes,
-    onPageChange: (page: number) => setState({ page, key: resetKey }),
-    // Keep the first row on screen in view: it lands on whichever page of the
-    // new size holds it.
+    onPageChange: (page: number) => {
+      if (page === shown.state.index + 2 && data.nextCursor) {
+        setState(nextPage(shown.state, data.nextCursor));
+      } else if (page === shown.state.index) {
+        setState(previousPage(shown.state));
+      }
+    },
     onPageSizeChange: (next: number) => {
-      if (!isPageSize(next)) return;
-      setState({ page: current.first > 0 ? Math.ceil(current.first / next) : 1, key: resetKey });
-      setStoredPageSize(next);
+      if (isPageSize(next)) setStoredPageSize(next);
     },
   };
+  return { data, params, isStale, pagination };
 }

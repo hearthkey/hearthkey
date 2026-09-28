@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
-import { api, send } from './client';
+import { send } from './client';
+import { fetchAll } from './paging';
 import { projectKey, projectPath } from './projects';
 
 // Folders. A folder is a row with a parent and its absolute path stored on it.
@@ -31,11 +32,6 @@ export interface Folder {
   folderCount: number;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface FolderList {
-  folders: Folder[];
-  nextCursor: string | null;
 }
 
 /** Every project's first folder. */
@@ -72,16 +68,18 @@ export const isFolderPath = (path: string) =>
 const foldersPath = ({ project }: FoldersIn) => `${projectPath(project)}/folders`;
 
 /** `path` and `recursive`, as the list routes take them. */
-export function listQuery(path: string) {
-  return new URLSearchParams({ path, recursive: 'false' }).toString();
-}
+export const listFilters = (path: string) => ({ path, recursive: 'false' });
 
-/** The folders directly inside one folder, the project's root by default. */
+/**
+ * The folders directly inside one folder, the project's root by default, every
+ * page of them. The secrets table's rows come from the overview; this is what
+ * its folder rows add to it (how many folders each holds).
+ */
 export const foldersQueryOptions = (where: FoldersIn) => {
   const path = where.path ?? rootPath;
   return queryOptions({
     queryKey: projectKey(where.project, 'folders', path),
-    queryFn: () => api<FolderList>(`${foldersPath(where)}?${listQuery(path)}`),
+    queryFn: () => fetchAll<Folder>(foldersPath(where), 'folders', listFilters(path)),
   });
 };
 

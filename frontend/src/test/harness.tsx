@@ -425,8 +425,12 @@ export interface FakeApi {
   /** Administration: users beyond the signed-in one, and the instance's own
    * two-step policy and hidden built-in project roles (`TF-07`). */
   users: FakeUser[];
-  /** Null: `GET /users` answers everyone in one page, as most tests want. */
-  usersPageSize: number | null;
+  /**
+   * The most rows any list answers in one page, whatever `limit` asks for;
+   * null for the contract's own (`limit`, default 100, at most 1000). Lets a
+   * test see a whole-list read follow `nextCursor` without a thousand rows.
+   */
+  pageCap: number | null;
   requireMfa: 'off' | 'admins' | 'everyone';
   hiddenBuiltInRoles: string[];
   instancePrivileges: FakeInstancePrivilege[];
@@ -685,8 +689,8 @@ export interface FakeApiOptions {
   folderPaths?: string[];
   /** Administration: everyone but the signed-in user, and the instance's own settings. */
   users?: FakeUser[];
-  /** Serves `GET /users` a page at a time instead of everyone at once, to test paging. */
-  usersPageSize?: number;
+  /** Caps every list's page at this many rows, to test a whole-list read following the cursor. */
+  pageCap?: number;
   /** The instance's groups, the same list as `access.groups`. */
   groups?: FakeGroup[];
   /** Whether the server can send mail, which `/status` and the account page also read. */
@@ -817,7 +821,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
     },
     folderPaths: opts.folderPaths ?? [],
     users: opts.users ?? [],
-    usersPageSize: opts.usersPageSize ?? null,
+    pageCap: opts.pageCap ?? null,
     requireMfa: opts.requireMfa ?? 'off',
     hiddenBuiltInRoles: opts.hiddenBuiltInRoles ?? [],
     instancePrivileges: opts.instancePrivileges ?? [],
@@ -856,6 +860,96 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
   syncMfaSummary(state);
   return state;
 }
+
+/**
+ * P2 §9's paging over rows a handler has already filtered and put in order:
+ * `limit` (default 100, at most 1000, else 400 `limit_invalid`), a keyset
+ * cursor that names the last row's sort key and the filters it was issued
+ * under (400 `cursor_invalid` with any other filters, or when it is not one),
+ * and `totalCount`, every row the query matches across all pages. `keyOf` is
+ * the row's sort key, in the route's order; `extra` rides along in the answer.
+ */
+function paged<T>(
+  state: FakeApi,
+  q: URLSearchParams,
+  plural: string,
+  rows: T[],
+  keyOf: (row: T, index: number) => string,
+  extra: Record<string, unknown> = {},
+): Response {
+  const page = pageRows(state, q, rows, keyOf);
+  if (page instanceof Response) return page;
+  return json(200, {
+    ...extra,
+    [plural]: page.rows,
+    nextCursor: page.nextCursor,
+    totalCount: page.totalCount,
+  });
+}
+
+/** `paged` before it is an answer: one page of `rows`, or the refusal. */
+function pageRows<T>(
+  state: FakeApi,
+  q: URLSearchParams,
+  rows: T[],
+  keyOf: (row: T, index: number) => string,
+): Response | { rows: T[]; nextCursor: string | null; totalCount: number } {
+  const span = pageWindow(state, q);
+  if (span instanceof Response) return span;
+  const keyed = rows.map((row, i) => ({ row, key: keyOf(row, i) }));
+  keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const after = span.after === null ? keyed : keyed.filter((r) => r.key > span.after!);
+  const page = after.slice(0, span.limit);
+  const last = page[page.length - 1];
+  return {
+    rows: page.map((r) => r.row),
+    nextCursor: after.length > span.limit && last ? span.cursorAfter(last.key) : null,
+    totalCount: rows.length,
+  };
+}
+
+/** A row's place in a list the route keeps in the order it was made, as a sort key. */
+const inOrder = (_row: unknown, index: number) => String(index).padStart(8, '0');
+
+/** Where one page starts and how long it is, or the refusal §9 names. */
+function pageWindow(
+  state: FakeApi,
+  q: URLSearchParams,
+): Response | { limit: number; after: string | null; cursorAfter: (key: string) => string } {
+  const raw = q.get('limit');
+  let limit = 100;
+  if (raw !== null) {
+    limit = /^[0-9]+$/.test(raw) ? Number(raw) : 0;
+    if (limit < 1 || limit > 1000) {
+      return fail(400, 'limit_invalid', 'limit must be between 1 and 1000', { max: 1000 });
+    }
+  }
+  if (state.pageCap) limit = Math.min(limit, state.pageCap);
+  // Everything but the page itself: a cursor is good only with these.
+  const filters = [...q.entries()]
+    .filter(([name]) => name !== 'limit' && name !== 'cursor')
+    .map(([name, value]) => `${name}=${value}`)
+    .sort()
+    .join('&');
+  let after: string | null = null;
+  const cursor = q.get('cursor');
+  if (cursor) {
+    try {
+      const parsed = JSON.parse(atob(cursor)) as { k?: unknown; f?: unknown };
+      if (typeof parsed.k !== 'string' || parsed.f !== filters) throw new Error('mismatch');
+      after = parsed.k;
+    } catch {
+      return fail(400, 'cursor_invalid', 'that cursor is not valid for this query');
+    }
+  }
+  return { limit, after, cursorAfter: (key) => btoa(JSON.stringify({ k: key, f: filters })) };
+}
+
+/** Whether `needle` (case-insensitive, empty for everything) is in any of `words`. */
+const matchesSearch = (needle: string | null, ...words: (string | null | undefined)[]) => {
+  const n = (needle ?? '').toLowerCase();
+  return n === '' || words.some((w) => (w ?? '').toLowerCase().includes(n));
+};
 
 /** Where one secret sits: a project slug, an environment slug and a folder path. */
 interface Where {
@@ -1129,9 +1223,9 @@ function overviewRow(state: FakeApi, project: FakeProject, path: string) {
         parentOf(f.path) === path &&
         can(perms, 'secret-folders', 'read', { secretPath: f.path }),
     )
-    .map((f) => f.path.slice(f.path.lastIndexOf('/') + 1))
-    .sort()
-    .map((name) => {
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .map((f) => {
+      const name = f.path.slice(f.path.lastIndexOf('/') + 1);
       const folderPath = childOf(path, name);
       const counts: Record<string, number | null> = {};
       for (const e of project.environments) {
@@ -1141,7 +1235,12 @@ function overviewRow(state: FakeApi, project: FakeProject, path: string) {
             ).length
           : null;
       }
-      return { name, counts };
+      return {
+        id: folderId(project.slug, folderPath),
+        name,
+        description: f.description ?? '',
+        counts,
+      };
     });
 
   const keyNames = new Set(
@@ -1164,6 +1263,41 @@ function overviewRow(state: FakeApi, project: FakeProject, path: string) {
   });
 
   return { path, environments, folders, keys };
+}
+
+/**
+ * `secrets:overview` as P2 §9 pages it: `search` narrows folders by name and
+ * keys by key; `env` (repeatable, slugs the project lacks ignored) keeps a key
+ * only where one of those environments holds it, and leaves folder rows alone;
+ * the folders come first, by name, then the keys, one sequence cut into pages,
+ * with `folderCount` and `keyCount` across every page.
+ */
+function overviewPage(state: FakeApi, project: FakeProject, q: URLSearchParams): Response {
+  const whole = overviewRow(state, project, q.get('path') || '/');
+  const envs = q.getAll('env').filter((slug) => project.environments.some((e) => e.slug === slug));
+  const search = q.get('search');
+  const folders = whole.folders.filter((f) => matchesSearch(search, f.name));
+  const keys = whole.keys.filter(
+    (k) =>
+      matchesSearch(search, k.key) &&
+      (envs.length === 0 ? Object.values(k.present) : envs.map((e) => k.present[e])).includes(true),
+  );
+  type Row = { folder: (typeof folders)[number] } | { key: (typeof keys)[number] };
+  const rows: Row[] = [...folders.map((folder) => ({ folder })), ...keys.map((key) => ({ key }))];
+  const page = pageRows(state, q, rows, (row) =>
+    'folder' in row ? `0${row.folder.name}` : `1${row.key.key}`,
+  );
+  if (page instanceof Response) return page;
+  return json(200, {
+    path: whole.path,
+    environments: whole.environments,
+    folders: page.rows.flatMap((row) => ('folder' in row ? [row.folder] : [])),
+    keys: page.rows.flatMap((row) => ('key' in row ? [row.key] : [])),
+    folderCount: folders.length,
+    keyCount: keys.length,
+    totalCount: page.totalCount,
+    nextCursor: page.nextCursor,
+  });
 }
 
 const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now();
@@ -1318,12 +1452,31 @@ function handleAccess(
     // The access page asks one kind at a time; the role editor's "Assigned to"
     // tab asks for all of them, which is what no `type` at all means.
     const type = q.get('type');
-    return json(200, {
-      memberships: state.access.memberships
-        .filter((m) => type === null || m.type === type)
-        .map((m) => membershipRow(state, m)),
-      nextCursor: null,
-    });
+    const role = q.get('role');
+    const rows = state.access.memberships
+      .filter((m) => !type || m.type === type)
+      .map((m) => membershipRow(state, m))
+      .filter((row) => {
+        // A role held directly or through a group (`viaGroups`), as the
+        // table's own filter counts it; an unknown slug simply matches none.
+        const holds =
+          !role ||
+          row.roles.some((r) => (r.customRoleSlug ?? r.role) === role) ||
+          row.viaGroups.some((g) => g.roles.includes(role));
+        const email = row.user && state.access.people.find((p) => p.id === row.user!.id)?.email;
+        return (
+          holds &&
+          matchesSearch(
+            q.get('search'),
+            row.user?.name,
+            email,
+            row.identity?.name,
+            row.group?.name,
+            row.group?.slug,
+          )
+        );
+      });
+    return paged(state, q, 'memberships', rows, inOrder);
   }
   if (rest === '/memberships' && method === 'POST') {
     const subject = body.subject ?? {};
@@ -2052,8 +2205,10 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     // ?all=true (instance admin, admin.projects): every project, deleted ones
     // included. A plain listing never shows one that has been deleted.
     const all = q.get('all') === 'true';
-    const rows = all ? state.projects : state.projects.filter((x) => !x.deletedAt);
-    return json(200, { projects: rows.map(projectRow), nextCursor: null });
+    const rows = (all ? state.projects : state.projects.filter((x) => !x.deletedAt)).filter((x) =>
+      matchesSearch(q.get('search'), x.name, x.slug),
+    );
+    return paged(state, q, 'projects', rows.map(projectRow), inOrder);
   }
   if (p === '/projects' && method === 'POST') {
     if (!state.session?.canCreateProjects) {
@@ -2293,7 +2448,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           })
           .filter((f) => can(perms, 'secret-folders', 'read', { secretPath: f.path }))
           .filter((f) => row(f).name.toLowerCase().includes(search));
-        return json(200, { folders: rows.map(row), nextCursor: null });
+        return paged(state, q, 'folders', rows.map(row), (f) => f.path);
       }
       if (!inFolders[1] && method === 'POST') {
         const name = String(body?.name ?? '');
@@ -2371,7 +2526,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     // across every environment, filtered by the same permission document a
     // real describeSecret check would use. Never a value.
     if (rest === '/secrets:overview' && method === 'GET') {
-      return json(200, overviewRow(state, found, q.get('path') ?? '/'));
+      return overviewPage(state, found, q);
     }
     const access = handleAccess(state, method, rest, q, body);
     if (access) return access;
@@ -2414,10 +2569,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         const rows = state.secrets.filter(
           (s) => lives(s, where) && s.key.toLowerCase().includes(search),
         );
-        return json(200, {
-          secrets: rows.map((s) => secretRow(s, where)),
-          nextCursor: null,
-        });
+        return paged(
+          state,
+          q,
+          'secrets',
+          rows.map((s) => secretRow(s, where)),
+          (s) => s.key,
+        );
       }
 
       // Everything before the last segment is the folder, the last is the key.
@@ -2496,7 +2654,17 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (role) {
       const slug = role[1] ? decodeURIComponent(role[1]) : null;
       if (slug === null) {
-        if (method === 'GET') return json(200, { roles: roles().map(roleRow) });
+        if (method === 'GET') {
+          // The built-ins first, in their fixed order, then the custom roles
+          // by slug: one sequence that `limit` cuts wherever it falls.
+          const rows = roles()
+            .filter((r) => matchesSearch(q.get('search'), r.name, r.slug))
+            .map(roleRow);
+          return paged(state, q, 'roles', rows, (r) => {
+            const fixed = reservedSlugs.indexOf(r.slug);
+            return r.builtIn ? `0${fixed < 0 ? 9 : fixed}` : `1${r.slug}`;
+          });
+        }
         if (method === 'POST') {
           if (reservedSlugs.includes(body.slug)) {
             return fail(409, 'role_slug_reserved', 'that slug belongs to a built-in role');
@@ -2580,11 +2748,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     });
   }
   if (p === '/groups' && method === 'GET') {
-    return json(200, { groups: state.access.groups.map(groupRow), nextCursor: null });
+    const rows = state.access.groups.filter((g) => matchesSearch(q.get('search'), g.name, g.slug));
+    return paged(state, q, 'groups', rows.map(groupRow), inOrder);
   }
 
   if (p === '/identities' && method === 'GET') {
-    return json(200, { identities: state.identities.map(identityRow) });
+    // By name, then id, which is what the cursor names (P2 §9).
+    const rows = state.identities.filter((i) => matchesSearch(q.get('search'), i.name));
+    return paged(state, q, 'identities', rows.map(identityRow), (i) => `${i.name}\u0000${i.id}`);
   }
   if (p === '/identities' && method === 'POST') {
     if (state.identities.some((i) => i.name === body.name)) {
@@ -2622,14 +2793,15 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const rows = state.session
       ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
       : [];
-    // `usersPageSize` opts a test into real paging (default: everyone, one
-    // page, as most callers want); the cursor is just the next offset.
-    const pageSize = state.usersPageSize;
-    if (pageSize == null) return json(200, { users: rows, nextCursor: null });
-    const offset = Number(q.get('cursor') ?? '0');
-    const page = rows.slice(offset, offset + pageSize);
-    const nextCursor = offset + pageSize < rows.length ? String(offset + pageSize) : null;
-    return json(200, { users: page, nextCursor });
+    const status = q.get('status');
+    const role = q.get('role');
+    const matching = rows.filter(
+      (u) =>
+        (!status || u.status === status) &&
+        (!role || u.instanceRole === role) &&
+        matchesSearch(q.get('search'), u.name, u.email),
+    );
+    return paged(state, q, 'users', matching, inOrder);
   }
   if (p === '/users' && method === 'POST') {
     const email = String(body.email ?? '').trim();
@@ -2780,9 +2952,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(204);
     }
     if (rest === '/members' && method === 'GET') {
-      return json(200, {
-        members: (found.members ?? []).map((mem) => groupMemberRow(state, mem)),
-      });
+      const rows = (found.members ?? [])
+        .map((mem) => groupMemberRow(state, mem))
+        .filter((row) => {
+          const person = row.user && state.access.people.find((x) => x.id === row.user!.id);
+          return matchesSearch(q.get('search'), row.user?.name, person?.email, row.identity?.name);
+        });
+      return paged(state, q, 'members', rows, inOrder);
     }
     if (rest === '/members' && method === 'POST') {
       const blocked = readOnly();
@@ -2860,7 +3036,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
 
   // Who besides an instance admin may create a project.
   if (p === '/instance/privileges' && method === 'GET') {
-    return json(200, { privileges: state.instancePrivileges.map(privilegeRow), nextCursor: null });
+    return paged(state, q, 'privileges', state.instancePrivileges.map(privilegeRow), inOrder);
   }
   if (p === '/instance/privileges' && method === 'POST') {
     if (

@@ -62,6 +62,7 @@ import {
 } from '@/components/primitive';
 import { ConfirmDialog, FolderPath, KeyName, PageHeader, SecretField } from '@/components/platform';
 import {
+  childPath,
   createFolder,
   deleteFolder,
   deleteSecret,
@@ -76,6 +77,7 @@ import {
   maxKeyLength,
   moveSecrets,
   overviewKey,
+  overviewKeyQueryOptions,
   overviewQueryOptions,
   parentPath,
   pathSplat,
@@ -90,10 +92,12 @@ import {
   updateFolder,
 } from '@/lib/api';
 import type {
+  Environment,
   ErrorBody,
   Folder,
   FoldersIn,
-  OverviewKey,
+  OverviewFilters,
+  OverviewFolder,
   Secret,
   SecretsIn,
   SecretVersion,
@@ -104,7 +108,7 @@ import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
-import { usePagination } from '@/lib/pagination';
+import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -134,6 +138,18 @@ function envList(raw: unknown): string[] | undefined {
   return slugs.length > 0 ? slugs : undefined;
 }
 
+/**
+ * The environments the address narrows the columns to, in the project's
+ * order, slugs it lacks dropped; empty is every one. The overview is asked
+ * for exactly these, so the loader and the page name one query.
+ */
+const chosenEnvironments = (environments: Environment[], raw: string[] | undefined) =>
+  environments.map((e) => e.slug).filter((slug) => (raw ?? []).includes(slug));
+
+/** The first page of one folder, unfiltered but for the environments shown. */
+const firstOverviewPage = (project: string, path: string, env: string[]) =>
+  overviewQueryOptions(project, { path, search: '', env, limit: storedPageSize(), cursor: null });
+
 export const Route = createFileRoute('/projects/$project/secrets/$')({
   validateSearch: (search: Record<string, unknown>): SecretsSearch => {
     const key = text(search.key);
@@ -144,12 +160,26 @@ export const Route = createFileRoute('/projects/$project/secrets/$')({
     };
   },
   beforeLoad: ({ location }) => requireSession(location.href),
-  loader: ({ context, params }) => {
+  loaderDeps: ({ search }) => ({ env: search.env }),
+  loader: async ({ context, params, deps, location }) => {
     const where = { project: params.project, path: splatPath(params._splat) };
-    return Promise.all([
-      context.queryClient.ensureQueryData(foldersQueryOptions(where)),
-      context.queryClient.ensureQueryData(overviewQueryOptions(where.project, where.path)),
-    ]);
+    const project = await context.queryClient.ensureQueryData(projectQueryOptions(where.project));
+    const env = chosenEnvironments(project.environments, deps.env);
+    // The folder listing only adds how many folders each folder row holds:
+    // asked for, never waited on.
+    void context.queryClient.prefetchQuery(foldersQueryOptions(where));
+    // Arriving on an address that names a key (a reload, a shared link), the
+    // key is found wherever it falls. Not a dependency: opening a panel from
+    // the table must not wait on this.
+    const key = text((location.search as SecretsSearch).key);
+    const first = await context.queryClient.ensureQueryData(
+      firstOverviewPage(where.project, where.path, env),
+    );
+    if (key && !first.keys.some((row) => row.key === key)) {
+      await context.queryClient
+        .ensureQueryData(overviewKeyQueryOptions(where.project, where.path, key))
+        .catch(() => null);
+    }
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: SecretsPage,
@@ -173,18 +203,27 @@ type PanelState =
 type DialogState =
   | null
   | { kind: 'create-folder' }
-  | { kind: 'rename-folder'; folder: Folder }
-  | { kind: 'move-folder'; folder: Folder };
+  | { kind: 'rename-folder'; folder: FolderItem }
+  | { kind: 'move-folder'; folder: FolderItem };
 
 /** A click on the row itself, never one that landed on a control inside it. */
 const onRow = (open: () => void) => (e: MouseEvent) => {
   if (!(e.target as HTMLElement).closest('a,button')) open();
 };
 
-type TableRowItem = { kind: 'folder'; folder: Folder } | { kind: 'key'; row: OverviewKey };
+/**
+ * A folder's row: the overview's (id, name, description, a count per
+ * environment) with its path, and how many folders it holds once the folder
+ * listing beside it has arrived (null until then, or if it cannot be read).
+ */
+interface FolderItem extends OverviewFolder {
+  path: string;
+  folderCount: number | null;
+}
 
-const matches = (name: string, search: string) =>
-  search === '' || name.toLocaleLowerCase().includes(search.toLocaleLowerCase());
+/** The keys directly in a folder row, across the environments the caller may describe. */
+const secretCount = (folder: FolderItem) =>
+  Object.values(folder.counts).reduce<number>((n, c) => n + (c ?? 0), 0);
 
 function SecretsPage() {
   const params = Route.useParams();
@@ -198,8 +237,45 @@ function SecretsPage() {
   // controls are offered here; the server decides what is allowed.
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const rules = permissions.permissions;
-  const { data: folderList } = useSuspenseQuery(foldersQueryOptions(where));
-  const { data: overview } = useSuspenseQuery(overviewQueryOptions(where.project, where.path));
+  const chosen = useMemo(
+    () => chosenEnvironments(project.environments, search.env),
+    [project.environments, search.env],
+  );
+
+  // The filter belongs to the folder it was typed in. The server narrows the
+  // folder by it, so a match on a page not fetched yet is never missed; what
+  // is typed reaches the query once it has settled, and clearing it at once.
+  const [filter, setFilter] = useState('');
+  const [filteredAt, setFilteredAt] = useState(where.path);
+  if (filteredAt !== where.path) {
+    setFilteredAt(where.path);
+    setFilter('');
+  }
+  const typed = useSearchText(filter);
+
+  // Folders then keys, one sequence the server cuts into pages: a folder never
+  // sits on a later page than a key. A key is a row when an environment shown
+  // holds it, which is the `env` the overview is asked for.
+  const filters: OverviewFilters & { project: string } = {
+    project: where.project,
+    path: where.path,
+    search: typed,
+    env: chosen,
+  };
+  const { data: overview, pagination } = usePagination(
+    filters,
+    (params) =>
+      overviewQueryOptions(params.project, {
+        path: params.path,
+        search: params.search,
+        env: params.env,
+        limit: params.limit,
+        cursor: params.cursor,
+      }),
+    (d) => d.folders.length + d.keys.length,
+  );
+  // Garnish: how many folders each folder row holds.
+  const folderList = useQuery(foldersQueryOptions(where)).data;
 
   // Every environment in the project's order, with whether the caller can see
   // into it; the filter picks some of them, and none picked means all.
@@ -211,10 +287,6 @@ function SecretsPage() {
         access: overview.environments.find((o) => o.slug === e.slug)?.access ?? false,
       })),
     [project.environments, overview.environments],
-  );
-  const chosen = useMemo(
-    () => (search.env ?? []).filter((slug) => environments.some((e) => e.slug === slug)),
-    [search.env, environments],
   );
   const shown = useMemo(
     () =>
@@ -229,33 +301,12 @@ function SecretsPage() {
   const creatable = environments.filter((e) => mayCreateIn(e.slug));
   const mayCreateFolder = can(rules, 'secret-folders', 'create', { secretPath: where.path });
 
-  // The filter belongs to the folder it was typed in. The overview is the
-  // whole folder, never a page of it, so narrowing what arrived is the truth.
-  const [filter, setFilter] = useState('');
-  const [filteredAt, setFilteredAt] = useState(where.path);
-  if (filteredAt !== where.path) {
-    setFilteredAt(where.path);
-    setFilter('');
-  }
-  const typed = filter.trim();
-
-  const counts = useMemo(
-    () => new Map(overview.folders.map((f) => [f.name, f.counts])),
-    [overview.folders],
-  );
-  const folderRows = folderList.folders.filter((f) => matches(f.name, typed));
-  // A key belongs on screen when one of the environments shown holds it.
-  const inShown = overview.keys.filter((k) => shown.some((e) => k.present[e.slug] === true));
-  const keyRows = inShown.filter((k) => matches(k.key, typed));
-  // Folders then keys, one list, paged together: a folder never sits on a
-  // later page than a key.
-  const rows = usePagination<TableRowItem>(
-    [
-      ...folderRows.map((folder) => ({ kind: 'folder' as const, folder })),
-      ...keyRows.map((row) => ({ kind: 'key' as const, row })),
-    ],
-    JSON.stringify([where.project, where.path, typed, shown.map((e) => e.slug)]),
-  );
+  const folderRows: FolderItem[] = overview.folders.map((folder) => {
+    const path = childPath(where.path, folder.name);
+    const listed = folderList?.find((f) => f.id === folder.id || f.path === path);
+    return { ...folder, path, folderCount: listed ? listed.folderCount : null };
+  });
+  const keyRows = overview.keys;
 
   // The panel is the address. `?key=` and `?keyEnv=` name the key it is
   // showing and where, so a reload, a shared link or the Back button all land
@@ -281,12 +332,20 @@ function SecretsPage() {
   );
   const [newPanelOpen, setNewPanelOpen] = useState(false);
   const addressed = project.environments.find((e) => e.slug === search.keyEnv);
+  // The key the address names, from the page on screen when it is there, else
+  // found on its own (another page, a filter that hides it, a reload): the
+  // panel never depends on which page happens to be showing.
+  const onPage = search.key ? overview.keys.find((k) => k.key === search.key) : undefined;
+  const lookup = useQuery({
+    ...overviewKeyQueryOptions(where.project, where.path, search.key ?? ''),
+    enabled: !!search.key && !!addressed && !onPage,
+  });
+  const found = onPage ?? (lookup.isSuccess ? lookup.data : undefined);
+  const settledKey = !!onPage || lookup.isSuccess || lookup.isError;
   const present =
-    search.key && addressed
-      ? overview.keys.find((k) => k.key === search.key)?.present[addressed.slug]
-      : undefined;
+    search.key && addressed && settledKey ? (found?.present[addressed.slug] ?? false) : undefined;
   const panel: PanelState =
-    search.key && addressed && present !== null
+    search.key && addressed && present !== undefined && present !== null
       ? present
         ? { mode: 'edit', key: search.key, env: addressed.slug }
         : // A key this environment lacks: the new-secret panel, prefilled
@@ -304,7 +363,7 @@ function SecretsPage() {
     setOpenKey(undefined, undefined);
   }, [setOpenKey]);
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [deleting, setDeleting] = useState<Folder | null>(null);
+  const [deleting, setDeleting] = useState<FolderItem | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
 
   // The project's own crumb comes from the layout route; this page adds where
@@ -357,9 +416,10 @@ function SecretsPage() {
   }, [where]);
   useHeader(crumbs);
 
+  // Across every page, not the one on screen.
   const summary = [
-    folderRows.length > 0 ? m.secrets_count_folders({ count: folderRows.length }) : null,
-    m.secrets_count({ count: keyRows.length }),
+    overview.folderCount > 0 ? m.secrets_count_folders({ count: overview.folderCount }) : null,
+    m.secrets_count({ count: overview.keyCount }),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -431,27 +491,23 @@ function SecretsPage() {
               {typed === '' ? m.secrets_empty() : m.secrets_empty_filtered()}
             </TableEmpty>
           ) : null}
-          {rows.items.map((item) =>
-            item.kind === 'folder' ? (
-              <FolderRow
-                key={item.folder.id}
-                project={where.project}
-                folder={item.folder}
-                counts={counts.get(item.folder.name)}
-                shown={shown}
-                envFilter={search.env}
-                rules={rules}
-                onRename={() => setDialog({ kind: 'rename-folder', folder: item.folder })}
-                onMove={() => setDialog({ kind: 'move-folder', folder: item.folder })}
-                onDelete={() => setDeleting(item.folder)}
-              />
-            ) : (
-              keyRow(item.row)
-            ),
-          )}
+          {folderRows.map((folder) => (
+            <FolderRow
+              key={folder.id}
+              project={where.project}
+              folder={folder}
+              shown={shown}
+              envFilter={search.env}
+              rules={rules}
+              onRename={() => setDialog({ kind: 'rename-folder', folder })}
+              onMove={() => setDialog({ kind: 'move-folder', folder })}
+              onDelete={() => setDeleting(folder)}
+            />
+          ))}
+          {keyRows.map(keyRow)}
         </TableBody>
       </Table>
-      <Pagination {...rows} />
+      <Pagination {...pagination} />
 
       <Sheet open={panel !== null} onOpenChange={(o) => !o && closePanel()}>
         <SheetContent initialFocus="panel">
@@ -715,7 +771,6 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
 function FolderRow({
   project,
   folder,
-  counts,
   shown,
   envFilter,
   rules,
@@ -724,9 +779,7 @@ function FolderRow({
   onDelete,
 }: {
   project: string;
-  folder: Folder;
-  /** Its secrets by environment, from the overview; null where out of reach. */
-  counts: Record<string, number | null> | undefined;
+  folder: FolderItem;
   shown: ShownEnvironment[];
   envFilter: string[] | undefined;
   rules: Rule[];
@@ -759,7 +812,7 @@ function FolderRow({
           >
             <bdi dir="ltr">{folder.name}</bdi>
           </Link>
-          {folder.folderCount > 0 ? (
+          {folder.folderCount ? (
             <span className="text-sm whitespace-nowrap text-label">
               {m.secrets_count_folders({ count: folder.folderCount })}
             </span>
@@ -767,7 +820,7 @@ function FolderRow({
         </span>
       </TableCell>
       {shown.map((e) => {
-        const count = counts?.[e.slug] ?? null;
+        const count = folder.counts[e.slug] ?? null;
         return (
           <TableCell key={e.slug} className="text-center text-label tabular-nums">
             {count === null ? (
@@ -828,7 +881,7 @@ function FolderDialog({
   onDone,
 }: {
   where: Where;
-  folder?: Folder;
+  folder?: Pick<Folder, 'id' | 'name' | 'description'>;
   onDone: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
@@ -947,7 +1000,7 @@ function MoveDialog({
   onMoved = onDone,
 }: {
   where: Where | SecretsIn;
-  folder?: Folder;
+  folder?: Pick<Folder, 'id' | 'name' | 'path'>;
   secret?: Secret;
   /** The environment a key moves in, for the sentence that says only that copy moves. */
   envName?: string;
@@ -1066,11 +1119,20 @@ function DeleteFolderDialog({
   onDone,
 }: {
   where: Where;
-  folder: Folder;
+  folder: FolderItem;
   onDone: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
-  const holds = folder.folderCount + folder.secretCount > 0;
+  // What it holds: its keys from the overview row, and its folders from the
+  // listing beside the table, or from its own listing when that has not come.
+  const children = useQuery({
+    ...foldersQueryOptions({ project: where.project, path: folder.path }),
+    enabled: folder.folderCount === null,
+  });
+  const folderCount = folder.folderCount ?? children.data?.length ?? null;
+  const keys = secretCount(folder);
+  // Not knowing is treated as holding something: the recursive delete says so.
+  const holds = folderCount === null || folderCount + keys > 0;
   const remove = useMutation({
     mutationFn: () => deleteFolder(where, folder.id, holds),
     onSuccess: async () => {
@@ -1079,8 +1141,8 @@ function DeleteFolderDialog({
     },
   });
   const contents = [
-    folder.folderCount > 0 ? m.secrets_count_folders({ count: folder.folderCount }) : null,
-    folder.secretCount > 0 ? m.secrets_count({ count: folder.secretCount }) : null,
+    folderCount ? m.secrets_count_folders({ count: folderCount }) : null,
+    keys > 0 ? m.secrets_count({ count: keys }) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -1174,7 +1236,7 @@ function EditPanel({
   const listing = useQuery(secretsQueryOptions(where));
   if (listing.isPending) return <Spinner className="text-accent" />;
   if (listing.isError) return <FieldError>{describeError(listing.error)}</FieldError>;
-  const secret = listing.data.secrets.find((s) => s.key === secretKey);
+  const secret = listing.data.find((s) => s.key === secretKey);
   if (!secret) return null;
   return <SecretForm where={where} secret={secret} envName={envName} onDone={onDone} />;
 }

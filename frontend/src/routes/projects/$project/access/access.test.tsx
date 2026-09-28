@@ -137,14 +137,21 @@ describe('project access', () => {
     expect(screen.getByText('Erik Steinke')).toBeInTheDocument();
   });
 
-  it('asks for one list per readable kind, and never for an email', async () => {
+  it('asks for one page per readable kind, and never for an email', async () => {
     const api = seeded();
     await openPage(api);
-    expect(api.find('GET', membershipsPath)).toHaveLength(3);
-    expect(api.find('GET', membershipsPath).map((c) => c.query.get('type'))).toEqual([
-      'user',
-      'identity',
-      'group',
+    const reads = api.find('GET', membershipsPath).map((c) => c.query.toString());
+    // Each tab's first page at the stored size, unfiltered, whose total is
+    // the tab's count; and the admins of the two kinds that can be one, every
+    // page of them, for the last-admin check.
+    expect(reads.filter((q) => !q.includes('role='))).toEqual([
+      'type=user&limit=50',
+      'type=identity&limit=50',
+      'type=group&limit=50',
+    ]);
+    expect(reads.filter((q) => q.includes('role='))).toEqual([
+      'type=user&role=admin&limit=1000',
+      'type=group&role=admin&limit=1000',
     ]);
     expect(api.find('GET', '/api/v1/directory/users')).toHaveLength(0);
     expect(document.body.textContent).not.toContain('@example.com');
@@ -206,6 +213,66 @@ describe('project access', () => {
     );
     expect(within(dialog).getByText(/keeps at least one administrator/)).toBeInTheDocument();
     expect(api.find('DELETE', `${membershipsPath}/mb-1`)).toHaveLength(0);
+  });
+
+  it('counts admins across every page, not the one on screen', async () => {
+    const api = seeded();
+    // Fifteen more people, the last of them a second admin, on the second page of ten.
+    for (let i = 0; i < 15; i++) {
+      api.access.people.push({ id: `u-x${i}`, name: `Extra ${i}`, email: `x${i}@example.com` });
+      api.access.memberships.push({
+        id: `mb-x${i}`,
+        type: 'user',
+        subjectId: `u-x${i}`,
+        roles: [{ role: i === 14 ? 'admin' : 'viewer' }],
+      });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await openPage(api);
+    const user = userEvent.setup();
+    expect(screen.queryByText('Extra 14')).not.toBeInTheDocument();
+    // Erik is not the last admin, though he is the only one on this page.
+    const menu = await openRowMenu(user, 'Erik Steinke');
+    expect(within(menu).getByRole('menuitem', { name: 'Remove' })).not.toHaveAttribute(
+      'data-disabled',
+    );
+    const admins = api.find('GET', membershipsPath).filter((c) => c.query.get('role') === 'admin');
+    expect(admins.map((c) => c.query.get('type'))).toEqual(['user', 'group']);
+  });
+
+  it('pages a tab, and starts again at the first page when its filter changes', async () => {
+    const api = seeded();
+    for (let i = 0; i < 12; i++) {
+      api.access.people.push({ id: `u-x${i}`, name: `Extra ${i}`, email: `x${i}@example.com` });
+      api.access.memberships.push({
+        id: `mb-x${i}`,
+        type: 'user',
+        subjectId: `u-x${i}`,
+        roles: [{ role: 'viewer' }],
+      });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await openPage(api);
+    const user = userEvent.setup();
+    const pages = screen.getByRole('navigation', { name: 'Pages' });
+    expect(pages).toHaveTextContent('1–10 of 17');
+    // The tab's count is every member, not the page.
+    expect(screen.getByRole('tab', { name: /Users/ })).toHaveTextContent('17');
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–17 of 17'));
+    const second = api.find('GET', membershipsPath).at(-1)!;
+    expect(second.query.get('type')).toBe('user');
+    expect(second.query.get('cursor')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'All roles' }));
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Viewer' }),
+    );
+    // Sam holds Viewer through a group, and the twelve directly.
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 13'));
+    const filtered = api.find('GET', membershipsPath).at(-1)!;
+    expect(filtered.query.get('role')).toBe('viewer');
+    expect(filtered.query.has('cursor')).toBe(false);
   });
 
   it('changes the roles of a membership, keeping its temporary grant', async () => {
@@ -373,23 +440,28 @@ describe('project access', () => {
   });
 
   it('narrows a tab by its search field and its role filter', async () => {
-    await openPage(seeded());
+    const api = seeded();
+    await openPage(api);
     const user = userEvent.setup();
     await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'dana');
+    await waitFor(() => expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument());
     expect(screen.getByText('Dana Okafor')).toBeInTheDocument();
-    expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument();
     await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'x');
-    expect(screen.getByText('Nothing here matches that.')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing here matches that.')).toBeInTheDocument();
     await user.clear(screen.getByRole('searchbox', { name: 'Search users' }));
 
-    // A role held through a group counts as held.
+    // A role held through a group counts as held: the server says so.
     await user.click(screen.getByRole('button', { name: 'All roles' }));
     await user.click(
       within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Viewer' }),
     );
+    await waitFor(() => expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument());
     expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
-    expect(screen.queryByText('Erik Steinke')).not.toBeInTheDocument();
     expect(screen.queryByText('Dana Okafor')).not.toBeInTheDocument();
+    const searched = api.find('GET', membershipsPath).filter((c) => c.query.has('search'));
+    expect(searched.at(-1)!.query.get('search')).toBe('danax');
+    const last = api.find('GET', membershipsPath).at(-1)!;
+    expect(last.query.toString()).toBe('type=user&role=viewer&limit=50');
   });
 
   it('leaves a hidden role out of the picker and words the refusal', async () => {
@@ -512,7 +584,10 @@ describe('project access', () => {
     expect(screen.getByRole('searchbox', { name: 'Search users' })).toBeInTheDocument();
     // Identities and groups are not readable, so neither tab nor list appears.
     expect(screen.queryByRole('tab', { name: /Identities/ })).not.toBeInTheDocument();
-    expect(api.find('GET', membershipsPath)).toHaveLength(1);
+    expect(api.find('GET', membershipsPath).map((c) => c.query.get('type'))).toEqual([
+      'user',
+      'user',
+    ]);
 
     const menu = await openRowMenu(user, 'Dana Okafor');
     expect(within(menu).queryByRole('menuitem', { name: 'Change roles' })).not.toBeInTheDocument();
@@ -543,7 +618,7 @@ describe('project access', () => {
     // The four built-ins and twenty-five custom roles.
     expect(pages).toHaveTextContent('1–25 of 29');
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(pages).toHaveTextContent('26–29 of 29');
+    await waitFor(() => expect(pages).toHaveTextContent('26–29 of 29'));
     expect(screen.getByText('Custom 24')).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText('Search roles'), 'Custom 0');

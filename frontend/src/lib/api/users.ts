@@ -1,5 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, base, post, send } from './client';
+import { fetchAll, fetchPage } from './paging';
+import type { PageAt } from './paging';
 
 /**
  * Administration: users, invitations and password resets (D04). Every route
@@ -36,33 +38,46 @@ export interface AdminUser {
 
 const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`;
 
-/**
- * Every user on the instance. The page filters and searches this list itself
- * (as the secrets page narrows one already-loaded folder): a homelab-scale
- * instance does not need the server's own `status`, `role` and `search` query
- * parameters yet, though they exist in the contract for when it does. The
- * list itself is still paged server-side, so the client-side search would
- * otherwise miss anyone past the first page; this follows `nextCursor` until
- * it runs out, capped well past any real instance so a server that never
- * stops paging fails loudly instead of looping forever.
- */
-const maxUserPages = 50;
+/** The statuses the users table and the home page narrow by. */
+export type UserStatus = AdminUser['status'];
 
+/** What the users table narrows by: a status (empty for every one) and a piece of the name or email. */
+export interface UserFilters {
+  status: UserStatus | '';
+  search: string;
+}
+
+/** One page of the users table. The server filters, so a match on a later page is never missed. */
+export const userPageQueryOptions = (params: UserFilters & PageAt) =>
+  queryOptions({
+    queryKey: ['users', params],
+    queryFn: () =>
+      fetchPage<AdminUser>(
+        `${base}/users`,
+        'users',
+        { status: params.status, search: params.search },
+        params,
+      ),
+  });
+
+/** Every user, followed to the end. */
 export const usersQueryOptions = queryOptions({
-  queryKey: ['users'],
-  queryFn: async () => {
-    const users: AdminUser[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < maxUserPages; page++) {
-      const qs: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-      const r: { users: AdminUser[]; nextCursor: string | null } = await api(`${base}/users${qs}`);
-      users.push(...r.users);
-      cursor = r.nextCursor;
-      if (!cursor) return users;
-    }
-    throw new Error(`the user list did not end after ${maxUserPages} pages`);
-  },
+  queryKey: ['users', 'all'],
+  queryFn: () => fetchAll<AdminUser>(`${base}/users`, 'users'),
 });
+
+/**
+ * How many users hold a status (every user when empty): one row asked for,
+ * and the count read from `totalCount`, so nothing counts a whole list.
+ */
+export const userCountQueryOptions = (status: UserStatus | '' = '') =>
+  queryOptions({
+    queryKey: ['users', 'count', status],
+    queryFn: () =>
+      fetchPage<AdminUser>(`${base}/users`, 'users', { status }, { limit: 1, cursor: null }).then(
+        (r) => r.totalCount,
+      ),
+  });
 
 export interface InviteProjectGrant {
   project: string;
@@ -157,7 +172,7 @@ export function mfaRequiredByPolicy(
  */
 export const groupOptionsQueryOptions = queryOptions({
   queryKey: ['groups'],
-  queryFn: () => api<{ groups: UserGroupRef[] }>(`${base}/groups`).then((r) => r.groups),
+  queryFn: () => fetchAll<UserGroupRef>(`${base}/groups`, 'groups'),
 });
 
 /**

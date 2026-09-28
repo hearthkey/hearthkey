@@ -4,6 +4,7 @@
  * new file rather than an edit to a shared one.
  */
 export * from './client';
+export * from './paging';
 export * from './errors';
 export * from './status';
 export * from './account';

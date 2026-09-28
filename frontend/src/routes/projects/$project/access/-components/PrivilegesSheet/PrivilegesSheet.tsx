@@ -28,7 +28,7 @@ import {
   createPrivilege,
   deletePrivilege,
   describeError,
-  membershipsQueryOptions,
+  membershipsKey,
   privilegesQueryOptions,
 } from '@/lib/api';
 import type { Membership, Privilege } from '@/lib/api';
@@ -78,7 +78,7 @@ export function PrivilegesSheet({
         queryKey: privilegesQueryOptions(project, membership.id).queryKey,
       }),
       queryClient.invalidateQueries({
-        queryKey: membershipsQueryOptions(project, membership.subject.type).queryKey,
+        queryKey: membershipsKey(project),
       }),
     ]);
 

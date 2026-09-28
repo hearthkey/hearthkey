@@ -20,7 +20,7 @@ import { RoleChips, RolePicker } from '@/components/platform';
 import {
   assignmentSlug,
   describeError,
-  membershipsQueryOptions,
+  membershipsKey,
   sameAssignment,
   updateMembershipRoles,
 } from '@/lib/api';
@@ -60,7 +60,7 @@ export function ChangeRolesDialog({
       ]),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
-        queryKey: membershipsQueryOptions(project, membership.subject.type).queryKey,
+        queryKey: membershipsKey(project),
       });
       onClose();
     },

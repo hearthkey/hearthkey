@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
@@ -24,13 +24,14 @@ import {
 import { PrincipalLabel, RoleChips } from '@/components/platform';
 import {
   groupsQueryOptions,
+  membershipPageQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
   projectRolesQueryOptions,
 } from '@/lib/api';
-import type { Group, Membership } from '@/lib/api';
+import type { Group } from '@/lib/api';
 import { can } from '@/lib/can';
-import { usePagination } from '@/lib/pagination';
+import { useSearchText, usePagination } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
@@ -38,15 +39,15 @@ import { ActionsCell, PrivilegesCell } from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
-import { memberName, narrow } from '../members';
+import { memberName } from '../members';
 
 /** The instance groups that are members of the project, and adding one. */
 export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: string | null }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
-  const { data: memberships } = useSuspenseQuery(membershipsQueryOptions(project, 'group'));
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
+  const typed = useSearchText(search);
   const [isAdding, setIsAdding] = useState(false);
   const [panel, setPanel] = useState<MemberPanel>(null);
 
@@ -54,15 +55,13 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
   // Giving someone a role is a grant, so adding a member needs both the
   // create action and grant-privileges (D09, D10).
   const mayAdd = may('create') && may('grant-privileges');
-  const rows = useMemo(
-    () =>
-      narrow(memberships, search, role, (membership) => [
-        membership.group?.name,
-        membership.group?.slug,
-      ]),
-    [memberships, search, role],
+  // The server narrows by the search text and the role, a role held
+  // through a group included, so a match on a later page is never missed.
+  const { data: page, pagination } = usePagination(
+    { search: typed, role },
+    (params) => membershipPageQueryOptions(project, 'group', params),
+    (d) => d.items.length,
   );
-  const page = usePagination(rows, JSON.stringify([search, role]));
 
   return (
     <>
@@ -92,9 +91,9 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 ? (
+          {page.items.length === 0 ? (
             <TableEmpty colSpan={4}>
-              {memberships.length === 0 ? m.access_empty_groups() : m.access_empty_filtered()}
+              {typed === '' && role === '' ? m.access_empty_groups() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
             page.items.map((membership) => (
@@ -123,7 +122,7 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
           )}
         </TableBody>
       </Table>
-      <Pagination {...page} />
+      <Pagination {...pagination} />
 
       {isAdding ? (
         <AddMemberDialog
@@ -132,7 +131,7 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
           title={m.access_add_group_title()}
           roles={roles}
           picker={(chosen, onChoose) => (
-            <GroupPicker members={memberships} chosen={chosen} onChoose={onChoose} />
+            <GroupPicker project={project} chosen={chosen} onChoose={onChoose} />
           )}
           onClose={() => setIsAdding(false)}
         />
@@ -149,14 +148,16 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
 
 /** The instance's groups that are not members yet. */
 function GroupPicker({
-  members,
+  project,
   chosen,
   onChoose,
 }: {
-  members: Membership[];
+  project: string;
   chosen: Candidate | null;
   onChoose: (candidate: Candidate | null) => void;
 }) {
+  // Who is in already, to leave out: every one of them, not the page on screen.
+  const members = useQuery(membershipsQueryOptions(project, 'group')).data ?? [];
   const groups = useQuery(groupsQueryOptions);
   const [search, setSearch] = useState('');
   const offered = (groups.data ?? []).filter(

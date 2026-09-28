@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
@@ -6,7 +6,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
-  useSuspenseQuery,
+  useSuspenseQueries,
 } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { ChevronDownIcon, MoreVerticalIcon, PlusIcon, XIcon } from 'lucide-react';
@@ -73,7 +73,8 @@ import {
   sendPasswordReset,
   setUserStatus,
   updateUserInstanceRole,
-  usersQueryOptions,
+  userCountQueryOptions,
+  userPageQueryOptions,
 } from '@/lib/api';
 import type {
   AdminUser,
@@ -89,7 +90,7 @@ import { requireInstanceAdmin } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
-import { usePagination } from '@/lib/pagination';
+import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
@@ -98,7 +99,14 @@ export const Route = createFileRoute('/admin/users')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
   loader: ({ context }) =>
     Promise.all([
-      context.queryClient.ensureQueryData(usersQueryOptions),
+      // The first page, at the size this browser last chose, and the counts
+      // above the table, each one row asked for and `totalCount` read.
+      context.queryClient.ensureQueryData(
+        userPageQueryOptions({ status: '', search: '', limit: storedPageSize(), cursor: null }),
+      ),
+      ...countedStatuses.map((status) =>
+        context.queryClient.ensureQueryData(userCountQueryOptions(status)),
+      ),
       // Garnish, not the page: the policy only decides whether a missing
       // second step is worth highlighting and which built-in roles the invite
       // dialog offers. Prefetched so the first paint has it, and swallowed so
@@ -119,6 +127,9 @@ function instanceRoleName(role: 'admin' | 'member'): string {
 }
 
 type StatusFilter = 'all' | AdminUser['status'];
+
+/** The statuses counted above the table, in the order the sentence names them. */
+const countedStatuses = ['active', 'invited', 'disabled'] as const;
 
 type LinkActionInput =
   | { kind: 'invite'; input: InviteInput }
@@ -143,7 +154,6 @@ type Panel =
   null | { mode: 'invite' } | { mode: 'result'; kind: 'invite' | 'reset'; email: string };
 
 function AdminUsersPage() {
-  const { data: users } = useSuspenseQuery(usersQueryOptions);
   // Undefined while it loads, and for good if it fails: everything that reads
   // it falls back to what it would say with the policy turned off.
   const { data: policy } = useQuery(instancePolicyQueryOptions);
@@ -172,26 +182,17 @@ function AdminUsersPage() {
     linkAction.mutate(kind === 'reset' ? { kind, id: user.id } : { kind, id: user.id });
   }
 
-  const counts = useMemo(
-    () => ({
-      active: users.filter((u) => u.status === 'active').length,
-      invited: users.filter((u) => u.status === 'invited').length,
-      disabled: users.filter((u) => u.status === 'disabled').length,
-    }),
-    [users],
-  );
+  const [active, invited, disabled] = useSuspenseQueries({
+    queries: countedStatuses.map((s) => userCountQueryOptions(s)),
+  }).map((q) => q.data);
+  const counts = { active, invited, disabled };
 
-  const rows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return users.filter(
-      (u) =>
-        (status === 'all' || u.status === status) &&
-        (!needle ||
-          u.name.toLowerCase().includes(needle) ||
-          u.email.toLowerCase().includes(needle)),
-    );
-  }, [users, search, status]);
-  const page = usePagination(rows, JSON.stringify([search, status]));
+  const typed = useSearchText(search);
+  const { data: page, pagination } = usePagination(
+    { status: status === 'all' ? ('' as const) : status, search: typed },
+    userPageQueryOptions,
+    (d) => d.items.length,
+  );
 
   useHeader(crumbs);
 
@@ -235,7 +236,7 @@ function AdminUsersPage() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 ? (
+          {page.items.length === 0 ? (
             <TableEmpty colSpan={8}>{m.admin_users_empty()}</TableEmpty>
           ) : (
             page.items.map((u) => (
@@ -251,7 +252,7 @@ function AdminUsersPage() {
           )}
         </TableBody>
       </Table>
-      <Pagination {...page} />
+      <Pagination {...pagination} />
 
       <Dialog
         open={panel !== null}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
@@ -37,13 +37,13 @@ import {
   deleteRole,
   describeError,
   permissionsQueryOptions,
+  rolePageQueryOptions,
   rolesKey,
-  rolesQueryOptions,
   setRoleHidden,
 } from '@/lib/api';
 import type { Role } from '@/lib/api';
 import { can } from '@/lib/can';
-import { usePagination } from '@/lib/pagination';
+import { useSearchText, usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -61,7 +61,6 @@ const onRow = (open: () => void) => (event: MouseEvent) => {
 export function RolesTab({ project }: { project: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const may = (action: string) => can(permissions.permissions, 'role', action);
   const [search, setSearch] = useState('');
@@ -69,13 +68,12 @@ export function RolesTab({ project }: { project: string }) {
   const [creating, setCreating] = useState<'new' | Role | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    return q === ''
-      ? roles
-      : roles.filter((role) => role.name.toLocaleLowerCase().includes(q) || role.slug.includes(q));
-  }, [roles, search]);
-  const page = usePagination(rows, search);
+  const typed = useSearchText(search);
+  const { data: page, pagination } = usePagination(
+    { search: typed },
+    (params) => rolePageQueryOptions(project, params),
+    (d) => d.items.length,
+  );
 
   const open = (role: Role) =>
     void navigate({
@@ -139,7 +137,7 @@ export function RolesTab({ project }: { project: string }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.length === 0 ? (
+          {page.items.length === 0 ? (
             <TableEmpty colSpan={5}>{m.roles_empty_filtered()}</TableEmpty>
           ) : (
             page.items.map((role) => (
@@ -201,7 +199,7 @@ export function RolesTab({ project }: { project: string }) {
           )}
         </TableBody>
       </Table>
-      <Pagination {...page} />
+      <Pagination {...pagination} />
 
       <RoleDialog
         isOpen={creating !== null}

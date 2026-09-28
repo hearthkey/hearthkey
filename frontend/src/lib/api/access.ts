@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
 import { api, base, post, send } from './client';
 import type { PersonRef } from './client';
+import { fetchAll, fetchPage } from './paging';
+import type { PageAt } from './paging';
 import { projectKey, projectPath } from './projects';
 
 // Who reaches a project, and as what: memberships of users, identities and
@@ -134,22 +136,61 @@ const membershipPath = (project: string, id: string) =>
 const privilegesPath = (project: string, membershipId: string) =>
   `${membershipPath(project, membershipId)}/privileges`;
 
-/** One kind of member of one project. Each tab of the access page is one of these. */
+/**
+ * Everything about one project's memberships, for invalidating after a write.
+ * A group's roles reach its members' rows (`viaGroups`, the role filter), and
+ * the last-admin check spans users and groups, so a write to any membership
+ * invalidates every kind.
+ */
+export const membershipsKey = (project: string) => projectKey(project, 'memberships');
+
+/** Every member of one kind, for leaving the ones already in out of the add dialog's picker. */
 export const membershipsQueryOptions = (project: string, type: MemberKind) =>
   queryOptions({
     queryKey: projectKey(project, 'memberships', type),
+    queryFn: () => fetchAll<Membership>(membershipsPath(project), 'memberships', { type }),
+  });
+
+/**
+ * Every member of one kind that holds `admin`, directly or through a group:
+ * all the last-admin check needs to see, however many pages the kind runs to.
+ */
+export const adminMembershipsQueryOptions = (project: string, type: MemberKind) =>
+  queryOptions({
+    queryKey: projectKey(project, 'memberships', type, 'admins'),
     queryFn: () =>
-      api<{ memberships: Membership[]; nextCursor: string | null }>(
-        `${membershipsPath(project)}?type=${type}`,
-      ).then((r) => r.memberships),
+      fetchAll<Membership>(membershipsPath(project), 'memberships', { type, role: 'admin' }),
+  });
+
+/** What a tab of the access page narrows its members by: a piece of the name, and a role slug. */
+export interface MembershipFilters {
+  search: string;
+  /** Held directly or through a group; empty for every role. */
+  role: string;
+}
+
+/** One page of one tab of the access page. */
+export const membershipPageQueryOptions = (
+  project: string,
+  type: MemberKind,
+  params: MembershipFilters & PageAt,
+) =>
+  queryOptions({
+    queryKey: projectKey(project, 'memberships', type, params),
+    queryFn: () =>
+      fetchPage<Membership>(
+        membershipsPath(project),
+        'memberships',
+        { type, search: params.search, role: params.role },
+        params,
+      ),
   });
 
 /** Every role assignable in this project, built-ins first. */
 export const projectRolesQueryOptions = (project: string) =>
   queryOptions({
     queryKey: projectKey(project, 'roles'),
-    queryFn: () =>
-      api<{ roles: ProjectRole[] }>(`${projectPath(project)}/roles`).then((r) => r.roles),
+    queryFn: () => fetchAll<ProjectRole>(`${projectPath(project)}/roles`, 'roles'),
   });
 
 export const privilegesQueryOptions = (project: string, membershipId: string) =>

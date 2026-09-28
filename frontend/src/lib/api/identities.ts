@@ -1,5 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
-import { api, base, post, send } from './client';
+import { base, post, send } from './client';
+import { fetchAll, fetchPage } from './paging';
+import type { PageAt } from './paging';
 
 // Machine identities. An identity's access is its project memberships, shown
 // and changed on a project's access page; there is nothing about access here.
@@ -18,10 +20,24 @@ export interface IdentityCredentials extends Identity {
   clientSecret: string;
 }
 
+/** Every identity, for a picker that offers them all. */
 export const identitiesQueryOptions = queryOptions({
   queryKey: ['identities'],
-  queryFn: () => api<{ identities: Identity[] }>(`${base}/identities`).then((r) => r.identities),
+  queryFn: () => fetchAll<Identity>(`${base}/identities`, 'identities'),
 });
+
+/** What the identities table narrows by: a piece of the name. */
+export interface IdentityFilters {
+  search: string;
+}
+
+/** One page of the identities table, by name. */
+export const identityPageQueryOptions = (params: IdentityFilters & PageAt) =>
+  queryOptions({
+    queryKey: ['identities', params],
+    queryFn: () =>
+      fetchPage<Identity>(`${base}/identities`, 'identities', { search: params.search }, params),
+  });
 
 const identityPath = (id: string) => `${base}/identities/${encodeURIComponent(id)}`;
 
