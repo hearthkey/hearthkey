@@ -36,7 +36,7 @@ export function rememberProject(slug: string) {
  * environment shown. A project with no environments yet lands there too, on
  * the table's empty state.
  */
-export function projectHome(project: Project) {
+export function projectHome(project: Pick<Project, 'slug'>) {
   return {
     to: '/projects/$project/secrets/$',
     params: { project: project.slug, _splat: '' },

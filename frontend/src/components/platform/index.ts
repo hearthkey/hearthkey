@@ -20,6 +20,7 @@ export * from './PageHeader';
 export * from './PasswordStrengthMeter';
 export * from './PhotoCropper';
 export * from './PrincipalLabel';
+export * from './ProjectCard';
 export * from './ProjectSwitcher';
 export * from './QrCode';
 export * from './RecoveryCodesDialog';
