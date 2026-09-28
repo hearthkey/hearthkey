@@ -12,6 +12,7 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  Pagination,
   Spinner,
   Table,
   TableBody,
@@ -30,6 +31,7 @@ import {
 } from '@/lib/api';
 import type { DirectoryUser, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
+import { usePagination } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
@@ -57,6 +59,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
     () => narrow(memberships, search, role, (membership) => [membership.user?.name]),
     [memberships, search, role],
   );
+  const page = usePagination(rows, JSON.stringify([search, role]));
 
   return (
     <>
@@ -92,7 +95,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
               {memberships.length === 0 ? m.access_empty_users() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            rows.map((membership) => (
+            page.items.map((membership) => (
               <TableRow key={membership.id}>
                 <TableCell>
                   <PrincipalLabel
@@ -119,6 +122,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       {isAdding ? (
         <AddMemberDialog

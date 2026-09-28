@@ -6,6 +6,7 @@ import {
   Avatar,
   Badge,
   Button,
+  Pagination,
   Spinner,
   Table,
   TableBody,
@@ -35,6 +36,7 @@ import {
 import type { PersonRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
+import { usePagination } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
@@ -76,6 +78,7 @@ function sourceLabel(source: GroupSource): string {
 function GroupDetail({ id }: { id: string }) {
   const { data: group } = useSuspenseQuery(groupQueryOptions(id));
   const { data: members } = useSuspenseQuery(groupMembersQueryOptions(id));
+  const page = usePagination(members, id);
   const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -200,7 +203,7 @@ function GroupDetail({ id }: { id: string }) {
               {members.length === 0 ? (
                 <TableEmpty colSpan={2}>{m.groups_members_empty()}</TableEmpty>
               ) : (
-                members.map((member) => (
+                page.items.map((member) => (
                   <MemberRow
                     key={member.id}
                     member={member}
@@ -212,6 +215,7 @@ function GroupDetail({ id }: { id: string }) {
               )}
             </TableBody>
           </Table>
+          <Pagination {...page} className="border-t border-border px-4 py-2" />
         </section>
 
         <section className="rounded-lg border border-border bg-container">

@@ -21,6 +21,7 @@ import {
   FieldError,
   IconButton,
   Input,
+  Pagination,
   Table,
   TableBody,
   TableCell,
@@ -42,6 +43,7 @@ import {
 } from '@/lib/api';
 import type { Role } from '@/lib/api';
 import { can } from '@/lib/can';
+import { usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -73,6 +75,7 @@ export function RolesTab({ project }: { project: string }) {
       ? roles
       : roles.filter((role) => role.name.toLocaleLowerCase().includes(q) || role.slug.includes(q));
   }, [roles, search]);
+  const page = usePagination(rows, search);
 
   const open = (role: Role) =>
     void navigate({
@@ -139,7 +142,7 @@ export function RolesTab({ project }: { project: string }) {
           {rows.length === 0 ? (
             <TableEmpty colSpan={5}>{m.roles_empty_filtered()}</TableEmpty>
           ) : (
-            rows.map((role) => (
+            page.items.map((role) => (
               <TableRow key={role.slug} onClick={onRow(() => open(role))}>
                 <TableCell>
                   <p className="flex flex-wrap items-center gap-2">
@@ -198,6 +201,7 @@ export function RolesTab({ project }: { project: string }) {
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       <RoleDialog
         isOpen={creating !== null}

@@ -380,4 +380,30 @@ describe('admin users', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+
+  it('pages the user list and starts again at the first page on a search', async () => {
+    const users = Array.from({ length: 30 }, (_, i) => ({
+      id: `u-page-${i}`,
+      email: `person${String(i).padStart(2, '0')}@example.com`,
+      firstName: 'Person',
+      lastName: String(i).padStart(2, '0'),
+      status: 'active' as const,
+      instanceRole: 'member' as const,
+    }));
+    renderApp(fakeApi({ signedIn: true, users }), '/admin/users');
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    // Thirty people and the signed-in admin.
+    expect(pages).toHaveTextContent('1–25 of 31');
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    expect(pages).toHaveTextContent('26–31 of 31');
+    expect(pages).toHaveTextContent('Page 2 of 2');
+
+    await user.type(screen.getByPlaceholderText('Name or email'), 'person0');
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('person00@example.com')).toBeInTheDocument();
+  });
 });

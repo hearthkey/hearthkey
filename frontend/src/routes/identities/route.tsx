@@ -12,6 +12,7 @@ import {
   FieldGroup,
   FieldLabel,
   Input,
+  Pagination,
   Sheet,
   SheetBody,
   SheetContent,
@@ -41,6 +42,7 @@ import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
+import { usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -60,6 +62,7 @@ type PanelState =
 
 function IdentitiesPage() {
   const { data: identities } = useSuspenseQuery(identitiesQueryOptions);
+  const page = usePagination(identities, '');
   const [panel, setPanel] = useState<PanelState>(null);
   const closePanel = useCallback(() => setPanel(null), []);
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
@@ -89,7 +92,7 @@ function IdentitiesPage() {
           {identities.length === 0 ? (
             <TableEmpty colSpan={4}>{m.identities_empty()}</TableEmpty>
           ) : (
-            identities.map((i) => (
+            page.items.map((i) => (
               <IdentityRow
                 key={i.id}
                 identity={i}
@@ -99,6 +102,7 @@ function IdentitiesPage() {
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       <Sheet
         open={panel !== null}

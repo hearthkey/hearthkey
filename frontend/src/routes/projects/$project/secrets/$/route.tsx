@@ -39,6 +39,7 @@ import {
   Icon,
   IconButton,
   Input,
+  Pagination,
   Select,
   SelectContent,
   SelectItem,
@@ -88,13 +89,22 @@ import {
   splatPath,
   updateFolder,
 } from '@/lib/api';
-import type { ErrorBody, Folder, FoldersIn, Secret, SecretsIn, SecretVersion } from '@/lib/api';
+import type {
+  ErrorBody,
+  Folder,
+  FoldersIn,
+  OverviewKey,
+  Secret,
+  SecretsIn,
+  SecretVersion,
+} from '@/lib/api';
 import { can } from '@/lib/can';
 import type { Rule } from '@/lib/can';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
+import { usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -171,6 +181,8 @@ const onRow = (open: () => void) => (e: MouseEvent) => {
   if (!(e.target as HTMLElement).closest('a,button')) open();
 };
 
+type TableRowItem = { kind: 'folder'; folder: Folder } | { kind: 'key'; row: OverviewKey };
+
 const matches = (name: string, search: string) =>
   search === '' || name.toLocaleLowerCase().includes(search.toLocaleLowerCase());
 
@@ -235,6 +247,15 @@ function SecretsPage() {
   // A key belongs on screen when one of the environments shown holds it.
   const inShown = overview.keys.filter((k) => shown.some((e) => k.present[e.slug] === true));
   const keyRows = inShown.filter((k) => matches(k.key, typed));
+  // Folders then keys, one list, paged together: a folder never sits on a
+  // later page than a key.
+  const rows = usePagination<TableRowItem>(
+    [
+      ...folderRows.map((folder) => ({ kind: 'folder' as const, folder })),
+      ...keyRows.map((row) => ({ kind: 'key' as const, row })),
+    ],
+    JSON.stringify([where.project, where.path, typed, shown.map((e) => e.slug)]),
+  );
 
   // The panel is the address. `?key=` and `?keyEnv=` name the key it is
   // showing and where, so a reload, a shared link or the Back button all land
@@ -288,6 +309,45 @@ function SecretsPage() {
 
   // The project's own crumb comes from the layout route; this page adds where
   // in the project it is.
+  // A key's row, drawn here rather than as a component of its own because
+  // every cell reads this page's rules, panel and environments.
+  const keyRow = (row: (typeof keyRows)[number]) => (
+    <TableRow key={row.key}>
+      <TableCell>
+        <span className="flex items-center gap-1">
+          <KeyName name={row.key} />
+          <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
+        </span>
+      </TableCell>
+      {shown.map((e) => (
+        <TableCell key={e.slug} className="text-center">
+          <span className="inline-flex items-center gap-0.5">
+            <PresenceCell
+              present={row.present[e.slug] ?? null}
+              secretKey={row.key}
+              env={e}
+              mayCreate={mayCreateIn(e.slug)}
+              onOpen={() => setOpenKey(row.key, e.slug)}
+            />
+            {row.present[e.slug] &&
+            can(rules, 'secrets', 'readValue', {
+              environment: e.slug,
+              secretPath: where.path,
+              secretName: row.key,
+            }) ? (
+              <CopyValueButton
+                where={{ project: where.project, env: e.slug, path: where.path }}
+                secretKey={row.key}
+                env={e}
+              />
+            ) : null}
+          </span>
+        </TableCell>
+      ))}
+      <TableCell variant="action" />
+    </TableRow>
+  );
+
   const crumbs = useMemo(() => {
     const crumbs: Crumb[] = [{ label: m.secrets_title() }];
     if (where.path !== rootPath) {
@@ -371,58 +431,27 @@ function SecretsPage() {
               {typed === '' ? m.secrets_empty() : m.secrets_empty_filtered()}
             </TableEmpty>
           ) : null}
-          {folderRows.map((folder) => (
-            <FolderRow
-              key={folder.id}
-              project={where.project}
-              folder={folder}
-              counts={counts.get(folder.name)}
-              shown={shown}
-              envFilter={search.env}
-              rules={rules}
-              onRename={() => setDialog({ kind: 'rename-folder', folder })}
-              onMove={() => setDialog({ kind: 'move-folder', folder })}
-              onDelete={() => setDeleting(folder)}
-            />
-          ))}
-          {keyRows.map((row) => (
-            <TableRow key={row.key}>
-              <TableCell>
-                <span className="flex items-center gap-1">
-                  <KeyName name={row.key} />
-                  <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
-                </span>
-              </TableCell>
-              {shown.map((e) => (
-                <TableCell key={e.slug} className="text-center">
-                  <span className="inline-flex items-center gap-0.5">
-                    <PresenceCell
-                      present={row.present[e.slug] ?? null}
-                      secretKey={row.key}
-                      env={e}
-                      mayCreate={mayCreateIn(e.slug)}
-                      onOpen={() => setOpenKey(row.key, e.slug)}
-                    />
-                    {row.present[e.slug] &&
-                    can(rules, 'secrets', 'readValue', {
-                      environment: e.slug,
-                      secretPath: where.path,
-                      secretName: row.key,
-                    }) ? (
-                      <CopyValueButton
-                        where={{ project: where.project, env: e.slug, path: where.path }}
-                        secretKey={row.key}
-                        env={e}
-                      />
-                    ) : null}
-                  </span>
-                </TableCell>
-              ))}
-              <TableCell variant="action" />
-            </TableRow>
-          ))}
+          {rows.items.map((item) =>
+            item.kind === 'folder' ? (
+              <FolderRow
+                key={item.folder.id}
+                project={where.project}
+                folder={item.folder}
+                counts={counts.get(item.folder.name)}
+                shown={shown}
+                envFilter={search.env}
+                rules={rules}
+                onRename={() => setDialog({ kind: 'rename-folder', folder: item.folder })}
+                onMove={() => setDialog({ kind: 'move-folder', folder: item.folder })}
+                onDelete={() => setDeleting(item.folder)}
+              />
+            ) : (
+              keyRow(item.row)
+            ),
+          )}
         </TableBody>
       </Table>
+      <Pagination {...rows} />
 
       <Sheet open={panel !== null} onOpenChange={(o) => !o && closePanel()}>
         <SheetContent initialFocus="panel">

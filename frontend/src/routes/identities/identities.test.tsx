@@ -115,4 +115,22 @@ describe('identities', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
+
+  it('pages the identities', async () => {
+    const identities = Array.from({ length: 27 }, (_, i) => ({
+      id: `i-page-${i}`,
+      name: `service-${String(i).padStart(2, '0')}`,
+      clientId: `c-${i}`,
+      lastLoginAt: null,
+    }));
+    renderApp(fakeApi({ signedIn: true, identities }), '/identities');
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(pages).toHaveTextContent('1–25 of 27');
+    expect(screen.queryByText('service-26')).not.toBeInTheDocument();
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('service-26')).toBeInTheDocument();
+    expect(screen.queryByText('service-00')).not.toBeInTheDocument();
+  });
 });

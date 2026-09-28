@@ -40,6 +40,7 @@ import {
   IconButton,
   iconButtonVariants,
   Input,
+  Pagination,
   Sheet,
   SheetBody,
   SheetContent,
@@ -88,6 +89,7 @@ import { requireInstanceAdmin } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
+import { usePagination } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
@@ -189,6 +191,7 @@ function AdminUsersPage() {
           u.email.toLowerCase().includes(needle)),
     );
   }, [users, search, status]);
+  const page = usePagination(rows, JSON.stringify([search, status]));
 
   useHeader(crumbs);
 
@@ -235,7 +238,7 @@ function AdminUsersPage() {
           {rows.length === 0 ? (
             <TableEmpty colSpan={8}>{m.admin_users_empty()}</TableEmpty>
           ) : (
-            rows.map((u) => (
+            page.items.map((u) => (
               <UserRow
                 key={u.id}
                 user={u}
@@ -248,6 +251,7 @@ function AdminUsersPage() {
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       <Dialog
         open={panel !== null}

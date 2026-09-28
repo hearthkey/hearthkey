@@ -540,4 +540,27 @@ describe('under the pseudolocale', () => {
     expect(text).not.toContain('Who can reach this project');
     expect(text).not.toContain('Nobody has been added');
   });
+
+  it('pages the roles, and starts again at the first page on a search', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 0; i < 25; i++) {
+      const n = String(i).padStart(2, '0');
+      api.access.roles.push({ slug: `custom-${n}`, name: `Custom ${n}`, permissions: [] });
+    }
+    renderApp(api, '/projects/homelab/access?tab=roles');
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    // The four built-ins and twenty-five custom roles.
+    expect(pages).toHaveTextContent('1–25 of 29');
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    expect(pages).toHaveTextContent('26–29 of 29');
+    expect(screen.getByText('Custom 24')).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText('Search roles'), 'Custom 0');
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Custom 00')).toBeInTheDocument();
+  });
 });

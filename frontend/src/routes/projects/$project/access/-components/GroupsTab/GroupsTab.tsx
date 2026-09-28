@@ -11,6 +11,7 @@ import {
   ComboboxList,
   Field,
   FieldLabel,
+  Pagination,
   Spinner,
   Table,
   TableBody,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/api';
 import type { Group, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
+import { usePagination } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
@@ -60,6 +62,7 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
       ]),
     [memberships, search, role],
   );
+  const page = usePagination(rows, JSON.stringify([search, role]));
 
   return (
     <>
@@ -94,7 +97,7 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
               {memberships.length === 0 ? m.access_empty_groups() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            rows.map((membership) => (
+            page.items.map((membership) => (
               <TableRow key={membership.id}>
                 <TableCell>
                   <PrincipalLabel
@@ -120,6 +123,7 @@ export function GroupsTab({ project, lastAdmin }: { project: string; lastAdmin: 
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       {isAdding ? (
         <AddMemberDialog

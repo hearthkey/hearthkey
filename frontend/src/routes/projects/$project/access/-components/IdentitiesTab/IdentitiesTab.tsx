@@ -17,6 +17,7 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
+  Pagination,
   Table,
   TableBody,
   TableCell,
@@ -35,6 +36,7 @@ import {
 } from '@/lib/api';
 import type { IdentityCredentials, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
+import { usePagination } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
@@ -80,6 +82,7 @@ export function IdentitiesTab({
     () => narrow(memberships, search, role, (membership) => [membership.identity?.name]),
     [memberships, search, role],
   );
+  const page = usePagination(rows, JSON.stringify([search, role]));
 
   return (
     <>
@@ -115,7 +118,7 @@ export function IdentitiesTab({
               {memberships.length === 0 ? m.access_empty_identities() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            rows.map((membership) => (
+            page.items.map((membership) => (
               <TableRow key={membership.id}>
                 <TableCell>
                   <PrincipalLabel kind="identity" name={memberName(membership)} />
@@ -137,6 +140,7 @@ export function IdentitiesTab({
           )}
         </TableBody>
       </Table>
+      <Pagination {...page} />
 
       {isAdding ? (
         <AddMemberDialog

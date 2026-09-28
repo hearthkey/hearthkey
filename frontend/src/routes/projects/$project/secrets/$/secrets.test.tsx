@@ -989,4 +989,40 @@ describe('secrets', () => {
     await settle(150);
     expect(app.commits()).toBe(opened);
   });
+
+  it('pages folders then keys, and starts again at the first page when filtered', async () => {
+    const api = fakeApi({ signedIn: true });
+    api.folders.push({ path: '/alpha', updatedAt: at }, { path: '/beta', updatedAt: at });
+    for (let i = 10; i < 40; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    renderApp(api, secretsPath());
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(pages).toHaveTextContent('1–25 of 32');
+    // Both folders come first; the page ends with the 23rd key.
+    expect(screen.getByRole('link', { name: 'alpha' })).toBeInTheDocument();
+    expect(screen.getByText('KEY_32')).toBeInTheDocument();
+    expect(screen.queryByText('KEY_33')).not.toBeInTheDocument();
+    expect(within(pages).getByRole('button', { name: 'Previous page' })).toBeDisabled();
+
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    expect(pages).toHaveTextContent('26–32 of 32');
+    expect(screen.getByText('KEY_39')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'alpha' })).not.toBeInTheDocument();
+
+    // Opening a key on the second page keeps the table where it was.
+    await user.click(screen.getByRole('button', { name: 'Open KEY_39 in Development' }));
+    await screen.findByRole('dialog');
+    expect(pages).toHaveTextContent('26–32 of 32');
+
+    await user.keyboard('{Escape}');
+    await user.type(screen.getByPlaceholderText('Filter this folder'), 'KEY_1');
+    // Ten matches fit on one page, so the control goes away.
+    await waitFor(() =>
+      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('KEY_10')).toBeInTheDocument();
+  });
 });
