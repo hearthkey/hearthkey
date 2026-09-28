@@ -733,6 +733,106 @@
   "groups_source_oidc": "OIDC",
   "groups_source_scim": "SCIM",
   "groups_title": "Groups",
+  "home_attention_invited": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} invitation has not been accepted yet.",
+        "n=other": "{count} invitations have not been accepted yet."
+      }
+    }
+  ],
+  "home_attention_mfa": "Your account has no second sign-in step.",
+  "home_attention_mfa_action": "Set one up",
+  "home_attention_review_users": "Review users",
+  "home_attention_temporary": "Your {role} role in <project>{project}</project> ends in {left}.",
+  "home_attention_temporary_action": "Open project",
+  "home_attention_title": "Needs attention",
+  "home_attention_users_mfa": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} active person has no second sign-in step.",
+        "n=other": "{count} active people have no second sign-in step."
+      }
+    }
+  ],
+  "home_cli_command": "Run",
+  "home_cli_intro": "Sign the hk CLI in from a terminal. It prints a link and a code; approve it here in the browser.",
+  "home_cli_title": "Command line",
+  "home_crumb": "Home",
+  "home_intro": "What you can reach on this server, what wants your attention, and where most work starts.",
+  "home_links_identities": "Manage machine identities",
+  "home_links_invite": "Invite people",
+  "home_links_open_project": "Open <name>{name}</name>",
+  "home_links_security": "Account and security",
+  "home_links_title": "Quick links",
+  "home_projects_all": "View all {count}",
+  "home_projects_title": "Your projects",
+  "home_stat_groups": "Your groups",
+  "home_stat_groups_detail": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "Access to {count} project through a group",
+        "n=other": "Access to {count} projects through a group"
+      }
+    }
+  ],
+  "home_stat_identities": "Machine identities",
+  "home_stat_identities_all_used": "Every one has signed in",
+  "home_stat_identities_idle": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} has never signed in",
+        "n=other": "{count} have never signed in"
+      }
+    }
+  ],
+  "home_stat_mfa": "Two-step verification",
+  "home_stat_mfa_both": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "Authenticator app and {count} passkey",
+        "n=other": "Authenticator app and {count} passkeys"
+      }
+    }
+  ],
+  "home_stat_mfa_none": "Your account signs in with a password alone",
+  "home_stat_mfa_off": "Off",
+  "home_stat_mfa_on": "On",
+  "home_stat_mfa_passkeys": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} passkey",
+        "n=other": "{count} passkeys"
+      }
+    }
+  ],
+  "home_stat_mfa_totp": "Authenticator app",
+  "home_stat_people": "Active people",
+  "home_stat_people_detail": "{invited} invited · {disabled} disabled",
+  "home_stat_projects": "Projects",
+  "home_stat_projects_detail": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} environment across them",
+        "n=other": "{count} environments across them"
+      }
+    }
+  ],
+  "home_title": "Welcome back, <name>{name}</name>",
   "identities_column_client_id": "Client id",
   "identities_column_last_login": "Last login",
   "identities_column_name": "Name",

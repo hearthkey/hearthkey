@@ -44,13 +44,10 @@ describe('route guard', () => {
     expect(second.location().pathname).toBe('/login');
   });
 
-  it('opens the only project there is, from the root and from the old address', async () => {
+  it('opens the only project there is from the old secrets address', async () => {
     const api = fakeApi({ signedIn: true });
-    for (const from of ['/', '/secrets']) {
-      const app = renderApp(api, from);
-      await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
-      app.unmount();
-    }
+    const app = renderApp(api, '/secrets');
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
   });
 
   it('opens the project last opened when there are several', async () => {
@@ -66,7 +63,7 @@ describe('route guard', () => {
     const api = fakeApi({ signedIn: true, projects });
 
     // Nothing remembered and more than one project: the list.
-    const first = renderApp(api, '/');
+    const first = renderApp(api, '/secrets');
     await waitFor(() => expect(first.location().pathname).toBe('/projects'));
     first.unmount();
 
@@ -77,7 +74,7 @@ describe('route guard', () => {
     );
     second.unmount();
 
-    const third = renderApp(api, '/');
+    const third = renderApp(api, '/secrets');
     await waitFor(() => expect(third.location().pathname).toBe(secretsPath('billing-service')));
   });
 
@@ -92,9 +89,7 @@ describe('route guard', () => {
     for (const target of ['https%3A%2F%2Fevil.example%2F', '%2F%2Fevil.example', '%2Fidentities']) {
       const app = renderApp(fakeApi({ signedIn: true }), `/login?redirect=${target}`);
       await waitFor(() => expect(app.location().pathname).not.toBe('/login'));
-      expect(app.location().pathname).toBe(
-        target === '%2Fidentities' ? '/identities' : secretsPath(),
-      );
+      expect(app.location().pathname).toBe(target === '%2Fidentities' ? '/identities' : '/');
       app.unmount();
     }
   });

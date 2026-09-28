@@ -274,7 +274,7 @@ describe('secrets', () => {
         },
       ],
     });
-    const app = renderApp(api, '/');
+    const app = renderApp(api, '/secrets');
     await waitFor(() => expect(app.location().pathname).toBe(secretsPath('fresh')));
     expect(await screen.findByText('No secrets yet.')).toBeInTheDocument();
     // Nowhere to put a key yet, so nothing offers to.

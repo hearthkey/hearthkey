@@ -94,6 +94,16 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
   beforeAll(() => overwriteGetLocale(() => 'en-XA'));
   afterAll(() => overwriteGetLocale(() => 'en'));
 
+  it('renders the home page and what it asks attention for from the catalogue', async () => {
+    const api = signedIn();
+    api.identities.push({ id: 'i1', name: 'ci', clientId: 'c1', lastLoginAt: null });
+    api.instanceSettings.usersWithoutMfa = 2;
+    await open(api, '/', anyTitle, 1);
+    // The attention list is there too: the loader has already read the account.
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(4);
+    expectNoEnglish();
+  });
+
   it("renders a project's secrets from the catalogue", async () => {
     await open(signedIn(), secretsPath(), anyTitle);
     expectNoEnglish();

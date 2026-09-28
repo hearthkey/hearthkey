@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, renderApp, secretsPath } from '@/test/harness';
+import { fakeApi, renderApp } from '@/test/harness';
 
 describe('setup', () => {
-  it('creates the admin account as a cookie session and lands in the only project', async () => {
+  it('creates the admin account as a cookie session and lands on the home page', async () => {
     const api = fakeApi({ setupRequired: true });
     const app = renderApp(api, '/setup');
     const user = userEvent.setup();
@@ -18,7 +18,7 @@ describe('setup', () => {
     await user.type(screen.getByLabelText('Confirm password'), 'correct horse battery');
     await user.click(screen.getByRole('button', { name: 'Create account and sign in' }));
 
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    await waitFor(() => expect(app.location().pathname).toBe('/'));
     const [call] = api.find('POST', '/api/v1/setup');
     expect(call.body).toEqual({
       email: 'admin@example.com',
@@ -27,7 +27,7 @@ describe('setup', () => {
       lastName: 'Lovelace',
       cookie: true,
     });
-    await screen.findByText('No secrets yet.');
+    await screen.findByRole('heading', { name: 'Welcome back, Ada Lovelace' });
     // The shell names the account by the derived display name.
     expect(screen.getByLabelText('Account: Ada Lovelace')).toBeInTheDocument();
   });
@@ -55,7 +55,7 @@ describe('setup', () => {
     await user.clear(token);
     await user.type(token, 'hks_the-token');
     await user.click(screen.getByRole('button', { name: 'Create account and sign in' }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    await waitFor(() => expect(app.location().pathname).toBe('/'));
     const calls = api.find('POST', '/api/v1/setup');
     expect(calls).toHaveLength(2);
     expect(calls[1].body).toMatchObject({

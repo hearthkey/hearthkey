@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ChevronsUpDownIcon,
   FolderIcon,
+  HouseIcon,
   IdCardIcon,
   KeyRoundIcon,
   LayoutGridIcon,
@@ -154,6 +155,14 @@ function Sidebar({
         <nav aria-label={m.shell_sections()} className="flex-1 space-y-4 p-3">
           {project ? <ProjectSection project={project} onNavigate={onClose} /> : null}
           <NavSection heading={m.shell_section_instance()}>
+            <NavItem
+              render={
+                <Link to="/" activeOptions={{ exact: true }} onClick={onClose}>
+                  <HouseIcon />
+                  {m.home_crumb()}
+                </Link>
+              }
+            />
             <NavItem
               render={
                 <Link to="/projects" activeOptions={{ exact: true }} onClick={onClose}>
