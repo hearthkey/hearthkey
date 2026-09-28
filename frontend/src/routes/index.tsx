@@ -21,11 +21,11 @@ import { Button } from '@/components/primitive';
 import { CopyBox, PageHeader, ProjectCard, StatTile } from '@/components/platform';
 import {
   accountQueryOptions,
-  identitiesQueryOptions,
+  identityPageQueryOptions,
   instanceSettingsQueryOptions,
   projectsQueryOptions,
   statusQueryOptions,
-  usersQueryOptions,
+  userCountQueryOptions,
 } from '@/lib/api';
 import type { Account } from '@/lib/api';
 import { durationLeft } from '@/lib/format';
@@ -46,7 +46,12 @@ const cardLimit = 6;
 // their attention, and the ways into the work they most often start. The
 // project list is the page; every other read is garnish, prefetched with its
 // failure swallowed and read with `useQuery`, so a read that fails leaves a
-// dash rather than taking the page down.
+// dash rather than taking the page down. Counts are read from a list's
+// `totalCount` with one row asked for, never by fetching a whole list.
+
+/** How many identities the caller can see: one row asked for, the total read. */
+const identityCountQueryOptions = identityPageQueryOptions({ search: '', limit: 1, cursor: null });
+
 export const Route = createFileRoute('/')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context }) => {
@@ -55,10 +60,12 @@ export const Route = createFileRoute('/')({
     return Promise.all([
       context.queryClient.ensureQueryData(projectsQueryOptions),
       garnish(context.queryClient.ensureQueryData(accountQueryOptions)),
-      garnish(context.queryClient.ensureQueryData(identitiesQueryOptions)),
+      garnish(context.queryClient.ensureQueryData(identityCountQueryOptions)),
       ...(admin
         ? [
-            garnish(context.queryClient.ensureQueryData(usersQueryOptions)),
+            ...(['active', 'invited', 'disabled'] as const).map((status) =>
+              garnish(context.queryClient.ensureQueryData(userCountQueryOptions(status))),
+            ),
             garnish(context.queryClient.ensureQueryData(instanceSettingsQueryOptions)),
           ]
         : []),
@@ -107,12 +114,13 @@ function hasSecondStep(account: Account) {
 function Stats({ user }: { user: SessionUser }) {
   const { data: projects } = useSuspenseQuery(projectsQueryOptions);
   const account = useQuery(accountQueryOptions).data;
-  const identities = useQuery(identitiesQueryOptions).data;
+  const identities = useQuery(identityCountQueryOptions).data?.totalCount;
   const isAdmin = user.instanceRole === 'admin';
-  const users = useQuery({ ...usersQueryOptions, enabled: isAdmin }).data;
+  const active = useQuery({ ...userCountQueryOptions('active'), enabled: isAdmin }).data;
+  const invited = useQuery({ ...userCountQueryOptions('invited'), enabled: isAdmin }).data;
+  const disabled = useQuery({ ...userCountQueryOptions('disabled'), enabled: isAdmin }).data;
 
   const environments = projects.reduce((n, p) => n + p.environments.length, 0);
-  const idle = identities?.filter((i) => !i.lastLoginAt).length ?? 0;
   const secured = account ? hasSecondStep(account) : undefined;
   const dash = m.common_dash();
 
@@ -129,14 +137,7 @@ function Stats({ user }: { user: SessionUser }) {
         render={<Link to="/identities" />}
         icon={<IdCardIcon />}
         label={m.home_stat_identities()}
-        value={identities ? identities.length : dash}
-        detail={
-          identities && identities.length > 0
-            ? idle > 0
-              ? m.home_stat_identities_idle({ count: idle })
-              : m.home_stat_identities_all_used()
-            : undefined
-        }
+        value={identities ?? dash}
       />
       <StatTile
         render={<Link to="/account" hash="security" />}
@@ -153,13 +154,10 @@ function Stats({ user }: { user: SessionUser }) {
           render={<Link to="/admin/users" />}
           icon={<UserRoundIcon />}
           label={m.home_stat_people()}
-          value={users ? users.filter((u) => u.status === 'active').length : dash}
+          value={active ?? dash}
           detail={
-            users
-              ? m.home_stat_people_detail({
-                  invited: users.filter((u) => u.status === 'invited').length,
-                  disabled: users.filter((u) => u.status === 'disabled').length,
-                })
+            invited !== undefined && disabled !== undefined
+              ? m.home_stat_people_detail({ invited, disabled })
               : undefined
           }
         />
@@ -207,7 +205,7 @@ function Attention({ user }: { user: SessionUser }) {
   const account = useQuery(accountQueryOptions).data;
   const isAdmin = user.instanceRole === 'admin';
   const settings = useQuery({ ...instanceSettingsQueryOptions, enabled: isAdmin }).data;
-  const users = useQuery({ ...usersQueryOptions, enabled: isAdmin }).data;
+  const invited = useQuery({ ...userCountQueryOptions('invited'), enabled: isAdmin }).data ?? 0;
 
   const notices: Notice[] = [];
   if (account && !hasSecondStep(account)) {
@@ -247,7 +245,6 @@ function Attention({ user }: { user: SessionUser }) {
       link: <Link to="/admin/users">{m.home_attention_review_users()}</Link>,
     });
   }
-  const invited = users?.filter((u) => u.status === 'invited').length ?? 0;
   if (isAdmin && invited > 0) {
     notices.push({
       key: 'invited',

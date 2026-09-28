@@ -43,7 +43,11 @@ describe('home', () => {
     expect(tile('Projects')).toHaveTextContent('1');
     expect(tile('Projects')).toHaveTextContent('3 environments across them');
     await waitFor(() => expect(tile('Machine identities')).toHaveTextContent('2'));
-    expect(tile('Machine identities')).toHaveTextContent('1 has never signed in');
+    // The count is the list's total, one row asked for; which ones never
+    // signed in would take the whole list, so the tile no longer says.
+    expect(tile('Machine identities')).not.toHaveTextContent('signed in');
+    const identityReads = api.find('GET', '/api/v1/identities');
+    expect(identityReads.map((c) => c.query.get('limit'))).toEqual(['1']);
     expect(tile('Two-step verification')).toHaveTextContent('Off');
     expect(tile('Your groups')).toHaveTextContent('1');
     expect(page().queryByText('Active people')).not.toBeInTheDocument();
@@ -101,6 +105,12 @@ describe('home', () => {
     expect(attention).not.toHaveTextContent('Your account has no second sign-in step.');
     expect(attention).toHaveTextContent('3 active people have no second sign-in step.');
     expect(attention).toHaveTextContent('1 invitation has not been accepted yet.');
+    // Each count is one status asked for with one row, never the whole list.
+    const userReads = api.find('GET', '/api/v1/users');
+    expect(userReads.every((c) => c.query.get('limit') === '1')).toBe(true);
+    expect(new Set(userReads.map((c) => c.query.get('status')))).toEqual(
+      new Set(['active', 'invited', 'disabled']),
+    );
 
     expect(screen.getByRole('link', { name: 'Invite people' })).toHaveAttribute(
       'href',
@@ -135,6 +145,29 @@ describe('home', () => {
       'href',
       secretsPath('service-7'),
     );
+  });
+
+  it('follows nextCursor to the end for the project list, however small the pages', async () => {
+    const projects = defaultProjects();
+    for (let i = 1; i <= 4; i++) {
+      projects.push({
+        id: `p-extra-${i}`,
+        name: `Service ${i}`,
+        slug: `service-${i}`,
+        description: '',
+        roles: ['viewer'],
+        environments: [],
+      });
+    }
+    // A server that hands back two rows a page, whatever the limit asked.
+    const api = fakeApi({ signedIn: true, projects, pageCap: 2 });
+    renderApp(api, '/');
+
+    await screen.findByRole('heading', { name: 'Your projects' });
+    expect(tile('Projects')).toHaveTextContent('5');
+    const reads = api.find('GET', '/api/v1/projects');
+    expect(reads.map((c) => c.query.get('cursor') !== null)).toEqual([false, true, true]);
+    expect(reads.every((c) => c.query.get('limit') === '1000')).toBe(true);
   });
 
   it('keeps the page when a read beside the project list fails', async () => {

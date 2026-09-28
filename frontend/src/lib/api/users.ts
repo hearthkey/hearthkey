@@ -60,12 +60,6 @@ export const userPageQueryOptions = (params: UserFilters & PageAt) =>
       ),
   });
 
-/** Every user, followed to the end. */
-export const usersQueryOptions = queryOptions({
-  queryKey: ['users', 'all'],
-  queryFn: () => fetchAll<AdminUser>(`${base}/users`, 'users'),
-});
-
 /**
  * How many users hold a status (every user when empty): one row asked for,
  * and the count read from `totalCount`, so nothing counts a whole list.

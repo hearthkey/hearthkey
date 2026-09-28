@@ -785,17 +785,6 @@
     }
   ],
   "home_stat_identities": "Machine identities",
-  "home_stat_identities_all_used": "Every one has signed in",
-  "home_stat_identities_idle": [
-    {
-      "declarations": ["input count", "local n = count: plural"],
-      "selectors": ["n"],
-      "match": {
-        "n=one": "{count} has never signed in",
-        "n=other": "{count} have never signed in"
-      }
-    }
-  ],
   "home_stat_mfa": "Two-step verification",
   "home_stat_mfa_both": [
     {
