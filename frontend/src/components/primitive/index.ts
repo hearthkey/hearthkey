@@ -13,6 +13,7 @@ export * from './Icon';
 export * from './IconButton';
 export * from './Input';
 export * from './Label';
+export * from './Pagination';
 export * from './RadioGroup';
 export * from './SegmentedControl';
 export * from './Select';
