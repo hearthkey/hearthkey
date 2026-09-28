@@ -194,7 +194,7 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
-	folders, err := meter.Int64ObservableGauge("hearthkey.folders", metric.WithDescription("Folders that are not deleted, across every live environment; the root of each is one of them."))
+	folders, err := meter.Int64ObservableGauge("hearthkey.folders", metric.WithDescription("Folders that are not deleted, across every live project; the root of each is one of them."))
 	if err != nil {
 		return err
 	}

@@ -25,7 +25,8 @@ const updatedByColumns = "v.created_by_type AS updated_by_type, v.created_by_id 
 
 // secretFrom joins a secret to its folder, to the version that is current and
 // to whoever wrote it. Every secret query goes through it, so the folder's
-// path is always in hand and no query can see another environment's rows.
+// path is always in hand, and every one pins s.environment_id, so no query
+// can see another environment's rows.
 const secretFrom = " FROM secrets s JOIN folders f ON f.id = s.folder_id" +
 	" LEFT JOIN secret_versions v ON v.secret_id = s.id AND v.version = s.current_version" +
 	" LEFT JOIN users u ON v.created_by_type = 'user' AND u.id = v.created_by_id" +
@@ -129,7 +130,7 @@ func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope 
 		within = pathIs("f.path", path, &args)
 	}
 	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
-		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + within +
+		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1 AND " + within +
 		" AND " + scope.predicate(&args) + " AND " + containsCI("s.key", search, &args) + " AND " + addressAfter(after, &args) +
 		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
@@ -153,7 +154,7 @@ func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope 
 func (s *Store) GetSecret(ctx context.Context, environmentID uuid.UUID, scope Scope, addr model.Address) (SecretInfo, error) {
 	args := []any{environmentID, addr.Key}
 	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
-		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND " +
+		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1 AND " +
 		pathIs("f.path", addr.Path, &args) + " AND " + scope.predicate(&args)
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -169,7 +170,7 @@ func (s *Store) GetSecret(ctx context.Context, environmentID uuid.UUID, scope Sc
 func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, scope Scope, addr model.Address, version int) (SecretValue, error) {
 	args := []any{environmentID, addr.Key, version}
 	q := secretValueSelect +
-		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1" +
+		" WHERE s.key = $2 AND s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1" +
 		" AND w.version = CASE WHEN $3 = 0 THEN s.current_version ELSE $3 END AND " +
 		pathIs("f.path", addr.Path, &args) + " AND " + scope.predicate(&args)
 	rows, err := s.pool.Query(ctx, q, args...)
@@ -200,7 +201,7 @@ func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scop
 		within = "(" + join(parts, " OR ") + ")"
 	}
 	q := secretValueSelect +
-		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND f.environment_id = $1 AND w.version = s.current_version AND " +
+		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1 AND w.version = s.current_version AND " +
 		within + " AND " + scope.predicate(&args) + " AND " + addressAfter(after, &args) +
 		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
 	rows, err := s.pool.Query(ctx, q, args...)
@@ -239,7 +240,7 @@ type SealFunc func(secretID uuid.UUID, version int) (ciphertext []byte, kmsKeyVe
 // the missing levels are created in the same transaction and returned;
 // without it a missing level is a *MissingFolderError naming the first one
 // and nothing is written.
-func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, create bool, comment *string, by model.Principal, seal SealFunc) (model.Secret, model.SecretVersion, bool, []model.Folder, error) {
+func (s *Store) PutSecret(ctx context.Context, projectID, environmentID uuid.UUID, addr model.Address, create bool, comment *string, by model.Principal, seal SealFunc) (model.Secret, model.SecretVersion, bool, []model.Folder, error) {
 	var zeroVersion model.SecretVersion
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -247,18 +248,29 @@ func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr mod
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// The folder is read from the project and the row is written into the
+	// environment, so the two must be one project's: nothing else ties them.
+	var inProject bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM environments WHERE id = $1 AND project_id = $2)",
+		environmentID, projectID).Scan(&inProject); err != nil {
+		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
+	}
+	if !inProject {
+		return model.Secret{}, zeroVersion, false, nil, ErrNotFound
+	}
+
 	var createdFolders []model.Folder
-	folder, err := resolveFolder(ctx, tx, environmentID, addr.Path)
+	folder, err := resolveFolder(ctx, tx, projectID, addr.Path)
 	var missing *MissingFolderError
 	switch {
 	case err == nil:
 	case !errors.As(err, &missing) || !create:
 		return model.Secret{}, zeroVersion, false, nil, err
 	default:
-		if createdFolders, err = createFolders(ctx, tx, environmentID, addr.Path); err != nil {
+		if createdFolders, err = createFolders(ctx, tx, projectID, addr.Path); err != nil {
 			return model.Secret{}, zeroVersion, false, nil, err
 		}
-		if folder, err = resolveFolder(ctx, tx, environmentID, addr.Path); err != nil {
+		if folder, err = resolveFolder(ctx, tx, projectID, addr.Path); err != nil {
 			return model.Secret{}, zeroVersion, false, nil, err
 		}
 	}
@@ -266,7 +278,8 @@ func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr mod
 	// The partial unique index serialises creation of one key, so the loser
 	// of a create race sees ErrConflict; the caller may simply retry.
 	created := false
-	rows, err := tx.Query(ctx, "SELECT "+plainSecretColumns+" FROM secrets s WHERE s.folder_id = $1 AND s.key = $2 AND s.deleted_at IS NULL FOR UPDATE", folder.ID, addr.Key)
+	rows, err := tx.Query(ctx, "SELECT "+plainSecretColumns+" FROM secrets s WHERE s.environment_id = $1 AND s.folder_id = $2 AND s.key = $3 AND s.deleted_at IS NULL FOR UPDATE",
+		environmentID, folder.ID, addr.Key)
 	if err != nil {
 		return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 	}
@@ -276,8 +289,8 @@ func (s *Store) PutSecret(ctx context.Context, environmentID uuid.UUID, addr mod
 	}
 	if isNoRows(err) {
 		created = true
-		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (folder_id, key, comment) VALUES ($1, $2, $3) RETURNING "+plainSecretColumns,
-			folder.ID, addr.Key, deref(comment))
+		rows, err := tx.Query(ctx, "INSERT INTO secrets AS s (environment_id, folder_id, key, comment) VALUES ($1, $2, $3, $4) RETURNING "+plainSecretColumns,
+			environmentID, folder.ID, addr.Key, deref(comment))
 		if err != nil {
 			return model.Secret{}, zeroVersion, false, nil, wrapErr(err)
 		}
@@ -326,7 +339,7 @@ const plainSecretColumns = "s.id, s.folder_id, s.key, s.comment, s.current_versi
 func (s *Store) UpdateSecretComment(ctx context.Context, environmentID uuid.UUID, addr model.Address, comment string) (model.Secret, error) {
 	args := []any{environmentID, addr.Key, comment}
 	q := "UPDATE secrets AS s SET comment = $3 FROM folders f WHERE f.id = s.folder_id AND s.key = $2 AND s.deleted_at IS NULL" +
-		" AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args) + " RETURNING " + plainSecretColumns
+		" AND f.deleted_at IS NULL AND s.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args) + " RETURNING " + plainSecretColumns
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return model.Secret{}, wrapErr(err)
@@ -348,8 +361,9 @@ type SecretExistsError struct{ Path, Key string }
 
 func (e *SecretExistsError) Error() string { return "store: " + e.Key + " is already in " + e.Path }
 
-// MoveSecrets moves keys from one folder of an environment to another in one
-// transaction: every key moves, or none does. Both folders must already
+// MoveSecrets moves one environment's copies of keys from one folder of the
+// project to another in one transaction: every key moves, or none does, and
+// the other environments' copies stay where they are. Both folders must already
 // exist, because a move creates none; a path whose folders do not all exist
 // is a *MissingFolderError naming the first missing level. A key that is not
 // live in the source is a *MissingSecretError and one that is already at the
@@ -359,25 +373,25 @@ func (e *SecretExistsError) Error() string { return "store: " + e.Key + " is alr
 // Only folder_id changes: the secret keeps its id, its history and its
 // sealed values, which are bound to that id and to the version numbers rather
 // than to the address.
-func (s *Store) MoveSecrets(ctx context.Context, environmentID uuid.UUID, from, to string, keys []string) error {
+func (s *Store) MoveSecrets(ctx context.Context, projectID, environmentID uuid.UUID, from, to string, keys []string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	source, err := resolveFolder(ctx, tx, environmentID, from)
+	source, err := resolveFolder(ctx, tx, projectID, from)
 	if err != nil {
 		return err
 	}
-	destination, err := resolveFolder(ctx, tx, environmentID, to)
+	destination, err := resolveFolder(ctx, tx, projectID, to)
 	if err != nil {
 		return err
 	}
 
 	// The source rows are locked before the destination is read, so two moves
 	// of the same key cannot both pass the collision check.
-	present, err := liveKeys(ctx, tx, source.ID, keys, true)
+	present, err := liveKeys(ctx, tx, environmentID, source.ID, keys, true)
 	if err != nil {
 		return err
 	}
@@ -386,7 +400,7 @@ func (s *Store) MoveSecrets(ctx context.Context, environmentID uuid.UUID, from, 
 			return &MissingSecretError{Key: key}
 		}
 	}
-	taken, err := liveKeys(ctx, tx, destination.ID, keys, false)
+	taken, err := liveKeys(ctx, tx, environmentID, destination.ID, keys, false)
 	if err != nil {
 		return err
 	}
@@ -396,21 +410,21 @@ func (s *Store) MoveSecrets(ctx context.Context, environmentID uuid.UUID, from, 
 		}
 	}
 	if _, err := tx.Exec(ctx,
-		"UPDATE secrets SET folder_id = $2 WHERE folder_id = $1 AND key = ANY($3) AND deleted_at IS NULL",
-		source.ID, destination.ID, keys); err != nil {
+		"UPDATE secrets SET folder_id = $3 WHERE environment_id = $1 AND folder_id = $2 AND key = ANY($4) AND deleted_at IS NULL",
+		environmentID, source.ID, destination.ID, keys); err != nil {
 		return wrapErr(err)
 	}
 	return wrapErr(tx.Commit(ctx))
 }
 
-// liveKeys reports which of keys are live secrets of a folder, locking those
-// rows when the caller is about to move them.
-func liveKeys(ctx context.Context, q querier, folderID uuid.UUID, keys []string, lock bool) (map[string]bool, error) {
-	sql := "SELECT s.key FROM secrets s WHERE s.folder_id = $1 AND s.key = ANY($2) AND s.deleted_at IS NULL"
+// liveKeys reports which of keys are live secrets of a folder in one
+// environment, locking those rows when the caller is about to move them.
+func liveKeys(ctx context.Context, q querier, environmentID, folderID uuid.UUID, keys []string, lock bool) (map[string]bool, error) {
+	sql := "SELECT s.key FROM secrets s WHERE s.environment_id = $1 AND s.folder_id = $2 AND s.key = ANY($3) AND s.deleted_at IS NULL"
 	if lock {
 		sql += " FOR UPDATE"
 	}
-	rows, err := q.Query(ctx, sql, folderID, keys)
+	rows, err := q.Query(ctx, sql, environmentID, folderID, keys)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -430,7 +444,7 @@ func liveKeys(ctx context.Context, q querier, folderID uuid.UUID, keys []string,
 func (s *Store) DeleteSecret(ctx context.Context, environmentID uuid.UUID, addr model.Address, at time.Time) error {
 	args := []any{environmentID, addr.Key, at}
 	q := "UPDATE secrets AS s SET deleted_at = $3 FROM folders f WHERE f.id = s.folder_id AND s.key = $2 AND s.deleted_at IS NULL" +
-		" AND f.deleted_at IS NULL AND f.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args)
+		" AND f.deleted_at IS NULL AND s.environment_id = $1 AND " + pathIs("f.path", addr.Path, &args)
 	tag, err := s.pool.Exec(ctx, q, args...)
 	if err != nil {
 		return wrapErr(err)

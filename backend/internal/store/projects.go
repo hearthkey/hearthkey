@@ -86,6 +86,11 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project
 	if err != nil {
 		return model.Project{}, nil, wrapErr(err)
 	}
+	// The root folder every environment of the project shares: a secret
+	// always has a folder to live in, even before the tree has anything else.
+	if err := insertRootFolder(ctx, tx, project.ID); err != nil {
+		return model.Project{}, nil, err
+	}
 
 	envs := make([]model.Environment, 0, len(in.Environments))
 	for i, e := range in.Environments {

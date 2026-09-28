@@ -118,15 +118,12 @@ func (sc Scope) secretColumns(path *scopeColumn) scopeColumns {
 	}
 }
 
-// folderColumns says the same for a folder query. A folder has no key, so
-// secretName is absent: a rule narrowed by it holds for no folder at all,
-// which is what leaving the key out of the map says, in the query and in
-// authz.FolderResource alike.
+// folderColumns says the same for a folder query. A folder belongs to the
+// project and has no key, so only the path is there: secret-folders takes no
+// other condition, and leaving the others out of the map is what
+// authz.FolderResource says too.
 func (sc Scope) folderColumns(path *scopeColumn) scopeColumns {
-	return scopeColumns{
-		authz.CondEnvironment: sc.environmentColumn(),
-		authz.CondSecretPath:  path,
-	}
+	return scopeColumns{authz.CondSecretPath: path}
 }
 
 // environmentColumn is where the compiled predicate reads the environment

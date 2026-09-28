@@ -222,7 +222,7 @@ func (s *Service) Check(ctx context.Context, projectID uuid.UUID, in CheckInput)
 	case authz.SubjectSecrets:
 		resource = authz.SecretResource(in.Environment, in.SecretPath, in.SecretName)
 	case authz.SubjectSecretFolders:
-		resource = authz.FolderResource(in.Environment, in.SecretPath)
+		resource = authz.FolderResource(in.SecretPath)
 	}
 	return authz.Decide(rules.Rules, subject, action, resource), rules, nil
 }

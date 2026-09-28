@@ -53,8 +53,8 @@ func TestRequestLogCarriesActorAndAddress(t *testing.T) {
 		t.Fatalf("versions line: %s", line)
 	}
 	// A folder route logs the folder it addressed, and no key.
-	s.call(http.MethodGet, dev+"/folders?path=/jellyfin", sess.Token, nil, nil)
-	if line := requestLine("GET", dev+"/folders"); !strings.Contains(line, "folder=/jellyfin") || strings.Contains(line, "key=") {
+	s.call(http.MethodGet, homelabFolders+"?path=/jellyfin", sess.Token, nil, nil)
+	if line := requestLine("GET", homelabFolders); !strings.Contains(line, "folder=/jellyfin") || strings.Contains(line, "key=") {
 		t.Fatalf("folder line: %s", line)
 	}
 	// A list has an actor but no key; an unauthenticated request has neither.

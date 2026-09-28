@@ -395,11 +395,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						// once, so it hangs directly off /projects/{project}
 						// rather than one environment of it.
 						sec.Get("/projects/{project}/secrets:overview", s.secretsOverview)
+						// The folder tree is the project's, shared by every
+						// environment, so it hangs off the project too.
+						sec.Get("/projects/{project}/folders", s.listFolders)
+						sec.Post("/projects/{project}/folders", s.createFolder)
+						sec.Patch("/projects/{project}/folders/{id}", s.patchFolder)
+						sec.Delete("/projects/{project}/folders/{id}", s.deleteFolder)
 						const env = "/projects/{project}/environments/{env}"
-						sec.Get(env+"/folders", s.listFolders)
-						sec.Post(env+"/folders", s.createFolder)
-						sec.Patch(env+"/folders/{id}", s.patchFolder)
-						sec.Delete(env+"/folders/{id}", s.deleteFolder)
 						sec.Get(env+"/secrets", s.listSecrets)
 						sec.Post(env+"/secrets:export", s.exportSecrets)
 						sec.Post(env+"/secrets:move", s.moveSecrets)

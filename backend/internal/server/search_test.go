@@ -13,32 +13,32 @@ func TestSearchNarrowsFolderAndSecretListings(t *testing.T) {
 	tok := s.setup().Token
 	s.project(tok, "homelab")
 
-	s.call(http.MethodPost, dev+"/folders", tok, map[string]string{"path": "/", "name": "jellyfin"}, nil)
-	s.call(http.MethodPost, dev+"/folders", tok, map[string]string{"path": "/", "name": "media"}, nil)
+	s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/", "name": "jellyfin"}, nil)
+	s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/", "name": "media"}, nil)
 	s.call(http.MethodPut, dev+"/secrets/DB_PASSWORD", tok, map[string]string{"value": "x"}, nil)
 	s.call(http.MethodPut, dev+"/secrets/API_KEY", tok, map[string]string{"value": "x"}, nil)
 
 	var folders FolderListResponse
-	res := s.call(http.MethodGet, dev+"/folders?search=jelly", tok, nil, &folders)
+	res := s.call(http.MethodGet, homelabFolders+"?search=jelly", tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 1 || folders.Folders[0].Name != "jellyfin" {
 		t.Fatalf("search=jelly: %d %+v", res.StatusCode, folders)
 	}
 	// Case-insensitive.
-	res = s.call(http.MethodGet, dev+"/folders?search=JELLY", tok, nil, &folders)
+	res = s.call(http.MethodGet, homelabFolders+"?search=JELLY", tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 1 {
 		t.Fatalf("search=JELLY: %d %+v", res.StatusCode, folders)
 	}
 	// No match.
-	res = s.call(http.MethodGet, dev+"/folders?search=nope", tok, nil, &folders)
+	res = s.call(http.MethodGet, homelabFolders+"?search=nope", tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 0 {
 		t.Fatalf("search=nope: %d %+v", res.StatusCode, folders)
 	}
 	// Empty or absent is every row.
-	res = s.call(http.MethodGet, dev+"/folders", tok, nil, &folders)
+	res = s.call(http.MethodGet, homelabFolders, tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 2 {
 		t.Fatalf("no search: %d %+v", res.StatusCode, folders)
 	}
-	res = s.call(http.MethodGet, dev+"/folders?search=", tok, nil, &folders)
+	res = s.call(http.MethodGet, homelabFolders+"?search=", tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 2 {
 		t.Fatalf("empty search: %d %+v", res.StatusCode, folders)
 	}

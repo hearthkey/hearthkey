@@ -140,7 +140,7 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 	var bad httpx.ErrorResponse
 
 	// Before it is a member the project is not there, whichever route it asks.
-	for _, path := range []string{dev + "/secrets?recursive=true", dev + "/folders", "/api/v1/projects/homelab"} {
+	for _, path := range []string{dev + "/secrets?recursive=true", homelabFolders, "/api/v1/projects/homelab"} {
 		res := s.call(http.MethodGet, path, itok, nil, &bad)
 		errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 	}

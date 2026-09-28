@@ -54,12 +54,15 @@ var (
 
 // Location is the project and environment a call works in. The server
 // resolves the path segments into one before reaching this package, so no
-// query here can see another environment's rows.
+// query here can see another environment's rows. A folder call works in the
+// project alone, because the folder tree is the project's: its Location has
+// no environment, and the secrets it reaches are judged each in its own.
 type Location struct {
 	ProjectID     uuid.UUID
 	EnvironmentID uuid.UUID
 	// Environment is the environment's slug, for the audit event and for the
-	// environment condition of every rule this call is judged by.
+	// environment condition of every rule this call is judged by. Empty for
+	// a folder call.
 	Environment string
 }
 
@@ -73,11 +76,14 @@ type Caller struct {
 	Access
 }
 
-// Access is the engine's answers for one environment. Each field is the
-// caller's rules for one subject and one action: the store compiles it into
-// the predicate of every query that reads rows, and Scope.Allows answers it
-// for a single address, where there is no query to attach a predicate to.
-// The same rules give both answers.
+// Access is the engine's answers for one environment, or, for a folder call,
+// for every environment of the project at once (the secret scopes are then
+// built with store.RuleScopeAcrossEnvironments, so each secret a subtree
+// check counts is judged in its own environment). Each field is the caller's
+// rules for one subject and one action: the store compiles it into the
+// predicate of every query that reads rows, and Scope.Allows answers it for a
+// single address, where there is no query to attach a predicate to. The same
+// rules give both answers.
 type Access struct {
 	// Describe selects the secrets the caller may know exist. A secret
 	// outside it is answered for as one that is not there.
@@ -95,7 +101,8 @@ type Access struct {
 }
 
 // FolderAccess is the engine's answers about folders: the four actions of the
-// secret-folders subject, each as a scope over the folder path.
+// secret-folders subject, each as a scope over the folder path, which is the
+// only condition that subject takes.
 type FolderAccess struct {
 	Read   store.Scope
 	Create store.Scope
@@ -117,9 +124,9 @@ func (l Location) resource(addr model.Address) authz.Resource {
 	return authz.SecretResource(l.Environment, addr.Path, addr.Key)
 }
 
-// folder is one folder of this environment as the rules see it.
+// folder is one folder of the project as the rules see it.
 func (l Location) folder(path string) authz.Resource {
-	return authz.FolderResource(l.Environment, path)
+	return authz.FolderResource(path)
 }
 
 // Service reads and writes folders and secrets on behalf of a caller.
@@ -358,7 +365,7 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 		}
 		return blob, keyVersion, nil
 	}
-	sec, _, created, folders, err := s.st.PutSecret(ctx, loc.EnvironmentID, addr, in.CreateFolders, in.Comment, c.Principal, seal)
+	sec, _, created, folders, err := s.st.PutSecret(ctx, loc.ProjectID, loc.EnvironmentID, addr, in.CreateFolders, in.Comment, c.Principal, seal)
 	if err != nil {
 		if missing := folderNotFound(err); missing != nil {
 			return PutResult{}, missing
@@ -440,7 +447,7 @@ func (s *Service) MoveSecrets(ctx context.Context, c Caller, loc Location, from,
 			return 0, err
 		}
 	}
-	err = s.st.MoveSecrets(ctx, loc.EnvironmentID, source, destination, unique)
+	err = s.st.MoveSecrets(ctx, loc.ProjectID, loc.EnvironmentID, source, destination, unique)
 	if err != nil {
 		if missing := folderNotFound(err); missing != nil {
 			return 0, missing
@@ -497,17 +504,18 @@ func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []st
 	return values, next, nil
 }
 
-// ListFolders returns one page of the folders inside a path that the caller
-// may read and whose name contains search as a case-insensitive substring
-// (every one when search is empty): its children, or the whole subtree below
-// it when recursive. The rules are part of the query, so a folder outside
-// them is never fetched.
+// ListFolders returns one page of the project's folders inside a path that
+// the caller may read and whose name contains search as a case-insensitive
+// substring (every one when search is empty): its children, or the whole
+// subtree below it when recursive. The rules are part of the query, so a
+// folder outside them is never fetched, and each one's secrets are counted
+// only where the caller may describe them.
 func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) ([]store.FolderInfo, string, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return nil, "", err
 	}
-	rows, err := s.st.ListFolders(ctx, loc.EnvironmentID, c.Folders.Read, folder, recursive, search, page.After, page.Rows())
+	rows, err := s.st.ListFolders(ctx, loc.ProjectID, c.Folders.Read, c.Describe, folder, recursive, search, page.After, page.Rows())
 	if err != nil {
 		return nil, "", fmt.Errorf("list folders: %w", err)
 	}
@@ -535,7 +543,9 @@ type OverviewEnvironment struct {
 	Access bool
 }
 
-// OverviewFolder is one child folder row of the grid.
+// OverviewFolder is one child folder row of the grid: a folder of the
+// project the caller may read, whether or not they may describe anything in
+// it anywhere.
 type OverviewFolder struct {
 	Name string
 	// Counts is by environment slug: the secrets directly inside the folder
@@ -560,8 +570,9 @@ type OverviewKey struct {
 // caller cannot tell from "not asked yet". scope must be built with
 // store.RuleScopeAcrossEnvironments, because the query behind each store call
 // spans every environment named rather than the one Service.Environment would
-// have pinned.
-func (s *Service) Overview(ctx context.Context, environments []model.Environment, scope store.Scope, path string) (Overview, error) {
+// have pinned. folders is the caller's secret-folders read scope, which
+// decides which child folders are rows at all.
+func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environments []model.Environment, folders, scope store.Scope, path string) (Overview, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return Overview{}, err
@@ -570,18 +581,18 @@ func (s *Service) Overview(ctx context.Context, environments []model.Environment
 	envs := make([]OverviewEnvironment, 0, len(environments))
 	accessible := make([]uuid.UUID, 0, len(environments))
 	for _, e := range environments {
-		access := scope.Allows(authz.FolderResource(e.Slug, folder))
+		access := scope.Allows(authz.SecretsAtResource(e.Slug, folder))
 		envs = append(envs, OverviewEnvironment{Slug: e.Slug, Name: e.Name, Access: access})
 		if access {
 			accessible = append(accessible, e.ID)
 		}
 	}
 
-	folderRows, err := s.st.OverviewFolders(ctx, accessible, scope, folder)
+	folderRows, err := s.st.OverviewFolders(ctx, projectID, accessible, folders, scope, folder)
 	if err != nil {
 		return Overview{}, fmt.Errorf("overview folders: %w", err)
 	}
-	keyRows, err := s.st.OverviewKeys(ctx, accessible, scope, folder)
+	keyRows, err := s.st.OverviewKeys(ctx, projectID, accessible, scope, folder)
 	if err != nil {
 		return Overview{}, fmt.Errorf("overview keys: %w", err)
 	}
@@ -602,7 +613,11 @@ func overviewFolders(envs []OverviewEnvironment, rows []store.OverviewFolderCoun
 			byName[r.Name] = map[string]int{}
 			order = append(order, r.Name)
 		}
-		byName[r.Name][r.Environment] = r.Count
+		// A folder no accessible environment was joined to comes back once
+		// with no environment: it is a row, with nothing counted in it.
+		if r.Environment != "" {
+			byName[r.Name][r.Environment] = r.Count
+		}
 	}
 	out := make([]OverviewFolder, 0, len(order))
 	for _, name := range order {
@@ -656,10 +671,10 @@ func overviewKeys(envs []OverviewEnvironment, rows []store.OverviewKey) []Overvi
 	return out
 }
 
-// Folder returns one folder of an environment by id, with what it holds. One
+// Folder returns one folder of the project by id, with what it holds. One
 // the caller may not read is one that is not there.
 func (s *Service) Folder(ctx context.Context, c Caller, loc Location, id uuid.UUID) (store.FolderInfo, error) {
-	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, id, c.Folders.Read)
+	folder, err := s.st.GetFolderByID(ctx, loc.ProjectID, id, c.Folders.Read, c.Describe)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.FolderInfo{}, ErrFolderNotFound
@@ -673,7 +688,7 @@ func (s *Service) Folder(ctx context.Context, c Caller, loc Location, id uuid.UU
 // caller may not create. The levels are the ones that are missing, so holding
 // create on the folder being written into is not required to write into it.
 func (s *Service) mayCreateFolders(ctx context.Context, c Caller, loc Location, path string) error {
-	missing, err := s.st.MissingFolderLevels(ctx, loc.EnvironmentID, path)
+	missing, err := s.st.MissingFolderLevels(ctx, loc.ProjectID, path)
 	if err != nil {
 		return fmt.Errorf("missing folder levels: %w", err)
 	}
@@ -713,7 +728,7 @@ func (s *Service) CreateFolder(ctx context.Context, c Caller, loc Location, path
 	if err := s.mayCreateFolders(ctx, c, loc, target); err != nil {
 		return store.FolderInfo{}, nil, err
 	}
-	created, err := s.st.CreateFolder(ctx, loc.EnvironmentID, target, description)
+	created, err := s.st.CreateFolder(ctx, loc.ProjectID, target, description)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return store.FolderInfo{}, nil, ErrFolderExists
@@ -726,7 +741,7 @@ func (s *Service) CreateFolder(ctx context.Context, c Caller, loc Location, path
 	// Read back past the caller's scope: they have just made this folder, and
 	// whether they may also read it is a different question from whether the
 	// answer to their own request is the row they created.
-	folder, err := s.st.GetFolderByID(ctx, loc.EnvironmentID, created[len(created)-1].ID, store.Unscoped())
+	folder, err := s.st.GetFolderByID(ctx, loc.ProjectID, created[len(created)-1].ID, store.Unscoped(), c.Describe)
 	if err != nil {
 		return store.FolderInfo{}, nil, fmt.Errorf("get folder: %w", err)
 	}
@@ -738,14 +753,15 @@ func (s *Service) CreateFolder(ctx context.Context, c Caller, loc Location, path
 // value is opened or sealed again, because a sealed value is bound to its
 // secret's id and version rather than to the address it was written at.
 //
-// A folder stays in its environment, may not move into its own subtree
+// A folder stays in its project, may not move into its own subtree
 // (ErrFolderIntoSelf) or onto a path that is taken (ErrFolderExists), and a
 // destination that does not exist is ErrFolderNotFound naming the first
 // missing level. The root is neither renamed nor moved (ErrFolderIsRoot).
 //
 // A move changes which rules apply to everything underneath, so it is checked
-// as what it is: edit on the folder, plus delete on every secret and folder of
-// the subtree where they are and create on all of them where they are going.
+// as what it is: edit on the folder, plus delete on every secret, in every
+// environment, and every folder of the subtree where they are, and create on
+// all of them where they are going.
 func (s *Service) UpdateFolder(ctx context.Context, c Caller, loc Location, id uuid.UUID, in store.FolderUpdate) (store.FolderInfo, error) {
 	current, err := s.Folder(ctx, c, loc, id)
 	if err != nil {
@@ -787,7 +803,7 @@ func (s *Service) UpdateFolder(ctx context.Context, c Caller, loc Location, id u
 			}
 		}
 	}
-	folder, from, moved, err := s.st.UpdateFolder(ctx, loc.EnvironmentID, id, in)
+	folder, from, moved, err := s.st.UpdateFolder(ctx, loc.ProjectID, id, in, c.Describe)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.FolderInfo{}, ErrFolderNotFound
@@ -829,14 +845,14 @@ func (s *Service) mayMoveSubtree(ctx context.Context, c Caller, loc Location, fr
 		{c.Delete, c.Folders.Delete, nil, authz.ActionDelete},
 		{c.Create, c.Folders.Create, rewrite, authz.ActionCreate},
 	} {
-		n, err := s.st.CountSecretsOutsideScope(ctx, loc.EnvironmentID, from, q.scope, q.rewrite)
+		n, err := s.st.CountSecretsOutsideScope(ctx, loc.ProjectID, from, q.scope, q.rewrite)
 		if err != nil {
 			return fmt.Errorf("count secrets outside scope: %w", err)
 		}
 		if n > 0 {
 			return authz.Denied(authz.SubjectSecrets, q.action)
 		}
-		n, err = s.st.CountFoldersOutsideScope(ctx, loc.EnvironmentID, from, q.folders, q.rewrite)
+		n, err = s.st.CountFoldersOutsideScope(ctx, loc.ProjectID, from, q.folders, q.rewrite)
 		if err != nil {
 			return fmt.Errorf("count folders outside scope: %w", err)
 		}
@@ -848,8 +864,9 @@ func (s *Service) mayMoveSubtree(ctx context.Context, c Caller, loc Location, fr
 }
 
 // DeleteFolder soft-deletes a folder. It refuses one that still holds
-// anything unless recursive is set, which deletes the subtree and every
-// secret in it in one transaction and records one event for each.
+// anything, in any environment, unless recursive is set, which deletes the
+// subtree and every secret in it, in every environment, in one transaction and
+// records one event for each.
 //
 // A recursive delete deletes secrets, so it is refused unless the caller may
 // delete every secret and every folder of the subtree: the design gives that
@@ -863,14 +880,14 @@ func (s *Service) DeleteFolder(ctx context.Context, c Caller, loc Location, id u
 		return err
 	}
 	if recursive {
-		n, err := s.st.CountSecretsOutsideScope(ctx, loc.EnvironmentID, current.Path, c.Delete, nil)
+		n, err := s.st.CountSecretsOutsideScope(ctx, loc.ProjectID, current.Path, c.Delete, nil)
 		if err != nil {
 			return fmt.Errorf("count secrets outside scope: %w", err)
 		}
 		if n > 0 {
 			return authz.Denied(authz.SubjectSecrets, authz.ActionDelete)
 		}
-		n, err = s.st.CountFoldersOutsideScope(ctx, loc.EnvironmentID, current.Path, c.Folders.Delete, nil)
+		n, err = s.st.CountFoldersOutsideScope(ctx, loc.ProjectID, current.Path, c.Folders.Delete, nil)
 		if err != nil {
 			return fmt.Errorf("count folders outside scope: %w", err)
 		}
@@ -878,10 +895,10 @@ func (s *Service) DeleteFolder(ctx context.Context, c Caller, loc Location, id u
 			return authz.Denied(authz.SubjectSecretFolders, authz.ActionDelete)
 		}
 	}
-	paths, addresses, err := s.st.SoftDeleteFolder(ctx, loc.EnvironmentID, id, recursive, s.now())
+	paths, deleted, err := s.st.SoftDeleteFolder(ctx, loc.ProjectID, id, recursive, s.now())
 	switch {
 	// The root is not a folder anyone can delete: it exists for as long as
-	// the environment does, so there is nothing there to delete.
+	// the project does, so there is nothing there to delete.
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrRootFolder):
 		return ErrFolderNotFound
 	case errors.Is(err, store.ErrNotEmpty):
@@ -889,8 +906,9 @@ func (s *Service) DeleteFolder(ctx context.Context, c Caller, loc Location, id u
 	case err != nil:
 		return fmt.Errorf("delete folder: %w", err)
 	}
-	for _, addr := range addresses {
-		s.record(ctx, c, loc, audit.SecretDeleted, addr, 0)
+	for _, d := range deleted {
+		in := Location{ProjectID: loc.ProjectID, Environment: d.Environment}
+		s.record(ctx, c, in, audit.SecretDeleted, d.Address, 0)
 	}
 	for _, path := range paths {
 		s.record(ctx, c, loc, audit.FolderDeleted, model.Address{Path: path}, 0)

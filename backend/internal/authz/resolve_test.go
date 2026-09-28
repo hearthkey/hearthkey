@@ -210,7 +210,7 @@ func TestAdminMayDoEverything(t *testing.T) {
 			case SubjectSecrets:
 				resource = SecretResource("prod", "/jellyfin", "DB_ROOT_PASSWORD")
 			case SubjectSecretFolders:
-				resource = FolderResource("prod", "/jellyfin")
+				resource = FolderResource("/jellyfin")
 			}
 			if err := res.Require(subject, action, resource); err != nil {
 				t.Errorf("admin refused %s %s: %v", subject, action, err)

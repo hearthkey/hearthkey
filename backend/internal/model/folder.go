@@ -32,11 +32,12 @@ var (
 				With(map[string]any{"max": MaxFolderDepth})
 )
 
-// Folder is one level of one environment's tree. Project and environment are
-// reached through the folder; they are not repeated on the secret row.
+// Folder is one level of a project's tree, which every environment of the
+// project shares. A secret row names its folder and its environment; the
+// project is reached through the folder.
 type Folder struct {
-	ID            uuid.UUID `json:"id"`
-	EnvironmentID uuid.UUID `json:"envId"`
+	ID        uuid.UUID `json:"id"`
+	ProjectID uuid.UUID `json:"projectId"`
 	// ParentID is nil only for the root.
 	ParentID *uuid.UUID `json:"parentId"`
 	// Name is one segment, empty only for the root.
@@ -50,7 +51,7 @@ type Folder struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
-// IsRoot reports whether f is an environment's root folder.
+// IsRoot reports whether f is a project's root folder.
 func (f Folder) IsRoot() bool { return f.ParentID == nil }
 
 // CheckFolderName applies the rules on a folder name that no policy can turn

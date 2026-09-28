@@ -19,10 +19,12 @@ type FolderResponse struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 	Path string    `json:"path"`
-	// ParentID is null only for an environment's root folder.
+	// ParentID is null only for the project's root folder.
 	ParentID    *uuid.UUID `json:"parentId"`
-	EnvID       uuid.UUID  `json:"envId"`
+	ProjectID   uuid.UUID  `json:"projectId"`
 	Description string     `json:"description"`
+	// SecretCount is the secrets directly inside it the caller may describe,
+	// across every environment of the project.
 	SecretCount int        `json:"secretCount"`
 	FolderCount int        `json:"folderCount"`
 	CreatedAt   httpx.Time `json:"createdAt"`
@@ -30,7 +32,7 @@ type FolderResponse struct {
 }
 
 func newFolderResponse(f store.FolderInfo) FolderResponse {
-	return FolderResponse{ID: f.ID, Name: f.Name, Path: f.Path, ParentID: f.ParentID, EnvID: f.EnvironmentID,
+	return FolderResponse{ID: f.ID, Name: f.Name, Path: f.Path, ParentID: f.ParentID, ProjectID: f.ProjectID,
 		Description: f.Description, SecretCount: f.SecretCount, FolderCount: f.FolderCount,
 		CreatedAt: httpx.NewTime(f.CreatedAt), UpdatedAt: httpx.NewTime(f.UpdatedAt)}
 }
@@ -58,7 +60,7 @@ type patchFolderRequest struct {
 }
 
 func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
-	c, loc, ok := s.locate(w, r)
+	c, loc, ok := s.locateProject(w, r)
 	if !ok {
 		return
 	}
@@ -81,7 +83,7 @@ func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
-	c, loc, ok := s.locate(w, r)
+	c, loc, ok := s.locateProject(w, r)
 	if !ok {
 		return
 	}
@@ -99,7 +101,7 @@ func (s *Server) createFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
-	c, loc, ok := s.locate(w, r)
+	c, loc, ok := s.locateProject(w, r)
 	if !ok {
 		return
 	}
@@ -129,7 +131,7 @@ func (s *Server) patchFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
-	c, loc, ok := s.locate(w, r)
+	c, loc, ok := s.locateProject(w, r)
 	if !ok {
 		return
 	}

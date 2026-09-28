@@ -317,7 +317,7 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 		"/api/v1/projects/homelab/permissions",
 		"/api/v1/projects/homelab/environments",
 		"/api/v1/projects/homelab/memberships",
-		"/api/v1/projects/homelab/environments/dev/folders",
+		homelabFolders,
 		"/api/v1/projects/homelab/environments/dev/secrets",
 	} {
 		res := s.call(http.MethodGet, path, admin.Token, nil, &bad)

@@ -207,7 +207,7 @@ func TestTheSubjectTable(t *testing.T) {
 	if got := ConditionKeys(SubjectSecrets); !reflect.DeepEqual(got, []ConditionKey{CondEnvironment, CondSecretPath, CondSecretName}) {
 		t.Errorf("secrets conditions: %v", got)
 	}
-	if got := ConditionKeys(SubjectSecretFolders); !reflect.DeepEqual(got, []ConditionKey{CondEnvironment, CondSecretPath}) {
+	if got := ConditionKeys(SubjectSecretFolders); !reflect.DeepEqual(got, []ConditionKey{CondSecretPath}) {
 		t.Errorf("folder conditions: %v", got)
 	}
 	for _, s := range []Subject{SubjectEnvironments, SubjectMember, SubjectIdentity, SubjectGroups, SubjectRole, SubjectProject, SubjectAuditLogs} {

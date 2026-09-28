@@ -157,6 +157,7 @@ func TestRejections(t *testing.T) {
 		{"unknown condition key", `[{"subject":"secrets","action":["readValue"],"conditions":{"tag":"x"}}]`, 0, InvalidUnknownCondition},
 		{"secretTags is reserved, not accepted", `[{"subject":"secrets","action":["readValue"],"conditions":{"secretTags":["db"]}}]`, 0, InvalidUnknownCondition},
 		{"condition this subject does not take", `[{"subject":"environments","action":["read"],"conditions":{"environment":"dev"}}]`, 0, InvalidUnknownCondition},
+		{"a folder is in no environment", `[{"subject":"secret-folders","action":["read"],"conditions":{"environment":"dev"}}]`, 0, InvalidUnknownCondition},
 		{"path is not a secrets-only key", `[{"subject":"member","action":["read"],"conditions":{"secretPath":"/"}}]`, 0, InvalidUnknownCondition},
 		{"condition value neither string nor object", `[{"subject":"secrets","action":["readValue"],"conditions":{"environment":3}}]`, 0, InvalidCondition},
 		{"operand not a string", `[{"subject":"secrets","action":["readValue"],"conditions":{"environment":{"$eq":3}}}]`, 0, InvalidValueNotString},

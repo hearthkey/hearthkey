@@ -21,6 +21,9 @@ func TestSecretsOverview(t *testing.T) {
 	s.call(http.MethodPut, "/api/v1/projects/homelab/environments/staging/secrets/api/DATABASE_URL", tok, write("staging-value"), nil)
 	// Not written in prod.
 	s.call(http.MethodPut, dev+"/secrets/api/webhooks/STRIPE", tok, write("hook"), nil)
+	// A folder is the project's, so one that holds nothing anywhere is a row
+	// too, at zero in every environment.
+	s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/api", "name": "empty"}, nil)
 
 	var ov OverviewResponse
 	res := s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", tok, nil, &ov)
@@ -42,10 +45,14 @@ func TestSecretsOverview(t *testing.T) {
 		p["prod"] == nil || *p["prod"] {
 		t.Fatalf("present: %+v", p)
 	}
-	if len(ov.Folders) != 1 || ov.Folders[0].Name != "webhooks" {
+	if len(ov.Folders) != 2 || ov.Folders[0].Name != "empty" || ov.Folders[1].Name != "webhooks" {
 		t.Fatalf("folders: %+v", ov.Folders)
 	}
-	if c := ov.Folders[0].Counts; c["dev"] == nil || *c["dev"] != 1 || c["staging"] == nil || *c["staging"] != 0 ||
+	if c := ov.Folders[0].Counts; c["dev"] == nil || *c["dev"] != 0 || c["staging"] == nil || *c["staging"] != 0 ||
+		c["prod"] == nil || *c["prod"] != 0 {
+		t.Fatalf("empty folder's counts: %+v", c)
+	}
+	if c := ov.Folders[1].Counts; c["dev"] == nil || *c["dev"] != 1 || c["staging"] == nil || *c["staging"] != 0 ||
 		c["prod"] == nil || *c["prod"] != 0 {
 		t.Fatalf("counts: %+v", c)
 	}
@@ -67,8 +74,25 @@ func TestSecretsOverview(t *testing.T) {
 
 	// A non-member gets project_not_found like any other project route, not
 	// the data.
-	_, stranger := s.member(tok)
+	memberID, member := s.member(tok)
 	var bad httpx.ErrorResponse
-	res = s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", stranger, nil, &bad)
+	res = s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", member, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
+
+	// A member who may describe secrets in dev alone and read only the
+	// webhooks folder sees that folder, counted in dev and null elsewhere.
+	s.role(tok, map[string]any{"name": "Dev webhooks", "slug": "dev-webhooks",
+		"permissions": []map[string]any{
+			{"subject": "secret-folders", "action": []string{"read"}, "conditions": map[string]any{"secretPath": map[string]any{"$eq": "/api/webhooks"}}},
+			{"subject": "secrets", "action": []string{"describeSecret"}, "conditions": map[string]any{"environment": "dev"}},
+		}})
+	s.addMember(tok, "homelab", memberID, "dev-webhooks")
+	ov = OverviewResponse{}
+	res = s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", member, nil, &ov)
+	if res.StatusCode != http.StatusOK || len(ov.Folders) != 1 || ov.Folders[0].Name != "webhooks" {
+		t.Fatalf("member's folders: %d %+v", res.StatusCode, ov.Folders)
+	}
+	if c := ov.Folders[0].Counts; c["dev"] == nil || *c["dev"] != 1 || c["staging"] != nil || c["prod"] != nil {
+		t.Fatalf("member's counts: %+v", c)
+	}
 }

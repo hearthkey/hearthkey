@@ -30,22 +30,22 @@ type OverviewKey struct {
 	Key         string
 }
 
-// OverviewFolders returns, for the direct child folders of path across the
-// environments named, how many secrets directly inside each one the caller
-// may describe. Every live child folder of one of those environments comes
-// back once per environment it exists in, zero when it holds none the caller
-// may describe; one that does not exist in a given environment is simply not
-// among its rows, which is a zero once the service fills the grid in.
-func (s *Store) OverviewFolders(ctx context.Context, environmentIDs []uuid.UUID, scope Scope, path string) ([]OverviewFolderCount, error) {
-	if len(environmentIDs) == 0 {
-		return nil, nil
-	}
-	args := []any{environmentIDs}
+// OverviewFolders returns, for the direct child folders of path that folders
+// selects, how many secrets directly inside each one the caller may describe
+// in each of the environments named. A folder is the project's, so every one
+// comes back once per environment named, zero when it holds none the caller
+// may describe there; with no environment named it still comes back, once,
+// with an empty Environment, so a folder the caller may read is listed even
+// where they may describe nothing.
+func (s *Store) OverviewFolders(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, folders, scope Scope, path string) ([]OverviewFolderCount, error) {
+	args := []any{projectID, environmentIDs}
 	within := pathChildOf("cf.path", path, &args)
-	q := "SELECT e.slug AS environment, cf.name AS name, count(s.id) AS count" +
-		" FROM environments e JOIN folders cf ON cf.environment_id = e.id AND cf.deleted_at IS NULL AND " + within +
-		" LEFT JOIN secrets s ON s.folder_id = cf.id AND s.deleted_at IS NULL AND " + scope.predicateAt(queryColumn("cf.path"), &args) +
-		" WHERE e.id = ANY($1) AND e.deleted_at IS NULL" +
+	q := "SELECT coalesce(e.slug, '') AS environment, cf.name AS name, count(s.id) AS count" +
+		" FROM folders cf LEFT JOIN environments e ON e.id = ANY($2) AND e.deleted_at IS NULL" +
+		" LEFT JOIN secrets s ON s.folder_id = cf.id AND s.environment_id = e.id AND s.deleted_at IS NULL AND " +
+		scope.predicateAt(queryColumn("cf.path"), &args) +
+		" WHERE cf.project_id = $1 AND cf.deleted_at IS NULL AND " + within +
+		" AND " + folders.folderPredicateAt(queryColumn("cf.path"), &args) +
 		" GROUP BY e.slug, cf.name ORDER BY cf.name, e.slug"
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
@@ -57,16 +57,17 @@ func (s *Store) OverviewFolders(ctx context.Context, environmentIDs []uuid.UUID,
 
 // OverviewKeys returns the keys that live directly at path, across the
 // environments named, that the caller may describe there.
-func (s *Store) OverviewKeys(ctx context.Context, environmentIDs []uuid.UUID, scope Scope, path string) ([]OverviewKey, error) {
+func (s *Store) OverviewKeys(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path string) ([]OverviewKey, error) {
 	if len(environmentIDs) == 0 {
 		return nil, nil
 	}
-	args := []any{environmentIDs}
+	args := []any{projectID, environmentIDs}
 	within := pathIs("f.path", path, &args)
 	q := "SELECT e.slug AS environment, s.key AS key" +
-		" FROM environments e JOIN folders f ON f.environment_id = e.id AND f.deleted_at IS NULL AND " + within +
-		" JOIN secrets s ON s.folder_id = f.id AND s.deleted_at IS NULL" +
-		" WHERE e.id = ANY($1) AND e.deleted_at IS NULL AND " + scope.predicateAt(queryColumn("f.path"), &args) +
+		" FROM folders f JOIN secrets s ON s.folder_id = f.id AND s.deleted_at IS NULL" +
+		" JOIN environments e ON e.id = s.environment_id AND e.id = ANY($2) AND e.deleted_at IS NULL" +
+		" WHERE f.project_id = $1 AND f.deleted_at IS NULL AND " + within +
+		" AND " + scope.predicateAt(queryColumn("f.path"), &args) +
 		" ORDER BY s.key, e.slug"
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {

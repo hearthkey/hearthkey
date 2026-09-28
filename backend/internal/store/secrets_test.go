@@ -53,9 +53,20 @@ func sealing(ciphertext string, kmsKeyVersion int) SealFunc {
 }
 
 // put writes one version, creating the folders of the address.
+// projectOf is the project an environment belongs to, whose folder tree its
+// secrets live in.
+func projectOf(t *testing.T, st *Store, env uuid.UUID) uuid.UUID {
+	t.Helper()
+	var project uuid.UUID
+	if err := st.pool.QueryRow(context.Background(), "SELECT project_id FROM environments WHERE id = $1", env).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
 func put(t *testing.T, st *Store, env uuid.UUID, addr model.Address, by model.Principal, ciphertext string) model.Secret {
 	t.Helper()
-	sec, _, _, _, err := st.PutSecret(context.Background(), env, addr, true, nil, by, sealing(ciphertext, 1))
+	sec, _, _, _, err := st.PutSecret(context.Background(), projectOf(t, st, env), env, addr, true, nil, by, sealing(ciphertext, 1))
 	if err != nil {
 		t.Fatalf("put %s: %v", addr, err)
 	}
@@ -65,10 +76,11 @@ func put(t *testing.T, st *Store, env uuid.UUID, addr model.Address, by model.Pr
 func TestPutGetDeleteSecret(t *testing.T) {
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
+	project := projectOf(t, st, dev)
 	comment := "database password"
 	addr := at("/jellyfin", "DB_PASSWORD")
 
-	sec, ver, created, folders, err := st.PutSecret(ctx, dev, addr, true, &comment, by, sealing("c1", 1))
+	sec, ver, created, folders, err := st.PutSecret(ctx, project, dev, addr, true, &comment, by, sealing("c1", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +91,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	if len(folders) != 1 || folders[0].Path != "/jellyfin" || folders[0].Name != "jellyfin" {
 		t.Fatalf("created folders: %+v", folders)
 	}
-	sec2, ver2, created, folders, err := st.PutSecret(ctx, dev, addr, false, nil, by, sealing("c2", 1))
+	sec2, ver2, created, folders, err := st.PutSecret(ctx, project, dev, addr, false, nil, by, sealing("c2", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,21 +102,21 @@ func TestPutGetDeleteSecret(t *testing.T) {
 	// A write into a folder that is not there names the first missing level
 	// and creates nothing, unless it asked to.
 	var missing *MissingFolderError
-	_, _, _, _, err = st.PutSecret(ctx, dev, at("/new/deep", "K"), false, nil, by, sealing("x", 1))
+	_, _, _, _, err = st.PutSecret(ctx, project, dev, at("/new/deep", "K"), false, nil, by, sealing("x", 1))
 	if !errors.As(err, &missing) || missing.Path != "/new" {
 		t.Fatalf("missing folder: %v", err)
 	}
-	if _, err := st.GetFolder(ctx, dev, "/new"); !errors.As(err, &missing) {
+	if _, err := st.GetFolder(ctx, project, "/new"); !errors.As(err, &missing) {
 		t.Fatalf("a refused write created a folder: %v", err)
 	}
 
-	if _, _, _, _, err := st.PutSecret(ctx, dev, root("bad*key"), false, nil, by, sealing("x", 1)); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, project, dev, root("bad*key"), false, nil, by, sealing("x", 1)); err == nil {
 		t.Fatal("invalid key accepted by the database")
 	}
-	if _, _, _, _, err := st.PutSecret(ctx, dev, root("k"), false, nil, by, sealing("x", 99)); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, project, dev, root("k"), false, nil, by, sealing("x", 99)); err == nil {
 		t.Fatal("unknown kms key version accepted")
 	}
-	if _, _, _, _, err := st.PutSecret(ctx, uuid.New(), root("k"), false, nil, by, sealing("x", 1)); err == nil {
+	if _, _, _, _, err := st.PutSecret(ctx, project, uuid.New(), root("k"), false, nil, by, sealing("x", 1)); err == nil {
 		t.Fatal("unknown environment accepted")
 	}
 
@@ -174,7 +186,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 		t.Fatalf("deleted history readable by address: %v", err)
 	}
 	// The address can be used again as a fresh secret; the old row keeps its history.
-	again, _, created, _, err := st.PutSecret(ctx, dev, addr, false, nil, by, sealing("c3", 1))
+	again, _, created, _, err := st.PutSecret(ctx, project, dev, addr, false, nil, by, sealing("c3", 1))
 	if err != nil || !created || again.ID == sec.ID || again.CurrentVersion != 1 {
 		t.Fatalf("recreate: %+v created=%v %v", again, created, err)
 	}
@@ -186,10 +198,16 @@ func TestPutGetDeleteSecret(t *testing.T) {
 // A move changes the folder a secret hangs on and nothing else, all the keys
 // or none of them.
 func TestMoveSecrets(t *testing.T) {
-	st, by, dev, prod, _ := secretsFixture(t)
+	st, by, dev, prod, other := secretsFixture(t)
 	ctx := context.Background()
+	project := projectOf(t, st, dev)
 	for _, addr := range []model.Address{at("/jellyfin", "API_KEY"), at("/jellyfin", "DB_PASSWORD"), at("/jellyfin", "TZ"), at("/media", "TZ")} {
 		put(t, st, dev, addr, by, "c:"+addr.Name())
+	}
+	// prod keeps its own copies in the same folder, which a move in dev
+	// leaves where they are.
+	for _, addr := range []model.Address{at("/jellyfin", "API_KEY"), at("/jellyfin", "TZ")} {
+		put(t, st, prod, addr, by, "p:"+addr.Name())
 	}
 	before, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "API_KEY"))
 	if err != nil {
@@ -198,7 +216,7 @@ func TestMoveSecrets(t *testing.T) {
 	// A second version, so the history can be shown to come along.
 	put(t, st, dev, at("/jellyfin", "API_KEY"), by, "c2")
 
-	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"API_KEY", "DB_PASSWORD"}); err != nil {
+	if err := st.MoveSecrets(ctx, project, dev, "/jellyfin", "/media", []string{"API_KEY", "DB_PASSWORD"}); err != nil {
 		t.Fatal(err)
 	}
 	moved, err := st.GetSecretValue(ctx, dev, Unscoped(), at("/media", "API_KEY"), 0)
@@ -222,33 +240,51 @@ func TestMoveSecrets(t *testing.T) {
 
 	// The refusals, each leaving everything where it is.
 	var missingFolder *MissingFolderError
-	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/nope", []string{"TZ"}); !errors.As(err, &missingFolder) || missingFolder.Path != "/nope" {
+	if err := st.MoveSecrets(ctx, project, dev, "/jellyfin", "/nope", []string{"TZ"}); !errors.As(err, &missingFolder) || missingFolder.Path != "/nope" {
 		t.Errorf("missing destination: %v", err)
 	}
-	if err := st.MoveSecrets(ctx, dev, "/nope", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
+	if err := st.MoveSecrets(ctx, project, dev, "/nope", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
 		t.Errorf("missing source: %v", err)
 	}
 	var absent *MissingSecretError
-	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"TZ", "GONE"}); !errors.As(err, &absent) || absent.Key != "GONE" {
+	if err := st.MoveSecrets(ctx, project, dev, "/jellyfin", "/media", []string{"TZ", "GONE"}); !errors.As(err, &absent) || absent.Key != "GONE" {
 		t.Errorf("missing key: %v", err)
 	}
 	var exists *SecretExistsError
-	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &exists) || exists.Key != "TZ" || exists.Path != "/media" {
+	if err := st.MoveSecrets(ctx, project, dev, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &exists) || exists.Key != "TZ" || exists.Path != "/media" {
 		t.Errorf("collision: %v", err)
 	}
 	// Moving a folder onto itself is that same collision.
-	if err := st.MoveSecrets(ctx, dev, "/media", "/media", []string{"TZ"}); !errors.As(err, &exists) {
+	if err := st.MoveSecrets(ctx, project, dev, "/media", "/media", []string{"TZ"}); !errors.As(err, &exists) {
 		t.Errorf("same folder: %v", err)
 	}
 	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "TZ")); err != nil {
 		t.Fatalf("a refused move took something with it: %v", err)
 	}
-	// Another environment's folders are not reachable from this one.
-	if err := st.MoveSecrets(ctx, prod, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
-		t.Errorf("across environments: %v", err)
+	// Only dev's copies moved: prod's are still where they were.
+	if v, err := st.GetSecretValue(ctx, prod, Unscoped(), at("/jellyfin", "API_KEY"), 0); err != nil || string(v.Version.Ciphertext) != "p:jellyfin/API_KEY" {
+		t.Fatalf("another environment's copy moved: %+v %v", v, err)
+	}
+	if _, err := st.GetSecret(ctx, prod, Unscoped(), at("/media", "API_KEY")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another environment's copy arrived: %v", err)
+	}
+	// A collision is per environment: dev's TZ at the destination is no
+	// obstacle to prod's, and moving prod's leaves dev's behind.
+	if err := st.MoveSecrets(ctx, project, prod, "/jellyfin", "/media", []string{"TZ"}); err != nil {
+		t.Fatalf("move in prod: %v", err)
+	}
+	if v, err := st.GetSecretValue(ctx, prod, Unscoped(), at("/media", "TZ"), 0); err != nil || string(v.Version.Ciphertext) != "p:jellyfin/TZ" {
+		t.Fatalf("prod's moved copy: %+v %v", v, err)
+	}
+	if _, err := st.GetSecret(ctx, dev, Unscoped(), at("/jellyfin", "TZ")); err != nil {
+		t.Fatalf("dev's copy moved with prod's: %v", err)
+	}
+	// Another project's folders are not reachable from this one.
+	if err := st.MoveSecrets(ctx, projectOf(t, st, other), other, "/jellyfin", "/media", []string{"TZ"}); !errors.As(err, &missingFolder) {
+		t.Errorf("across projects: %v", err)
 	}
 	// Nothing to move is nothing to do, once both folders are known.
-	if err := st.MoveSecrets(ctx, dev, "/jellyfin", "/media", nil); err != nil {
+	if err := st.MoveSecrets(ctx, project, dev, "/jellyfin", "/media", nil); err != nil {
 		t.Errorf("no keys: %v", err)
 	}
 }
@@ -259,6 +295,7 @@ func TestMoveSecrets(t *testing.T) {
 func TestPutSecretSealsAgainstTheRow(t *testing.T) {
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
+	project := projectOf(t, st, dev)
 	addr := at("/jellyfin", "DB_PASSWORD")
 
 	var sealedFor []string
@@ -266,11 +303,11 @@ func TestPutSecretSealsAgainstTheRow(t *testing.T) {
 		sealedFor = append(sealedFor, fmt.Sprintf("%s:%d", id, version))
 		return []byte("c"), 1, nil
 	}
-	sec, _, _, _, err := st.PutSecret(ctx, dev, addr, true, nil, by, record)
+	sec, _, _, _, err := st.PutSecret(ctx, project, dev, addr, true, nil, by, record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, err := st.PutSecret(ctx, dev, addr, false, nil, by, record); err != nil {
+	if _, _, _, _, err := st.PutSecret(ctx, project, dev, addr, false, nil, by, record); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{fmt.Sprintf("%s:1", sec.ID), fmt.Sprintf("%s:2", sec.ID)}
@@ -281,7 +318,7 @@ func TestPutSecretSealsAgainstTheRow(t *testing.T) {
 	// A sealing failure rolls the whole write back, new row and all.
 	refuse := errors.New("no key")
 	fresh := at("/jellyfin", "OTHER")
-	if _, _, _, _, err := st.PutSecret(ctx, dev, fresh, false, nil, by, func(uuid.UUID, int) ([]byte, int, error) {
+	if _, _, _, _, err := st.PutSecret(ctx, project, dev, fresh, false, nil, by, func(uuid.UUID, int) ([]byte, int, error) {
 		return nil, 0, refuse
 	}); !errors.Is(err, refuse) {
 		t.Fatalf("seal failure: %v", err)
@@ -301,9 +338,31 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 	ctx := context.Background()
 	addr := at("/jellyfin", "DB_PASSWORD")
 	for _, env := range []uuid.UUID{dev, prod, other} {
-		if _, _, created, _, err := st.PutSecret(ctx, env, addr, true, nil, by, sealing("c:"+env.String(), 1)); err != nil || !created {
+		if _, _, created, _, err := st.PutSecret(ctx, projectOf(t, st, env), env, addr, true, nil, by, sealing("c:"+env.String(), 1)); err != nil || !created {
 			t.Fatalf("put in %s: created=%v %v", env, created, err)
 		}
+	}
+	// An environment of one project cannot write into another project's
+	// folder, whatever the caller pairs them with.
+	if _, _, _, _, err := st.PutSecret(ctx, projectOf(t, st, other), dev, at("/", "STRAY"), true, nil, by, sealing("x", 1)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("mismatched project and environment: %v", err)
+	}
+	// dev and prod share the project's folder, and each has its own secret in
+	// it; the other project has a folder of its own.
+	devSecret, err := st.GetSecret(ctx, dev, Unscoped(), addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prodSecret, err := st.GetSecret(ctx, prod, Unscoped(), addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherSecret, err := st.GetSecret(ctx, other, Unscoped(), addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if devSecret.ID == prodSecret.ID || devSecret.FolderID != prodSecret.FolderID || otherSecret.FolderID == devSecret.FolderID {
+		t.Fatalf("dev %+v, prod %+v, other %+v", devSecret.Secret, prodSecret.Secret, otherSecret.Secret)
 	}
 	for _, env := range []uuid.UUID{dev, prod, other} {
 		v, err := st.GetSecretValue(ctx, env, Unscoped(), addr, 0)
@@ -318,9 +377,12 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
-		folders, err := st.ListFolders(ctx, env, Unscoped(), model.RootPath, true, "", "", 100)
-		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" {
-			t.Fatalf("folders in %s: %+v %v", env, folders, err)
+	}
+	// One folder per project, counting the secrets of every environment in it.
+	for project, count := range map[uuid.UUID]int{projectOf(t, st, dev): 2, projectOf(t, st, other): 1} {
+		folders, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
+		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" || folders[0].SecretCount != count {
+			t.Fatalf("folders in %s: %+v %v", project, folders, err)
 		}
 	}
 	put(t, st, dev, root("ONLY_DEV"), by, "x")

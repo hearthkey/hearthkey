@@ -32,7 +32,7 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 	// Not a member: every project route is project_not_found, so a slug
 	// cannot be probed.
 	for _, path := range []string{homelab, homelab + "/environments", homelab + "/permissions",
-		homelab + "/memberships", dev + "/secrets", dev + "/folders"} {
+		homelab + "/memberships", dev + "/secrets", homelabFolders} {
 		res := s.call(http.MethodGet, path, dana, nil, &bad)
 		errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 	}
@@ -47,14 +47,14 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", dana, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "hunter2" {
 		t.Fatalf("viewer get: %d %+v", res.StatusCode, val)
 	}
-	if res := s.call(http.MethodGet, dev+"/folders", dana, nil, nil); res.StatusCode != http.StatusOK {
+	if res := s.call(http.MethodGet, homelabFolders, dana, nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("viewer folders: %d", res.StatusCode)
 	}
 	// And changes nothing, in the project or in it.
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPut, dev + "/secrets/jellyfin/NEW"},
 		{http.MethodDelete, dev + "/secrets/jellyfin/DB_PASSWORD"},
-		{http.MethodPost, dev + "/folders"},
+		{http.MethodPost, homelabFolders},
 		{http.MethodPatch, homelab},
 		{http.MethodDelete, homelab + "?confirm=homelab"},
 		{http.MethodPost, homelab + "/environments"},
@@ -72,7 +72,7 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 	if res := s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", dana, map[string]any{"value": "x"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("developer write: %d", res.StatusCode)
 	}
-	if res := s.call(http.MethodPost, dev+"/folders", dana, map[string]any{"path": "/", "name": "media"}, nil); res.StatusCode != http.StatusCreated {
+	if res := s.call(http.MethodPost, homelabFolders, dana, map[string]any{"path": "/", "name": "media"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("developer folder: %d", res.StatusCode)
 	}
 	// And cannot change who has access, nor the project itself.

@@ -11,9 +11,13 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// dev is the path prefix of one environment of one project: every folder and
-// secret route hangs below it.
+// dev is the path prefix of one environment of one project: every secret
+// route hangs below it.
 const dev = "/api/v1/projects/homelab/environments/dev"
+
+// homelabFolders is the folder tree of the same project, which every one of
+// its environments shares.
+const homelabFolders = "/api/v1/projects/homelab/folders"
 
 // write is a PUT body that creates the folders of the address on the way.
 func write(value string) map[string]any {
@@ -32,7 +36,7 @@ func plain(v SecretValueResponse) string {
 
 func TestSecretsWithoutKeyRing(t *testing.T) {
 	ts := newTestServer(t)
-	for _, path := range []string{dev + "/secrets", dev + "/folders"} {
+	for _, path := range []string{dev + "/secrets", homelabFolders} {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		req.Header.Set("Authorization", "Bearer x")
 		res, err := http.DefaultClient.Do(req)
@@ -129,7 +133,7 @@ func TestSecretsCRUD(t *testing.T) {
 		t.Fatalf("folder_not_found params %+v", bad.Error.Params)
 	}
 	var folders FolderListResponse
-	s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &folders)
+	s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &folders)
 	for _, folder := range folders.Folders {
 		if strings.HasPrefix(folder.Path, "/new") {
 			t.Fatalf("the refused write created %s", folder.Path)
@@ -259,7 +263,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 		}
 	}
 	var folders FolderListResponse
-	s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &folders)
+	s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &folders)
 	got := make([]string, 0, len(folders.Folders))
 	for _, folder := range folders.Folders {
 		got = append(got, folder.Path)
@@ -351,7 +355,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 }
 
-// secrets:move moves keys between two folders of one environment, all of
+// secrets:move moves one environment's keys between two folders, all of
 // them or none, and creates no folder.
 func TestMoveSecrets(t *testing.T) {
 	s := newDBServer(t)
@@ -392,7 +396,7 @@ func TestMoveSecrets(t *testing.T) {
 		t.Fatalf("params: %+v", bad.Error.Params)
 	}
 	var list FolderListResponse
-	res = s.call(http.MethodGet, dev+"/folders?recursive=true", tok, nil, &list)
+	res = s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Folders) != 2 {
 		t.Fatalf("a move created a folder: %d %+v", res.StatusCode, list)
 	}
@@ -400,10 +404,16 @@ func TestMoveSecrets(t *testing.T) {
 	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/TZ" {
 		t.Fatalf("a refused move took it anyway: %d %+v", res.StatusCode, val)
 	}
-	// Another environment's folders are not reachable from this one.
+	// The folders are the project's, so prod reaches them too, but a move
+	// is one environment's: prod holds no TZ of its own to move, and dev's
+	// stays where it is.
 	res = s.call(http.MethodPost, "/api/v1/projects/homelab/environments/prod/secrets:move", tok,
 		moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
+	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
+	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/TZ", tok, nil, &val)
+	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/TZ" {
+		t.Fatalf("a move in prod took dev's key: %d %+v", res.StatusCode, val)
+	}
 }
 
 // A listing pages with limit and cursor and never repeats or skips a secret.
@@ -516,7 +526,7 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	if res := s.call(http.MethodPut, dev+"/secrets/jellyfin/NEW", itok, map[string]string{"value": "x"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("identity write: %d", res.StatusCode)
 	}
-	if res := s.call(http.MethodGet, dev+"/folders", itok, nil, nil); res.StatusCode != http.StatusOK {
+	if res := s.call(http.MethodGet, homelabFolders, itok, nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("identity folders: %d", res.StatusCode)
 	}
 	if res := s.call(http.MethodPost, dev+"/secrets:move", itok,

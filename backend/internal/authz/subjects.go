@@ -11,7 +11,10 @@ type Subject string
 const (
 	// SubjectSecrets is the secrets themselves.
 	SubjectSecrets Subject = "secrets"
-	// SubjectSecretFolders is the folder tree inside an environment.
+	// SubjectSecretFolders is the project's folder tree, which every one of
+	// its environments shares. A folder is in no environment, so its rules
+	// take no environment condition; what a change to a folder does to the
+	// secrets inside it is judged per environment, as secrets.
 	SubjectSecretFolders Subject = "secret-folders"
 	// SubjectEnvironments is the environments of the project.
 	SubjectEnvironments Subject = "environments"
@@ -94,7 +97,7 @@ var subjects = map[Subject]subjectSpec{
 	},
 	SubjectSecretFolders: {
 		actions:    crud,
-		conditions: []ConditionKey{CondEnvironment, CondSecretPath},
+		conditions: []ConditionKey{CondSecretPath},
 	},
 	SubjectEnvironments: {actions: crud},
 	SubjectMember:       {actions: membershipActions},

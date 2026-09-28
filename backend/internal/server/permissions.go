@@ -144,6 +144,45 @@ func (s *Server) locate(w http.ResponseWriter, r *http.Request) (secrets.Caller,
 	return secrets.Caller{Caller: p.caller, Access: access(p.rules, env.Slug)}, loc, true
 }
 
+// locateProject is locate for the routes that belong to the project rather
+// than to one environment of it: the folder tree, which every environment
+// shares. The Location names no environment, and the Access is
+// projectAccess's.
+func (s *Server) locateProject(w http.ResponseWriter, r *http.Request) (secrets.Caller, secrets.Location, bool) {
+	p, ok := s.authorize(w, r)
+	if !ok {
+		return secrets.Caller{}, secrets.Location{}, false
+	}
+	noteProject(r.Context(), p.project.Slug, "")
+	loc := secrets.Location{ProjectID: p.project.ID}
+	return secrets.Caller{Caller: p.caller, Access: projectAccess(p.rules)}, loc, true
+}
+
+// projectAccess is access for a folder route. A folder is in no environment,
+// but the secrets a folder count, a move or a recursive delete reaches are in
+// all of them, so every scope is built across environments: each secret row
+// is judged against its own environment's slug, read from the e.slug the
+// store joins in, never against one bound value. The folder scopes never
+// read an environment at all, since secret-folders takes none.
+func projectAccess(rules authz.Resolution) secrets.Access {
+	scope := func(subject authz.Subject, action authz.Action) store.Scope {
+		return store.RuleScopeAcrossEnvironments("e.slug", rules.Filter(subject, action))
+	}
+	return secrets.Access{
+		Describe: scope(authz.SubjectSecrets, authz.ActionDescribeSecret),
+		Read:     scope(authz.SubjectSecrets, authz.ActionReadValue),
+		Create:   scope(authz.SubjectSecrets, authz.ActionCreate),
+		Edit:     scope(authz.SubjectSecrets, authz.ActionEdit),
+		Delete:   scope(authz.SubjectSecrets, authz.ActionDelete),
+		Folders: secrets.FolderAccess{
+			Read:   scope(authz.SubjectSecretFolders, authz.ActionRead),
+			Create: scope(authz.SubjectSecretFolders, authz.ActionCreate),
+			Edit:   scope(authz.SubjectSecretFolders, authz.ActionEdit),
+			Delete: scope(authz.SubjectSecretFolders, authz.ActionDelete),
+		},
+	}
+}
+
 // access turns a resolution into the answers the secrets service applies: the
 // caller's rules for one subject and action at a time, each pinned to the
 // environment the path resolved to.

@@ -493,7 +493,8 @@ func (s *Server) secretsOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	overview, err := s.secrets.Overview(r.Context(), environments, overviewScope(p.rules), path)
+	overview, err := s.secrets.Overview(r.Context(), p.project.ID, environments,
+		projectAccess(p.rules).Folders.Read, overviewScope(p.rules), path)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
 		httpx.Fail(w, http.StatusBadRequest, err)

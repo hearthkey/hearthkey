@@ -21,9 +21,18 @@ func SecretResource(environment, secretPath, secretName string) Resource {
 	return Resource{CondEnvironment: environment, CondSecretPath: secretPath, CondSecretName: secretName}
 }
 
-// FolderResource is one folder: the environment it is in and its own path.
-func FolderResource(environment, secretPath string) Resource {
+// SecretsAtResource is the secrets of one folder in one environment before
+// any key is named: what "may they describe anything here" asks. A rule
+// narrowed by secretName holds for no key in particular, so it does not
+// match, exactly as it does not match a folder.
+func SecretsAtResource(environment, secretPath string) Resource {
 	return Resource{CondEnvironment: environment, CondSecretPath: secretPath}
+}
+
+// FolderResource is one folder: its own path. A folder belongs to the
+// project, not to an environment, so there is no environment to name.
+func FolderResource(secretPath string) Resource {
+	return Resource{CondSecretPath: secretPath}
 }
 
 // Effect is what a matching rule does.

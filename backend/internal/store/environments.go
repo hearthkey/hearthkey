@@ -214,9 +214,9 @@ func (s *Store) CountEnvironments(ctx context.Context) (int, error) {
 	return n, wrapErr(err)
 }
 
-// insertEnvironment adds one row at the given position, inside a transaction,
-// with the root folder every environment starts with: a secret always has a
-// folder to live in, and the tree of an empty environment is one row.
+// insertEnvironment adds one row at the given position, inside a transaction.
+// It needs no folder: the project's tree, root included, is every
+// environment's.
 func insertEnvironment(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, name, slug string, position int) (model.Environment, error) {
 	rows, err := tx.Query(ctx,
 		"INSERT INTO environments AS e (project_id, name, slug, position) VALUES ($1, $2, $3, $4) RETURNING "+environmentColumns,
@@ -225,13 +225,7 @@ func insertEnvironment(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, name
 		return model.Environment{}, wrapErr(err)
 	}
 	e, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Environment])
-	if err != nil {
-		return model.Environment{}, wrapErr(err)
-	}
-	if err := insertRootFolder(ctx, tx, e.ID); err != nil {
-		return model.Environment{}, err
-	}
-	return e, nil
+	return e, wrapErr(err)
 }
 
 // lockEnvironments reads a project's live environments in position order and

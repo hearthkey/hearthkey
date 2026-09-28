@@ -41,8 +41,8 @@ func TestPathPredicatesBuildSQL(t *testing.T) {
 func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
-	_, envs := newProject(t, st, by, "homelab", "dev")
-	env := envs[0].ID
+	project, _ := newProject(t, st, by, "homelab", "dev")
+	env := project.ID
 
 	paths := []string{
 		"/a", "/a/b", "/a/b/c", "/ab", "/ab/c", "/a-1", "/a_1", "/a_1/b",
@@ -57,7 +57,7 @@ func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 	if _, err := st.CreateFolder(ctx, env, "/gone", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.pool.Exec(ctx, "UPDATE folders SET deleted_at = now() WHERE environment_id = $1 AND path = '/gone'", env); err != nil {
+	if _, err := st.pool.Exec(ctx, "UPDATE folders SET deleted_at = now() WHERE project_id = $1 AND path = '/gone'", env); err != nil {
 		t.Fatal(err)
 	}
 	live := append([]string{model.RootPath}, paths...)
@@ -74,7 +74,7 @@ func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 			{"is", pathIs, func(p string) bool { return p == of }},
 		} {
 			args := []any{env}
-			q := "SELECT f.path FROM folders f WHERE f.environment_id = $1 AND f.deleted_at IS NULL AND " +
+			q := "SELECT f.path FROM folders f WHERE f.project_id = $1 AND f.deleted_at IS NULL AND " +
 				tc.predicate("f.path", of, &args) + " ORDER BY f.path"
 			got, err := pgx.CollectRows(mustQuery(t, st.pool, q, args...), pgx.RowTo[string])
 			if err != nil {
@@ -95,14 +95,14 @@ func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 }
 
 // The C collation on folders.path is what lets a subtree predicate use the
-// unique index on (environment_id, path), which is the whole reason the path
+// unique index on (project_id, path), which is the whole reason the path
 // is materialised. With sequential scans disabled, it shows up in the plan.
 func TestSubtreePredicateUsesIndex(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
-	_, envs := newProject(t, st, by, "homelab", "dev")
-	args := []any{envs[0].ID}
-	q := "EXPLAIN SELECT f.path FROM folders f WHERE f.deleted_at IS NULL AND f.environment_id = $1 AND " +
+	project, _ := newProject(t, st, by, "homelab", "dev")
+	args := []any{project.ID}
+	q := "EXPLAIN SELECT f.path FROM folders f WHERE f.deleted_at IS NULL AND f.project_id = $1 AND " +
 		pathUnder("f.path", "/jellyfin", &args)
 	tx, err := st.pool.Begin(ctx)
 	if err != nil {

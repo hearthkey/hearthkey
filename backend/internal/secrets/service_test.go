@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +41,9 @@ type fixture struct {
 	// dev and prod are two environments of one project; other is an
 	// environment of a second project.
 	dev, prod, other Location
+	// project is dev and prod's project with no environment, which is where
+	// a folder call works.
+	project Location
 }
 
 // as is the fixture's administrator with somebody else's permissions: the
@@ -55,6 +59,28 @@ func (f *fixture) as(access Access) Caller {
 func accessFor(environment string, doc authz.Document) Access {
 	scope := func(subject authz.Subject, action authz.Action) store.Scope {
 		return store.RuleScope(environment, authz.Reduce(doc, subject, action))
+	}
+	return Access{
+		Describe: scope(authz.SubjectSecrets, authz.ActionDescribeSecret),
+		Read:     scope(authz.SubjectSecrets, authz.ActionReadValue),
+		Create:   scope(authz.SubjectSecrets, authz.ActionCreate),
+		Edit:     scope(authz.SubjectSecrets, authz.ActionEdit),
+		Delete:   scope(authz.SubjectSecrets, authz.ActionDelete),
+		Folders: FolderAccess{
+			Read:   scope(authz.SubjectSecretFolders, authz.ActionRead),
+			Create: scope(authz.SubjectSecretFolders, authz.ActionCreate),
+			Edit:   scope(authz.SubjectSecretFolders, authz.ActionEdit),
+			Delete: scope(authz.SubjectSecretFolders, authz.ActionDelete),
+		},
+	}
+}
+
+// projectAccessFor is what internal/server builds for a folder route: the
+// same scopes, each built across environments, so that every secret a folder
+// call reaches is judged against its own environment.
+func projectAccessFor(doc authz.Document) Access {
+	scope := func(subject authz.Subject, action authz.Action) store.Scope {
+		return store.RuleScopeAcrossEnvironments("e.slug", authz.Reduce(doc, subject, action))
 	}
 	return Access{
 		Describe: scope(authz.SubjectSecrets, authz.ActionDescribeSecret),
@@ -87,6 +113,16 @@ func documentAccess(t *testing.T, environment, doc string) Access {
 		t.Fatalf("document: %v", err)
 	}
 	return accessFor(environment, parsed)
+}
+
+// projectDocumentAccess is documentAccess for a folder call.
+func projectDocumentAccess(t *testing.T, doc string) Access {
+	t.Helper()
+	var parsed authz.Document
+	if err := json.Unmarshal([]byte(doc), &parsed); err != nil {
+		t.Fatalf("document: %v", err)
+	}
+	return projectAccessFor(parsed)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -142,9 +178,10 @@ func newFixture(t *testing.T) *fixture {
 			Caller: auth.Caller{Principal: model.Principal{Type: model.PrincipalIdentity, ID: identity.ID}, Identity: &identity},
 			Access: jellyfinRules,
 		},
-		dev:   homelab[0],
-		prod:  homelab[1],
-		other: billing[0],
+		dev:     homelab[0],
+		prod:    homelab[1],
+		other:   billing[0],
+		project: Location{ProjectID: homelab[0].ProjectID},
 	}
 }
 
@@ -280,7 +317,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 	for addr, value := range writes {
 		f.put(t, f.dev, addr, value)
 	}
-	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page)
+	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +363,7 @@ func TestPutCreatesFoldersOnlyWhenAsked(t *testing.T) {
 	if got := errParams(t, err)["path"]; got != "/new" {
 		t.Fatalf("params.path = %v, want /new", got)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page); len(folders) != 0 {
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 0 {
 		t.Fatalf("a refused write created %+v", folders)
 	}
 	if len(f.audit.Events) != 0 {
@@ -513,7 +550,7 @@ func TestDeleteAndRecreate(t *testing.T) {
 		t.Fatalf("deleted readable: %v", err)
 	}
 	// The folder stays: deleting the last secret in it does not remove it.
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page); len(folders) != 1 {
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 1 {
 		t.Fatalf("the folder went with the secret: %+v", folders)
 	}
 	res, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "two"})
@@ -531,7 +568,7 @@ func TestFolderLifecycle(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 
-	folder, parents, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "db", "the database")
+	folder, parents, err := f.svc.CreateFolder(ctx, f.admin, f.project, "/jellyfin", "db", "the database")
 	if err != nil || folder.Path != "/jellyfin/db" || folder.Name != "db" || folder.Description != "the database" {
 		t.Fatalf("create: %+v %v", folder, err)
 	}
@@ -542,52 +579,71 @@ func TestFolderLifecycle(t *testing.T) {
 		f.audit.Events[1].Path != "/jellyfin/db" {
 		t.Fatalf("audit: %+v", f.audit.Events)
 	}
-	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "db", ""); !errors.Is(err, ErrFolderExists) {
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, "/jellyfin", "db", ""); !errors.Is(err, ErrFolderExists) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "bad name", ""); !errors.Is(err, model.ErrKeyWhitespace) {
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, "/jellyfin", "bad name", ""); !errors.Is(err, model.ErrKeyWhitespace) {
 		t.Fatalf("bad name: %v", err)
 	}
-	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, "/jellyfin", "sub", strings.Repeat("d", model.MaxDescriptionLength+1)); !errors.Is(err, model.ErrDescriptionTooLong) {
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, "/jellyfin", "sub", strings.Repeat("d", model.MaxDescriptionLength+1)); !errors.Is(err, model.ErrDescriptionTooLong) {
 		t.Fatalf("long description: %v", err)
 	}
 
-	described, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, folder.ID, store.FolderUpdate{Description: field("changed")})
+	described, err := f.svc.UpdateFolder(ctx, f.admin, f.project, folder.ID, store.FolderUpdate{Description: field("changed")})
 	if err != nil || described.Description != "changed" {
 		t.Fatalf("describe: %+v %v", described, err)
 	}
-	if _, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, uuid.New(), store.FolderUpdate{Description: field("x")}); !errors.Is(err, ErrFolderNotFound) {
+	if _, err := f.svc.UpdateFolder(ctx, f.admin, f.project, uuid.New(), store.FolderUpdate{Description: field("x")}); !errors.Is(err, ErrFolderNotFound) {
 		t.Fatalf("describe missing: %v", err)
 	}
-	if got, err := f.svc.Folder(ctx, f.admin, f.dev, folder.ID); err != nil || got.Path != "/jellyfin/db" {
+	if got, err := f.svc.Folder(ctx, f.admin, f.project, folder.ID); err != nil || got.Path != "/jellyfin/db" {
 		t.Fatalf("describe by id: %+v %v", got, err)
 	}
 
 	// A folder with something in it is refused, then deleted with its
-	// subtree, one audit event per secret.
+	// subtree, one audit event per secret, each under its own environment.
 	f.put(t, f.dev, at("/jellyfin/db", "PASSWORD"), "x")
-	parent, err := f.svc.Folder(ctx, f.admin, f.dev, *folder.ParentID)
+	f.put(t, f.prod, at("/jellyfin/db", "PASSWORD"), "y")
+	parent, err := f.svc.Folder(ctx, f.admin, f.project, *folder.ParentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, false); !errors.Is(err, ErrFolderNotEmpty) {
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.project, parent.ID, false); !errors.Is(err, ErrFolderNotEmpty) {
 		t.Fatalf("non-empty: %v", err)
 	}
 	f.audit.Events = nil
-	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, true); err != nil {
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.project, parent.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(f.audit.Events); n != 3 || f.audit.Events[0].Action != audit.SecretDeleted || f.audit.Events[0].Key != "PASSWORD" ||
-		f.audit.Events[1].Action != audit.FolderDeleted || f.audit.Events[1].Path != "/jellyfin" || f.audit.Events[2].Path != "/jellyfin/db" {
+	if n := len(f.audit.Events); n != 4 {
 		t.Fatalf("delete audit: %+v", f.audit.Events)
 	}
-	if _, err := f.svc.Get(ctx, f.admin, f.dev, at("/jellyfin/db", "PASSWORD"), 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("secret survived: %v", err)
+	secretEvents := []string{}
+	for _, e := range f.audit.Events[:2] {
+		if e.Action != audit.SecretDeleted || e.Key != "PASSWORD" || e.Path != "/jellyfin/db" || e.ProjectID != f.dev.ProjectID {
+			t.Fatalf("secret delete event: %+v", e)
+		}
+		secretEvents = append(secretEvents, e.Environment)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page); len(folders) != 0 {
+	slices.Sort(secretEvents)
+	if fmt.Sprint(secretEvents) != "[dev prod]" {
+		t.Fatalf("secret delete events name %v", secretEvents)
+	}
+	if e := f.audit.Events[2]; e.Action != audit.FolderDeleted || e.Path != "/jellyfin" || e.Environment != "" {
+		t.Fatalf("folder delete event: %+v", e)
+	}
+	if e := f.audit.Events[3]; e.Action != audit.FolderDeleted || e.Path != "/jellyfin/db" {
+		t.Fatalf("folder delete event: %+v", e)
+	}
+	for _, loc := range []Location{f.dev, f.prod} {
+		if _, err := f.svc.Get(ctx, f.admin, loc, at("/jellyfin/db", "PASSWORD"), 0); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("secret in %s survived: %v", loc.Environment, err)
+		}
+	}
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 0 {
 		t.Fatalf("tree survived: %+v", folders)
 	}
-	if err := f.svc.DeleteFolder(ctx, f.admin, f.dev, parent.ID, true); !errors.Is(err, ErrFolderNotFound) {
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.project, parent.ID, true); !errors.Is(err, ErrFolderNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
@@ -602,21 +658,21 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	f.put(t, f.dev, deep, "one")
 	f.put(t, f.dev, deep, "two")
 	f.put(t, f.dev, at("/jellyfin", "API_KEY"), "key")
-	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.dev, model.RootPath, "media", ""); err != nil {
+	if _, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, model.RootPath, "media", ""); err != nil {
 		t.Fatal(err)
 	}
 	before := f.blobs(t, deep)
-	jellyfin, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin")
+	jellyfin, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/jellyfin")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	f.audit.Events = nil
-	renamed, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, jellyfin.ID, store.FolderUpdate{Name: field("video")})
+	renamed, err := f.svc.UpdateFolder(ctx, f.admin, f.project, jellyfin.ID, store.FolderUpdate{Name: field("video")})
 	if err != nil || renamed.Path != "/video" {
 		t.Fatalf("rename: %+v %v", renamed, err)
 	}
-	moved, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, jellyfin.ID, store.FolderUpdate{ParentPath: field("/media")})
+	moved, err := f.svc.UpdateFolder(ctx, f.admin, f.project, jellyfin.ID, store.FolderUpdate{ParentPath: field("/media")})
 	if err != nil || moved.Path != "/media/video" {
 		t.Fatalf("move: %+v %v", moved, err)
 	}
@@ -626,7 +682,7 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 		t.Fatalf("audit: %+v", f.audit.Events)
 	}
 	if e := f.audit.Events[0]; e.Action != audit.FolderMoved || e.FromPath != "/jellyfin" || e.Path != "/video" ||
-		e.Key != "" || e.Version != 0 || e.Environment != "dev" || e.Actor != f.admin.Principal {
+		e.Key != "" || e.Version != 0 || e.Environment != "" || e.ProjectID != f.dev.ProjectID || e.Actor != f.admin.Principal {
 		t.Fatalf("rename event: %+v", e)
 	}
 	if e := f.audit.Events[1]; e.Action != audit.FolderMoved || e.FromPath != "/video" || e.Path != "/media/video" {
@@ -655,7 +711,7 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.admin, f.dev, deep, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the old address still reads: %v", err)
 	}
-	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page)
+	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,6 +734,7 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	f.put(t, f.dev, addr, "two")
 	f.put(t, f.dev, at("/jellyfin", "TZ"), "Europe/Berlin")
 	f.put(t, f.dev, at("/media", "TZ"), "UTC")
+	f.put(t, f.prod, addr, "in prod")
 	before := f.blobs(t, addr)
 
 	f.audit.Events = nil
@@ -709,6 +766,13 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.admin, f.dev, addr, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the old address still reads: %v", err)
 	}
+	// The move was dev's: prod's copy of the key is where it was.
+	if v, err := f.svc.Get(ctx, f.admin, f.prod, addr, 0); err != nil || v.Value != "in prod" {
+		t.Fatalf("prod's copy after dev's move: %+v %v", v, err)
+	}
+	if _, err := f.svc.Get(ctx, f.admin, f.prod, at("/media", "API_KEY"), 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("prod's copy moved with dev's: %v", err)
+	}
 
 	// A collision fails the whole call: the key that would have moved stays.
 	f.audit.Events = nil
@@ -732,7 +796,7 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	if !errors.Is(err, ErrFolderNotFound) || errParams(t, err)["path"] != "/new" {
 		t.Fatalf("missing destination: %v", err)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page); len(folders) != 2 {
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 2 {
 		t.Fatalf("a move created a folder: %+v", folders)
 	}
 	// A move names keys that already exist, so it checks only the rules no
@@ -756,11 +820,11 @@ func TestFolderMoveRefusals(t *testing.T) {
 	ctx := context.Background()
 	f.put(t, f.dev, at("/media/video", "K"), "v")
 	f.put(t, f.dev, at("/other", "K"), "v")
-	media, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/media")
+	media, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/media")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootFolder, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, model.RootPath)
+	rootFolder, err := f.st.GetFolder(ctx, f.dev.ProjectID, model.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,11 +842,11 @@ func TestFolderMoveRefusals(t *testing.T) {
 		{"a name that is not one", media.ID, store.FolderUpdate{Name: field("bad name")}, model.ErrKeyWhitespace},
 		{"a name with a slash in it", media.ID, store.FolderUpdate{Name: field("a/b")}, model.ErrKeySlash},
 	} {
-		if _, err := f.svc.UpdateFolder(ctx, f.admin, f.dev, tc.id, tc.in); !errors.Is(err, tc.want) {
+		if _, err := f.svc.UpdateFolder(ctx, f.admin, f.project, tc.id, tc.in); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}
-	_, err = f.svc.UpdateFolder(ctx, f.admin, f.dev, media.ID, store.FolderUpdate{ParentPath: field("/nope/deeper")})
+	_, err = f.svc.UpdateFolder(ctx, f.admin, f.project, media.ID, store.FolderUpdate{ParentPath: field("/nope/deeper")})
 	if got := errParams(t, err)["path"]; got != "/nope" {
 		t.Errorf("params.path = %v, want /nope", got)
 	}
@@ -794,12 +858,12 @@ func TestFolderMoveRefusals(t *testing.T) {
 	}
 	// A caller who may not read the folder is told it is not there; one who
 	// may read but not edit it is told they may not.
-	if _, err := f.svc.UpdateFolder(ctx, f.jellyfin, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, ErrFolderNotFound) {
+	if _, err := f.svc.UpdateFolder(ctx, f.jellyfin, f.project, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, ErrFolderNotFound) {
 		t.Errorf("a folder outside the rules: %v", err)
 	}
-	reader := Caller{Caller: f.jellyfin.Caller, Access: documentAccess(t, "dev",
+	reader := Caller{Caller: f.jellyfin.Caller, Access: projectDocumentAccess(t,
 		`[{"subject":"secret-folders","action":["read"]}]`)}
-	if _, err := f.svc.UpdateFolder(ctx, reader, f.dev, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, authz.ErrPermissionDenied) {
+	if _, err := f.svc.UpdateFolder(ctx, reader, f.project, media.ID, store.FolderUpdate{Name: field("x")}); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Errorf("a folder they may read and not edit: %v", err)
 	}
 }
@@ -819,7 +883,7 @@ func TestValueBoundToItsRow(t *testing.T) {
 	// what an attacker with write access to the database can do.
 	steal := func(addr model.Address) {
 		t.Helper()
-		if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.EnvironmentID, addr, false, nil, f.admin.Principal,
+		if _, _, _, _, err := f.st.PutSecret(ctx, f.dev.ProjectID, f.dev.EnvironmentID, addr, false, nil, f.admin.Principal,
 			func(uuid.UUID, int) ([]byte, int, error) {
 				return stored.Version.Ciphertext, stored.Version.KMSKeyVersion, nil
 			}); err != nil {
@@ -1031,25 +1095,25 @@ func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
 	ctx := context.Background()
 	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")
 	f.put(t, f.dev, at("/media", "TZ"), "UTC")
-	db, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin/db")
+	db, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/jellyfin/db")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Everything inside /jellyfin, and nothing outside it.
-	inside := f.as(documentAccess(t, "dev", `[
+	inside := f.as(projectDocumentAccess(t, `[
 		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"],
 		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
 		{"subject":"secret-folders","action":["read","create","edit","delete"],
 		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`))
 
 	// Out of the subtree they hold: the destination refuses it.
-	_, err = f.svc.UpdateFolder(ctx, inside, f.dev, db.ID, store.FolderUpdate{ParentPath: field("/media")})
+	_, err = f.svc.UpdateFolder(ctx, inside, f.project, db.ID, store.FolderUpdate{ParentPath: field("/media")})
 	if !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("moving a subtree somewhere they may not create: %v", err)
 	}
 	// Inside it, both ends are theirs.
-	if _, err := f.svc.UpdateFolder(ctx, inside, f.dev, db.ID, store.FolderUpdate{Name: field("database")}); err != nil {
+	if _, err := f.svc.UpdateFolder(ctx, inside, f.project, db.ID, store.FolderUpdate{Name: field("database")}); err != nil {
 		t.Fatalf("renaming inside the subtree: %v", err)
 	}
 	if v, err := f.svc.Get(ctx, f.admin, f.dev, at("/jellyfin/database", "PORT"), 0); err != nil || v.Value != "5432" {
@@ -1057,19 +1121,19 @@ func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
 	}
 
 	// A recursive delete needs delete on every secret and folder inside.
-	readOnlyInside := f.as(documentAccess(t, "dev", `[
+	readOnlyInside := f.as(projectDocumentAccess(t, `[
 		{"subject":"secrets","action":["describeSecret","readValue"],
 		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
 		{"subject":"secret-folders","action":["read","delete"],
 		 "conditions":{"secretPath":{"$glob":"/jellyfin/**"}}}]`))
-	jellyfin, err := f.st.GetFolder(ctx, f.dev.EnvironmentID, "/jellyfin")
+	jellyfin, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/jellyfin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.DeleteFolder(ctx, readOnlyInside, f.dev, jellyfin.ID, true); !errors.Is(err, authz.ErrPermissionDenied) {
+	if err := f.svc.DeleteFolder(ctx, readOnlyInside, f.project, jellyfin.ID, true); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("a recursive delete without delete on the secrets: %v", err)
 	}
-	if err := f.svc.DeleteFolder(ctx, inside, f.dev, jellyfin.ID, true); err != nil {
+	if err := f.svc.DeleteFolder(ctx, inside, f.project, jellyfin.ID, true); err != nil {
 		t.Fatalf("a recursive delete of what they hold: %v", err)
 	}
 	if list, _, _ := f.svc.List(ctx, f.admin, f.dev, "/jellyfin", true, "", page); len(list) != 0 {
@@ -1095,14 +1159,14 @@ func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
 	if !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("creating folders they may not: %v", err)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.dev, model.RootPath, true, "", page); len(folders) != 2 {
+	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 2 {
 		t.Fatalf("a refused write created a folder: %+v", folders)
 	}
 	// The same question on the folder route itself.
-	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.dev, "/", "media", ""); !errors.Is(err, authz.ErrPermissionDenied) {
+	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.project, "/", "media", ""); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("creating a folder they may not: %v", err)
 	}
-	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.dev, "/jellyfin", "plugins", ""); err != nil {
+	if _, _, err := f.svc.CreateFolder(ctx, narrow, f.project, "/jellyfin", "plugins", ""); err != nil {
 		t.Fatalf("creating a folder they may: %v", err)
 	}
 	// Writing into a folder that is already there needs no folder permission
@@ -1111,5 +1175,116 @@ func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
 		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"]}]`))
 	if _, err := f.svc.Put(ctx, plain, f.dev, at("/jellyfin/db", "HOST"), PutInput{Value: "db", CreateFolders: true}); err != nil {
 		t.Fatalf("writing into a folder that exists: %v", err)
+	}
+}
+
+// The folder tree is the project's: a folder created once is there in every
+// environment, and what a listing counts in it is what the caller may
+// describe, each secret judged in its own environment.
+func TestAFolderIsEveryEnvironments(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	folder, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, model.RootPath, "jellyfin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folder.ProjectID != f.dev.ProjectID {
+		t.Fatalf("folder: %+v", folder)
+	}
+	// Both environments write into it without creating anything.
+	for _, loc := range []Location{f.dev, f.prod} {
+		res, err := f.svc.Put(ctx, f.admin, loc, at("/jellyfin", "DB_PASSWORD"), PutInput{Value: "v-" + loc.Environment})
+		if err != nil || len(res.CreatedFolders) != 0 {
+			t.Fatalf("put in %s: %+v %v", loc.Environment, res, err)
+		}
+	}
+	f.put(t, f.dev, at("/jellyfin", "TZ"), "UTC")
+	// Another project has no such folder.
+	if _, err := f.svc.Put(ctx, f.admin, f.other, at("/jellyfin", "K"), PutInput{Value: "v"}); !errors.Is(err, ErrFolderNotFound) {
+		t.Fatalf("another project's tree: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		caller Caller
+		want   int
+	}{
+		{"everything", f.admin, 3},
+		{"describing dev alone", f.as(projectDocumentAccess(t, `[
+			{"subject":"secret-folders","action":["read"]},
+			{"subject":"secrets","action":["describeSecret"],"conditions":{"environment":"dev"}}]`)), 2},
+		{"describing prod alone", f.as(projectDocumentAccess(t, `[
+			{"subject":"secret-folders","action":["read"]},
+			{"subject":"secrets","action":["describeSecret"],"conditions":{"environment":"prod"}}]`)), 1},
+		{"describing nothing", f.as(projectDocumentAccess(t, `[
+			{"subject":"secret-folders","action":["read"]}]`)), 0},
+	} {
+		folders, _, err := f.svc.ListFolders(ctx, tc.caller, f.project, model.RootPath, false, "", page)
+		if err != nil || len(folders) != 1 || folders[0].SecretCount != tc.want {
+			t.Errorf("%s listed: %+v %v, want a count of %d", tc.name, folders, err, tc.want)
+		}
+		got, err := f.svc.Folder(ctx, tc.caller, f.project, folder.ID)
+		if err != nil || got.SecretCount != tc.want {
+			t.Errorf("%s by id: %+v %v, want a count of %d", tc.name, got, err, tc.want)
+		}
+	}
+	// A folder id is the project's: from another project it is not there.
+	if _, err := f.svc.Folder(ctx, f.admin, Location{ProjectID: f.other.ProjectID}, folder.ID); !errors.Is(err, ErrFolderNotFound) {
+		t.Fatalf("across projects: %v", err)
+	}
+}
+
+// A change to a subtree reaches every environment's secrets under it, so a
+// caller who may act on them in one environment only is refused as soon as
+// another environment holds something there.
+func TestASubtreeChangeIsCheckedInEveryEnvironment(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")
+	f.put(t, f.prod, at("/jellyfin/db", "PORT"), "5433")
+	f.put(t, f.dev, at("/media", "TZ"), "UTC")
+	jellyfin, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/jellyfin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := f.st.GetFolder(ctx, f.dev.ProjectID, "/jellyfin/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every folder action anywhere, and every secret action in dev alone.
+	devOnly := f.as(projectDocumentAccess(t, `[
+		{"subject":"secret-folders","action":["read","create","edit","delete"]},
+		{"subject":"secrets","action":["describeSecret","readValue","create","edit","delete"],
+		 "conditions":{"environment":"dev"}}]`))
+
+	// prod's PORT is under the folder and outside their reach.
+	if err := f.svc.DeleteFolder(ctx, devOnly, f.project, jellyfin.ID, true); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("a recursive delete over a prod secret: %v", err)
+	}
+	if _, err := f.svc.UpdateFolder(ctx, devOnly, f.project, db.ID, store.FolderUpdate{ParentPath: field("/media")}); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("a move over a prod secret: %v", err)
+	}
+	for _, loc := range []Location{f.dev, f.prod} {
+		if _, err := f.svc.Get(ctx, f.admin, loc, at("/jellyfin/db", "PORT"), 0); err != nil {
+			t.Fatalf("a refusal touched %s: %v", loc.Environment, err)
+		}
+	}
+	// A folder holding a secret only in prod is not empty either.
+	if err := f.svc.Delete(ctx, f.admin, f.dev, at("/jellyfin/db", "PORT")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeleteFolder(ctx, f.admin, f.project, db.ID, false); !errors.Is(err, ErrFolderNotEmpty) {
+		t.Fatalf("a folder with a prod secret: %v", err)
+	}
+	// Once prod holds nothing there, the same caller may do both.
+	if err := f.svc.Delete(ctx, f.admin, f.prod, at("/jellyfin/db", "PORT")); err != nil {
+		t.Fatal(err)
+	}
+	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")
+	if _, err := f.svc.UpdateFolder(ctx, devOnly, f.project, db.ID, store.FolderUpdate{ParentPath: field("/media")}); err != nil {
+		t.Fatalf("a move over dev's secrets alone: %v", err)
+	}
+	if err := f.svc.DeleteFolder(ctx, devOnly, f.project, jellyfin.ID, true); err != nil {
+		t.Fatalf("a recursive delete over dev's secrets alone: %v", err)
 	}
 }
