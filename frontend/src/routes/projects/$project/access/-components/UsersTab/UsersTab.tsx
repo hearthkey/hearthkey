@@ -124,7 +124,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
         <AddMemberDialog
           project={project}
           kind="user"
-          title={m.access_add_title()}
+          title={m.access_add_user()}
           roles={roles}
           picker={(chosen, onChoose) => (
             <DirectoryPicker members={memberships} chosen={chosen} onChoose={onChoose} />
