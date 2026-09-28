@@ -1160,9 +1160,13 @@ function DeleteFolderDialog({
       }
       description={
         holds ? (
-          <>
-            {m.secrets_folder_delete_recursive()} {contents}
-          </>
+          contents ? (
+            <>
+              {m.secrets_folder_delete_recursive()} {contents}
+            </>
+          ) : (
+            m.secrets_folder_delete_recursive_unknown()
+          )
         ) : (
           m.secrets_folder_delete_description()
         )

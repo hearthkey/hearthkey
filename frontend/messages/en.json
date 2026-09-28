@@ -1147,6 +1147,7 @@
   "secrets_folder_create_title": "New folder",
   "secrets_folder_delete_description": "The folder is removed from every environment.",
   "secrets_folder_delete_recursive": "Everything inside it goes with it, in every environment, and anything reading those keys stops getting a value:",
+  "secrets_folder_delete_recursive_unknown": "Everything inside it goes with it, in every environment, and anything reading those keys stops getting a value.",
   "secrets_folder_delete_title": "Delete <name>{name}</name>?",
   "secrets_folder_description": "Description",
   "secrets_folder_menu": "Actions for the folder {name}",
