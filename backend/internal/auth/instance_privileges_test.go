@@ -62,7 +62,7 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 	}
 
 	// The grant is listed, with its holder and whoever made it.
-	list, next, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})
+	list, next, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || next != "" || list[0].ID != granted.ID {
 		t.Fatalf("listing %+v %q %v", list, next, err)
 	}
@@ -137,7 +137,7 @@ func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
 	if details, err := f.users.Get(ctx, dana.ID); err != nil || details.CanCreateProjects {
 		t.Fatalf("details %+v %v", details, err)
 	}
-	list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})
+	list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || list[0].ID != granted.ID || !list[0].Expired {
 		t.Fatalf("listing %+v %v", list, err)
 	}
@@ -182,15 +182,15 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 		}
 	}
 	// Nothing was written by any of that.
-	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("listing %+v %v", list, err)
 	}
 	// A listing asked about groups, none of which holds one, is empty, and one
 	// asked about something that is not a holder at all is refused.
-	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, httpx.Page{Limit: 10}); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("groups %+v %v", list, err)
 	}
-	if _, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "identity"}, httpx.Page{Limit: 10}); !errors.Is(err, ErrFieldNotSupported) {
+	if _, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "identity"}, httpx.Page{Limit: 10})); !errors.Is(err, ErrFieldNotSupported) {
 		t.Fatalf("identities: %v", err)
 	}
 }
@@ -215,14 +215,14 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 	if _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login: %v", err)
 	}
-	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 1 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 1 {
 		t.Fatalf("while disabled %+v %v", list, err)
 	}
 
 	if err := f.users.Delete(ctx, f.admin, dana.ID, "dana@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("after the delete %+v %v", list, err)
 	}
 	if ok, err := f.users.CanCreateProjects(ctx, principal(dana.ID)); err != nil || ok {
@@ -272,3 +272,7 @@ func TestGrantToAnAdministrator(t *testing.T) {
 		t.Fatalf("with neither: %v %v", ok, err)
 	}
 }
+
+// unpage takes a listing apart into the rows, the cursor and the error, which
+// is the shape these tests were written against.
+func unpage[T any](l httpx.Listing[T], err error) ([]T, string, error) { return l.Rows, l.Next, err }

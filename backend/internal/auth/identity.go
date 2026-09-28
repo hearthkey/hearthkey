@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -37,13 +38,14 @@ func newClientSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// ListIdentities returns every identity in name order.
-func (s *Service) ListIdentities(ctx context.Context) ([]model.Identity, error) {
-	list, err := s.st.ListIdentities(ctx)
+// ListIdentities returns one page of identities in name order whose name
+// contains search, and how many identities that is across every page.
+func (s *Service) ListIdentities(ctx context.Context, search string, page httpx.Page) (httpx.Listing[model.Identity], error) {
+	rows, total, err := s.st.ListIdentities(ctx, search, page.After, page.Rows())
 	if err != nil {
-		return nil, fmt.Errorf("list identities: %w", err)
+		return httpx.Listing[model.Identity]{}, fmt.Errorf("list identities: %w", err)
 	}
-	return list, nil
+	return httpx.PageOf(rows, total, page, store.IdentityCursorKey), nil
 }
 
 // GetIdentity returns one identity by id.

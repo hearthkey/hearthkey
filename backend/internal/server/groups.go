@@ -75,14 +75,14 @@ type GroupMemberResponse struct {
 
 // GroupListResponse is returned by GET /groups.
 type GroupListResponse struct {
-	Groups     []GroupResponse `json:"groups"`
-	NextCursor *string         `json:"nextCursor"`
+	Groups []GroupResponse `json:"groups"`
+	httpx.PageInfo
 }
 
 // GroupMemberListResponse is returned by GET /groups/{id}/members.
 type GroupMemberListResponse struct {
-	Members    []GroupMemberResponse `json:"members"`
-	NextCursor *string               `json:"nextCursor"`
+	Members []GroupMemberResponse `json:"members"`
+	httpx.PageInfo
 }
 
 type groupRequest struct {
@@ -145,12 +145,12 @@ func (s *Server) listGroups(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	list, next, err := s.users.Groups(r.Context(), page)
+	list, err := s.users.Groups(r.Context(), r.URL.Query().Get("search"), page)
 	if s.groupError(w, r, err) {
 		return
 	}
-	res := GroupListResponse{Groups: make([]GroupResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, g := range list {
+	res := GroupListResponse{Groups: make([]GroupResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, g := range list.Rows {
 		res.Groups = append(res.Groups, newGroupResponse(g))
 	}
 	httpx.JSON(w, http.StatusOK, res)
@@ -257,14 +257,14 @@ func (s *Server) listGroupMembers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, next, err := s.users.GroupMembers(r.Context(), id, page)
+	list, err := s.users.GroupMembers(r.Context(), id, r.URL.Query().Get("search"), page)
 	if s.groupError(w, r, err) {
 		return
 	}
 	res := GroupMemberListResponse{
-		Members: make([]GroupMemberResponse, 0, len(list)), NextCursor: httpx.Cursor(next),
+		Members: make([]GroupMemberResponse, 0, len(list.Rows)), PageInfo: list.Info(),
 	}
-	for _, m := range list {
+	for _, m := range list.Rows {
 		res.Members = append(res.Members, newGroupMemberResponse(m))
 	}
 	httpx.JSON(w, http.StatusOK, res)

@@ -85,8 +85,8 @@ func newProjectResponse(p projects.Project, standing authz.Standing, member bool
 
 // ProjectListResponse is returned by GET /projects.
 type ProjectListResponse struct {
-	Projects   []ProjectResponse `json:"projects"`
-	NextCursor *string           `json:"nextCursor"`
+	Projects []ProjectResponse `json:"projects"`
+	httpx.PageInfo
 }
 
 // EnvironmentListResponse is returned by GET /projects/{project}/environments.
@@ -147,13 +147,14 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 	if wantAdmins {
 		filter = store.ProjectFilter{IncludeDeleted: true}
 	}
-	list, next, err := s.projects.List(r.Context(), filter, page)
+	filter.Search = r.URL.Query().Get("search")
+	list, err := s.projects.List(r.Context(), filter, page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	ids := make([]uuid.UUID, 0, len(list))
-	for _, p := range list {
+	ids := make([]uuid.UUID, 0, len(list.Rows))
+	for _, p := range list.Rows {
 		ids = append(ids, p.ID)
 	}
 	// The roles of the whole page in one query rather than one per project:
@@ -172,8 +173,8 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, p := range list {
+	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, p := range list.Rows {
 		held, member := roles[p.ID]
 		out := newProjectResponse(p, held, member, c)
 		if wantAdmins {

@@ -39,8 +39,8 @@ func newFolderResponse(f store.FolderInfo) FolderResponse {
 
 // FolderListResponse is returned by GET …/folders.
 type FolderListResponse struct {
-	Folders    []FolderResponse `json:"folders"`
-	NextCursor *string          `json:"nextCursor"`
+	Folders []FolderResponse `json:"folders"`
+	httpx.PageInfo
 }
 
 type createFolderRequest struct {
@@ -71,12 +71,12 @@ func (s *Server) listFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	list, next, err := s.secrets.ListFolders(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
+	list, err := s.secrets.ListFolders(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
 	if s.folderError(w, r, err) {
 		return
 	}
-	res := FolderListResponse{Folders: make([]FolderResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, folder := range list {
+	res := FolderListResponse{Folders: make([]FolderResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, folder := range list.Rows {
 		res.Folders = append(res.Folders, newFolderResponse(folder))
 	}
 	httpx.JSON(w, http.StatusOK, res)

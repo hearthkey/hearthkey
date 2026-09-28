@@ -72,7 +72,7 @@ type RoleAssignmentResponse struct {
 // MembershipListResponse is returned by GET …/memberships.
 type MembershipListResponse struct {
 	Memberships []MembershipResponse `json:"memberships"`
-	NextCursor  *string              `json:"nextCursor"`
+	httpx.PageInfo
 }
 
 type membershipRequest struct {
@@ -159,7 +159,9 @@ func subjectFor(kind string) (authz.Subject, bool) {
 
 // listMemberships answers with the memberships of the kinds asked for that
 // the caller may read. With no ?type= it is every kind they may read, which
-// is how a client asks for "everybody who can reach this project".
+// is how a client asks for "everybody who can reach this project". ?search=
+// narrows by the principal's name and ?role= by a role slug held directly or
+// through a group; a slug nobody holds is an empty page, not an error.
 func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 	perm, ok := s.authorize(w, r)
 	if !ok {
@@ -180,7 +182,8 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 	// Reading a kind of membership is a permission of its own, so a listing
 	// asks for each kind it would return and refuses only when the caller may
 	// read none of them.
-	filter, allowed := store.MembershipFilter{}, false
+	filter := store.MembershipFilter{Search: r.URL.Query().Get("search"), Role: r.URL.Query().Get("role")}
+	allowed := false
 	for _, sub := range membershipSubjects {
 		if kind != "" && kind != sub.kind {
 			continue
@@ -206,13 +209,13 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 		s.denied(w, r, perm, subject, authz.ActionRead)
 		return
 	}
-	list, next, err := s.projects.Memberships(r.Context(), perm.project.ID, filter, page)
+	list, err := s.projects.Memberships(r.Context(), perm.project.ID, filter, page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	res := MembershipListResponse{Memberships: make([]MembershipResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, m := range list {
+	res := MembershipListResponse{Memberships: make([]MembershipResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, m := range list.Rows {
 		res.Memberships = append(res.Memberships, newMembershipResponse(m))
 	}
 	httpx.JSON(w, http.StatusOK, res)

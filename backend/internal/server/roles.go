@@ -43,8 +43,8 @@ type RoleResponse struct {
 // RoleListResponse is returned by GET …/roles: the built-in roles first,
 // marked, then the project's own in slug order.
 type RoleListResponse struct {
-	Roles      []RoleResponse `json:"roles"`
-	NextCursor *string        `json:"nextCursor"`
+	Roles []RoleResponse `json:"roles"`
+	httpx.PageInfo
 }
 
 type roleRequest struct {
@@ -82,9 +82,9 @@ func newRoleResponse(r projects.Role) RoleResponse {
 	return res
 }
 
-// listRoles answers with the project's roles. The four built-in ones are Go
-// values and come with the first page; the cursor pages the custom ones, which
-// are the part that can grow.
+// listRoles answers with one page of the project's roles, narrowed by
+// ?search= over the name and slug: the built-in ones first, in their fixed
+// order, then the custom ones by slug, paged as one sequence.
 func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) {
 	perm, ok := s.require(w, r, authz.SubjectRole, authz.ActionRead)
 	if !ok {
@@ -95,13 +95,13 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	list, next, err := s.projects.Roles(r.Context(), perm.project.ID, page)
+	list, err := s.projects.Roles(r.Context(), perm.project.ID, r.URL.Query().Get("search"), page)
 	if err != nil {
 		s.roleError(w, r, err)
 		return
 	}
-	res := RoleListResponse{Roles: make([]RoleResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, role := range list {
+	res := RoleListResponse{Roles: make([]RoleResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, role := range list.Rows {
 		res.Roles = append(res.Roles, newRoleResponse(role))
 	}
 	httpx.JSON(w, http.StatusOK, res)

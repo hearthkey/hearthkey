@@ -108,18 +108,19 @@ type GroupRoleAssignment struct {
 	Expired                  bool
 }
 
-// Groups returns one page of groups in slug order.
-func (u *Users) Groups(ctx context.Context, page httpx.Page) ([]GroupDetails, string, error) {
-	rows, err := u.st.ListGroups(ctx, page.After, page.Rows())
+// Groups returns one page of groups in slug order whose name or slug
+// contains search, and how many groups that is across every page.
+func (u *Users) Groups(ctx context.Context, search string, page httpx.Page) (httpx.Listing[GroupDetails], error) {
+	rows, total, err := u.st.ListGroups(ctx, search, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list groups: %w", err)
+		return httpx.Listing[GroupDetails]{}, fmt.Errorf("list groups: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.GroupCursorKey)
-	list, err := u.groupDetails(ctx, rows)
+	l := httpx.PageOf(rows, total, page, store.GroupCursorKey)
+	list, err := u.groupDetails(ctx, l.Rows)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[GroupDetails]{}, err
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // Group returns one group by id.
@@ -312,21 +313,22 @@ func (u *Users) DeleteGroup(ctx context.Context, c Caller, id uuid.UUID) error {
 	return nil
 }
 
-// GroupMembers returns one page of a group's members, oldest first.
-func (u *Users) GroupMembers(ctx context.Context, id uuid.UUID, page httpx.Page) ([]GroupMemberDetails, string, error) {
+// GroupMembers returns one page of a group's members, oldest first, whose
+// name contains search, and how many members that is across every page.
+func (u *Users) GroupMembers(ctx context.Context, id uuid.UUID, search string, page httpx.Page) (httpx.Listing[GroupMemberDetails], error) {
 	if _, err := u.group(ctx, id); err != nil {
-		return nil, "", err
+		return httpx.Listing[GroupMemberDetails]{}, err
 	}
-	rows, err := u.st.ListGroupMembers(ctx, id, page.After, page.Rows())
+	rows, total, err := u.st.ListGroupMembers(ctx, id, search, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list group members: %w", err)
+		return httpx.Listing[GroupMemberDetails]{}, fmt.Errorf("list group members: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.GroupMemberCursorKey)
-	list, err := u.namedGroupMembers(ctx, rows)
+	l := httpx.PageOf(rows, total, page, store.GroupMemberCursorKey)
+	list, err := u.namedGroupMembers(ctx, l.Rows)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[GroupMemberDetails]{}, err
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // AddGroupMember puts one user or identity in a group. They hold what the

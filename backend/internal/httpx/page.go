@@ -79,3 +79,36 @@ func NextCursor[T any](rows []T, p Page, key func(T) string) ([]T, string) {
 	rows = rows[:p.Limit]
 	return rows, base64.RawURLEncoding.EncodeToString([]byte(key(rows[len(rows)-1])))
 }
+
+// Listing is one page of a list route as a service hands it to a handler: the
+// rows, the cursor for the page after them ("" on the last page) and Total,
+// how many rows the listing holds across every page with the same filters and
+// the same narrowing by what the caller may read, whatever the page was.
+type Listing[T any] struct {
+	Rows  []T
+	Next  string
+	Total int
+}
+
+// PageOf is NextCursor for a store query that also counted the listing: it
+// trims rows fetched with Page.Rows() to the page and keeps total beside them.
+func PageOf[T any](rows []T, total int, p Page, key func(T) string) Listing[T] {
+	rows, next := NextCursor(rows, p, key)
+	return Listing[T]{Rows: rows, Next: next, Total: total}
+}
+
+// Info is the part of the response every list route shares.
+func (l Listing[T]) Info() PageInfo { return PageInfo{NextCursor: Cursor(l.Next), TotalCount: l.Total} }
+
+// ListingOf carries a listing's cursor and total over to rows of another
+// type, for a service that decorates the rows the store returned.
+func ListingOf[T, U any](l Listing[U], rows []T) Listing[T] {
+	return Listing[T]{Rows: rows, Next: l.Next, Total: l.Total}
+}
+
+// PageInfo is embedded in every list response beside its rows:
+// {"<plural>": [...], "nextCursor": "…" | null, "totalCount": n}.
+type PageInfo struct {
+	NextCursor *string `json:"nextCursor"`
+	TotalCount int     `json:"totalCount"`
+}

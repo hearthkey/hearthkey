@@ -63,7 +63,7 @@ func TestGroupLifecycle(t *testing.T) {
 		t.Fatalf("a group that is not there: %v", err)
 	}
 
-	members, _, err := f.users.GroupMembers(ctx, platform.ID, page())
+	members, _, err := unpage(f.users.GroupMembers(ctx, platform.ID, "", page()))
 	if err != nil || len(members) != 1 {
 		t.Fatalf("members: %+v %v", members, err)
 	}
@@ -82,7 +82,7 @@ func TestGroupLifecycle(t *testing.T) {
 	if err != nil || updated.Name != "Platform" || updated.Slug != "platform" {
 		t.Fatalf("patched: %+v %v", updated, err)
 	}
-	if list, _, err := f.users.Groups(ctx, page()); err != nil || len(list) != 1 || list[0].Slug != "platform" {
+	if list, _, err := unpage(f.users.Groups(ctx, "", page())); err != nil || len(list) != 1 || list[0].Slug != "platform" {
 		t.Fatalf("listing: %+v %v", list, err)
 	}
 
@@ -232,7 +232,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 	}
 
 	// Leaving the group takes it away, and so would revoking the grant.
-	members, _, err := f.users.GroupMembers(ctx, ops.ID, page())
+	members, _, err := unpage(f.users.GroupMembers(ctx, ops.ID, "", page()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 		t.Fatalf("after leaving: %v %v", may, err)
 	}
 	// The grant is listed as a group's, and revoking it names the group.
-	list, _, err := f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, page())
+	list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, page()))
 	if err != nil || len(list) != 1 || list[0].Group == nil {
 		t.Fatalf("group grants: %+v %v", list, err)
 	}

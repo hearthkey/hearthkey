@@ -92,29 +92,22 @@ func (s *Store) readFolder(ctx context.Context, args []any, predicate string, de
 // ListFolders returns the live folders under a path that are within scope and
 // whose name contains search as a case-insensitive substring (every one, when
 // search is empty), in path order, resuming after the cursor path and at most
-// limit rows: the direct children, or the whole subtree below it when
-// recursive. The folder itself is never in the listing. An unknown path lists
+// limit rows, with how many folders that selects across every page: the
+// direct children, or the whole subtree below it when recursive. The folder itself is never in the listing. An unknown path lists
 // nothing; it is not an error, because a read of a folder that has been
 // deleted under the caller is an empty folder, not a failure.
-func (s *Store) ListFolders(ctx context.Context, projectID uuid.UUID, scope, describe Scope, path string, recursive bool, search, after string, limit int) ([]FolderInfo, error) {
-	args := []any{projectID}
+func (s *Store) ListFolders(ctx context.Context, projectID uuid.UUID, scope, describe Scope, path string, recursive bool, search, after string, limit int) ([]FolderInfo, int, error) {
+	l := newListing("folders f", projectID)
 	var within string
 	if recursive {
-		within = pathBelow("f.path", path, &args)
+		within = pathBelow("f.path", path, &l.args)
 	} else {
-		within = pathChildOf("f.path", path, &args)
+		within = pathChildOf("f.path", path, &l.args)
 	}
-	counts := folderCountColumns(describe, &args)
-	q := "SELECT " + folderColumns + ", " + counts +
-		" FROM folders f WHERE f.project_id = $1 AND f.deleted_at IS NULL AND " + within +
-		" AND " + scope.folderPredicate(&args) + " AND " + containsCI("f.name", search, &args) +
-		" AND " + pathAfter("f.path", after, &args) + " ORDER BY f.path LIMIT " + itoa(limit)
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[FolderInfo])
-	return list, wrapErr(err)
+	l.where("f.project_id = $1", "f.deleted_at IS NULL", within, scope.folderPredicate(&l.args), containsCI("f.name", search, &l.args))
+	sel := func(args *[]any) string { return folderColumns + ", " + folderCountColumns(describe, args) }
+	return listPage(ctx, s, l, sel, "f.path", func(args *[]any) string { return pathAfter("f.path", after, args) }, limit,
+		pgx.RowToStructByName[FolderInfo])
 }
 
 // PathRewrite is where a subtree is going: every path at or below From becomes

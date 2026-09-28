@@ -124,29 +124,24 @@ func (s *Store) DeleteInstancePrivilege(ctx context.Context, id uuid.UUID) (Inst
 }
 
 // ListInstancePrivileges returns grants oldest first, at most limit rows,
-// resuming after the cursor key. Expired grants are included: they are what
-// answers "who had this last Tuesday" until someone removes them.
-func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, after string, limit int) ([]InstancePrivilege, error) {
-	at, id := splitTimeCursor(after)
-	args := []any{at, id, limit}
-	q := "SELECT " + instancePrivilegeColumns + " FROM instance_privileges ip WHERE (ip.created_at, ip.id) > ($1, $2)"
+// resuming after the cursor key, and how many grants the filter selects across
+// every page. Expired grants are included: they are what answers "who had
+// this last Tuesday" until someone removes them.
+func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, after string, limit int) ([]InstancePrivilege, int, error) {
+	l := newListing("instance_privileges ip")
 	if f.UsersOnly {
-		q += " AND ip.user_id IS NOT NULL"
+		l.where("ip.user_id IS NOT NULL")
 	}
 	if f.GroupsOnly {
-		q += " AND ip.group_id IS NOT NULL"
+		l.where("ip.group_id IS NOT NULL")
 	}
 	if f.HolderID != uuid.Nil {
-		args = append(args, f.HolderID)
-		q += " AND (ip.user_id = $" + itoa(len(args)) + " OR ip.group_id = $" + itoa(len(args)) + ")"
+		holder := l.bind(f.HolderID)
+		l.where("(ip.user_id = " + holder + " OR ip.group_id = " + holder + ")")
 	}
-	q += " ORDER BY ip.created_at, ip.id LIMIT $3"
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[InstancePrivilege])
-	return list, wrapErr(err)
+	at, id := splitTimeCursor(after)
+	return listPage(ctx, s, l, columns(instancePrivilegeColumns), "ip.created_at, ip.id", afterPair("ip.created_at", "ip.id", at, id), limit,
+		pgx.RowToStructByName[InstancePrivilege])
 }
 
 // instanceStandingRow is the instance role a user holds beside one of their

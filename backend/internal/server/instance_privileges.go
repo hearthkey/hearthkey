@@ -64,7 +64,7 @@ type InstancePrivilegeResponse struct {
 // InstancePrivilegeListResponse is returned by GET /instance/privileges.
 type InstancePrivilegeListResponse struct {
 	Privileges []InstancePrivilegeResponse `json:"privileges"`
-	NextCursor *string                     `json:"nextCursor"`
+	httpx.PageInfo
 }
 
 func newInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeResponse {
@@ -115,15 +115,15 @@ func (s *Server) listInstancePrivileges(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	q := r.URL.Query()
-	list, next, err := s.users.InstancePrivileges(r.Context(),
+	list, err := s.users.InstancePrivileges(r.Context(),
 		auth.PrivilegeQuery{Type: q.Get("type"), SubjectID: q.Get("subjectId")}, page)
 	if s.privilegeError(w, r, err) {
 		return
 	}
 	res := InstancePrivilegeListResponse{
-		Privileges: make([]InstancePrivilegeResponse, 0, len(list)), NextCursor: httpx.Cursor(next),
+		Privileges: make([]InstancePrivilegeResponse, 0, len(list.Rows)), PageInfo: list.Info(),
 	}
-	for _, p := range list {
+	for _, p := range list.Rows {
 		res.Privileges = append(res.Privileges, newInstancePrivilegeResponse(p))
 	}
 	httpx.JSON(w, http.StatusOK, res)

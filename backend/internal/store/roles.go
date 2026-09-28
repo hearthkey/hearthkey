@@ -52,17 +52,14 @@ type RolePatch struct {
 // listed by slug, which is unique in the project, so nothing settles a tie.
 func ProjectRoleCursorKey(r ProjectRole) string { return r.Slug }
 
-// ListProjectRoles returns a project's custom roles in slug order, at most
-// limit rows, resuming after the cursor key.
-func (s *Store) ListProjectRoles(ctx context.Context, projectID uuid.UUID, after string, limit int) ([]ProjectRole, error) {
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.project_id = $1 AND r.slug > $2 "+
-			"ORDER BY r.slug LIMIT $3", projectID, after, limit)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[ProjectRole])
-	return list, wrapErr(err)
+// ListProjectRoles returns a project's custom roles in slug order whose name
+// or slug contains search (every one when it is empty), at most limit rows,
+// resuming after the cursor key, and how many that is across every page.
+func (s *Store) ListProjectRoles(ctx context.Context, projectID uuid.UUID, search, after string, limit int) ([]ProjectRole, int, error) {
+	l := newListing("project_roles r", projectID)
+	l.where("r.project_id = $1", searchAny(search, &l.args, "r.name", "r.slug"))
+	return listPage(ctx, s, l, columns(projectRoleColumns), "r.slug", afterOne("r.slug", after), limit,
+		pgx.RowToStructByName[ProjectRole])
 }
 
 // GetProjectRole reads one custom role by slug. A slug of another project is

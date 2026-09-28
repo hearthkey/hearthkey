@@ -82,7 +82,7 @@ func TestCustomRoleLifecycle(t *testing.T) {
 	}
 	// The listing has the built-in roles first, marked, and the custom one
 	// after them.
-	list, next, err := svc.Roles(ctx, p.ID, httpx.Page{Limit: 100})
+	list, next, err := unpage(svc.Roles(ctx, p.ID, "", httpx.Page{Limit: 100}))
 	if err != nil || next != "" || len(list) != len(authz.BuiltInProjectRoles())+1 {
 		t.Fatalf("listing %d %q %v", len(list), next, err)
 	}
@@ -297,7 +297,7 @@ func TestHidingABuiltInRole(t *testing.T) {
 		t.Fatalf("the holder lost access: %+v %v", rules, err)
 	}
 	// And the role is still listed, so it can be shown again.
-	list, _, err := svc.Roles(ctx, p.ID, httpx.Page{Limit: 100})
+	list, _, err := unpage(svc.Roles(ctx, p.ID, "", httpx.Page{Limit: 100}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 		raw, _ := json.Marshal(role.Permissions)
 		t.Fatalf("the role still names the old slug: %s", raw)
 	}
-	privileges, _, err := svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10})
+	privileges, _, err := unpage(svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10}))
 	if err != nil || len(privileges) != 1 || !authz.NamesEnvironment(privileges[0].Permissions, "live") {
 		t.Fatalf("the privilege was not rewritten: %+v %v", privileges, err)
 	}
@@ -515,7 +515,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	if err != nil || len(rules.Rules) != 0 {
 		t.Fatalf("after the window: %+v %v", rules, err)
 	}
-	list, _, err := svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10})
+	list, _, err := unpage(svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || !list[0].Expired {
 		t.Fatalf("listing %+v %v", list, err)
 	}
@@ -581,3 +581,7 @@ func params(t *testing.T, err error) map[string]any {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// unpage takes a listing apart into the rows, the cursor and the error, which
+// is the shape these tests were written against.
+func unpage[T any](l httpx.Listing[T], err error) ([]T, string, error) { return l.Rows, l.Next, err }

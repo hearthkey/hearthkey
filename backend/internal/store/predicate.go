@@ -108,11 +108,7 @@ func escapeLike(s string) string {
 // what path and recursive already selected rather than replacing it, so an
 // empty or absent ?search= is the whole listing.
 func containsCI(column, search string, args *[]any) string {
-	if search == "" {
-		return "TRUE"
-	}
-	*args = append(*args, "%"+escapeLike(search)+"%")
-	return fmt.Sprintf(`%s ILIKE $%d ESCAPE '\'`, column, len(*args))
+	return searchAny(search, args, column)
 }
 
 // scopeColumns says where each property that a rule's conditions test is found

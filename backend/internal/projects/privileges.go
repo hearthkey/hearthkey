@@ -79,22 +79,22 @@ type PrivilegePatchInput struct {
 
 // Privileges returns one page of the privileges a membership carries, oldest
 // first, expired ones included and marked.
-func (s *Service) Privileges(ctx context.Context, membershipID uuid.UUID, page httpx.Page) ([]Privilege, string, error) {
-	rows, err := s.st.ListAdditionalPrivileges(ctx, membershipID, page.After, page.Rows())
+func (s *Service) Privileges(ctx context.Context, membershipID uuid.UUID, page httpx.Page) (httpx.Listing[Privilege], error) {
+	rows, total, err := s.st.ListAdditionalPrivileges(ctx, membershipID, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list privileges: %w", err)
+		return httpx.Listing[Privilege]{}, fmt.Errorf("list privileges: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.AdditionalPrivilegeCursorKey)
+	l := httpx.PageOf(rows, total, page, store.AdditionalPrivilegeCursorKey)
 	at := s.now()
-	list := make([]Privilege, 0, len(rows))
-	for _, r := range rows {
+	list := make([]Privilege, 0, len(l.Rows))
+	for _, r := range l.Rows {
 		p, err := privilege(r, at)
 		if err != nil {
-			return nil, "", err
+			return httpx.Listing[Privilege]{}, err
 		}
 		list = append(list, p)
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // Privilege returns one privilege of a membership by slug.

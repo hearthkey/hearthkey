@@ -29,7 +29,7 @@ func TestProjectsStartWithARoot(t *testing.T) {
 	if err != nil || !folder.IsRoot() || folder.Name != "" || folder.Path != model.RootPath || folder.ProjectID != project.ID {
 		t.Fatalf("root: %+v %v", folder, err)
 	}
-	list, err := st.ListFolders(ctx, project.ID, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
+	list, _, err := st.ListFolders(ctx, project.ID, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("empty tree: %+v %v", list, err)
 	}
@@ -81,23 +81,23 @@ func TestCreateAndListFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	children, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, false, "", "", 100)
+	children, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, false, "", "", 100)
 	if err != nil || len(children) != 2 || children[0].Path != "/jellyfin" || children[1].Path != "/jellyfin2" {
 		t.Fatalf("children of the root: %+v %v", children, err)
 	}
 	if children[0].FolderCount != 1 || children[0].SecretCount != 0 {
 		t.Fatalf("counts: %+v", children[0])
 	}
-	subtree, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/jellyfin", true, "", "", 100)
+	subtree, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/jellyfin", true, "", "", 100)
 	if err != nil || len(subtree) != 2 || subtree[0].Path != "/jellyfin/db" || subtree[1].Path != "/jellyfin/db/backups" {
 		t.Fatalf("subtree: %+v %v", subtree, err)
 	}
 	// A path that names no folder lists nothing rather than failing.
-	if list, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/nothing", true, "", "", 100); err != nil || len(list) != 0 {
+	if list, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/nothing", true, "", "", 100); err != nil || len(list) != 0 {
 		t.Fatalf("unknown path: %+v %v", list, err)
 	}
 	// Paging is on the path.
-	page, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/jellyfin", true, "", "/jellyfin/db", 100)
+	page, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), "/jellyfin", true, "", "/jellyfin/db", 100)
 	if err != nil || len(page) != 1 || page[0].Path != "/jellyfin/db/backups" {
 		t.Fatalf("after cursor: %+v %v", page, err)
 	}
@@ -115,7 +115,7 @@ func TestCreateAndListFolders(t *testing.T) {
 	if _, err := st.CreateEnvironment(ctx, project, "QA", "qa", nil); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100); err != nil || len(again) != 4 {
+	if again, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100); err != nil || len(again) != 4 {
 		t.Fatalf("tree after adding an environment: %+v %v", again, err)
 	}
 	// Another project's id is not found, so nothing outside the project in
@@ -169,7 +169,7 @@ func TestFolderSecretCountFollowsDescribe(t *testing.T) {
 		if err != nil || folder.SecretCount != tc.want {
 			t.Errorf("%s by id: %d, want %d (%v)", tc.name, folder.SecretCount, tc.want, err)
 		}
-		list, err := st.ListFolders(ctx, project, Unscoped(), tc.describe, model.RootPath, false, "", "", 100)
+		list, _, err := st.ListFolders(ctx, project, Unscoped(), tc.describe, model.RootPath, false, "", "", 100)
 		if err != nil || len(list) != 1 || list[0].SecretCount != tc.want {
 			t.Errorf("%s listed: %+v, want %d (%v)", tc.name, list, tc.want, err)
 		}

@@ -112,15 +112,12 @@ func (s *Store) GetGroupsByID(ctx context.Context, ids []uuid.UUID) ([]model.Gro
 }
 
 // ListGroups returns groups in slug order, at most limit rows, resuming after
-// the cursor key.
-func (s *Store) ListGroups(ctx context.Context, after string, limit int) ([]model.Group, error) {
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+groupColumns+" FROM groups g WHERE g.slug > $1 ORDER BY g.slug LIMIT $2", after, limit)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Group])
-	return list, wrapErr(err)
+// the cursor key, whose name or slug contains search (every group when it is
+// empty), and how many groups that is across every page.
+func (s *Store) ListGroups(ctx context.Context, search, after string, limit int) ([]model.Group, int, error) {
+	l := newListing("groups g")
+	l.where(searchAny(search, &l.args, "g.name", "g.slug"))
+	return listPage(ctx, s, l, columns(groupColumns), "g.slug", afterOne("g.slug", after), limit, pgx.RowToStructByName[model.Group])
 }
 
 // UpdateGroup changes what the patch names. ErrNotFound when the group is
@@ -158,18 +155,17 @@ func (s *Store) CountGroups(ctx context.Context) (int, error) {
 	return n, wrapErr(err)
 }
 
-// ListGroupMembers returns one page of a group's members, oldest first.
-func (s *Store) ListGroupMembers(ctx context.Context, groupID uuid.UUID, after string, limit int) ([]GroupMember, error) {
+// ListGroupMembers returns one page of a group's members, oldest first, whose
+// name contains search (a person's display, first or last name or email, an
+// identity's name; every member when it is empty), and how many members that
+// is across every page.
+func (s *Store) ListGroupMembers(ctx context.Context, groupID uuid.UUID, search, after string, limit int) ([]GroupMember, int, error) {
+	l := newListing("group_members gm LEFT JOIN users u ON u.id = gm.user_id LEFT JOIN identities i ON i.id = gm.identity_id", groupID)
+	l.where("gm.group_id = $1",
+		searchAny(search, &l.args, "u.display_name", "u.first_name", "u.last_name", "u.email", "i.name"))
 	at, id := splitTimeCursor(after)
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+groupMemberColumns+" FROM group_members gm "+
-			"WHERE gm.group_id = $1 AND (gm.created_at, gm.id) > ($2, $3) ORDER BY gm.created_at, gm.id LIMIT $4",
-		groupID, at, id, limit)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[GroupMember])
-	return list, wrapErr(err)
+	return listPage(ctx, s, l, columns(groupMemberColumns), "gm.created_at, gm.id", afterPair("gm.created_at", "gm.id", at, id), limit,
+		pgx.RowToStructByName[GroupMember])
 }
 
 // AddGroupMember puts one principal in a group. ErrConflict when they are

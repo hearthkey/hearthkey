@@ -287,6 +287,18 @@ type MembershipFilter struct {
 	Users      bool
 	Identities bool
 	Groups     bool
+	// Search keeps the memberships whose principal's name contains it,
+	// case-insensitively: a person's display, first or last name or email, an
+	// identity's name, a group's name or slug. Empty keeps every one.
+	Search string
+	// Role keeps the memberships that hold this role slug, built-in or
+	// custom: on the row itself, expired assignments included as the listing
+	// shows them, or, for a person or an identity, through a group of theirs
+	// that is a member of the project, live assignments only as viaGroups
+	// reports them. A slug nobody holds keeps none. Empty keeps every one.
+	Role string
+	// At is the moment a group's temporary assignment is judged at.
+	At time.Time
 }
 
 // principalColumn is the membership column that holds this kind of principal.
@@ -606,13 +618,13 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 }
 
 // ListProjectMemberships returns the memberships of one project, oldest first,
-// at most limit rows, resuming after the cursor key. The roles of the page are
-// read in a second query rather than one per row.
-func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, after string, limit int) ([]Membership, error) {
+// at most limit rows, resuming after the cursor key and narrowed by the
+// filter, and how many memberships the filter selects across every page. The
+// roles of the page are read in a second query rather than one per row.
+func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, after string, limit int) ([]Membership, int, error) {
 	if !f.Users && !f.Identities && !f.Groups {
-		return []Membership{}, nil
+		return []Membership{}, 0, nil
 	}
-	at, id := splitTimeCursor(after)
 	kinds := make([]string, 0, 3)
 	if f.Users {
 		kinds = append(kinds, "m.user_id IS NOT NULL")
@@ -623,19 +635,29 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 	if f.Groups {
 		kinds = append(kinds, "m.group_id IS NOT NULL")
 	}
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+membershipColumns+" FROM memberships m "+
-			"WHERE m.project_id = $1 AND (m.created_at, m.id) > ($2, $3) AND ("+join(kinds, " OR ")+") "+
-			"ORDER BY m.created_at, m.id LIMIT $4",
-		projectID, at, id, limit)
-	if err != nil {
-		return nil, wrapErr(err)
+	l := newListing("memberships m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN identities i ON i.id = m.identity_id "+
+		"LEFT JOIN groups g ON g.id = m.group_id", projectID)
+	l.where("m.project_id = $1", "("+join(kinds, " OR ")+")",
+		searchAny(f.Search, &l.args, "u.display_name", "u.first_name", "u.last_name", "u.email", "i.name", "g.name", "g.slug"))
+	if f.Role != "" {
+		role := l.bind(f.Role)
+		// Its own assignments, as the row lists them, and the live ones of
+		// every group of the project the principal is in, as viaGroups does.
+		l.where("(EXISTS (SELECT 1 FROM membership_roles mr" + joinCustomRole("m.project_id") +
+			" WHERE mr.membership_id = m.id AND COALESCE(cr.slug, mr.role) = " + role + ")" +
+			" OR EXISTS (SELECT 1 FROM group_members gm JOIN memberships gms ON gms.group_id = gm.group_id AND gms.project_id = m.project_id" +
+			" JOIN membership_roles mr ON mr.membership_id = gms.id" + joinCustomRole("gms.project_id") +
+			" WHERE (gm.user_id = m.user_id OR gm.identity_id = m.identity_id) AND " + liveRole(l.bind(f.At)) +
+			" AND COALESCE(cr.slug, mr.role) = " + role + "))")
 	}
-	raw, err := pgx.CollectRows(rows, pgx.RowToStructByName[membershipRow])
+	at, id := splitTimeCursor(after)
+	raw, total, err := listPage(ctx, s, l, columns(membershipColumns), "m.created_at, m.id",
+		afterPair("m.created_at", "m.id", at, id), limit, pgx.RowToStructByName[membershipRow])
 	if err != nil {
-		return nil, wrapErr(err)
+		return nil, 0, err
 	}
-	return s.withRoles(ctx, memberships(raw))
+	list, err := s.withRoles(ctx, memberships(raw))
+	return list, total, err
 }
 
 // withRoles fills in the role assignments of a page of memberships.

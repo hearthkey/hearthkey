@@ -16,7 +16,7 @@ func TestIdentityCRUD(t *testing.T) {
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
-	list, err := st.ListIdentities(ctx)
+	list, _, err := st.ListIdentities(ctx, "", "", 100)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("empty list: %v %v", list, err)
 	}
@@ -46,7 +46,7 @@ func TestIdentityCRUD(t *testing.T) {
 	if _, err := st.GetIdentityByClientID(ctx, uuid.New()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown client id: %v", err)
 	}
-	list, err = st.ListIdentities(ctx)
+	list, _, err = st.ListIdentities(ctx, "", "", 100)
 	if err != nil || len(list) != 2 || list[0].Name != "homeassistant" || list[1].Name != "jellyfin" {
 		t.Fatalf("list: %+v %v", list, err)
 	}
@@ -102,7 +102,7 @@ func TestIdentityCRUD(t *testing.T) {
 	if _, err := st.DeleteIdentity(ctx, jf.ID, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
-	if list, _ = st.ListIdentities(ctx); len(list) != 1 || list[0].ID != ha.ID {
+	if list, _, _ = st.ListIdentities(ctx, "", "", 100); len(list) != 1 || list[0].ID != ha.ID {
 		t.Fatalf("list after delete: %+v", list)
 	}
 }

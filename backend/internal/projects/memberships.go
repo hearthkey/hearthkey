@@ -324,20 +324,22 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 }
 
 // Memberships returns one page of a project's memberships, oldest first, with
-// the people and identities named. The kinds asked for are the caller's to
+// the people and identities named, narrowed by the filter and counted across
+// every page. The kinds asked for are the caller's to
 // choose; the caller's permission to read each kind is settled before the
 // call.
-func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.MembershipFilter, page httpx.Page) ([]Membership, string, error) {
-	rows, err := s.st.ListProjectMemberships(ctx, projectID, f, page.After, page.Rows())
+func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.MembershipFilter, page httpx.Page) (httpx.Listing[Membership], error) {
+	f.At = s.now()
+	rows, total, err := s.st.ListProjectMemberships(ctx, projectID, f, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list memberships: %w", err)
+		return httpx.Listing[Membership]{}, fmt.Errorf("list memberships: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.MembershipCursorKey)
-	list, err := s.named(ctx, projectID, rows)
+	l := httpx.PageOf(rows, total, page, store.MembershipCursorKey)
+	list, err := s.named(ctx, projectID, l.Rows)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[Membership]{}, err
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // Membership returns one membership of a project by id.

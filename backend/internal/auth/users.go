@@ -228,25 +228,25 @@ func (u *Users) Get(ctx context.Context, id uuid.UUID) (UserDetails, error) {
 	return list[0], nil
 }
 
-// List returns one page of users in email order and the cursor for the page
-// after it.
-func (u *Users) List(ctx context.Context, f store.UserFilter, page httpx.Page) ([]UserDetails, string, error) {
+// List returns one page of users in email order, the cursor for the page
+// after it and how many users the filter selects.
+func (u *Users) List(ctx context.Context, f store.UserFilter, page httpx.Page) (httpx.Listing[UserDetails], error) {
 	if f.Status != "" && !f.Status.Valid() {
-		return nil, "", statusInvalid(f.Status)
+		return httpx.Listing[UserDetails]{}, statusInvalid(f.Status)
 	}
 	if f.Role != "" && !authz.InstanceRole(f.Role).Valid() {
-		return nil, "", authz.ErrRoleNotFound
+		return httpx.Listing[UserDetails]{}, authz.ErrRoleNotFound
 	}
-	rows, err := u.st.ListUsers(ctx, f, page.After, page.Rows(), u.now())
+	rows, total, err := u.st.ListUsers(ctx, f, page.After, page.Rows(), u.now())
 	if err != nil {
-		return nil, "", fmt.Errorf("list users: %w", err)
+		return httpx.Listing[UserDetails]{}, fmt.Errorf("list users: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.UserCursorKey)
-	list, err := u.resolved(ctx, rows)
+	l := httpx.PageOf(rows, total, page, store.UserCursorKey)
+	list, err := u.resolved(ctx, l.Rows)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[UserDetails]{}, err
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // Directory answers "who is this person" for a caller who needs to find

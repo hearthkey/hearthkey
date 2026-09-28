@@ -208,29 +208,30 @@ func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 	return s.withEnvironments(ctx, project)
 }
 
-// List returns one page of projects in slug order and the cursor for the
-// page after it, each with its environments. The filter is what the caller
+// List returns one page of projects in slug order, each with its
+// environments, the cursor for the page after it and how many projects the
+// filter selects. The filter is what the caller
 // may see: their own projects, or, for an instance administrator who asked,
 // every project including the deleted ones.
-func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page httpx.Page) ([]Project, string, error) {
-	rows, err := s.st.ListProjects(ctx, filter, page.After, page.Rows())
+func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page httpx.Page) (httpx.Listing[Project], error) {
+	rows, total, err := s.st.ListProjects(ctx, filter, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list projects: %w", err)
+		return httpx.Listing[Project]{}, fmt.Errorf("list projects: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.ProjectCursorKey)
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, p := range rows {
+	l := httpx.PageOf(rows, total, page, store.ProjectCursorKey)
+	ids := make([]uuid.UUID, 0, len(l.Rows))
+	for _, p := range l.Rows {
 		ids = append(ids, p.ID)
 	}
 	byProject, err := s.st.ListEnvironmentsOf(ctx, ids)
 	if err != nil {
-		return nil, "", fmt.Errorf("list environments: %w", err)
+		return httpx.Listing[Project]{}, fmt.Errorf("list environments: %w", err)
 	}
-	list := make([]Project, 0, len(rows))
-	for _, p := range rows {
+	list := make([]Project, 0, len(l.Rows))
+	for _, p := range l.Rows {
 		list = append(list, Project{Project: p, Environments: byProject[p.ID]})
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // Patch changes a project's name, slug, description and/or second-step

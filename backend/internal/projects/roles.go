@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -141,42 +142,93 @@ func hideable(slugs []string) []string {
 	return out
 }
 
-// Roles returns a project's roles: the built-in ones first, marked, then one
-// page of its own in slug order. The built-ins are four Go values and are on
-// the first page only; the cursor pages the custom roles, which are the part
-// that can grow.
-func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, page httpx.Page) ([]Role, string, error) {
+// Roles returns one page of a project's roles whose name or slug contains
+// search, and how many roles that is across every page. The built-in ones
+// come first, in their fixed order and marked, then the project's own in slug
+// order; they are one sequence, so a page may hold both and the cursor may
+// point into either part.
+func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string, page httpx.Page) (httpx.Listing[Role], error) {
 	hid, err := s.hiddenRoles(ctx, projectID)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[Role]{}, err
 	}
-	rows, err := s.st.ListProjectRoles(ctx, projectID, page.After, page.Rows())
+	builtIns := make([]Role, 0, len(authz.BuiltInProjectRoles()))
+	for _, b := range authz.BuiltInProjectRoles() {
+		if role := builtInRole(b, hid); containsFold(search, role.Name, role.Slug) {
+			builtIns = append(builtIns, role)
+		}
+	}
+	part, after, _ := strings.Cut(page.After, "\x1f")
+	list := make([]Role, 0, page.Rows())
+	customAfter := ""
+	switch {
+	case page.After == "":
+		list = append(list, builtIns...)
+	case part == roleCursorBuiltIn:
+		// The built-ins after the one named; a slug that is none of them
+		// starts the custom part, since a cursor grants nothing of its own.
+		if i := slices.IndexFunc(builtIns, func(r Role) bool { return r.Slug == after }); i >= 0 {
+			list = append(list, builtIns[i+1:]...)
+		}
+	case part == roleCursorCustom:
+		customAfter = after
+	default:
+		customAfter = page.After
+	}
+	if len(list) > page.Rows() {
+		list = list[:page.Rows()]
+	}
+	rows, customTotal, err := s.st.ListProjectRoles(ctx, projectID, search, customAfter, page.Rows()-len(list))
 	if err != nil {
-		return nil, "", fmt.Errorf("list roles: %w", err)
+		return httpx.Listing[Role]{}, fmt.Errorf("list roles: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.ProjectRoleCursorKey)
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
 	counts, err := s.st.CountCustomRoleAssignments(ctx, ids)
 	if err != nil {
-		return nil, "", fmt.Errorf("count assignments: %w", err)
-	}
-	list := make([]Role, 0, len(rows)+len(authz.BuiltInProjectRoles()))
-	if page.After == "" {
-		for _, b := range authz.BuiltInProjectRoles() {
-			list = append(list, builtInRole(b, hid))
-		}
+		return httpx.Listing[Role]{}, fmt.Errorf("count assignments: %w", err)
 	}
 	for _, r := range rows {
 		role, err := customRole(r, counts[r.ID])
 		if err != nil {
-			return nil, "", err
+			return httpx.Listing[Role]{}, err
 		}
 		list = append(list, role)
 	}
-	return list, next, nil
+	return httpx.PageOf(list, len(builtIns)+customTotal, page, roleCursorKey), nil
+}
+
+// The two parts of the role sequence a cursor can point into.
+const (
+	roleCursorBuiltIn = "b"
+	roleCursorCustom  = "c"
+)
+
+// roleCursorKey is the sort key a role listing pages on: which part of the
+// sequence the role is in, and its slug.
+func roleCursorKey(r Role) string {
+	if r.BuiltIn {
+		return roleCursorBuiltIn + "\x1f" + r.Slug
+	}
+	return roleCursorCustom + "\x1f" + r.Slug
+}
+
+// containsFold is ?search= for rows that are Go values rather than rows of a
+// query: whether any of the fields contains search, ignoring case, and true
+// when search is empty, as the store's ILIKE match is.
+func containsFold(search string, fields ...string) bool {
+	if search == "" {
+		return true
+	}
+	needle := strings.ToLower(search)
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // Role returns one role of a project by slug, built-in or custom.

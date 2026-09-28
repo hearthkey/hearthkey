@@ -230,30 +230,23 @@ func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID, at time.Time)
 }
 
 // ListUsers returns users in email order, at most limit rows, resuming after
-// the cursor key, narrowed by the filter.
-func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int, at time.Time) ([]UserWithRole, error) {
-	args := []any{after, limit, at}
-	q := "SELECT " + userWithRoleColumns("$3") + " FROM users u WHERE u.email > $1"
+// the cursor key, narrowed by the filter, and how many users the filter
+// selects across every page.
+func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int, at time.Time) ([]UserWithRole, int, error) {
+	l := newListing("users u")
 	if f.Status != "" {
-		args = append(args, f.Status)
-		q += fmt.Sprintf(" AND u.status = $%d", len(args))
+		l.where("u.status = " + l.bind(f.Status))
 	}
 	if f.Role != "" {
-		args = append(args, f.Role)
-		q += fmt.Sprintf(" AND %s = $%d", instanceRoleExpr("$3"), len(args))
+		l.where(instanceRoleExpr(l.bind(at)) + " = " + l.bind(f.Role))
 	}
-	if f.Search != "" {
-		args = append(args, "%"+escapeLike(f.Search)+"%")
-		q += fmt.Sprintf(" AND (u.email ILIKE $%[1]d ESCAPE '\\' OR u.first_name ILIKE $%[1]d ESCAPE '\\'"+
-			" OR u.last_name ILIKE $%[1]d ESCAPE '\\' OR u.display_name ILIKE $%[1]d ESCAPE '\\')", len(args))
+	l.where(searchAny(f.Search, &l.args, "u.email", "u.first_name", "u.last_name", "u.display_name"))
+	sel := func(args *[]any) string {
+		*args = append(*args, at)
+		return userWithRoleColumns(fmt.Sprintf("$%d", len(*args)))
 	}
-	q += " ORDER BY u.email LIMIT $2"
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserWithRole])
-	return list, wrapErr(err)
+	return listPage(ctx, s, l, sel, "u.email", afterOne("u.email", after), limit,
+		pgx.RowToStructByName[UserWithRole])
 }
 
 // SearchUsers is the directory lookup: at most limit users whose name starts

@@ -136,15 +136,15 @@ func TestListingMembershipsByKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	both, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, "", 100)
+	both, _, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, "", 100)
 	if err != nil || len(both) != 2 {
 		t.Fatalf("both kinds: %d %v", len(both), err)
 	}
-	people, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true}, "", 100)
+	people, _, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true}, "", 100)
 	if err != nil || len(people) != 1 || people[0].Principal() != user(by) {
 		t.Fatalf("users: %+v %v", people, err)
 	}
-	machines, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Identities: true}, "", 100)
+	machines, _, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Identities: true}, "", 100)
 	if err != nil || len(machines) != 1 || machines[0].Principal() != identity(jellyfin.ID) {
 		t.Fatalf("identities: %+v %v", machines, err)
 	}
@@ -152,11 +152,11 @@ func TestListingMembershipsByKind(t *testing.T) {
 		t.Fatalf("roles of an identity: %+v", machines[0].Roles)
 	}
 	// Neither kind is an empty page rather than every row.
-	if none, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{}, "", 100); err != nil || len(none) != 0 {
+	if none, _, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{}, "", 100); err != nil || len(none) != 0 {
 		t.Fatalf("no kind: %d %v", len(none), err)
 	}
 	// The page resumes where the cursor says, and the cursor is the row's own.
-	page, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, MembershipCursorKey(both[0]), 100)
+	page, _, err := st.ListProjectMemberships(ctx, p.ID, MembershipFilter{Users: true, Identities: true}, MembershipCursorKey(both[0]), 100)
 	if err != nil || len(page) != 1 || page[0].ID != both[1].ID {
 		t.Fatalf("second page: %+v %v", page, err)
 	}
@@ -295,16 +295,16 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 	}
 
 	me := user(by)
-	mine, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &me}, "", 100)
+	mine, _, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &me}, "", 100)
 	if err != nil || slugs(mine) != "[billing homelab]" {
 		t.Fatalf("mine: %s %v", slugs(mine), err)
 	}
 	machine := identity(jellyfin.ID)
-	theirs, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &machine}, "", 100)
+	theirs, _, err := st.ListProjects(ctx, ProjectFilter{MemberOf: &machine}, "", 100)
 	if err != nil || slugs(theirs) != "[homelab]" {
 		t.Fatalf("the identity's: %s %v", slugs(theirs), err)
 	}
-	all, err := st.ListProjects(ctx, ProjectFilter{}, "", 100)
+	all, _, err := st.ListProjects(ctx, ProjectFilter{}, "", 100)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("every project: %d %v", len(all), err)
 	}
@@ -437,7 +437,7 @@ func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
 		t.Fatalf("admins: %s, want the creator, dana once and erik through the group (%s)", got, want)
 	}
 	// Taking Erik out of the group takes the role away with it.
-	members, err := st.ListGroupMembers(ctx, platform.ID, "", 100)
+	members, _, err := st.ListGroupMembers(ctx, platform.ID, "", "", 100)
 	if err != nil {
 		t.Fatal(err)
 	}

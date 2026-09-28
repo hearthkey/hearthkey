@@ -27,7 +27,10 @@ const updatedByColumns = "v.created_by_type AS updated_by_type, v.created_by_id 
 // to whoever wrote it. Every secret query goes through it, so the folder's
 // path is always in hand, and every one pins s.environment_id, so no query
 // can see another environment's rows.
-const secretFrom = " FROM secrets s JOIN folders f ON f.id = s.folder_id" +
+const secretFrom = " FROM " + secretTables
+
+// secretTables is secretFrom without the keyword, for a listing.
+const secretTables = "secrets s JOIN folders f ON f.id = s.folder_id" +
 	" LEFT JOIN secret_versions v ON v.secret_id = s.id AND v.version = s.current_version" +
 	" LEFT JOIN users u ON v.created_by_type = 'user' AND u.id = v.created_by_id" +
 	" LEFT JOIN identities i ON v.created_by_type = 'identity' AND i.id = v.created_by_id"
@@ -112,40 +115,41 @@ func (r secretValueRow) value() SecretValue {
 
 // secretValueSelect reads one named version rather than the current one, so
 // it joins secret_versions a second time under the name w.
-const secretValueSelect = "SELECT " + secretColumns + ", " + updatedByColumns +
-	", w.id AS version_id, w.version, w.ciphertext, w.kms_key_version, w.created_by_type, w.created_by_id, w.created_at AS version_at" +
-	secretFrom + " JOIN secret_versions w ON w.secret_id = s.id"
+const secretValueSelect = "SELECT " + secretValueColumns + secretFrom + secretValueJoin
+
+// secretValueColumns and secretValueJoin are the two halves of it a listing
+// takes apart.
+const (
+	secretValueColumns = secretColumns + ", " + updatedByColumns +
+		", w.id AS version_id, w.version, w.ciphertext, w.kms_key_version, w.created_by_type, w.created_by_id, w.created_at AS version_at"
+	secretValueJoin = " JOIN secret_versions w ON w.secret_id = s.id" //nolint:gosec // a join, not a credential
+)
 
 // ListSecrets returns the live secrets of one environment within scope that
 // live at path, or anywhere below it when recursive, and whose key contains
 // search as a case-insensitive substring (every one, when search is empty),
 // in (path, key) order, resuming after the cursor address and at most limit
-// rows.
-func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search, after string, limit int) ([]SecretInfo, error) {
-	args := []any{environmentID}
+// rows, and how many secrets that selects across every page.
+func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search, after string, limit int) ([]SecretInfo, int, error) {
+	l := newListing(secretTables, environmentID)
 	var within string
 	if recursive {
-		within = pathUnder("f.path", path, &args)
+		within = pathUnder("f.path", path, &l.args)
 	} else {
-		within = pathIs("f.path", path, &args)
+		within = pathIs("f.path", path, &l.args)
 	}
-	q := "SELECT " + secretColumns + ", " + updatedByColumns + secretFrom +
-		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1 AND " + within +
-		" AND " + scope.predicate(&args) + " AND " + containsCI("s.key", search, &args) + " AND " + addressAfter(after, &args) +
-		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
-	rows, err := s.pool.Query(ctx, q, args...)
+	l.where("s.deleted_at IS NULL", "f.deleted_at IS NULL", "s.environment_id = $1", within,
+		scope.predicate(&l.args), containsCI("s.key", search, &l.args))
+	raw, total, err := listPage(ctx, s, l, columns(secretColumns+", "+updatedByColumns), "f.path, s.key",
+		func(args *[]any) string { return addressAfter(after, args) }, limit, pgx.RowToStructByName[secretRow])
 	if err != nil {
-		return nil, wrapErr(err)
-	}
-	raw, err := pgx.CollectRows(rows, pgx.RowToStructByName[secretRow])
-	if err != nil {
-		return nil, wrapErr(err)
+		return nil, 0, err
 	}
 	list := make([]SecretInfo, len(raw))
 	for i, r := range raw {
 		list[i] = r.info()
 	}
-	return list, nil
+	return list, total, nil
 }
 
 // GetSecret returns a live secret of one environment within scope. Missing,
@@ -185,38 +189,33 @@ func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, sco
 // environment in scope that lives at any of paths, or below one of them when
 // recursive; an empty list is everything in the environment. Rows come in
 // (path, key) order, resuming after the cursor address and at most limit
-// rows.
-func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, paths []string, recursive bool, after string, limit int) ([]SecretValue, error) {
-	args := []any{environmentID}
+// rows, with how many secrets that selects across every page.
+func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, paths []string, recursive bool, after string, limit int) ([]SecretValue, int, error) {
+	l := newListing(secretTables+secretValueJoin, environmentID)
 	within := "TRUE"
 	if len(paths) > 0 {
 		parts := make([]string, 0, len(paths))
 		for _, p := range paths {
 			if recursive {
-				parts = append(parts, pathUnder("f.path", p, &args))
+				parts = append(parts, pathUnder("f.path", p, &l.args))
 			} else {
-				parts = append(parts, pathIs("f.path", p, &args))
+				parts = append(parts, pathIs("f.path", p, &l.args))
 			}
 		}
 		within = "(" + join(parts, " OR ") + ")"
 	}
-	q := secretValueSelect +
-		" WHERE s.deleted_at IS NULL AND f.deleted_at IS NULL AND s.environment_id = $1 AND w.version = s.current_version AND " +
-		within + " AND " + scope.predicate(&args) + " AND " + addressAfter(after, &args) +
-		" ORDER BY f.path, s.key LIMIT " + itoa(limit)
-	rows, err := s.pool.Query(ctx, q, args...)
+	l.where("s.deleted_at IS NULL", "f.deleted_at IS NULL", "s.environment_id = $1", "w.version = s.current_version",
+		within, scope.predicate(&l.args))
+	raw, total, err := listPage(ctx, s, l, columns(secretValueColumns), "f.path, s.key",
+		func(args *[]any) string { return addressAfter(after, args) }, limit, pgx.RowToStructByName[secretValueRow])
 	if err != nil {
-		return nil, wrapErr(err)
-	}
-	raw, err := pgx.CollectRows(rows, pgx.RowToStructByName[secretValueRow])
-	if err != nil {
-		return nil, wrapErr(err)
+		return nil, 0, err
 	}
 	values := make([]SecretValue, len(raw))
 	for i, r := range raw {
 		values[i] = r.value()
 	}
-	return values, nil
+	return values, total, nil
 }
 
 // SealFunc seals a value for the row that is about to hold it. The store

@@ -80,8 +80,8 @@ type DirectoryUserResponse struct {
 
 // UserListResponse is returned by GET /users.
 type UserListResponse struct {
-	Users      []AdminUserResponse `json:"users"`
-	NextCursor *string             `json:"nextCursor"`
+	Users []AdminUserResponse `json:"users"`
+	httpx.PageInfo
 }
 
 // DirectoryListResponse is returned by GET /directory/users.
@@ -173,7 +173,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		Role:   q.Get("role"),
 		Search: q.Get("search"),
 	}
-	list, next, err := s.users.List(r.Context(), filter, page)
+	list, err := s.users.List(r.Context(), filter, page)
 	if err != nil {
 		// A filter naming a state or a role that does not exist is a bad
 		// request, not the conflict the same code means elsewhere.
@@ -184,8 +184,8 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := UserListResponse{Users: make([]AdminUserResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, d := range list {
+	res := UserListResponse{Users: make([]AdminUserResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, d := range list.Rows {
 		res.Users = append(res.Users, newAdminUserResponse(d))
 	}
 	httpx.JSON(w, http.StatusOK, res)

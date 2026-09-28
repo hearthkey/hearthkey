@@ -38,7 +38,7 @@ type PrivilegeResponse struct {
 // PrivilegeListResponse is returned by GET …/memberships/{id}/privileges.
 type PrivilegeListResponse struct {
 	Privileges []PrivilegeResponse `json:"privileges"`
-	NextCursor *string             `json:"nextCursor"`
+	httpx.PageInfo
 }
 
 type privilegeRequest struct {
@@ -76,13 +76,13 @@ func (s *Server) listPrivileges(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	list, next, err := s.projects.Privileges(r.Context(), m.ID, page)
+	list, err := s.projects.Privileges(r.Context(), m.ID, page)
 	if err != nil {
 		s.roleError(w, r, err)
 		return
 	}
-	res := PrivilegeListResponse{Privileges: make([]PrivilegeResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, p := range list {
+	res := PrivilegeListResponse{Privileges: make([]PrivilegeResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, p := range list.Rows {
 		res.Privileges = append(res.Privileges, newPrivilegeResponse(p))
 	}
 	httpx.JSON(w, http.StatusOK, res)

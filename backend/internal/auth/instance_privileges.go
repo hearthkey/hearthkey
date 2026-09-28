@@ -104,12 +104,12 @@ func (u *Users) CanCreateProjects(ctx context.Context, caller model.Principal) (
 }
 
 // InstancePrivileges returns one page of grants, oldest first, with expired
-// ones included and marked.
-func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page httpx.Page) ([]InstancePrivilege, string, error) {
+// ones included and marked, and how many grants the query selects.
+func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page httpx.Page) (httpx.Listing[InstancePrivilege], error) {
 	switch q.Type {
 	case "", string(model.PrincipalUser), HolderGroup:
 	default:
-		return nil, "", fieldNotSupported("type")
+		return httpx.Listing[InstancePrivilege]{}, fieldNotSupported("type")
 	}
 	filter := store.InstancePrivilegeFilter{
 		UsersOnly:  q.Type == string(model.PrincipalUser),
@@ -119,20 +119,20 @@ func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page h
 		id, err := uuid.Parse(q.SubjectID)
 		if err != nil {
 			// A subject id that is not an id is a holder nobody is.
-			return []InstancePrivilege{}, "", nil
+			return httpx.Listing[InstancePrivilege]{Rows: []InstancePrivilege{}}, nil
 		}
 		filter.HolderID = id
 	}
-	rows, err := u.st.ListInstancePrivileges(ctx, filter, page.After, page.Rows())
+	rows, total, err := u.st.ListInstancePrivileges(ctx, filter, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list instance privileges: %w", err)
+		return httpx.Listing[InstancePrivilege]{}, fmt.Errorf("list instance privileges: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, store.InstancePrivilegeCursorKey)
-	list, err := u.privileges(ctx, rows)
+	l := httpx.PageOf(rows, total, page, store.InstancePrivilegeCursorKey)
+	list, err := u.privileges(ctx, l.Rows)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[InstancePrivilege]{}, err
 	}
-	return list, next, nil
+	return httpx.ListingOf(l, list), nil
 }
 
 // GrantInstancePrivilege gives one user or one group an instance permission,

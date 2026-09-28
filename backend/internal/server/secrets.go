@@ -73,8 +73,8 @@ func warningBodies(warnings []*apierr.Error) []httpx.ErrorBody {
 
 // SecretListResponse is returned by GET …/secrets.
 type SecretListResponse struct {
-	Secrets    []SecretResponse `json:"secrets"`
-	NextCursor *string          `json:"nextCursor"`
+	Secrets []SecretResponse `json:"secrets"`
+	httpx.PageInfo
 }
 
 // SecretValueResponse is a secret with the value of one version.
@@ -151,8 +151,8 @@ type ExportSecretResponse struct {
 
 // ExportResponse is returned by POST …/secrets:export.
 type ExportResponse struct {
-	Secrets    []ExportSecretResponse `json:"secrets"`
-	NextCursor *string                `json:"nextCursor"`
+	Secrets []ExportSecretResponse `json:"secrets"`
+	httpx.PageInfo
 }
 
 // moveSecretsRequest names the keys to move and the two folders. Both must
@@ -194,7 +194,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Query().Get("path")
 	notePath(r.Context(), path)
-	list, next, err := s.secrets.List(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
+	list, err := s.secrets.List(r.Context(), c, loc, path, queryFlag(r, "recursive"), r.URL.Query().Get("search"), page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -203,8 +203,8 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list)), NextCursor: httpx.Cursor(next)}
-	for _, sec := range list {
+	res := SecretListResponse{Secrets: make([]SecretResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, sec := range list.Rows {
 		res.Secrets = append(res.Secrets, newSecretResponse(sec, c.Hides(loc, sec.Address())))
 	}
 	httpx.JSON(w, http.StatusOK, res)
@@ -405,7 +405,7 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errTooManyPaths)
 		return
 	}
-	values, next, err := s.secrets.Export(r.Context(), c, loc, req.Paths, req.Recursive, page)
+	values, err := s.secrets.Export(r.Context(), c, loc, req.Paths, req.Recursive, page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -414,8 +414,8 @@ func (s *Server) exportSecrets(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := ExportResponse{Secrets: make([]ExportSecretResponse, 0, len(values)), NextCursor: httpx.Cursor(next)}
-	for _, v := range values {
+	res := ExportResponse{Secrets: make([]ExportSecretResponse, 0, len(values.Rows)), PageInfo: values.Info()}
+	for _, v := range values.Rows {
 		res.Secrets = append(res.Secrets, ExportSecretResponse{Key: v.Secret.Key, Path: v.Secret.Path, Value: v.Value, Version: v.Version.Version})
 	}
 	httpx.JSON(w, http.StatusOK, res)

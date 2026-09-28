@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -119,7 +120,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	if err := svc.DeleteIdentity(ctx, admin, jf.ID); !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
-	if list, _ := svc.ListIdentities(ctx); len(list) != 0 {
+	if list, _ := svc.ListIdentities(ctx, "", httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
 		t.Fatalf("list after delete: %+v", list)
 	}
 }

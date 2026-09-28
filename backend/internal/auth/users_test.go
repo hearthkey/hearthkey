@@ -607,21 +607,21 @@ func TestListAndDirectory(t *testing.T) {
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", "password2")
 
-	list, next, err := f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 100})
+	list, next, err := unpage(f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 100}))
 	if err != nil || len(list) != 2 || next != "" {
 		t.Fatalf("list: %d %q %v", len(list), next, err)
 	}
 	if list[0].InstanceRole != authz.InstanceAdmin || !list[0].CanCreateProjects {
 		t.Fatalf("the administrator: %+v", list[0])
 	}
-	page, next, err := f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 1})
+	page, next, err := unpage(f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 1}))
 	if err != nil || len(page) != 1 || next == "" {
 		t.Fatalf("first page: %d %q %v", len(page), next, err)
 	}
-	if _, _, err := f.users.List(ctx, store.UserFilter{Status: "nonsense"}, httpx.Page{Limit: 100}); !errors.Is(err, ErrUserStatusInvalid) {
+	if _, _, err := unpage(f.users.List(ctx, store.UserFilter{Status: "nonsense"}, httpx.Page{Limit: 100})); !errors.Is(err, ErrUserStatusInvalid) {
 		t.Fatalf("unknown status filter: %v", err)
 	}
-	if _, _, err := f.users.List(ctx, store.UserFilter{Role: "superuser"}, httpx.Page{Limit: 100}); !errors.Is(err, authz.ErrRoleNotFound) {
+	if _, _, err := unpage(f.users.List(ctx, store.UserFilter{Role: "superuser"}, httpx.Page{Limit: 100})); !errors.Is(err, authz.ErrRoleNotFound) {
 		t.Fatalf("unknown role filter: %v", err)
 	}
 

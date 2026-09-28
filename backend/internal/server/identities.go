@@ -45,6 +45,7 @@ type IdentityCreatedResponse struct {
 // IdentityListResponse is returned by GET /identities.
 type IdentityListResponse struct {
 	Identities []IdentityResponse `json:"identities"`
+	httpx.PageInfo
 }
 
 // IdentityLoginResponse carries the fields Infisical's universal auth returns
@@ -93,14 +94,21 @@ func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// listIdentities answers with one page of identities in name order, narrowed
+// by ?search= over the name.
 func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) {
-	list, err := s.auth.ListIdentities(r.Context())
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	list, err := s.auth.ListIdentities(r.Context(), r.URL.Query().Get("search"), page)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	res := IdentityListResponse{Identities: make([]IdentityResponse, 0, len(list))}
-	for _, i := range list {
+	res := IdentityListResponse{Identities: make([]IdentityResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, i := range list.Rows {
 		res.Identities = append(res.Identities, newIdentityResponse(i))
 	}
 	httpx.JSON(w, http.StatusOK, res)

@@ -59,3 +59,20 @@ func TestNextCursorRoundTrip(t *testing.T) {
 		t.Fatalf("exact page %v cursor %q", page, cursor)
 	}
 }
+
+// PageOf keeps the total whatever the page, and Info renders it beside the
+// cursor, null on the last page.
+func TestPageOfKeepsTheTotal(t *testing.T) {
+	key := func(s string) string { return s }
+	l := PageOf([]string{"a", "b", "c"}, 7, Page{Limit: 2}, key)
+	if len(l.Rows) != 2 || l.Next == "" || l.Total != 7 {
+		t.Fatalf("first page: %+v", l)
+	}
+	if info := l.Info(); info.NextCursor == nil || info.TotalCount != 7 {
+		t.Fatalf("info: %+v", info)
+	}
+	last := ListingOf(PageOf([]string{"g"}, 7, Page{Limit: 2}, key), []int{1})
+	if last.Rows[0] != 1 || last.Next != "" || last.Info().NextCursor != nil || last.Info().TotalCount != 7 {
+		t.Fatalf("last page: %+v", last)
+	}
+}

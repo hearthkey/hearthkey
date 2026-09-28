@@ -90,20 +90,14 @@ func AdditionalPrivilegeCursorKey(p AdditionalPrivilege) string {
 }
 
 // ListAdditionalPrivileges returns the privileges one membership carries,
-// oldest first, at most limit rows, resuming after the cursor key. Expired ones
-// are included: they are what answers "who could do this last Tuesday" until
-// somebody removes them.
-func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, after string, limit int) ([]AdditionalPrivilege, error) {
+// oldest first, at most limit rows, resuming after the cursor key, and how
+// many it carries. Expired ones are included: they are what answers "who could
+// do this last Tuesday" until somebody removes them.
+func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, after string, limit int) ([]AdditionalPrivilege, int, error) {
+	l := newListing("additional_privileges ap", membershipID).where("ap.membership_id = $1")
 	at, id := splitTimeCursor(after)
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+additionalPrivilegeColumns+" FROM additional_privileges ap "+
-			"WHERE ap.membership_id = $1 AND (ap.created_at, ap.id) > ($2, $3) "+
-			"ORDER BY ap.created_at, ap.id LIMIT $4", membershipID, at, id, limit)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[AdditionalPrivilege])
-	return list, wrapErr(err)
+	return listPage(ctx, s, l, columns(additionalPrivilegeColumns), "ap.created_at, ap.id", afterPair("ap.created_at", "ap.id", at, id), limit,
+		pgx.RowToStructByName[AdditionalPrivilege])
 }
 
 // GetAdditionalPrivilege reads one privilege of one membership by slug.

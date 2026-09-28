@@ -32,14 +32,19 @@ func (s *Store) GetIdentityByClientID(ctx context.Context, clientID uuid.UUID) (
 	return i, wrapErr(err)
 }
 
-// ListIdentities returns every identity in name order.
-func (s *Store) ListIdentities(ctx context.Context) ([]model.Identity, error) {
-	rows, err := s.pool.Query(ctx, "SELECT "+identityColumns+" FROM identities ORDER BY name")
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Identity])
-	return list, wrapErr(err)
+// IdentityCursorKey is the sort key an identity listing pages on: the name
+// and the id, in that order.
+func IdentityCursorKey(i model.Identity) string { return i.Name + "\x1f" + i.ID.String() }
+
+// ListIdentities returns identities in name order whose name contains search
+// (every one when it is empty), at most limit rows, resuming after the cursor
+// key, and how many that is across every page.
+func (s *Store) ListIdentities(ctx context.Context, search, after string, limit int) ([]model.Identity, int, error) {
+	l := newListing("identities")
+	l.where(searchAny(search, &l.args, "name"))
+	name, id := splitCursor(after)
+	return listPage(ctx, s, l, columns(identityColumns), "name, id", afterPair("name", "id", name, id), limit,
+		pgx.RowToStructByName[model.Identity])
 }
 
 // GetIdentitiesByID returns the identities with these ids, in name order, for

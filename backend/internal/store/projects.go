@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -41,6 +40,9 @@ type ProjectFilter struct {
 	// predicate in the query rather than a pass over its rows, so a page is a
 	// page of what the caller can see.
 	MemberOf *model.Principal
+	// Search keeps the projects whose name or slug contains it, matched
+	// case-insensitively; empty keeps every one.
+	Search string
 }
 
 // NewEnvironment is one environment of a new project.
@@ -54,9 +56,10 @@ type NewEnvironment struct {
 // the tie and the listing always advances.
 func ProjectCursorKey(p model.Project) string { return p.Slug + "\x1f" + p.ID.String() }
 
-// splitCursor reads a key made by ProjectCursorKey. Anything else is read as
-// a slug with the nil id, so a cursor a client made up resumes somewhere in
-// the listing rather than failing: a cursor grants no access of its own.
+// splitCursor reads a key made by ProjectCursorKey or IdentityCursorKey, a
+// name and an id. Anything else is read as a name with the nil id, so a
+// cursor a client made up resumes somewhere in the listing rather than
+// failing: a cursor grants no access of its own.
 func splitCursor(after string) (string, uuid.UUID) {
 	slug, rest, _ := strings.Cut(after, "\x1f")
 	id, err := uuid.Parse(rest)
@@ -133,33 +136,28 @@ func (s *Store) GetProject(ctx context.Context, ref string, includeDeleted bool)
 }
 
 // ListProjects returns projects in slug order, at most limit rows, resuming
-// after the cursor key, narrowed by the filter. Deleted projects are left out
-// unless asked for.
-func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string, limit int) ([]model.Project, error) {
-	slug, id := splitCursor(after)
-	args := []any{slug, id, limit}
-	q := "SELECT " + projectColumns + " FROM projects p WHERE (p.slug, p.id) > ($1, $2)"
+// after the cursor key, narrowed by the filter, and how many projects the
+// filter selects across every page. Deleted projects are left out unless
+// asked for.
+func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string, limit int) ([]model.Project, int, error) {
+	l := newListing("projects p")
 	if !f.IncludeDeleted {
-		q += " AND p.deleted_at IS NULL"
+		l.where("p.deleted_at IS NULL")
 	}
 	if f.MemberOf != nil {
-		args = append(args, f.MemberOf.ID)
 		// A membership they hold themselves or one held by a group they are
 		// in: the same predicate resolving a request uses, so a listing shows
 		// exactly the projects their next request would be let into.
-		held, ok := heldBy(*f.MemberOf, fmt.Sprintf("$%d", len(args)))
+		held, ok := heldBy(*f.MemberOf, l.bind(f.MemberOf.ID))
 		if !ok {
-			return []model.Project{}, nil
+			return []model.Project{}, 0, nil
 		}
-		q += " AND EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")"
+		l.where("EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")")
 	}
-	q += " ORDER BY p.slug, p.id LIMIT $3"
-	rows, err := s.pool.Query(ctx, q, args...)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.Project])
-	return list, wrapErr(err)
+	l.where(searchAny(f.Search, &l.args, "p.name", "p.slug"))
+	slug, id := splitCursor(after)
+	return listPage(ctx, s, l, columns(projectColumns), "p.slug, p.id", afterPair("p.slug", "p.id", slug, id), limit,
+		pgx.RowToStructByName[model.Project])
 }
 
 // UpdateProject changes the name, slug, description and/or MFA requirement of

@@ -317,7 +317,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 	for addr, value := range writes {
 		f.put(t, f.dev, addr, value)
 	}
-	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)
+	folders, _, err := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,11 +335,11 @@ func TestWritingBuildsTheTree(t *testing.T) {
 		}
 	}
 	// Listing a folder is its own secrets; recursive reaches below it.
-	list, _, err := f.svc.List(ctx, f.admin, f.dev, "/x", false, "", page)
+	list, _, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/x", false, "", page))
 	if err != nil || len(list) != 2 || list[0].Key != "SECOND" || list[1].Key != "b" {
 		t.Fatalf("list /x: %+v %v", list, err)
 	}
-	list, _, err = f.svc.List(ctx, f.admin, f.dev, "/x", true, "", page)
+	list, _, err = unpage(f.svc.List(ctx, f.admin, f.dev, "/x", true, "", page))
 	if err != nil || len(list) != 4 {
 		t.Fatalf("list /x recursive: %+v %v", list, err)
 	}
@@ -363,7 +363,7 @@ func TestPutCreatesFoldersOnlyWhenAsked(t *testing.T) {
 	if got := errParams(t, err)["path"]; got != "/new" {
 		t.Fatalf("params.path = %v, want /new", got)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 0 {
+	if folders, _, _ := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)); len(folders) != 0 {
 		t.Fatalf("a refused write created %+v", folders)
 	}
 	if len(f.audit.Events) != 0 {
@@ -404,7 +404,7 @@ func TestEnvironmentsAndProjectsAreSeparate(t *testing.T) {
 		if err != nil || v.Value != tc.value {
 			t.Fatalf("%s: %+v %v", tc.loc.Environment, v, err)
 		}
-		list, _, err := f.svc.List(ctx, f.admin, tc.loc, model.RootPath, true, "", page)
+		list, _, err := unpage(f.svc.List(ctx, f.admin, tc.loc, model.RootPath, true, "", page))
 		if err != nil || len(list) != 1 {
 			t.Fatalf("%s list: %+v %v", tc.loc.Environment, list, err)
 		}
@@ -467,7 +467,7 @@ func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
 	} {
 		f.put(t, f.dev, addr, "v:"+addr.Name())
 	}
-	list, _, err := f.svc.List(ctx, f.jellyfin, f.dev, model.RootPath, true, "", page)
+	list, _, err := unpage(f.svc.List(ctx, f.jellyfin, f.dev, model.RootPath, true, "", page))
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list: %+v %v", list, err)
 	}
@@ -480,21 +480,21 @@ func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
 	if v, err := f.svc.Get(ctx, f.jellyfin, f.dev, at("/shared", "TZ"), 0); err != nil || v.Value != "v:shared/TZ" {
 		t.Fatalf("in scope: %+v %v", v, err)
 	}
-	exp, next, err := f.svc.Export(ctx, f.jellyfin, f.dev, nil, true, page)
+	exp, next, err := unpage(f.svc.Export(ctx, f.jellyfin, f.dev, nil, true, page))
 	if err != nil || next != "" || len(exp) != 3 || exp[0].Value != "v:jellyfin/API_KEY" {
 		t.Fatalf("export: %+v %v", exp, err)
 	}
-	exp, _, err = f.svc.Export(ctx, f.admin, f.dev, []string{"/shared"}, false, page)
+	exp, _, err = unpage(f.svc.Export(ctx, f.admin, f.dev, []string{"/shared"}, false, page))
 	if err != nil || len(exp) != 2 {
 		t.Fatalf("export path: %+v %v", exp, err)
 	}
-	if list, _, _ := f.svc.List(ctx, Caller{}, f.dev, model.RootPath, true, "", page); len(list) != 0 {
+	if list, _, _ := unpage(f.svc.List(ctx, Caller{}, f.dev, model.RootPath, true, "", page)); len(list) != 0 {
 		t.Fatalf("a caller with no rules at all sees %d", len(list))
 	}
 	// The rules name the development environment, and the scope carries the
 	// slug of the environment being read, so they select nothing in another.
 	prod := Caller{Caller: f.jellyfin.Caller, Access: accessFor(f.prod.Environment, nil)}
-	if list, _, _ := f.svc.List(ctx, prod, f.prod, model.RootPath, true, "", page); len(list) != 0 {
+	if list, _, _ := unpage(f.svc.List(ctx, prod, f.prod, model.RootPath, true, "", page)); len(list) != 0 {
 		t.Fatalf("the identity sees %d rows in another environment", len(list))
 	}
 }
@@ -509,23 +509,23 @@ func TestListAndExportPage(t *testing.T) {
 	cursor := func(key string) httpx.Page {
 		return httpx.Page{Limit: 2, After: store.AddressCursorKey("/bulk", key)}
 	}
-	first, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", httpx.Page{Limit: 2})
+	first, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", httpx.Page{Limit: 2}))
 	if err != nil || len(first) != 2 || first[0].Key != "A" || first[1].Key != "B" || next == "" {
 		t.Fatalf("first page: %+v %q %v", first, next, err)
 	}
-	second, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("B"))
+	second, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("B")))
 	if err != nil || len(second) != 2 || second[0].Key != "C" || next == "" {
 		t.Fatalf("second page: %+v %q %v", second, next, err)
 	}
-	last, next, err := f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("D"))
+	last, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("D")))
 	if err != nil || len(last) != 1 || last[0].Key != "E" || next != "" {
 		t.Fatalf("last page: %+v %q %v", last, next, err)
 	}
-	exp, next, err := f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3})
+	exp, next, err := unpage(f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3}))
 	if err != nil || len(exp) != 3 || exp[2].Value != "v:C" || next == "" {
 		t.Fatalf("export page: %+v %q %v", exp, next, err)
 	}
-	exp, next, err = f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3, After: store.AddressCursorKey("/bulk", "C")})
+	exp, next, err = unpage(f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3, After: store.AddressCursorKey("/bulk", "C")}))
 	if err != nil || len(exp) != 2 || next != "" {
 		t.Fatalf("export last page: %+v %q %v", exp, next, err)
 	}
@@ -550,7 +550,7 @@ func TestDeleteAndRecreate(t *testing.T) {
 		t.Fatalf("deleted readable: %v", err)
 	}
 	// The folder stays: deleting the last secret in it does not remove it.
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 1 {
+	if folders, _, _ := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)); len(folders) != 1 {
 		t.Fatalf("the folder went with the secret: %+v", folders)
 	}
 	res, err := f.svc.Put(ctx, f.admin, f.dev, addr, PutInput{Value: "two"})
@@ -640,7 +640,7 @@ func TestFolderLifecycle(t *testing.T) {
 			t.Fatalf("secret in %s survived: %v", loc.Environment, err)
 		}
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 0 {
+	if folders, _, _ := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)); len(folders) != 0 {
 		t.Fatalf("tree survived: %+v", folders)
 	}
 	if err := f.svc.DeleteFolder(ctx, f.admin, f.project, parent.ID, true); !errors.Is(err, ErrFolderNotFound) {
@@ -711,7 +711,7 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.admin, f.dev, deep, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the old address still reads: %v", err)
 	}
-	folders, _, err := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)
+	folders, _, err := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -796,7 +796,7 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	if !errors.Is(err, ErrFolderNotFound) || errParams(t, err)["path"] != "/new" {
 		t.Fatalf("missing destination: %v", err)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 2 {
+	if folders, _, _ := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)); len(folders) != 2 {
 		t.Fatalf("a move created a folder: %+v", folders)
 	}
 	// A move names keys that already exist, so it checks only the rules no
@@ -978,7 +978,7 @@ func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
 
 	// Forbidding every action: the key is one that does not exist.
 	blind := everythingBut(t, "dev", []string{"describeSecret", "readValue", "create", "edit", "delete"}, "*_ROOT_*")
-	list, _, err := f.svc.List(ctx, blind, f.dev, model.RootPath, true, "", page)
+	list, _, err := unpage(f.svc.List(ctx, blind, f.dev, model.RootPath, true, "", page))
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list: %d rows %v", len(list), err)
 	}
@@ -1008,7 +1008,7 @@ func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
 	if _, err := f.svc.MoveSecrets(ctx, blind, f.dev, "/jellyfin", "/media", []string{"MOVABLE"}); err != nil {
 		t.Errorf("move an ordinary key: %v", err)
 	}
-	exported, _, err := f.svc.Export(ctx, blind, f.dev, nil, true, page)
+	exported, _, err := unpage(f.svc.Export(ctx, blind, f.dev, nil, true, page))
 	if err != nil || len(exported) != 3 {
 		t.Fatalf("export: %d rows %v", len(exported), err)
 	}
@@ -1021,7 +1021,7 @@ func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
 	// Forbidding only the value: the key is seen and its value is not, which
 	// is what secretValueHidden says.
 	seen := everythingBut(t, "dev", []string{"readValue"}, "*_ROOT_*")
-	list, _, err = f.svc.List(ctx, seen, f.dev, model.RootPath, true, "", page)
+	list, _, err = unpage(f.svc.List(ctx, seen, f.dev, model.RootPath, true, "", page))
 	if err != nil || len(list) != 4 {
 		t.Fatalf("list with only the value forbidden: %d rows %v", len(list), err)
 	}
@@ -1043,7 +1043,7 @@ func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
 	if _, _, err := f.svc.Versions(ctx, seen, f.dev, root); err != nil {
 		t.Errorf("history of a describable key: %v", err)
 	}
-	exported, _, err = f.svc.Export(ctx, seen, f.dev, nil, true, page)
+	exported, _, err = unpage(f.svc.Export(ctx, seen, f.dev, nil, true, page))
 	if err != nil || len(exported) != 3 {
 		t.Fatalf("export leaves out what it may not read: %d rows %v", len(exported), err)
 	}
@@ -1064,17 +1064,17 @@ func TestAScopeCarriesTheEnvironmentItWasResolvedIn(t *testing.T) {
 	inDev := Caller{Access: documentAccess(t, f.dev.Environment, everywhereBut)}
 	inProd := Caller{Access: documentAccess(t, f.prod.Environment, everywhereBut)}
 
-	if list, _, err := f.svc.List(ctx, inDev, f.dev, model.RootPath, true, "", page); err != nil || len(list) != 1 {
+	if list, _, err := unpage(f.svc.List(ctx, inDev, f.dev, model.RootPath, true, "", page)); err != nil || len(list) != 1 {
 		t.Fatalf("development: %d rows %v", len(list), err)
 	}
-	if list, _, err := f.svc.List(ctx, inProd, f.prod, model.RootPath, true, "", page); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.svc.List(ctx, inProd, f.prod, model.RootPath, true, "", page)); err != nil || len(list) != 0 {
 		t.Fatalf("production: %d rows %v", len(list), err)
 	}
 	// The mistake the slug prevents, named so that it stays prevented: with no
 	// environment the rule holds, and production reads as one more environment
 	// that is not production.
 	blank := Caller{Access: documentAccess(t, "", everywhereBut)}
-	if list, _, err := f.svc.List(ctx, blank, f.prod, model.RootPath, true, "", page); err != nil || len(list) != 1 {
+	if list, _, err := unpage(f.svc.List(ctx, blank, f.prod, model.RootPath, true, "", page)); err != nil || len(list) != 1 {
 		t.Fatalf("an empty slug must make the $neq rule match: %d rows %v", len(list), err)
 	}
 	// A question about one address does not go through the scope's slug at
@@ -1136,7 +1136,7 @@ func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
 	if err := f.svc.DeleteFolder(ctx, inside, f.project, jellyfin.ID, true); err != nil {
 		t.Fatalf("a recursive delete of what they hold: %v", err)
 	}
-	if list, _, _ := f.svc.List(ctx, f.admin, f.dev, "/jellyfin", true, "", page); len(list) != 0 {
+	if list, _, _ := unpage(f.svc.List(ctx, f.admin, f.dev, "/jellyfin", true, "", page)); len(list) != 0 {
 		t.Fatalf("the subtree is still there: %+v", list)
 	}
 }
@@ -1159,7 +1159,7 @@ func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
 	if !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("creating folders they may not: %v", err)
 	}
-	if folders, _, _ := f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page); len(folders) != 2 {
+	if folders, _, _ := unpage(f.svc.ListFolders(ctx, f.admin, f.project, model.RootPath, true, "", page)); len(folders) != 2 {
 		t.Fatalf("a refused write created a folder: %+v", folders)
 	}
 	// The same question on the folder route itself.
@@ -1219,7 +1219,7 @@ func TestAFolderIsEveryEnvironments(t *testing.T) {
 		{"describing nothing", f.as(projectDocumentAccess(t, `[
 			{"subject":"secret-folders","action":["read"]}]`)), 0},
 	} {
-		folders, _, err := f.svc.ListFolders(ctx, tc.caller, f.project, model.RootPath, false, "", page)
+		folders, _, err := unpage(f.svc.ListFolders(ctx, tc.caller, f.project, model.RootPath, false, "", page))
 		if err != nil || len(folders) != 1 || folders[0].SecretCount != tc.want {
 			t.Errorf("%s listed: %+v %v, want a count of %d", tc.name, folders, err, tc.want)
 		}
@@ -1288,3 +1288,7 @@ func TestASubtreeChangeIsCheckedInEveryEnvironment(t *testing.T) {
 		t.Fatalf("a recursive delete over dev's secrets alone: %v", err)
 	}
 }
+
+// unpage takes a listing apart into the rows, the cursor and the error, which
+// is the shape these tests were written against.
+func unpage[T any](l httpx.Listing[T], err error) ([]T, string, error) { return l.Rows, l.Next, err }

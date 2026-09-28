@@ -166,20 +166,19 @@ func cursorKey(s store.SecretInfo) string { return store.AddressCursorKey(s.Path
 // List returns one page of the secrets the caller may describe in a folder, or
 // anywhere below it when recursive, whose key contains search as a
 // case-insensitive substring (every one when search is empty), without
-// values, and the cursor for the page after it. A path that names no folder
-// lists nothing: a folder deleted under the caller reads as an empty one, and
-// so does one their rules do not reach.
-func (s *Service) List(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) ([]store.SecretInfo, string, error) {
+// values, with the cursor for the page after it and how many there are. A
+// path that names no folder lists nothing: a folder deleted under the caller
+// reads as an empty one, and so does one their rules do not reach.
+func (s *Service) List(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) (httpx.Listing[store.SecretInfo], error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[store.SecretInfo]{}, err
 	}
-	rows, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, search, page.After, page.Rows())
+	rows, total, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, search, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list secrets: %w", err)
+		return httpx.Listing[store.SecretInfo]{}, fmt.Errorf("list secrets: %w", err)
 	}
-	list, next := httpx.NextCursor(rows, page, cursorKey)
-	return list, next, nil
+	return httpx.PageOf(rows, total, page, cursorKey), nil
 }
 
 // Get returns one version of a secret with its value; version 0 is the current
@@ -477,31 +476,31 @@ func (s *Service) MoveSecrets(ctx context.Context, c Caller, loc Location, from,
 // Export returns one page of the current values of every readable secret in
 // the given folders, or below them when recursive (every readable secret in
 // the environment when paths is empty), with the cursor for the page after
-// it. A key the caller may describe but not read is simply absent: an export
+// it and how many there are. A key the caller may describe but not read is simply absent: an export
 // is values, and there is nothing to hide in place of one.
-func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []string, recursive bool, page httpx.Page) ([]Value, string, error) {
+func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []string, recursive bool, page httpx.Page) (httpx.Listing[Value], error) {
 	folders := make([]string, 0, len(paths))
 	for _, p := range paths {
 		folder, err := model.NormalizePath(p)
 		if err != nil {
-			return nil, "", err
+			return httpx.Listing[Value]{}, err
 		}
 		folders = append(folders, folder)
 	}
-	rows, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, c.Read, folders, recursive, page.After, page.Rows())
+	rows, total, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, c.Read, folders, recursive, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("export secrets: %w", err)
+		return httpx.Listing[Value]{}, fmt.Errorf("export secrets: %w", err)
 	}
-	rows, next := httpx.NextCursor(rows, page, func(v store.SecretValue) string { return cursorKey(v.Secret) })
-	values := make([]Value, 0, len(rows))
-	for _, row := range rows {
+	l := httpx.PageOf(rows, total, page, func(v store.SecretValue) string { return cursorKey(v.Secret) })
+	values := make([]Value, 0, len(l.Rows))
+	for _, row := range l.Rows {
 		v, err := s.open(row)
 		if err != nil {
-			return nil, "", err
+			return httpx.Listing[Value]{}, err
 		}
 		values = append(values, v)
 	}
-	return values, next, nil
+	return httpx.ListingOf(l, values), nil
 }
 
 // ListFolders returns one page of the project's folders inside a path that
@@ -510,17 +509,16 @@ func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []st
 // subtree below it when recursive. The rules are part of the query, so a
 // folder outside them is never fetched, and each one's secrets are counted
 // only where the caller may describe them.
-func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) ([]store.FolderInfo, string, error) {
+func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path string, recursive bool, search string, page httpx.Page) (httpx.Listing[store.FolderInfo], error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
-		return nil, "", err
+		return httpx.Listing[store.FolderInfo]{}, err
 	}
-	rows, err := s.st.ListFolders(ctx, loc.ProjectID, c.Folders.Read, c.Describe, folder, recursive, search, page.After, page.Rows())
+	rows, total, err := s.st.ListFolders(ctx, loc.ProjectID, c.Folders.Read, c.Describe, folder, recursive, search, page.After, page.Rows())
 	if err != nil {
-		return nil, "", fmt.Errorf("list folders: %w", err)
+		return httpx.Listing[store.FolderInfo]{}, fmt.Errorf("list folders: %w", err)
 	}
-	list, next := httpx.NextCursor(rows, page, func(f store.FolderInfo) string { return f.Path })
-	return list, next, nil
+	return httpx.PageOf(rows, total, page, func(f store.FolderInfo) string { return f.Path }), nil
 }
 
 // Overview is the grid GET /projects/{project}/secrets:overview answers: for

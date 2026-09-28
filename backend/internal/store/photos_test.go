@@ -64,7 +64,7 @@ func TestUserPhotos(t *testing.T) {
 	if plain, err := st.GetUser(ctx, user.ID); err != nil || plain.PhotoVersion == nil || *plain.PhotoVersion != first.Version() {
 		t.Fatalf("version on the plain user row: %+v %v", plain.PhotoVersion, err)
 	}
-	list, err := st.ListUsers(ctx, UserFilter{}, "", 10, time.Now())
+	list, _, err := st.ListUsers(ctx, UserFilter{}, "", 10, time.Now())
 	if err != nil || len(list) != 1 || list[0].PhotoVersion == nil || *list[0].PhotoVersion != first.Version() {
 		t.Fatalf("version in a listing: %+v %v", list, err)
 	}

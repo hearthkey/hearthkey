@@ -369,18 +369,18 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 		if err != nil || string(v.Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("get in %s: %+v %v", env, v, err)
 		}
-		list, err := st.ListSecrets(ctx, env, Unscoped(), model.RootPath, true, "", "", 100)
+		list, _, err := st.ListSecrets(ctx, env, Unscoped(), model.RootPath, true, "", "", 100)
 		if err != nil || len(list) != 1 {
 			t.Fatalf("list in %s: %+v %v", env, list, err)
 		}
-		exp, err := st.ExportSecrets(ctx, env, Unscoped(), nil, true, "", 100)
+		exp, _, err := st.ExportSecrets(ctx, env, Unscoped(), nil, true, "", 100)
 		if err != nil || len(exp) != 1 || string(exp[0].Version.Ciphertext) != "c:"+env.String() {
 			t.Fatalf("export in %s: %+v %v", env, exp, err)
 		}
 	}
 	// One folder per project, counting the secrets of every environment in it.
 	for project, count := range map[uuid.UUID]int{projectOf(t, st, dev): 2, projectOf(t, st, other): 1} {
-		folders, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
+		folders, _, err := st.ListFolders(ctx, project, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
 		if err != nil || len(folders) != 1 || folders[0].Path != "/jellyfin" || folders[0].SecretCount != count {
 			t.Fatalf("folders in %s: %+v %v", project, folders, err)
 		}
@@ -444,7 +444,7 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 		{Scope{}, "/", true, nil},
 	}
 	for _, tc := range cases {
-		list, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", "", 100)
+		list, _, err := st.ListSecrets(ctx, dev, tc.scope, tc.path, tc.recursive, "", "", 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -467,24 +467,24 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 		t.Fatalf("in scope value: %+v %v", v, err)
 	}
 
-	exp, err := st.ExportSecrets(ctx, dev, jellyfin, nil, true, "", 100)
+	exp, _, err := st.ExportSecrets(ctx, dev, jellyfin, nil, true, "", 100)
 	if err != nil || len(exp) != 4 || exp[3].Secret.Address().Name() != "shared/TZ" || string(exp[3].Version.Ciphertext) != "v2:shared/TZ" {
 		t.Fatalf("export all in scope: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin", "/shared"}, false, "", 100)
+	exp, _, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin", "/shared"}, false, "", 100)
 	if err != nil || len(exp) != 4 || exp[0].Secret.Key != "API_KEY" || exp[3].Secret.Key != "TZ2" {
 		t.Fatalf("export paths: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin"}, true, "", 100)
+	exp, _, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/jellyfin"}, true, "", 100)
 	if err != nil || len(exp) != 3 || exp[2].Secret.Path != "/jellyfin/db" {
 		t.Fatalf("export recursive: %+v %v", exp, err)
 	}
-	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/nothing"}, true, "", 100)
+	exp, _, err = st.ExportSecrets(ctx, dev, Unscoped(), []string{"/nothing"}, true, "", 100)
 	if err != nil || len(exp) != 0 {
 		t.Fatalf("export none: %+v %v", exp, err)
 	}
 	// No paths is everything readable in the environment.
-	exp, err = st.ExportSecrets(ctx, dev, Unscoped(), nil, false, "", 100)
+	exp, _, err = st.ExportSecrets(ctx, dev, Unscoped(), nil, false, "", 100)
 	if err != nil || len(exp) != 7 {
 		t.Fatalf("export everything: %d %v", len(exp), err)
 	}
@@ -498,15 +498,15 @@ func TestListAndExportSecretsPage(t *testing.T) {
 	for i := range 5 {
 		put(t, st, dev, at("/bulk", fmt.Sprintf("k%02d", i)), by, "v")
 	}
-	list, err := st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", "", 2)
+	list, _, err := st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", "", 2)
 	if err != nil || len(list) != 2 || list[0].Key != "k00" || list[1].Key != "k01" {
 		t.Fatalf("first page: %+v %v", list, err)
 	}
-	list, err = st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", AddressCursorKey("/bulk", "k03"), 10)
+	list, _, err = st.ListSecrets(ctx, dev, Unscoped(), "/bulk", false, "", AddressCursorKey("/bulk", "k03"), 10)
 	if err != nil || len(list) != 1 || list[0].Key != "k04" {
 		t.Fatalf("after cursor: %+v %v", list, err)
 	}
-	exp, err := st.ExportSecrets(ctx, dev, Unscoped(), nil, true, AddressCursorKey("/bulk", "k02"), 10)
+	exp, _, err := st.ExportSecrets(ctx, dev, Unscoped(), nil, true, AddressCursorKey("/bulk", "k02"), 10)
 	if err != nil || len(exp) != 2 || exp[0].Secret.Key != "k03" {
 		t.Fatalf("export after cursor: %+v %v", exp, err)
 	}

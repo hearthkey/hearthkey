@@ -95,11 +95,12 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 // they hold in each, which is the read-only half of the account page. A
 // temporary assignment carries the moment it runs out, so the page can say so.
 func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, res *AccountResponse) bool {
-	mine, _, err := s.projects.List(r.Context(), store.ProjectFilter{MemberOf: &c.Principal}, httpx.Page{Limit: httpx.MaxLimit})
+	all, err := s.projects.List(r.Context(), store.ProjectFilter{MemberOf: &c.Principal}, httpx.Page{Limit: httpx.MaxLimit})
 	if err != nil {
 		s.internalError(w, r, err)
 		return false
 	}
+	mine := all.Rows
 	ids := make([]uuid.UUID, 0, len(mine))
 	for _, p := range mine {
 		ids = append(ids, p.ID)
