@@ -215,7 +215,7 @@ function GroupDetail({ id }: { id: string }) {
               )}
             </TableBody>
           </Table>
-          <Pagination {...page} className="border-t border-border px-4 py-2" />
+          <Pagination {...page} className="mt-0 border-t border-border px-4 py-2" />
         </section>
 
         <section className="rounded-lg border border-border bg-container">
