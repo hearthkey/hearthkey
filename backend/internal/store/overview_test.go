@@ -66,7 +66,7 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 
 	// Full access: every environment named comes back. OverviewKeys orders by
 	// key then environment slug, so alphabetically that is dev, prod, staging.
-	keys, err := st.OverviewKeys(ctx, envs[0].ProjectID, ids, Unscoped(), "/api")
+	keys, err := st.OverviewKeys(ctx, envs[0].ProjectID, ids, Unscoped(), "/api", []string{"DB_URL"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 	scope := RuleScopeAcrossEnvironments("e.slug", filterOn(t, `[
 		{"subject":"secrets","action":["describeSecret"],
 		 "conditions":{"environment":{"$in":["dev","staging"]}}}]`))
-	keys, err = st.OverviewKeys(ctx, envs[0].ProjectID, ids, scope, "/api")
+	keys, err = st.OverviewKeys(ctx, envs[0].ProjectID, ids, scope, "/api", []string{"DB_URL"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +92,23 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 	onlyProd := RuleScopeAcrossEnvironments("e.slug", filterOn(t, `[
 		{"subject":"secrets","action":["describeSecret"],
 		 "conditions":{"environment":"prod"}}]`))
-	keys, err = st.OverviewKeys(ctx, envs[0].ProjectID, ids, onlyProd, "/api")
+	keys, err = st.OverviewKeys(ctx, envs[0].ProjectID, ids, onlyProd, "/api", []string{"DB_URL"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if envsOf(t, keys) != "prod" {
 		t.Fatalf("prod-only access: %v", keys)
+	}
+
+	// The key is one row of the listing however many environments hold it,
+	// and a row only where the scope describes it.
+	if page, total, err := st.OverviewKeyPage(ctx, envs[0].ProjectID, ids, Unscoped(), "/api", "", "", 10); err != nil ||
+		total != 1 || strings.Join(page, " ") != "DB_URL" {
+		t.Fatalf("key page: %v %d %v", page, total, err)
+	}
+	if page, total, err := st.OverviewKeyPage(ctx, envs[0].ProjectID, []uuid.UUID{dev.ID}, onlyProd, "/api", "", "", 10); err != nil ||
+		total != 0 || len(page) != 0 {
+		t.Fatalf("key page where it is not described: %v %d %v", page, total, err)
 	}
 }
 
@@ -127,31 +138,40 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 	put(t, st, dev.ID, at("/api/webhooks", "GITHUB"), by, "c:github")
 	put(t, st, prod.ID, at("/api/webhooks", "STRIPE"), by, "c:stripe")
 
-	all, err := st.OverviewFolders(ctx, project, ids, Unscoped(), Unscoped(), "/api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if countsOf(all) != "empty:dev=0 webhooks:dev=2" {
-		t.Fatalf("full access: %+v", all)
+	// counts is the page of folder rows the folder scope selects, with their
+	// counts in the environments named under the secrets scope.
+	counts := func(folders, scope Scope, envIDs []uuid.UUID) string {
+		t.Helper()
+		rows, total, err := st.OverviewFolderPage(ctx, project, folders, "/api", "", "", 10)
+		if err != nil || total != len(rows) {
+			t.Fatalf("folder page: %+v %d %v", rows, total, err)
+		}
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		cells, err := st.OverviewFolderCounts(ctx, project, envIDs, ids, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// One count for every folder in every environment, zero included.
+		if len(cells) != len(rows)*len(envIDs) {
+			t.Fatalf("counts: %+v for %d folders and %d environments", cells, len(rows), len(envIDs))
+		}
+		return countsOf(rows, cells)
 	}
 
-	// Every environment named gets a row for every folder, zero where it
-	// holds nothing: the folder is there in all of them.
-	every, err := st.OverviewFolders(ctx, project, []uuid.UUID{dev.ID, staging.ID, prod.ID}, Unscoped(), Unscoped(), "/api")
-	if err != nil {
-		t.Fatal(err)
+	if got := counts(Unscoped(), Unscoped(), ids); got != "empty webhooks dev=2" {
+		t.Fatalf("full access: %s", got)
 	}
-	if got := countsOf(every); got != "empty:dev=0 empty:prod=0 empty:staging=0 webhooks:dev=2 webhooks:prod=1 webhooks:staging=0" {
+	// Every environment named gets a count for every folder, zero where it
+	// holds nothing: the folder is there in all of them.
+	if got := counts(Unscoped(), Unscoped(), []uuid.UUID{dev.ID, staging.ID, prod.ID}); got != "empty webhooks dev=2 prod=1" {
 		t.Fatalf("every environment: %s", got)
 	}
-
-	// With no environment named, each folder the caller may read still comes
-	// back, once and with no environment.
-	bare, err := st.OverviewFolders(ctx, project, nil, Unscoped(), Unscoped(), "/api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := countsOf(bare); got != "empty:=0 webhooks:=0" {
+	// With no environment named, each folder the caller may read is still a
+	// row, with nothing counted.
+	if got := counts(Unscoped(), Unscoped(), nil); got != "empty webhooks" {
 		t.Fatalf("no environment: %s", got)
 	}
 
@@ -162,15 +182,11 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	webOnly := RuleScopeAcrossEnvironments("e.slug", authz.Reduce(folderDoc, authz.SubjectSecretFolders, authz.ActionRead))
-	some, err := st.OverviewFolders(ctx, project, ids, webOnly, Unscoped(), "/api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := countsOf(some); got != "webhooks:dev=2" {
+	if got := counts(webOnly, Unscoped(), ids); got != "webhooks dev=2" {
 		t.Fatalf("folder scope: %s", got)
 	}
-	if none, err := st.OverviewFolders(ctx, project, ids, Scope{}, Unscoped(), "/api"); err != nil || len(none) != 0 {
-		t.Fatalf("no folder may be read: %+v %v", none, err)
+	if got := counts(Scope{}, Unscoped(), ids); got != "" {
+		t.Fatalf("no folder may be read: %s", got)
 	}
 
 	// A rule that describes STRIPE alone: the folder is still there, its
@@ -178,11 +194,7 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 	narrow := RuleScopeAcrossEnvironments("e.slug", filterOn(t, `[
 		{"subject":"secrets","action":["describeSecret"],
 		 "conditions":{"environment":"dev","secretName":"STRIPE"}}]`))
-	one, err := st.OverviewFolders(ctx, project, ids, Unscoped(), narrow, "/api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := countsOf(one); got != "empty:dev=0 webhooks:dev=1" {
+	if got := counts(Unscoped(), narrow, ids); got != "empty webhooks dev=1" {
 		t.Fatalf("narrowed to one key: %s", got)
 	}
 
@@ -192,21 +204,37 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 	none := RuleScopeAcrossEnvironments("e.slug", filterOn(t, `[
 		{"subject":"secrets","action":["describeSecret"],
 		 "conditions":{"environment":"dev","secretName":"NOPE"}}]`))
-	zero, err := st.OverviewFolders(ctx, project, ids, Unscoped(), none, "/api")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := countsOf(zero); got != "empty:dev=0 webhooks:dev=0" {
+	if got := counts(Unscoped(), none, ids); got != "empty webhooks" {
 		t.Fatalf("narrowed to nothing: %s", got)
+	}
+
+	// The page is a page: in name order, after the cursor, with the count of
+	// every matching row; ?search= narrows both.
+	page, total, err := st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "", "empty", 10)
+	if err != nil || total != 2 || len(page) != 1 || page[0].Name != "webhooks" {
+		t.Fatalf("after the cursor: %+v %d %v", page, total, err)
+	}
+	page, total, err = st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "HOOK", "", 10)
+	if err != nil || total != 1 || len(page) != 1 || page[0].Name != "webhooks" {
+		t.Fatalf("search: %+v %d %v", page, total, err)
 	}
 }
 
-// countsOf renders OverviewFolders rows as name:environment=count, in the
-// order the query returned them.
-func countsOf(rows []OverviewFolderCount) string {
+// countsOf renders a page of folder rows by name, then the non-zero counts
+// by environment slug, summed across the folders.
+func countsOf(rows []OverviewFolder, cells []OverviewFolderCount) string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, r.Name+":"+r.Environment+"="+strconv.Itoa(r.Count))
+		out = append(out, r.Name)
+	}
+	sum := map[string]int{}
+	for _, c := range cells {
+		sum[c.Environment] += c.Count
+	}
+	for _, env := range sortedKeys(sum) {
+		if sum[env] != 0 {
+			out = append(out, env+"="+strconv.Itoa(sum[env]))
+		}
 	}
 	return strings.Join(out, " ")
 }
@@ -228,7 +256,7 @@ func envsOf(t *testing.T, keys []OverviewKey) string {
 // is the query's own guarantee, checked here by reflection rather than by
 // parsing SQL text.
 func TestOverviewSelectsNoValueColumn(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeOf(OverviewFolderCount{}), reflect.TypeOf(OverviewKey{})} {
+	for _, typ := range []reflect.Type{reflect.TypeOf(OverviewFolder{}), reflect.TypeOf(OverviewFolderCount{}), reflect.TypeOf(OverviewKey{})} {
 		for i := 0; i < typ.NumField(); i++ {
 			name := strings.ToLower(typ.Field(i).Name)
 			if strings.Contains(name, "cipher") || strings.Contains(name, "value") {

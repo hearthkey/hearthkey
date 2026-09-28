@@ -96,3 +96,61 @@ func TestSecretsOverview(t *testing.T) {
 		t.Fatalf("member's counts: %+v", c)
 	}
 }
+
+// The overview pages over HTTP: limit and cursor, folderCount, keyCount and
+// totalCount, a repeated ?env=, ?search=, the folder rows' id and
+// description, and the two paging errors.
+func TestSecretsOverviewPages(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	s.project(tok, "homelab")
+	const overview = "/api/v1/projects/homelab/secrets:overview?path=/api"
+	s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/api", "name": "webhooks", "description": "inbound"}, nil)
+	s.call(http.MethodPut, dev+"/secrets/api/DATABASE_URL", tok, write("v"), nil)
+	s.call(http.MethodPut, dev+"/secrets/api/API_KEY", tok, write("v"), nil)
+	s.call(http.MethodPut, "/api/v1/projects/homelab/environments/prod/secrets/api/PROD_ONLY", tok, write("v"), nil)
+
+	var ov OverviewResponse
+	res := s.call(http.MethodGet, overview+"&limit=2", tok, nil, &ov)
+	if res.StatusCode != http.StatusOK || len(ov.Folders) != 1 || len(ov.Keys) != 1 || ov.Keys[0].Key != "API_KEY" ||
+		ov.FolderCount != 1 || ov.KeyCount != 3 || ov.TotalCount != 4 || ov.NextCursor == nil {
+		t.Fatalf("first page: %d %+v", res.StatusCode, ov)
+	}
+	if f := ov.Folders[0]; f.ID == "" || f.Name != "webhooks" || f.Description != "inbound" {
+		t.Fatalf("folder row: %+v", f)
+	}
+	next := *ov.NextCursor
+	ov = OverviewResponse{}
+	res = s.call(http.MethodGet, overview+"&limit=2&cursor="+next, tok, nil, &ov)
+	if res.StatusCode != http.StatusOK || len(ov.Folders) != 0 || len(ov.Keys) != 2 || ov.Keys[0].Key != "DATABASE_URL" ||
+		ov.Keys[1].Key != "PROD_ONLY" || ov.TotalCount != 4 || ov.NextCursor != nil {
+		t.Fatalf("second page: %d %+v", res.StatusCode, ov)
+	}
+
+	// ?env= repeats; the folder stays a row whatever it names.
+	ov = OverviewResponse{}
+	s.call(http.MethodGet, overview+"&env=dev&env=staging", tok, nil, &ov)
+	if len(ov.Folders) != 1 || len(ov.Keys) != 2 || ov.KeyCount != 2 || ov.TotalCount != 3 || len(ov.Keys[0].Present) != 3 {
+		t.Fatalf("env=dev&env=staging: %+v", ov)
+	}
+	ov = OverviewResponse{}
+	s.call(http.MethodGet, overview+"&env=prod&search=only", tok, nil, &ov)
+	if len(ov.Folders) != 0 || len(ov.Keys) != 1 || ov.Keys[0].Key != "PROD_ONLY" || ov.FolderCount != 0 || ov.TotalCount != 1 {
+		t.Fatalf("env=prod&search=only: %+v", ov)
+	}
+
+	// The raw shape carries all four paging fields.
+	var raw map[string]json.RawMessage
+	s.call(http.MethodGet, overview, tok, nil, &raw)
+	for _, field := range []string{"folderCount", "keyCount", "totalCount", "nextCursor"} {
+		if _, ok := raw[field]; !ok {
+			t.Fatalf("missing %s: %v", field, raw)
+		}
+	}
+
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodGet, overview+"&limit=1001", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "limit_invalid")
+	res = s.call(http.MethodGet, overview+"&cursor=%21", tok, nil, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "cursor_invalid")
+}

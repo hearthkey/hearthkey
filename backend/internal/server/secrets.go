@@ -430,12 +430,14 @@ type OverviewEnvironmentResponse struct {
 	Access bool   `json:"access"`
 }
 
-// OverviewFolderResponse is one child folder row of the grid: how many
-// secrets directly inside it the caller may describe, by environment slug,
-// nil where that environment's Access is false.
+// OverviewFolderResponse is one child folder row of the grid: which folder,
+// and how many secrets directly inside it the caller may describe, by
+// environment slug, nil where that environment's Access is false.
 type OverviewFolderResponse struct {
-	Name   string          `json:"name"`
-	Counts map[string]*int `json:"counts"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Counts      map[string]*int `json:"counts"`
 }
 
 // OverviewKeyResponse is one key row of the grid: whether the key lives
@@ -447,12 +449,16 @@ type OverviewKeyResponse struct {
 }
 
 // OverviewResponse is returned by GET /projects/{project}/secrets:overview,
-// exactly P2 §2's shape.
+// exactly P2 §2's shape with §9's paging: this page's folder and key rows,
+// how many of each match across every page, and their sum as totalCount.
 type OverviewResponse struct {
 	Path         string                        `json:"path"`
 	Environments []OverviewEnvironmentResponse `json:"environments"`
 	Folders      []OverviewFolderResponse      `json:"folders"`
 	Keys         []OverviewKeyResponse         `json:"keys"`
+	FolderCount  int                           `json:"folderCount"`
+	KeyCount     int                           `json:"keyCount"`
+	httpx.PageInfo
 }
 
 func newOverviewResponse(o secrets.Overview) OverviewResponse {
@@ -461,12 +467,15 @@ func newOverviewResponse(o secrets.Overview) OverviewResponse {
 		Environments: make([]OverviewEnvironmentResponse, 0, len(o.Environments)),
 		Folders:      make([]OverviewFolderResponse, 0, len(o.Folders)),
 		Keys:         make([]OverviewKeyResponse, 0, len(o.Keys)),
+		FolderCount:  o.FolderCount,
+		KeyCount:     o.KeyCount,
+		PageInfo:     httpx.PageInfo{NextCursor: httpx.Cursor(o.Next), TotalCount: o.FolderCount + o.KeyCount},
 	}
 	for _, e := range o.Environments {
 		res.Environments = append(res.Environments, OverviewEnvironmentResponse{Slug: e.Slug, Name: e.Name, Access: e.Access})
 	}
 	for _, f := range o.Folders {
-		res.Folders = append(res.Folders, OverviewFolderResponse{Name: f.Name, Counts: f.Counts})
+		res.Folders = append(res.Folders, OverviewFolderResponse{ID: f.ID.String(), Name: f.Name, Description: f.Description, Counts: f.Counts})
 	}
 	for _, k := range o.Keys {
 		res.Keys = append(res.Keys, OverviewKeyResponse{Key: k.Key, Present: k.Present})
@@ -481,7 +490,8 @@ func newOverviewResponse(o secrets.Overview) OverviewResponse {
 // per environment, by secrets:describeSecret, exactly as the grid itself
 // says: an environment the caller may describe nothing in at the path comes
 // back with access: false and nil cells rather than the route refusing
-// outright.
+// outright. It pages like a list, the child folders by name and then the
+// keys by key; ?search= narrows both and ?env= the keys.
 func (s *Server) secretsOverview(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.authorize(w, r)
 	if !ok {
@@ -491,10 +501,19 @@ func (s *Server) secretsOverview(w http.ResponseWriter, r *http.Request) {
 	if s.projectError(w, r, err) {
 		return
 	}
-	path := r.URL.Query().Get("path")
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	query := r.URL.Query()
+	path := query.Get("path")
 	notePath(r.Context(), path)
+	// ?env= is repeatable; absent, empty or naming no environment of the
+	// project, it narrows nothing.
+	q := secrets.OverviewQuery{Search: query.Get("search"), Environments: query["env"]}
 	overview, err := s.secrets.Overview(r.Context(), p.project.ID, environments,
-		projectAccess(p.rules).Folders.Read, overviewScope(p.rules), path)
+		projectAccess(p.rules).Folders.Read, overviewScope(p.rules), path, q, page)
 	switch {
 	case model.IsKeyError(err), errors.Is(err, model.ErrPathTooLong), errors.Is(err, model.ErrFolderTooDeep):
 		httpx.Fail(w, http.StatusBadRequest, err)

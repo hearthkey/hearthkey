@@ -8,18 +8,27 @@ import (
 )
 
 // secrets:overview reads across every environment of a project at once,
-// rather than the one Service.Environment would have pinned, so its two
-// queries join environments in rather than taking a single environmentID:
+// rather than the one Service.Environment would have pinned, so its queries
+// that read secrets join environments in rather than taking a single
+// environmentID:
 // build the scope they take with RuleScopeAcrossEnvironments, and pass only
 // the environments the caller may describe something in at the path (the
 // service decides that with Scope.Allows before calling either), since a
 // query only ever adds rows to what comes back, never a "no access" marker.
 
+// OverviewFolder is one child folder row of the overview: which folder, and
+// nothing it holds.
+type OverviewFolder struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+}
+
 // OverviewFolderCount is one child folder's count of describable secrets in
 // one environment, for GET /projects/{project}/secrets:overview.
 type OverviewFolderCount struct {
+	FolderID    uuid.UUID
 	Environment string
-	Name        string
 	Count       int
 }
 
@@ -30,23 +39,34 @@ type OverviewKey struct {
 	Key         string
 }
 
-// OverviewFolders returns, for the direct child folders of path that folders
-// selects, how many secrets directly inside each one the caller may describe
-// in each of the environments named. A folder is the project's, so every one
-// comes back once per environment named, zero when it holds none the caller
-// may describe there; with no environment named it still comes back, once,
-// with an empty Environment, so a folder the caller may read is listed even
-// where they may describe nothing.
-func (s *Store) OverviewFolders(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, folders, scope Scope, path string) ([]OverviewFolderCount, error) {
-	args := []any{projectID, environmentIDs}
-	within := pathChildOf("cf.path", path, &args)
-	q := "SELECT coalesce(e.slug, '') AS environment, cf.name AS name, count(s.id) AS count" +
-		" FROM folders cf LEFT JOIN environments e ON e.id = ANY($2) AND e.deleted_at IS NULL" +
+// OverviewFolderPage returns one page of the direct child folders of path
+// that folders selects and whose name contains search, in name order after
+// the cursor name, and how many there are across every page. A folder is the
+// project's, so the rows do not depend on any environment; what a folder
+// holds in each is OverviewFolderCounts' question, asked for the page alone.
+func (s *Store) OverviewFolderPage(ctx context.Context, projectID uuid.UUID, folders Scope, path, search, after string, limit int) ([]OverviewFolder, int, error) {
+	l := newListing("folders cf", projectID)
+	l.where("cf.project_id = $1", "cf.deleted_at IS NULL", pathChildOf("cf.path", path, &l.args),
+		folders.folderPredicateAt(queryColumn("cf.path"), &l.args), containsCI("cf.name", search, &l.args))
+	return listPage(ctx, s, l, columns("cf.id, cf.name, cf.description"), "cf.name", afterOne("cf.name", after), limit,
+		pgx.RowToStructByName[OverviewFolder])
+}
+
+// OverviewFolderCounts returns, for each folder named and each environment
+// named, how many secrets directly inside it the caller may describe there,
+// zero included. The folders must be ones OverviewFolderPage returned for
+// this project.
+func (s *Store) OverviewFolderCounts(ctx context.Context, projectID uuid.UUID, environmentIDs, folderIDs []uuid.UUID, scope Scope) ([]OverviewFolderCount, error) {
+	if len(environmentIDs) == 0 || len(folderIDs) == 0 {
+		return []OverviewFolderCount{}, nil
+	}
+	args := []any{projectID, environmentIDs, folderIDs}
+	q := "SELECT cf.id AS folder_id, e.slug AS environment, count(s.id) AS count" +
+		" FROM folders cf JOIN environments e ON e.id = ANY($2) AND e.deleted_at IS NULL" +
 		" LEFT JOIN secrets s ON s.folder_id = cf.id AND s.environment_id = e.id AND s.deleted_at IS NULL AND " +
 		scope.predicateAt(queryColumn("cf.path"), &args) +
-		" WHERE cf.project_id = $1 AND cf.deleted_at IS NULL AND " + within +
-		" AND " + folders.folderPredicateAt(queryColumn("cf.path"), &args) +
-		" GROUP BY e.slug, cf.name ORDER BY cf.name, e.slug"
+		" WHERE cf.project_id = $1 AND cf.id = ANY($3)" +
+		" GROUP BY cf.id, e.slug ORDER BY cf.id, e.slug"
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -55,20 +75,40 @@ func (s *Store) OverviewFolders(ctx context.Context, projectID uuid.UUID, enviro
 	return list, wrapErr(err)
 }
 
-// OverviewKeys returns the keys that live directly at path, across the
-// environments named, that the caller may describe there.
-func (s *Store) OverviewKeys(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path string) ([]OverviewKey, error) {
+// overviewKeyListing is the key rows of the overview: the keys that live
+// directly at path, in any of the environments named, that the caller may
+// describe there and that contain search.
+func overviewKeyListing(projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path, search string) *listing {
+	l := newListing("folders f JOIN secrets s ON s.folder_id = f.id AND s.deleted_at IS NULL"+
+		" JOIN environments e ON e.id = s.environment_id AND e.deleted_at IS NULL", projectID, environmentIDs)
+	l.where("f.project_id = $1", "e.id = ANY($2)", "f.deleted_at IS NULL", pathIs("f.path", path, &l.args),
+		scope.predicateAt(queryColumn("f.path"), &l.args), containsCI("s.key", search, &l.args))
+	return l
+}
+
+// OverviewKeyPage returns one page of the distinct keys that live directly at
+// path in any of the environments named, that the caller may describe there
+// and that contain search, in key order after the cursor key, and how many
+// there are across every page. No environment named is no key.
+func (s *Store) OverviewKeyPage(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path, search, after string, limit int) ([]string, int, error) {
 	if len(environmentIDs) == 0 {
-		return nil, nil
+		return []string{}, 0, nil
 	}
-	args := []any{projectID, environmentIDs}
-	within := pathIs("f.path", path, &args)
-	q := "SELECT e.slug AS environment, s.key AS key" +
-		" FROM folders f JOIN secrets s ON s.folder_id = f.id AND s.deleted_at IS NULL" +
-		" JOIN environments e ON e.id = s.environment_id AND e.id = ANY($2) AND e.deleted_at IS NULL" +
-		" WHERE f.project_id = $1 AND f.deleted_at IS NULL AND " + within +
-		" AND " + scope.predicateAt(queryColumn("f.path"), &args) +
-		" ORDER BY s.key, e.slug"
+	l := overviewKeyListing(projectID, environmentIDs, scope, path, search)
+	l.counted = "count(DISTINCT s.key)"
+	return listPage(ctx, s, l, columns("DISTINCT s.key AS key"), "s.key", afterOne("s.key", after), limit, pgx.RowTo[string])
+}
+
+// OverviewKeys returns where each of keys lives directly at path, across the
+// environments named, that the caller may describe there: one row per key
+// and environment, in key then environment order.
+func (s *Store) OverviewKeys(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path string, keys []string) ([]OverviewKey, error) {
+	if len(environmentIDs) == 0 || len(keys) == 0 {
+		return []OverviewKey{}, nil
+	}
+	l := overviewKeyListing(projectID, environmentIDs, scope, path, "")
+	l.where("s.key = ANY(" + l.bind(keys) + ")")
+	q, args := l.pageSQL(columns("e.slug AS environment, s.key AS key"), "s.key, e.slug", nil, len(keys)*len(environmentIDs))
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, wrapErr(err)
