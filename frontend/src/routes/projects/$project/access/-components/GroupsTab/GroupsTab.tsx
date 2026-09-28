@@ -3,8 +3,15 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Button,
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
   Field,
   FieldLabel,
+  Spinner,
   Table,
   TableBody,
   TableCell,
@@ -20,12 +27,11 @@ import {
   permissionsQueryOptions,
   projectRolesQueryOptions,
 } from '@/lib/api';
-import type { Membership } from '@/lib/api';
+import type { Group, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { Choices } from '../Choices';
 import { ActionsCell, PrivilegesCell } from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
@@ -145,21 +151,54 @@ function GroupPicker({
 }: {
   members: Membership[];
   chosen: Candidate | null;
-  onChoose: (candidate: Candidate) => void;
+  onChoose: (candidate: Candidate | null) => void;
 }) {
   const groups = useQuery(groupsQueryOptions);
+  const [search, setSearch] = useState('');
+  const offered = (groups.data ?? []).filter(
+    (group) => !members.some((member) => member.subject.id === group.id),
+  );
+  const group = offered.find(({ id }) => id === chosen?.id) ?? null;
+
   return (
     <Field>
-      <FieldLabel>{m.access_add_group_label()}</FieldLabel>
-      <Choices
-        empty={m.access_add_group_empty()}
-        isPending={groups.isPending}
-        options={(groups.data ?? [])
-          .filter((group) => !members.some((member) => member.subject.id === group.id))
-          .map((group) => ({ id: group.id, name: group.name, note: group.slug }))}
-        chosen={chosen?.id}
-        onChoose={onChoose}
-      />
+      <FieldLabel htmlFor="add-group">{m.access_add_group_label()}</FieldLabel>
+      <Combobox<Group>
+        items={offered}
+        value={group}
+        onValueChange={(value) => onChoose(value && { id: value.id, name: value.name })}
+        inputValue={search}
+        onInputValueChange={setSearch}
+        itemToStringLabel={(value) => value.name}
+        isItemEqualToValue={(item, value) => item.id === value.id}
+        filter={(item, query) => {
+          const q = query.trim().toLocaleLowerCase();
+          return !q || item.name.toLocaleLowerCase().includes(q) || item.slug.includes(q);
+        }}
+      >
+        <ComboboxInput id="add-group" autoComplete="off" />
+        <ComboboxContent>
+          <ComboboxEmpty>
+            {groups.isPending ? (
+              <Spinner className="text-accent" />
+            ) : offered.length === 0 ? (
+              m.access_add_group_empty()
+            ) : (
+              m.access_add_group_search_empty()
+            )}
+          </ComboboxEmpty>
+          <ComboboxList>
+            {(item: Group) => (
+              <ComboboxItem key={item.id} value={item}>
+                <bdi className="truncate">{item.name}</bdi>
+                <bdi dir="ltr" className="truncate text-xs text-muted">
+                  {item.slug}
+                </bdi>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
     </Field>
   );
 }

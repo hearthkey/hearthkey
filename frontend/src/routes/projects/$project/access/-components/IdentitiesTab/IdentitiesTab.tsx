@@ -1,9 +1,21 @@
 import { useMemo, useState } from 'react';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Button,
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
   Field,
+  FieldDescription,
   FieldLabel,
   Table,
   TableBody,
@@ -13,19 +25,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { PrincipalLabel, RoleChips } from '@/components/platform';
+import { IdentityCredentialsPanel, PrincipalLabel, RoleChips } from '@/components/platform';
 import {
+  createIdentity,
   identitiesQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
   projectRolesQueryOptions,
 } from '@/lib/api';
-import type { Membership } from '@/lib/api';
+import type { IdentityCredentials, Membership } from '@/lib/api';
 import { can } from '@/lib/can';
+import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { Choices } from '../Choices';
 import { ActionsCell, PrivilegesCell, ThroughCell } from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
@@ -47,6 +60,17 @@ export function IdentitiesTab({
   const [role, setRole] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [panel, setPanel] = useState<MemberPanel>(null);
+  const queryClient = useQueryClient();
+  // The one time a new identity's secret is readable. It is held here, not
+  // in a query or the mutation cache, and shown once the add dialog closes.
+  const [created, setCreated] = useState<IdentityCredentials | null>(null);
+
+  async function create(name: string) {
+    const credentials = await createIdentity({ name });
+    setCreated(credentials);
+    await queryClient.invalidateQueries({ queryKey: identitiesQueryOptions.queryKey });
+    return credentials.id;
+  }
 
   const may = (action: string) => can(permissions.permissions, 'identity', action);
   // Giving someone a role is a grant, so adding a member needs both the
@@ -123,8 +147,31 @@ export function IdentitiesTab({
           picker={(chosen, onChoose) => (
             <IdentityPicker members={memberships} chosen={chosen} onChoose={onChoose} />
           )}
+          create={create}
           onClose={() => setIsAdding(false)}
         />
+      ) : null}
+      {created && !isAdding ? (
+        <Dialog
+          open
+          // Only its own button closes it: a stray click or key must not take
+          // the secret with it.
+          disablePointerDismissal
+          onOpenChange={() => {}}
+        >
+          <DialogContent showCloseButton={false}>
+            <DialogHeader>
+              <DialogTitle>
+                <Rich
+                  text={m.identities_credentials_created_title({ name: created.name })}
+                  tags={{ name: (inner) => inner }}
+                />
+              </DialogTitle>
+              <DialogDescription>{m.identities_credentials_description()}</DialogDescription>
+            </DialogHeader>
+            <IdentityCredentialsPanel creds={created} onDone={() => setCreated(null)} />
+          </DialogContent>
+        </Dialog>
       ) : null}
       <MemberPanels
         project={project}
@@ -136,7 +183,10 @@ export function IdentitiesTab({
   );
 }
 
-/** The instance's identities that are not members yet. */
+/**
+ * The instance's identities that are not members yet, or a new one by the name
+ * typed, made when the dialog adds it.
+ */
 function IdentityPicker({
   members,
   chosen,
@@ -144,21 +194,70 @@ function IdentityPicker({
 }: {
   members: Membership[];
   chosen: Candidate | null;
-  onChoose: (candidate: Candidate) => void;
+  onChoose: (candidate: Candidate | null) => void;
 }) {
   const identities = useQuery(identitiesQueryOptions);
+  const [search, setSearch] = useState('');
+  const name = search.trim();
+  const all = identities.data ?? [];
+  const offered: Candidate[] = all
+    .filter((identity) => !members.some((member) => member.subject.id === identity.id))
+    .map((identity) => ({ id: identity.id, name: identity.name }));
+  const fresh: Candidate | null =
+    name && !identities.isPending && !all.some((identity) => identity.name === name)
+      ? { id: '', name, isNew: true }
+      : null;
+
   return (
     <Field>
-      <FieldLabel>{m.access_add_identity_label()}</FieldLabel>
-      <Choices
-        empty={m.access_add_identity_empty()}
-        isPending={identities.isPending}
-        options={(identities.data ?? [])
-          .filter((identity) => !members.some((member) => member.subject.id === identity.id))
-          .map((identity) => ({ id: identity.id, name: identity.name }))}
-        chosen={chosen?.id}
-        onChoose={onChoose}
-      />
+      <FieldLabel htmlFor="add-identity" hint={m.access_add_identity_hint()}>
+        {m.access_add_identity_label()}
+      </FieldLabel>
+      <Combobox<Candidate>
+        items={fresh ? [...offered, fresh] : offered}
+        value={chosen}
+        onValueChange={onChoose}
+        inputValue={search}
+        onInputValueChange={(value) => {
+          setSearch(value);
+          // A new identity is named by the field, so changing the field
+          // changes what would be made.
+          if (chosen?.isNew && value.trim() !== chosen.name) onChoose(null);
+        }}
+        itemToStringLabel={(candidate) => candidate.name}
+        isItemEqualToValue={(item, value) => item.id === value.id && item.name === value.name}
+        filter={(candidate, query) =>
+          !!candidate.isNew ||
+          candidate.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+        }
+      >
+        <ComboboxInput id="add-identity" autoComplete="off" />
+        <ComboboxContent>
+          <ComboboxEmpty>
+            {name ? m.access_add_identity_is_member() : m.access_add_identity_empty()}
+          </ComboboxEmpty>
+          <ComboboxList>
+            {(candidate: Candidate) => (
+              <ComboboxItem key={candidate.id || 'new'} value={candidate}>
+                {candidate.isNew ? (
+                  <span className="flex min-w-0 items-center gap-1.5 text-accent">
+                    <PlusIcon className="size-4 shrink-0" />
+                    <Rich
+                      text={m.access_add_identity_create({ name: candidate.name })}
+                      tags={{ name: (inner) => <bdi className="truncate">{inner}</bdi> }}
+                    />
+                  </span>
+                ) : (
+                  <bdi className="truncate">{candidate.name}</bdi>
+                )}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      {chosen?.isNew ? (
+        <FieldDescription>{m.access_add_identity_new_note()}</FieldDescription>
+      ) : null}
     </Field>
   );
 }

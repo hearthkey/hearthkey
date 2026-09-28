@@ -27,11 +27,14 @@ import { roleInput } from '../members';
 export interface Candidate {
   id: string;
   name: string;
+  /** Not made yet: `create` makes it, by this name, before it is added. */
+  isNew?: boolean;
 }
 
 /**
  * The part of adding a member every kind shares: roles, how long for, and the
- * write. Each tab brings its own `picker` for choosing who.
+ * write. Each tab brings its own `picker` for choosing who, and `create` when
+ * that picker can offer someone not made yet.
  */
 export function AddMemberDialog({
   project,
@@ -39,6 +42,7 @@ export function AddMemberDialog({
   title,
   roles,
   picker,
+  create,
   onClose,
 }: {
   project: string;
@@ -46,6 +50,8 @@ export function AddMemberDialog({
   title: string;
   roles: ProjectRole[];
   picker: (chosen: Candidate | null, onChoose: (candidate: Candidate | null) => void) => ReactNode;
+  /** Makes a new candidate and answers its id. */
+  create?: (name: string) => Promise<string>;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -54,11 +60,19 @@ export function AddMemberDialog({
   const [range, setRange] = useState('');
 
   const add = useMutation({
-    mutationFn: () =>
-      createMembership(project, {
-        subject: { type: kind, id: subject?.id ?? '' },
+    mutationFn: async () => {
+      let target = subject;
+      if (target?.isNew && create) {
+        target = { id: await create(target.name), name: target.name };
+        // Made now, so a retry after the membership fails adds this one
+        // rather than making another.
+        setSubject(target);
+      }
+      return createMembership(project, {
+        subject: { type: kind, id: target?.id ?? '' },
         roles: chosen.map((slug) => roleInput(slug, roles, range)),
-      }),
+      });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: membershipsQueryOptions(project, kind).queryKey,

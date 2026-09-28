@@ -12,6 +12,7 @@ export * from './Ember';
 export * from './EnvTabs';
 export * from './FolderPath';
 export * from './GroupFormDialog';
+export * from './IdentityCredentialsPanel';
 export * from './KeyName';
 export * from './Nav';
 export * from './OrDivider';

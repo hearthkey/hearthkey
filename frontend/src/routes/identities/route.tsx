@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
   CopyButton,
-  CopyTextButton,
   Field,
   FieldError,
   FieldGroup,
@@ -28,14 +27,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, CopyBox, PageHeader } from '@/components/platform';
+import { ConfirmDialog, IdentityCredentialsPanel, PageHeader } from '@/components/platform';
 import {
   createIdentity,
   deleteIdentity,
   describeError,
   identitiesQueryOptions,
   rotateIdentity,
-  statusQueryOptions,
   updateIdentity,
 } from '@/lib/api';
 import type { Identity, IdentityCredentials } from '@/lib/api';
@@ -134,7 +132,7 @@ function IdentitiesPage() {
             {panel?.mode === 'new' ? (
               <CreateForm onCreated={(c) => showCredentials(c, 'created')} onCancel={closePanel} />
             ) : panel?.mode === 'credentials' ? (
-              <Credentials creds={panel.creds} onDone={closePanel} />
+              <IdentityCredentialsPanel creds={panel.creds} onDone={closePanel} />
             ) : null}
           </SheetBody>
         </SheetContent>
@@ -395,41 +393,5 @@ function CreateForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-/** The one time the secret is readable. Only its own button dismisses it. */
-function Credentials({ creds, onDone }: { creds: IdentityCredentials; onDone: () => void }) {
-  // The API origin is this page's origin unless the UI is served elsewhere
-  // (HEARTHKEY_WEB_URL), in which case the server line is left to the reader.
-  const status = useQuery(statusQueryOptions);
-  const server = status.data && !status.data.webUrl ? window.location.origin : null;
-  const env = [
-    server ? `HEARTHKEY_SERVER=${server}` : null,
-    `HEARTHKEY_CLIENT_ID=${creds.clientId}`,
-    `HEARTHKEY_CLIENT_SECRET=${creds.clientSecret}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-  return (
-    <div className="space-y-5">
-      <CopyBox label={m.identities_credentials_client_id()} value={creds.clientId} />
-      <CopyBox label={m.identities_credentials_client_secret()} value={creds.clientSecret} />
-      <div>
-        <div className="mb-1 flex items-center justify-between">
-          <span className="text-sm font-medium">{m.identities_credentials_env_title()}</span>
-          <CopyTextButton value={env} label={m.identities_credentials_copy_all()} />
-        </div>
-        <pre
-          dir="ltr"
-          className="rounded-md border border-border bg-container p-3 font-mono text-[13px] break-all whitespace-pre-wrap select-all"
-        >
-          {env}
-        </pre>
-      </div>
-      <Button variant="primary" onClick={onDone}>
-        {m.identities_credentials_done()}
-      </Button>
-    </div>
   );
 }

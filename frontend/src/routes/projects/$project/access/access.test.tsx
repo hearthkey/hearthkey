@@ -271,8 +271,10 @@ describe('project access', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/Search the directory/)).not.toBeInTheDocument();
     // terraform-runner is already a member, so only ci-deploy is offered.
-    expect(within(dialog).queryByRole('button', { name: /terraform-runner/ })).toBeNull();
-    await user.click(await within(dialog).findByRole('button', { name: /ci-deploy/ }));
+    await user.click(within(dialog).getByRole('combobox', { name: /Identity/ }));
+    expect(await screen.findByRole('option', { name: 'ci-deploy' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /terraform-runner/ })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'ci-deploy' }));
     await pickRole(user, dialog, 'Viewer');
     await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
 
@@ -283,6 +285,88 @@ describe('project access', () => {
       roles: [{ role: 'viewer' }],
     });
     expect(await screen.findByText('ci-deploy')).toBeInTheDocument();
+  });
+
+  it('makes a new identity from the add dialog, adds it, then shows its secret once', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /Identity/ }), 'backup-bot');
+    await user.click(await screen.findByRole('option', { name: /Create backup-bot/ }));
+    expect(within(dialog).getByText(/client secret is shown once/)).toBeInTheDocument();
+    await pickRole(user, dialog, 'Viewer');
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+
+    const secret = await screen.findByRole('dialog', { name: /backup-bot is ready/ });
+    const [created] = api.find('POST', '/api/v1/identities');
+    expect(created.body).toEqual({ name: 'backup-bot' });
+    const made = api.identities.find((identity) => identity.name === 'backup-bot');
+    const [post] = api.find('POST', membershipsPath);
+    expect(post.body).toEqual({
+      subject: { type: 'identity', id: made?.id },
+      roles: [{ role: 'viewer' }],
+    });
+    expect(within(secret).getAllByText(new RegExp(`secret-${made?.id}`)).length).toBeGreaterThan(0);
+    // Only its own button closes it.
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: /backup-bot is ready/ })).toBeInTheDocument();
+    await user.click(within(secret).getByRole('button', { name: 'I have saved it' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText('backup-bot')).toBeInTheDocument();
+  });
+
+  it('adds the identity it made on a retry rather than making another', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /Identity/ }), 'backup-bot');
+    await user.click(await screen.findByRole('option', { name: /Create backup-bot/ }));
+    await pickRole(user, dialog, 'Viewer');
+    const undo = api.fails('POST', membershipsPath);
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+    await waitFor(() => expect(api.find('POST', '/api/v1/identities')).toHaveLength(1));
+    // Still the add dialog, with the refusal, and no secret over it yet.
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /is ready/ })).toBeNull();
+
+    undo();
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+    expect(await screen.findByRole('dialog', { name: /backup-bot is ready/ })).toBeInTheDocument();
+    expect(api.find('POST', '/api/v1/identities')).toHaveLength(1);
+    const made = api.identities.find((identity) => identity.name === 'backup-bot');
+    expect(api.find('POST', membershipsPath).at(-1)?.body).toMatchObject({
+      subject: { type: 'identity', id: made?.id },
+    });
+  });
+
+  it('adds a group found by typing its name', async () => {
+    const api = seeded();
+    api.access.groups.push({ id: 'g2', slug: 'media', name: 'Media', memberCount: 2 });
+    api.access.groups.push({ id: 'g3', slug: 'backups', name: 'Backups', memberCount: 1 });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Groups/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add group' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: 'Group' }), 'med');
+    expect(screen.queryByRole('option', { name: /Backups/ })).toBeNull();
+    await user.click(await screen.findByRole('option', { name: /Media/ }));
+    await pickRole(user, dialog, 'Viewer');
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [post] = api.find('POST', membershipsPath);
+    expect(post.body).toEqual({
+      subject: { type: 'group', id: 'g2' },
+      roles: [{ role: 'viewer' }],
+    });
   });
 
   it('narrows a tab by its search field and its role filter', async () => {
