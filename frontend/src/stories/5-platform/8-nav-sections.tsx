@@ -1,6 +1,5 @@
 import {
   FolderIcon,
-  GaugeIcon,
   IdCardIcon,
   KeyRoundIcon,
   LayoutGridIcon,
@@ -25,10 +24,6 @@ function ProjectSection({ heading }: { heading: string }) {
       <NavItem href="#" data-status="active">
         <KeyRoundIcon />
         Secrets
-      </NavItem>
-      <NavItem href="#">
-        <GaugeIcon />
-        Overview
       </NavItem>
       <NavItem href="#">
         <UsersRoundIcon />

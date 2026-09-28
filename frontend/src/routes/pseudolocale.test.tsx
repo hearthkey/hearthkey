@@ -141,11 +141,6 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish();
   });
 
-  it("renders a project's overview grid from the catalogue", async () => {
-    await open(signedIn(), '/projects/homelab/overview', anyTitle);
-    expectNoEnglish();
-  });
-
   it('renders the administration pages from the catalogue', async () => {
     await open(signedIn(), '/admin/users', anyTitle);
     expectNoEnglish();

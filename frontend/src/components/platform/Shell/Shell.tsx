@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ChevronsUpDownIcon,
   FolderIcon,
-  GaugeIcon,
   IdCardIcon,
   KeyRoundIcon,
   LayoutGridIcon,
@@ -245,7 +244,7 @@ function Sidebar({
 }
 
 /**
- * The project's own five pages, under its name. On a page outside any project
+ * The project's own four pages, under its name. On a page outside any project
  * this is the project last opened, so going back is one click. Pages the
  * caller cannot reach are left out once their permissions are known; the
  * server refuses them either way.
@@ -266,14 +265,6 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
           >
             <KeyRoundIcon />
             {m.shell_nav_secrets()}
-          </Link>
-        }
-      />
-      <NavItem
-        render={
-          <Link to="/projects/$project/overview" params={params} onClick={onNavigate}>
-            <GaugeIcon />
-            {m.shell_nav_overview()}
           </Link>
         }
       />

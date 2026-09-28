@@ -2366,7 +2366,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
     }
 
-    // The overview grid (D07): keys and folders directly in one path, compared
+    // `secrets:overview` (D07), the secrets page's table: keys and folders directly in one path, compared
     // across every environment, filtered by the same permission document a
     // real describeSecret check would use. Never a value.
     if (rest === '/secrets:overview' && method === 'GET') {
@@ -3078,13 +3078,6 @@ export function storedText(): string {
  */
 export function secretsPath(project = 'homelab', folder = '') {
   return `/projects/${project}/secrets` + (folder ? `/${folder}` : '');
-}
-
-/** The address of one project's overview grid, its root folder by default. */
-export function overviewPath(project = 'homelab', path = '/') {
-  return (
-    `/projects/${project}/overview` + (path === '/' ? '' : `?path=${encodeURIComponent(path)}`)
-  );
 }
 
 /** The address of the groups admin page, or one group's by slug. */

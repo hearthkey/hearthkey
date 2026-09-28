@@ -260,6 +260,27 @@ describe('secrets', () => {
     expect(await screen.findByText('No secrets yet.')).toBeInTheDocument();
   });
 
+  it('opens a project with no environments on its empty root folder', async () => {
+    const api = fakeApi({
+      signedIn: true,
+      projects: [
+        {
+          id: 'p9',
+          name: 'Fresh',
+          slug: 'fresh',
+          description: '',
+          roles: ['admin'],
+          environments: [],
+        },
+      ],
+    });
+    const app = renderApp(api, '/');
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('fresh')));
+    expect(await screen.findByText('No secrets yet.')).toBeInTheDocument();
+    // Nowhere to put a key yet, so nothing offers to.
+    expect(screen.queryByRole('button', { name: 'Add secret' })).not.toBeInTheDocument();
+  });
+
   it('opens a present key in the environment whose cell was clicked', async () => {
     const api = seeded();
     const app = await openPage(api);

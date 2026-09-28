@@ -128,7 +128,6 @@ export function ProjectMenu({
 
 /** The pages a project has, by the segment of the path that names them. */
 const pageRoutes = {
-  overview: '/projects/$project/overview',
   access: '/projects/$project/access',
   roles: '/projects/$project/roles',
   settings: '/projects/$project/settings',
@@ -138,10 +137,11 @@ type Page = keyof typeof pageRoutes;
 
 /**
  * What the menu's choices do. Switching project keeps the page: Access to
- * Access, Roles to Roles. The environment and the path are not carried over,
- * since they belong to the project being left, so a secrets page lands on the
- * other project's first environment. A page the caller cannot see there sends
- * itself back to that project's secrets page when it loads.
+ * Access, Roles to Roles. The folder and the environment filter are not
+ * carried over, since they belong to the project being left, so a secrets page
+ * lands on the other project's root folder with every environment shown. A
+ * page the caller cannot see there sends itself back to that project's secrets
+ * page when it loads.
  */
 export function useProjectChoice() {
   const navigate = useNavigate();

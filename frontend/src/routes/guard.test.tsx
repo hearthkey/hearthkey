@@ -71,9 +71,9 @@ describe('route guard', () => {
     first.unmount();
 
     // Opening one remembers it for next time.
-    const second = renderApp(api, '/projects/billing-service/overview');
+    const second = renderApp(api, '/projects/billing-service/settings');
     await waitFor(() =>
-      expect(second.location().pathname).toBe('/projects/billing-service/overview'),
+      expect(second.location().pathname).toBe('/projects/billing-service/settings'),
     );
     second.unmount();
 

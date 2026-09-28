@@ -180,7 +180,7 @@ describe('the sidebar', () => {
     renderApp(api, secretsPath());
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByText('Homelab')).toBeInTheDocument();
-    for (const page of ['Secrets', 'Overview', 'Access', 'Roles', 'Settings']) {
+    for (const page of ['Secrets', 'Access', 'Roles', 'Settings']) {
       expect(within(nav).getByRole('link', { name: page })).toBeInTheDocument();
     }
     expect(within(nav).getByText('Instance')).toBeInTheDocument();
