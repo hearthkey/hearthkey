@@ -33,7 +33,8 @@ describe('the subject table', () => {
     ]);
     expect(subjectSpec('member')?.actions).toContain('grant-privileges');
     expect(subjectSpec('member')?.conditions).toEqual([]);
-    expect(subjectSpec('secret-folders')?.conditions).toEqual(['environment', 'secretPath']);
+    // A folder is the project's, in no environment, so only its path narrows it.
+    expect(subjectSpec('secret-folders')?.conditions).toEqual(['secretPath']);
   });
 });
 
@@ -124,13 +125,13 @@ describe('changing a rule', () => {
     const rule: Rule = {
       subject: 'secrets',
       action: ['readValue', 'create'],
-      conditions: { environment: 'dev', secretName: 'TZ' },
+      conditions: { environment: 'dev', secretPath: '/jellyfin', secretName: 'TZ' },
     };
     expect(withSubject(rule, 'member')).toEqual({ subject: 'member', action: ['create'] });
     expect(withSubject(rule, 'secret-folders')).toEqual({
       subject: 'secret-folders',
       action: ['create'],
-      conditions: { environment: 'dev' },
+      conditions: { secretPath: '/jellyfin' },
     });
   });
 

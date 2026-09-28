@@ -7,7 +7,7 @@ import type { FakeApi } from '@/test/harness';
 import { overviewKey, overviewQueryOptions } from '@/lib/api';
 
 const listPath = '/api/v1/projects/homelab/environments/dev/secrets';
-const foldersPath = '/api/v1/projects/homelab/environments/dev/folders';
+const foldersPath = '/api/v1/projects/homelab/folders';
 
 function seeded() {
   const api = fakeApi({ signedIn: true });
@@ -334,7 +334,7 @@ describe('secrets', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    const [patch] = api.find('PATCH', `${foldersPath}/f-homelab-dev-%2Fjellyfin`);
+    const [patch] = api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`);
     expect(patch.body).toEqual({ name: 'media', description: '' });
     expect(await screen.findByText('media')).toBeInTheDocument();
   });
@@ -356,7 +356,7 @@ describe('secrets', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Move' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.find('PATCH', `${foldersPath}/f-homelab-dev-%2Fjellyfin`)[0].body).toEqual({
+    expect(api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`)[0].body).toEqual({
       parentPath: '/media',
     });
     // The folder and everything under it moved with it.
@@ -381,7 +381,7 @@ describe('secrets', () => {
       await within(dialog).findByText('A folder cannot move inside itself.'),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Move' })).toBeDisabled();
-    expect(api.find('PATCH', `${foldersPath}/f-homelab-dev-%2Fjellyfin`)).toHaveLength(0);
+    expect(api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`)).toHaveLength(0);
   });
 
   it('says what a folder holds before deleting it, and takes the subtree', async () => {
@@ -395,7 +395,7 @@ describe('secrets', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(screen.queryByText('jellyfin')).not.toBeInTheDocument());
-    const [del] = api.find('DELETE', `${foldersPath}/f-homelab-dev-%2Fjellyfin`);
+    const [del] = api.find('DELETE', `${foldersPath}/f-homelab-%2Fjellyfin`);
     expect(del.query.get('recursive')).toBe('true');
     expect(api.folders).toEqual([]);
     expect(api.secrets.some((s) => s.key === 'REPLICA_URL')).toBe(false);

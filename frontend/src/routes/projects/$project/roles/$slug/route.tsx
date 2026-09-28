@@ -1,12 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import {
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { CopyIcon, PlusIcon } from 'lucide-react';
 import {
   Badge,
@@ -54,17 +48,13 @@ import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/projects/$project/roles/$slug')({
   loader: async ({ context, params }) => {
-    const [project] = await Promise.all([
+    await Promise.all([
       context.queryClient.ensureQueryData(projectQueryOptions(params.project)),
       context.queryClient.ensureQueryData(roleQueryOptions(params.project, params.slug)),
+      // The glob fields check themselves against the project's real folders.
+      // Advisory only, so a failure here is not the page's failure.
+      context.queryClient.prefetchQuery(roleGlobFoldersQueryOptions(params.project)),
     ]);
-    // The glob fields check themselves against the project's real folders.
-    // Advisory only, so a failure here is not the page's failure.
-    await Promise.all(
-      project.environments.map((e) =>
-        context.queryClient.prefetchQuery(roleGlobFoldersQueryOptions(params.project, e.slug)),
-      ),
-    );
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: RoleEditorRoute,
@@ -104,22 +94,11 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
     () => projectRow.environments.map((e) => e.slug),
     [projectRow.environments],
   );
-  const folderPaths = useQueries({
-    queries: environments.map((env) => ({
-      ...roleGlobFoldersQueryOptions(project, env),
-      retry: false,
-    })),
-    combine: (results) => {
-      const paths = new Set<string>();
-      let anyLoaded = false;
-      for (const result of results) {
-        if (!result.data) continue;
-        anyLoaded = true;
-        for (const path of result.data) paths.add(path);
-      }
-      return anyLoaded ? [...paths].sort() : null;
-    },
-  });
+  const folders = useQuery({ ...roleGlobFoldersQueryOptions(project), retry: false });
+  const folderPaths = useMemo(
+    () => (folders.data ? [...folders.data].sort() : null),
+    [folders.data],
+  );
 
   const [draft, setDraft] = useState<Draft>(() => draftOf(role));
   const [tab, setTab] = useState('rules');

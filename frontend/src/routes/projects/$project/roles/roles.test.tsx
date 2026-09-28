@@ -252,10 +252,34 @@ describe('the role editor', () => {
   });
 
   it('lists the folders a path glob matches right now', async () => {
-    await openEditor();
+    const api = withRoles();
+    await openEditor(api);
     expect(await screen.findByText(/Matches 3 folders now/, { exact: false })).toHaveTextContent(
       '/jellyfin, /jellyfin/db, /jellyfin/plugins',
     );
+    // The tree is the project's, so one read covers every environment.
+    const reads = api.find('GET', '/api/v1/projects/homelab/folders');
+    expect(reads).toHaveLength(1);
+    expect(reads[0].query.get('recursive')).toBe('true');
+    expect(api.calls.some((c) => /\/environments\/[^/]+\/folders/.test(c.path))).toBe(false);
+  });
+
+  it('narrows a folder rule by its path alone, never by environment', async () => {
+    const { user } = await openEditor();
+    await user.click(screen.getByRole('tab', { name: 'JSON' }));
+    const json = await screen.findByRole('textbox', { name: 'JSON' });
+    fireEvent.change(json, {
+      target: {
+        value: JSON.stringify([
+          { subject: 'secret-folders', action: ['read'], conditions: { secretPath: '/a' } },
+        ]),
+      },
+    });
+    await user.click(screen.getByRole('tab', { name: /Rules/ }));
+    await waitFor(() => expect(ruleCards()).toHaveLength(1));
+    const card = ruleCards()[0];
+    expect(within(card).getByLabelText(/^Path/)).toBeInTheDocument();
+    expect(within(card).queryByText('Environment')).not.toBeInTheDocument();
   });
 
   it('shows an unknown subject as it was written, and never as fields', async () => {

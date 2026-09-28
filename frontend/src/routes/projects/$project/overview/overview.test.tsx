@@ -11,6 +11,7 @@ const at = '2026-09-12T09:00:00.000Z';
 /** The mix M2.2 draws: one identical key, two that differ, one blocked in prod, one folder that differs. */
 function seeded() {
   const api = fakeApi({ signedIn: true });
+  api.folders.push({ path: '/webhooks' });
   api.secrets.push(
     { key: 'DATABASE_URL', comment: '', versions: ['x'], updatedAt: at, env: 'dev' },
     { key: 'DATABASE_URL', comment: '', versions: ['x'], updatedAt: at, env: 'staging' },

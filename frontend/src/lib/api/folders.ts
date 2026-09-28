@@ -1,11 +1,18 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, send } from './client';
-import { environmentPath, projectKey } from './projects';
-import type { SecretsIn } from './secrets';
+import { projectKey, projectPath } from './projects';
 
-// Folders. A folder is a row with a parent and its absolute path stored on it;
-// a secret belongs to exactly one folder and its key is the last segment only.
-// Every environment has a root folder, so a secret always has a location.
+// Folders. A folder is a row with a parent and its absolute path stored on it.
+// The tree is the project's, one tree that every environment shares; a secret
+// lives in one environment and one folder, and its key is the last segment
+// only. Every project has a root folder, so a secret always has a location.
+
+/** Which project, and which folder of its tree, a folder call is about. */
+export interface FoldersIn {
+  project: string;
+  /** Folder path, `/` for the project's root. */
+  path?: string;
+}
 
 export interface Folder {
   id: string;
@@ -14,9 +21,12 @@ export interface Folder {
   /** The absolute path, `/`, `/jellyfin` or `/jellyfin/db`. */
   path: string;
   parentId: string | null;
-  envId: string;
+  projectId: string;
   description: string;
-  /** What the folder holds directly, for the row and for a recursive delete. */
+  /**
+   * What the folder holds directly: the secrets the caller may describe,
+   * across every environment, and its subfolders.
+   */
   secretCount: number;
   folderCount: number;
   createdAt: string;
@@ -28,7 +38,7 @@ export interface FolderList {
   nextCursor: string | null;
 }
 
-/** Every environment's first folder. */
+/** Every project's first folder. */
 export const rootPath = '/';
 
 /** The absolute path of a folder named `name` inside `parent`. */
@@ -59,7 +69,7 @@ export const isFolderPath = (path: string) =>
   path === rootPath ||
   (path.startsWith('/') && !path.includes('*') && !path.includes('//') && !path.endsWith('/'));
 
-const foldersPath = ({ project, env }: SecretsIn) => `${environmentPath(project, env)}/folders`;
+const foldersPath = ({ project }: FoldersIn) => `${projectPath(project)}/folders`;
 
 /** `path`, `recursive` and the filter box's `search`, as the list routes take them. */
 export function listQuery(path: string, search = '') {
@@ -69,16 +79,16 @@ export function listQuery(path: string, search = '') {
 }
 
 /**
- * The folders directly inside one folder, the environment's root by default.
+ * The folders directly inside one folder, the project's root by default.
  * Keyed under the project, like every other project query, and under the
  * filter, so the filtered answer is its own entry and the unfiltered one stays
  * on screen while it loads.
  */
-export const foldersQueryOptions = (where: SecretsIn, options: { search?: string } = {}) => {
+export const foldersQueryOptions = (where: FoldersIn, options: { search?: string } = {}) => {
   const path = where.path ?? rootPath;
   const search = options.search ?? '';
   return queryOptions({
-    queryKey: projectKey(where.project, 'folders', where.env, path, search),
+    queryKey: projectKey(where.project, 'folders', path, search),
     queryFn: () => api<FolderList>(`${foldersPath(where)}?${listQuery(path, search)}`),
   });
 };
@@ -87,25 +97,29 @@ export const foldersQueryOptions = (where: SecretsIn, options: { search?: string
 export const foldersKey = (project: string) => projectKey(project, 'folders');
 
 /** Creates a folder inside the folder `where` names. Missing levels above it are created with it. */
-export function createFolder(where: SecretsIn, input: { name: string; description?: string }) {
+export function createFolder(where: FoldersIn, input: { name: string; description?: string }) {
   return send<Folder>('POST', foldersPath(where), { path: where.path ?? rootPath, ...input });
 }
 
 /**
  * Renames a folder, moves it, or both. Moving changes which rules apply to
  * everything underneath, so the server checks the subtree as well as the
- * folder; a folder never moves between environments.
+ * folder. Every environment's secrets in it go with it.
  */
 export function updateFolder(
-  where: SecretsIn,
+  where: FoldersIn,
   id: string,
   input: { name?: string; description?: string; parentPath?: string },
 ) {
   return send<Folder>('PATCH', `${foldersPath(where)}/${encodeURIComponent(id)}`, input);
 }
 
-/** Deletes a folder. A folder that holds anything needs `recursive`, else `folder_not_empty`. */
-export function deleteFolder(where: SecretsIn, id: string, recursive = false) {
+/**
+ * Deletes a folder. One that holds anything, in any environment, needs
+ * `recursive`, else `folder_not_empty`; `recursive` takes every environment's
+ * secrets in the subtree with it.
+ */
+export function deleteFolder(where: FoldersIn, id: string, recursive = false) {
   const path = `${foldersPath(where)}/${encodeURIComponent(id)}`;
   return send<void>('DELETE', recursive ? `${path}?recursive=true` : path);
 }

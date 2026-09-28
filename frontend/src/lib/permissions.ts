@@ -33,7 +33,7 @@ export const subjects: readonly SubjectSpec[] = [
     actions: ['describeSecret', 'readValue', 'create', 'edit', 'delete'],
     conditions: ['environment', 'secretPath', 'secretName'],
   },
-  { subject: 'secret-folders', actions: crud, conditions: ['environment', 'secretPath'] },
+  { subject: 'secret-folders', actions: crud, conditions: ['secretPath'] },
   { subject: 'environments', actions: crud, conditions: [] },
   { subject: 'member', actions: membership, conditions: [] },
   { subject: 'identity', actions: membership, conditions: [] },

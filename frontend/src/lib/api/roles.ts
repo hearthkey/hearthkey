@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Rule } from '../can';
 import { api, post, send } from './client';
-import { environmentPath, projectKey, projectPath } from './projects';
+import { projectKey, projectPath } from './projects';
 
 // Roles in one project: the four built-ins the server ships as Go values and
 // the custom roles that are rows. A role is a name and a permission document;
@@ -122,16 +122,17 @@ export const roleAssigneesQueryOptions = (project: string, slug: string) =>
   });
 
 /**
- * Every folder path in one environment, for the glob fields in the role
- * editor: a pattern is checked against the project's real folders as it is
- * typed. Advisory only, so a caller with no `secret-folders: read` simply sees
- * no hint. The secrets pages own folders; this is the one read roles need.
+ * Every folder path in one project, for the glob fields in the role editor: a
+ * pattern is checked against the project's real folders as it is typed. The
+ * tree is the project's, shared by its environments, so this is one read.
+ * Advisory only, so a caller with no `secret-folders: read` simply sees no
+ * hint. The secrets page owns folders; this is the one read roles need.
  */
-export const roleGlobFoldersQueryOptions = (project: string, env: string) =>
+export const roleGlobFoldersQueryOptions = (project: string) =>
   queryOptions({
-    queryKey: projectKey(project, 'role-glob-folders', env),
+    queryKey: projectKey(project, 'role-glob-folders'),
     queryFn: () =>
       api<{ folders: { path: string }[] }>(
-        `${environmentPath(project, env)}/folders?path=%2F&recursive=true`,
+        `${projectPath(project)}/folders?path=%2F&recursive=true`,
       ).then((r) => r.folders.map((f) => f.path)),
   });

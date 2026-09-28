@@ -154,7 +154,7 @@ function SecretsPage() {
   const rules = permissions.permissions;
   const at = { environment: where.env, secretPath: where.path };
   const mayCreateSecret = can(rules, 'secrets', 'create', at);
-  const mayCreateFolder = can(rules, 'secret-folders', 'create', at);
+  const mayCreateFolder = can(rules, 'secret-folders', 'create', { secretPath: where.path });
 
   // What the folder holds, as the loader fetched it.
   const { data: allFolders } = useSuspenseQuery(foldersQueryOptions(where));
@@ -442,7 +442,7 @@ function FolderRow({
   } as const;
   // Moving or renaming a folder changes which rules cover everything under it,
   // so the server checks the subtree as well; `edit` is what offers the item.
-  const at = { environment: where.env, secretPath: folder.path };
+  const at = { secretPath: folder.path };
   const mayEdit = can(rules, 'secret-folders', 'edit', at);
   const mayDelete = can(rules, 'secret-folders', 'delete', at);
   const holds =

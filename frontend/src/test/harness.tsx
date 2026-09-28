@@ -40,16 +40,16 @@ export interface FakeSecret {
 }
 
 /**
- * A folder row. The root folder of every environment is implied, so a test
- * lists only the folders it makes; `path` is absolute, as the server stores it.
+ * A folder row. Folders are one tree per project, shared by every
+ * environment; the root is implied, so a test lists only the folders it
+ * makes, and `path` is absolute, as the server stores it.
  */
 export interface FakeFolder {
   path: string;
   description?: string;
   updatedAt?: string;
-  /** As for a secret: left out, it sits in the first project's first environment. */
+  /** As for a secret: left out, it sits in the first project. */
   project?: string;
-  env?: string;
 }
 
 export interface FakeEnvironment {
@@ -419,7 +419,7 @@ export interface FakeApi {
   /** Two-step verification, its own area since `TF-12` (D06, P2 §6). */
   mfa: FakeMfaState;
   access: FakeAccess;
-  /** The folders every environment of every project has, for the role editor's glob fields. */
+  /** The folders the first project has, for the role editor's glob fields. */
   folderPaths: string[];
   /** Administration: users beyond the signed-in one, and the instance's own
    * two-step policy and hidden built-in project roles (`TF-07`). */
@@ -901,25 +901,51 @@ function whereOf(state: FakeApi, row: { project?: string; env?: string; path?: s
 const sameWhere = (a: Where, b: Where) =>
   a.project === b.project && a.env === b.env && a.path === b.path;
 
-const inSameEnv = (a: Where, b: Where) => a.project === b.project && a.env === b.env;
-
 /** Ids are derived, so a folder keeps one across a rename in this fake. */
-const folderId = (at: Where) => `f-${at.project}-${at.env}-${at.path}`;
+const folderId = (project: string, path: string) => `f-${project}-${path}`;
 
-function folderRow(state: FakeApi, folder: FakeFolder, envId: string) {
-  const at = whereOf(state, folder);
+/** Which project a row belongs to: what it says, else the first project. */
+const projectOf = (state: FakeApi, row: { project?: string }) =>
+  row.project ?? state.projects[0]?.slug ?? '';
+
+/** The caller's rules in one project: its own, else the instance-wide set. */
+const rulesIn = (state: FakeApi, project: string) =>
+  state.projects.find((p) => p.slug === project)?.permissions ?? state.permissions;
+
+/**
+ * Whether the caller may describe a secret. The listings and the overview
+ * hide one they may not, as the server's scoped queries do.
+ */
+const describable = (state: FakeApi, s: FakeSecret) => {
+  const w = whereOf(state, s);
+  return can(rulesIn(state, w.project), 'secrets', 'describeSecret', {
+    environment: w.env,
+    secretPath: w.path,
+    secretName: s.key,
+  });
+};
+
+/**
+ * One folder as the server answers it: the project's, in no environment, with
+ * the secrets directly in it counted across every environment.
+ */
+function folderRow(state: FakeApi, folder: FakeFolder, projectId: string) {
+  const project = projectOf(state, folder);
+  const path = folder.path;
   return {
-    id: folderId(at),
-    name: at.path.slice(at.path.lastIndexOf('/') + 1),
-    path: at.path,
-    parentId: at.path === '/' ? null : folderId({ ...at, path: parentOf(at.path) }),
-    envId,
+    id: folderId(project, path),
+    name: path.slice(path.lastIndexOf('/') + 1),
+    path,
+    parentId: path === '/' ? null : folderId(project, parentOf(path)),
+    projectId,
     description: folder.description ?? '',
-    secretCount: state.secrets.filter((s) => sameWhere(whereOf(state, s), at)).length,
-    folderCount: state.folders.filter((f) => {
-      const other = whereOf(state, f);
-      return inSameEnv(other, at) && other.path !== '/' && parentOf(other.path) === at.path;
+    secretCount: state.secrets.filter((s) => {
+      const w = whereOf(state, s);
+      return w.project === project && w.path === path && describable(state, s);
     }).length,
+    folderCount: state.folders.filter(
+      (f) => projectOf(state, f) === project && f.path !== '/' && parentOf(f.path) === path,
+    ).length,
     createdAt: now,
     updatedAt: folder.updatedAt ?? now,
   };
@@ -1072,71 +1098,71 @@ const fakeSlugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64) || 'x';
-/** A folder path with no leading or trailing slash, `""` for the root. */
-const overviewKey = (path: string) => path.replace(/^\/+|\/+$/g, '');
-
 /**
- * The overview grid's response: what is directly in `rawPath`, across every
- * environment of `project`, filtered the same way a real `describeSecret`
- * check would filter it (D07). Folders are one tree shared by every
- * environment; only which keys and counts show through differs.
+ * The overview's response: what is directly in `path`, across every
+ * environment of `project`, filtered the way the server's scoped queries
+ * filter it (D07). The folders are the project's own tree, every one the
+ * caller may read, with a count per environment: 0 where an environment holds
+ * nothing there, null where the caller has no access to it. The keys are those
+ * at the path in any environment, present, missing, or null where the caller
+ * may not describe that key there.
  */
-function overviewRow(state: FakeApi, project: FakeProject, rawPath: string) {
-  const perms = project.permissions ?? state.permissions;
-  const base = overviewKey(rawPath);
-  const prefix = base ? base + '/' : '';
-  const rows = state.secrets.filter((s) => (s.project ?? state.projects[0]?.slug) === project.slug);
-  const envOf = (s: FakeSecret) => s.env ?? state.projects[0]?.environments[0]?.slug;
+function overviewRow(state: FakeApi, project: FakeProject, path: string) {
+  const perms = rulesIn(state, project.slug);
+  const rows = state.secrets.filter((s) => projectOf(state, s) === project.slug);
+  const envOf = (s: FakeSecret) => whereOf(state, s).env;
+  const pathOf = (s: FakeSecret) => whereOf(state, s).path;
 
   const environments = project.environments.map((e) => ({
     slug: e.slug,
     name: e.name,
     access: can(perms, 'secrets', 'describeSecret', { environment: e.slug }),
   }));
+  const access = new Map(environments.map((e) => [e.slug, e.access]));
 
-  const folderNames = new Set<string>();
-  const keyNames = new Set<string>();
-  for (const s of rows) {
-    const p = overviewKey(s.path ?? '/');
-    if (p === base) {
-      keyNames.add(s.key);
-    } else if (p.startsWith(prefix)) {
-      folderNames.add(p.slice(prefix.length).split('/')[0]);
-    }
-  }
+  const folders = state.folders
+    .filter(
+      (f) =>
+        projectOf(state, f) === project.slug &&
+        f.path !== '/' &&
+        parentOf(f.path) === path &&
+        can(perms, 'secret-folders', 'read', { secretPath: f.path }),
+    )
+    .map((f) => f.path.slice(f.path.lastIndexOf('/') + 1))
+    .sort()
+    .map((name) => {
+      const folderPath = childOf(path, name);
+      const counts: Record<string, number | null> = {};
+      for (const e of project.environments) {
+        counts[e.slug] = access.get(e.slug)
+          ? rows.filter(
+              (s) => pathOf(s) === folderPath && envOf(s) === e.slug && describable(state, s),
+            ).length
+          : null;
+      }
+      return { name, counts };
+    });
 
-  const folders = [...folderNames].sort().map((name) => {
-    const folderPath = prefix + name;
-    const counts: Record<string, number | null> = {};
-    for (const e of project.environments) {
-      counts[e.slug] = can(perms, 'secrets', 'describeSecret', {
-        environment: e.slug,
-        secretPath: '/' + folderPath,
-      })
-        ? rows.filter((s) => overviewKey(s.path ?? '/') === folderPath && envOf(s) === e.slug)
-            .length
-        : null;
-    }
-    return { name, counts };
-  });
-
+  const keyNames = new Set(
+    rows
+      .filter((s) => pathOf(s) === path && access.get(envOf(s)) && describable(state, s))
+      .map((s) => s.key),
+  );
   const keys = [...keyNames].sort().map((key) => {
     const present: Record<string, boolean | null> = {};
     for (const e of project.environments) {
       present[e.slug] = can(perms, 'secrets', 'describeSecret', {
         environment: e.slug,
-        secretPath: rawPath,
+        secretPath: path,
         secretName: key,
       })
-        ? rows.some(
-            (s) => overviewKey(s.path ?? '/') === base && s.key === key && envOf(s) === e.slug,
-          )
+        ? rows.some((s) => pathOf(s) === path && s.key === key && envOf(s) === e.slug)
         : null;
     }
     return { key, present };
   });
 
-  return { path: rawPath, environments, folders, keys };
+  return { path, environments, folders, keys };
 }
 
 const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now();
@@ -2235,20 +2261,23 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
     }
 
-    // Folders: /environments/{env}/folders[/{id}]. Every environment has a
-    // root folder, which is implied here rather than listed; a path no row
-    // names simply holds nothing.
-    const inFolders = /^\/environments\/([^/]+)\/folders(?:\/([^/]+))?$/.exec(rest);
+    // Folders: /folders[/{id}], one tree per project that every environment
+    // shares. The root is implied here rather than listed; a path no row
+    // names simply holds nothing. A folder holds each environment's own
+    // secrets, so a rename, a move or a delete carries every environment's.
+    const inFolders = /^\/folders(?:\/([^/]+))?$/.exec(rest);
     if (inFolders) {
-      const envSlug = decodeURIComponent(inFolders[1]);
-      const environment = found.environments.find((e) => e.slug === envSlug);
-      if (!environment) return fail(404, 'environment_not_found', 'no such environment');
-      const here = (path: string): Where => ({ project: found.slug, env: envSlug, path });
-      const row = (f: FakeFolder) => folderRow(state, f, environment.id);
-      const mine = () => state.folders.filter((f) => inSameEnv(whereOf(state, f), here('/')));
-      const at = (path: string) => mine().find((f) => whereOf(state, f).path === path);
+      const perms = rulesIn(state, found.slug);
+      const row = (f: FakeFolder) => folderRow(state, f, found.id);
+      const mine = () => state.folders.filter((f) => projectOf(state, f) === found.slug);
+      const at = (path: string) => mine().find((f) => f.path === path);
+      const secretsUnder = (path: string) =>
+        state.secrets.filter((s) => {
+          const w = whereOf(state, s);
+          return w.project === found.slug && under(path, w.path);
+        });
 
-      if (!inFolders[2] && method === 'GET') {
+      if (!inFolders[1] && method === 'GET') {
         const parent = q.get('path') ?? '/';
         const search = (q.get('search') ?? '').toLowerCase();
         // `recursive` is the whole subtree rather than one folder's children,
@@ -2256,14 +2285,16 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         const recursive = q.get('recursive') === 'true';
         const rows = mine()
           .filter((f) => {
-            const path = whereOf(state, f).path;
-            if (path === '/') return false;
-            return recursive ? parent === '/' || under(parent, path) : parentOf(path) === parent;
+            if (f.path === '/') return false;
+            return recursive
+              ? parent === '/' || under(parent, f.path)
+              : parentOf(f.path) === parent;
           })
+          .filter((f) => can(perms, 'secret-folders', 'read', { secretPath: f.path }))
           .filter((f) => row(f).name.toLowerCase().includes(search));
         return json(200, { folders: rows.map(row), nextCursor: null });
       }
-      if (!inFolders[2] && method === 'POST') {
+      if (!inFolders[1] && method === 'POST') {
         const name = String(body?.name ?? '');
         if (name === '') return fail(400, 'name_empty', 'a name is required');
         if (name.includes('/') || name.includes('*')) {
@@ -2272,18 +2303,19 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         const path = childOf(String(body?.path ?? '/'), name);
         if (at(path)) return fail(409, 'folder_exists', 'that folder already exists', { path });
         const created: FakeFolder = {
-          ...here(path),
+          project: found.slug,
+          path,
           description: body?.description ?? '',
           updatedAt: now,
         };
         state.folders.push(created);
         return json(201, row(created));
       }
-      if (inFolders[2]) {
-        const id = decodeURIComponent(inFolders[2]);
+      if (inFolders[1]) {
+        const id = decodeURIComponent(inFolders[1]);
         const folder = mine().find((f) => row(f).id === id);
         if (!folder) return fail(404, 'folder_not_found', 'no such folder');
-        const from = whereOf(state, folder).path;
+        const from = folder.path;
         if (method === 'PATCH') {
           const name = body?.name === undefined ? row(folder).name : String(body.name);
           if (name === '') return fail(400, 'name_empty', 'a name is required');
@@ -2292,41 +2324,42 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           }
           const parent = body?.parentPath === undefined ? parentOf(from) : String(body.parentPath);
           if (under(from, parent)) {
-            return fail(400, 'path_invalid', 'a folder cannot move into itself');
+            return fail(409, 'folder_move_into_self', 'a folder cannot move into itself');
           }
           const to = childOf(parent, name);
           if (to !== from && at(to)) {
             return fail(409, 'folder_exists', 'that folder already exists', { path: to });
           }
-          // A move rewrites the subtree's paths, and the secrets in it move with it.
+          // A move rewrites the subtree's paths, and every environment's
+          // secrets in it move with it.
           const rewrite = (path: string) => to + path.slice(from.length);
-          for (const f of mine()) {
-            const w = whereOf(state, f);
-            if (under(from, w.path)) f.path = rewrite(w.path);
-          }
-          for (const s of state.secrets) {
+          for (const s of secretsUnder(from)) {
             const w = whereOf(state, s);
-            if (inSameEnv(w, here('/')) && under(from, w.path)) {
-              s.project = w.project;
-              s.env = w.env;
-              s.path = rewrite(w.path);
-            }
+            s.project = w.project;
+            s.env = w.env;
+            s.path = rewrite(w.path);
+          }
+          for (const f of mine()) {
+            if (under(from, f.path)) f.path = rewrite(f.path);
           }
           if (body?.description !== undefined) folder.description = String(body.description);
           return json(200, row(folder));
         }
         if (method === 'DELETE') {
-          const holds = row(folder);
-          if ((holds.secretCount > 0 || holds.folderCount > 0) && q.get('recursive') !== 'true') {
+          // Not empty is judged across every environment, not only the ones
+          // the caller happens to be looking at.
+          const holds =
+            state.secrets.some((s) => {
+              const w = whereOf(state, s);
+              return w.project === found.slug && w.path === from;
+            }) || row(folder).folderCount > 0;
+          if (holds && q.get('recursive') !== 'true') {
             return fail(409, 'folder_not_empty', 'that folder is not empty');
           }
+          const doomed = new Set(secretsUnder(from));
+          state.secrets = state.secrets.filter((s) => !doomed.has(s));
           state.folders = state.folders.filter(
-            (f) =>
-              !(inSameEnv(whereOf(state, f), here('/')) && under(from, whereOf(state, f).path)),
-          );
-          state.secrets = state.secrets.filter(
-            (s) =>
-              !(inSameEnv(whereOf(state, s), here('/')) && under(from, whereOf(state, s).path)),
+            (f) => !(projectOf(state, f) === found.slug && under(from, f.path)),
           );
           return json(204);
         }
@@ -2351,8 +2384,10 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
       const here = (path: string): Where => ({ project: found.slug, env: envSlug, path });
       const lives = (s: FakeSecret, w: Where) => sameWhere(whereOf(state, s), w);
+      // The folder tree is the project's, so a folder exists for every environment.
       const folderExists = (path: string) =>
-        path === '/' || state.folders.some((f) => sameWhere(whereOf(state, f), here(path)));
+        path === '/' ||
+        state.folders.some((f) => projectOf(state, f) === found.slug && f.path === path);
 
       if (inEnv[2] === ':move') {
         if (method !== 'POST') return fail(405, 'method_not_allowed', 'method not allowed');
