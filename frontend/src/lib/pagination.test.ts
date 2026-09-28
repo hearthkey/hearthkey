@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageOf } from './pagination';
+import { pageOf, pageSizes, setStoredPageSize, storedPageSize } from './pagination';
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
@@ -28,5 +28,15 @@ describe('pageOf', () => {
       first: 0,
       last: 0,
     });
+  });
+});
+
+describe('the stored page size', () => {
+  it('is fifty until one is chosen, and only ever one of the offered sizes', () => {
+    // No localStorage in this environment: the choice lives in memory.
+    expect(storedPageSize()).toBe(50);
+    setStoredPageSize(10);
+    expect(storedPageSize()).toBe(10);
+    expect(pageSizes).toEqual([10, 25, 50]);
   });
 });

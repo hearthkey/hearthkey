@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fakeApi, renderApp } from '@/test/harness';
@@ -75,6 +75,9 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>, trigger: HTMLE
 async function openRowMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
   return openMenu(user, screen.getByRole('button', { name: `Actions for ${name}` }));
 }
+
+// The rows-per-page choice is stored for the browser; no test inherits one.
+afterEach(() => localStorage.clear());
 
 describe('admin users', () => {
   it('lists everyone, including the caller, with status counts and groups', async () => {
@@ -390,20 +393,19 @@ describe('admin users', () => {
       status: 'active' as const,
       instanceRole: 'member' as const,
     }));
+    localStorage.setItem('hearthkey.pageSize', '25');
     renderApp(fakeApi({ signedIn: true, users }), '/admin/users');
     const user = userEvent.setup();
 
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
-    // Thirty people and the signed-in admin.
+    // Thirty people and the signed-in admin, at the size stored from before.
     expect(pages).toHaveTextContent('1–25 of 31');
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
     expect(pages).toHaveTextContent('26–31 of 31');
     expect(pages).toHaveTextContent('Page 2 of 2');
 
     await user.type(screen.getByPlaceholderText('Name or email'), 'person0');
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('person00@example.com')).toBeInTheDocument();
   });
 });

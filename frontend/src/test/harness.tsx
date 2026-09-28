@@ -4,7 +4,8 @@
  */
 import { Profiler } from 'react';
 import type { ReactElement } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   RouterProvider,
@@ -3054,6 +3055,17 @@ export function stubPasskeys(options: { conditionalMediation?: boolean } = {}) {
       else delete (navigator as { credentials?: unknown }).credentials;
     },
   };
+}
+
+/**
+ * Chooses how many rows a page of a table holds, through that table's own
+ * control. The choice is stored for every table, so a test that makes one
+ * clears `localStorage` afterwards.
+ */
+export async function choosePageSize(user: UserEvent, size: number, nav?: HTMLElement) {
+  const pages = nav ?? screen.getByRole('navigation', { name: 'Pages' });
+  await user.click(within(pages).getByRole('combobox', { name: 'Rows per page' }));
+  await user.click(await screen.findByRole('option', { name: String(size) }));
 }
 
 /**

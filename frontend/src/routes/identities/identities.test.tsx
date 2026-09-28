@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, renderApp } from '@/test/harness';
+import { choosePageSize, fakeApi, renderApp } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 
 function seeded() {
@@ -21,6 +21,9 @@ async function openPage(api: FakeApi) {
   await screen.findByText('jellyfin');
   return app;
 }
+
+// The rows-per-page choice is stored for the browser; no test inherits one.
+afterEach(() => localStorage.clear());
 
 describe('identities', () => {
   it('lists identities with their client id, and nothing about access', async () => {
@@ -116,21 +119,26 @@ describe('identities', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('pages the identities', async () => {
+  it('pages the identities at the size chosen on any table', async () => {
     const identities = Array.from({ length: 27 }, (_, i) => ({
       id: `i-page-${i}`,
       name: `service-${String(i).padStart(2, '0')}`,
       clientId: `c-${i}`,
       lastLoginAt: null,
     }));
-    renderApp(fakeApi({ signedIn: true, identities }), '/identities');
+    const api = fakeApi({ signedIn: true, identities });
+    const first = renderApp(api, '/identities');
     const user = userEvent.setup();
 
-    const pages = await screen.findByRole('navigation', { name: 'Pages' });
-    expect(pages).toHaveTextContent('1–25 of 27');
-    expect(screen.queryByText('service-26')).not.toBeInTheDocument();
-    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(screen.getByText('service-26')).toBeInTheDocument();
-    expect(screen.queryByText('service-00')).not.toBeInTheDocument();
+    let pages = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(pages).toHaveTextContent('1–27 of 27');
+    await choosePageSize(user, 10, pages);
+    expect(screen.queryByText('service-10')).not.toBeInTheDocument();
+    first.unmount();
+
+    // The choice is the browser's, so another table, or this one next time, opens with it.
+    renderApp(api, '/projects/homelab/access?tab=roles');
+    pages = await screen.findByRole('navigation', { name: 'Pages' });
+    expect(within(pages).getByRole('combobox', { name: 'Rows per page' })).toHaveTextContent('10');
   });
 });

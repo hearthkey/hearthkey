@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   adminPermissions,
+  choosePageSize,
   fakeApi,
   renderApp,
   renderAppInBrowser,
@@ -74,6 +75,9 @@ async function chooseEnvironments(user: ReturnType<typeof userEvent.setup>, ...n
   for (const name of names) await user.click(await screen.findByRole('option', { name }));
   await user.keyboard('{Escape}');
 }
+
+// The rows-per-page choice is stored for the browser; no test inherits one.
+afterEach(() => localStorage.clear());
 
 describe('secrets', () => {
   it('shows every environment as a column by default, without values', async () => {
@@ -999,30 +1003,59 @@ describe('secrets', () => {
     renderApp(api, secretsPath());
     const user = userEvent.setup();
 
+    // Fifty rows a page by default: everything fits, and the control is there anyway.
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
-    expect(pages).toHaveTextContent('1–25 of 32');
-    // Both folders come first; the page ends with the 23rd key.
+    expect(pages).toHaveTextContent('1–32 of 32');
+    expect(pages).toHaveTextContent('Page 1 of 1');
+    expect(within(pages).getByRole('button', { name: 'Next page' })).toBeDisabled();
+
+    await choosePageSize(user, 10, pages);
+    expect(pages).toHaveTextContent('1–10 of 32');
+    expect(localStorage.getItem('hearthkey.pageSize')).toBe('10');
+    // Both folders come first; the page ends with the eighth key.
     expect(screen.getByRole('link', { name: 'alpha' })).toBeInTheDocument();
-    expect(screen.getByText('KEY_32')).toBeInTheDocument();
-    expect(screen.queryByText('KEY_33')).not.toBeInTheDocument();
+    expect(screen.getByText('KEY_17')).toBeInTheDocument();
+    expect(screen.queryByText('KEY_18')).not.toBeInTheDocument();
     expect(within(pages).getByRole('button', { name: 'Previous page' })).toBeDisabled();
 
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(pages).toHaveTextContent('26–32 of 32');
-    expect(screen.getByText('KEY_39')).toBeInTheDocument();
+    expect(pages).toHaveTextContent('11–20 of 32');
+    expect(screen.getByText('KEY_18')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'alpha' })).not.toBeInTheDocument();
 
     // Opening a key on the second page keeps the table where it was.
-    await user.click(screen.getByRole('button', { name: 'Open KEY_39 in Development' }));
+    await user.click(screen.getByRole('button', { name: 'Open KEY_18 in Development' }));
     await screen.findByRole('dialog');
-    expect(pages).toHaveTextContent('26–32 of 32');
+    expect(pages).toHaveTextContent('11–20 of 32');
 
     await user.keyboard('{Escape}');
     await user.type(screen.getByPlaceholderText('Filter this folder'), 'KEY_1');
-    // Ten matches fit on one page, so the control goes away.
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: 'Pages' })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('KEY_10')).toBeInTheDocument();
+  });
+
+  it('keeps a larger page size on the page that holds the first row shown', async () => {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 10; i < 70; i++) {
+      api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
+    }
+    localStorage.setItem('hearthkey.pageSize', '10');
+    renderApp(api, secretsPath());
+    const user = userEvent.setup();
+
+    const pages = await screen.findByRole('navigation', { name: 'Pages' });
+    for (let i = 0; i < 3; i++) {
+      await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    }
+    expect(pages).toHaveTextContent('31–40 of 60');
+    // Row 31 is on the first page of 50.
+    await choosePageSize(user, 50, pages);
+    expect(pages).toHaveTextContent('1–50 of 60');
+    await choosePageSize(user, 25, pages);
+    expect(pages).toHaveTextContent('1–25 of 60');
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    // Row 26 is on the third page of 10.
+    await choosePageSize(user, 10, pages);
+    expect(pages).toHaveTextContent('21–30 of 60');
   });
 });
