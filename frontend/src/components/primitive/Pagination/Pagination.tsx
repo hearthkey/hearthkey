@@ -22,9 +22,9 @@ type PaginationProps = Omit<React.ComponentProps<'nav'>, 'children'> & {
 };
 
 /**
- * The row under a paged table: how many rows a page holds, which rows are
- * showing, and the previous and next buttons. Always drawn, a single page
- * included, so the rows-per-page choice is reachable from any table.
+ * The row under a paged table, at its end: how many rows a page holds, which
+ * rows are showing, and the previous and next buttons. Always drawn, a single
+ * page included, so the rows-per-page choice is reachable from any table.
  */
 function Pagination({
   page,
@@ -44,7 +44,10 @@ function Pagination({
     <nav
       data-slot="pagination"
       aria-label={m.pagination_label()}
-      className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-accent', className)}
+      className={cn(
+        'flex flex-wrap items-center justify-end gap-x-4 gap-y-2 text-sm text-accent',
+        className,
+      )}
       {...props}
     >
       <div className="flex items-center gap-2">
@@ -69,28 +72,25 @@ function Pagination({
       <span aria-live="polite" className="tabular-nums">
         {total === 0 ? m.pagination_range_empty() : m.pagination_range({ first, last, total })}
       </span>
-      <div className="ms-auto flex items-center gap-3">
-        <span className="tabular-nums">{m.pagination_page({ page, pageCount })}</span>
-        <div className="flex items-center gap-1">
-          <IconButton
-            variant="ghost-muted"
-            size="sm"
-            aria-label={m.pagination_previous()}
-            isDisabled={page <= 1}
-            onClick={() => onPageChange(page - 1)}
-          >
-            <Icon icon={ChevronLeftIcon} mirrors />
-          </IconButton>
-          <IconButton
-            variant="ghost-muted"
-            size="sm"
-            aria-label={m.pagination_next()}
-            isDisabled={page >= pageCount}
-            onClick={() => onPageChange(page + 1)}
-          >
-            <Icon icon={ChevronRightIcon} mirrors />
-          </IconButton>
-        </div>
+      <div className="flex items-center gap-1">
+        <IconButton
+          variant="ghost-muted"
+          size="sm"
+          aria-label={m.pagination_previous()}
+          isDisabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <Icon icon={ChevronLeftIcon} mirrors />
+        </IconButton>
+        <IconButton
+          variant="ghost-muted"
+          size="sm"
+          aria-label={m.pagination_next()}
+          isDisabled={page >= pageCount}
+          onClick={() => onPageChange(page + 1)}
+        >
+          <Icon icon={ChevronRightIcon} mirrors />
+        </IconButton>
       </div>
     </nav>
   );

@@ -402,7 +402,7 @@ describe('admin users', () => {
     expect(pages).toHaveTextContent('1–25 of 31');
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
     expect(pages).toHaveTextContent('26–31 of 31');
-    expect(pages).toHaveTextContent('Page 2 of 2');
+    expect(within(pages).getByRole('button', { name: 'Next page' })).toBeDisabled();
 
     await user.type(screen.getByPlaceholderText('Name or email'), 'person0');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));

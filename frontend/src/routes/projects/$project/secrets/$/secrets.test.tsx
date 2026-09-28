@@ -1006,7 +1006,6 @@ describe('secrets', () => {
     // Fifty rows a page by default: everything fits, and the control is there anyway.
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
     expect(pages).toHaveTextContent('1–32 of 32');
-    expect(pages).toHaveTextContent('Page 1 of 1');
     expect(within(pages).getByRole('button', { name: 'Next page' })).toBeDisabled();
 
     await choosePageSize(user, 10, pages);

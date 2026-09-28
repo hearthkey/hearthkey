@@ -878,7 +878,6 @@
   "login_title": "Sign in",
   "pagination_label": "Pages",
   "pagination_next": "Next page",
-  "pagination_page": "Page {page} of {pageCount}",
   "pagination_page_size": "Rows per page",
   "pagination_previous": "Previous page",
   "pagination_range": "{first}–{last} of {total}",
