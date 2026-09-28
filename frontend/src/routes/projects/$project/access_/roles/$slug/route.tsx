@@ -35,6 +35,7 @@ import {
   roleGlobFoldersQueryOptions,
   roleQueryOptions,
   rolesKey,
+  rolesQueryOptions,
   updateRole,
 } from '@/lib/api';
 import type { Role, RoleAssignee } from '@/lib/api';
@@ -43,12 +44,21 @@ import type { Rule } from '@/lib/can';
 import { fullTime } from '@/lib/format';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
+import { requireProjectAccess } from '@/lib/project';
 import { formatDocument, newRule, parseDocument, subjectSpec, actionsOf } from '@/lib/permissions';
 import { m } from '@/paraglide/messages';
 
-export const Route = createFileRoute('/projects/$project/roles/$slug')({
+/**
+ * One role, opened from the Roles tab of the access page: editable when it is
+ * custom and the caller may edit roles, read-only otherwise. The role list is
+ * loaded too, because a save from here invalidates the same key the tab reads.
+ */
+export const Route = createFileRoute('/projects/$project/access_/roles/$slug')({
+  beforeLoad: ({ context, params }) =>
+    requireProjectAccess(context.queryClient, params.project, 'role', 'read'),
   loader: async ({ context, params }) => {
     await Promise.all([
+      context.queryClient.ensureQueryData(rolesQueryOptions(params.project)),
       context.queryClient.ensureQueryData(projectQueryOptions(params.project)),
       context.queryClient.ensureQueryData(roleQueryOptions(params.project, params.slug)),
       // The glob fields check themselves against the project's real folders.
@@ -145,7 +155,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       // into a role that no longer answers.
       queryClient.setQueryData([...rolesKey(project), updated.slug], updated);
       await navigate({
-        to: '/projects/$project/roles/$slug',
+        to: '/projects/$project/access/roles/$slug',
         params: { project, slug: updated.slug },
         replace: true,
       });
@@ -160,7 +170,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
       setIsDuplicating(false);
       await navigate({
-        to: '/projects/$project/roles/$slug',
+        to: '/projects/$project/access/roles/$slug',
         params: { project, slug: created.slug },
       });
     },
@@ -176,8 +186,13 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
   const crumbs: Crumb[] = useMemo(
     () => [
       {
-        label: m.roles_title(),
-        onSelect: () => void navigate({ to: '/projects/$project/roles', params: { project } }),
+        label: m.access_title(),
+        onSelect: () =>
+          void navigate({
+            to: '/projects/$project/access',
+            params: { project },
+            search: { tab: 'roles' },
+          }),
       },
       { label: <bdi>{role.name}</bdi> },
     ],

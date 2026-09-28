@@ -180,9 +180,13 @@ describe('the sidebar', () => {
     renderApp(api, secretsPath());
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByText('Homelab')).toBeInTheDocument();
-    for (const page of ['Secrets', 'Access', 'Roles', 'Settings']) {
-      expect(within(nav).getByRole('link', { name: page })).toBeInTheDocument();
-    }
+    // Roles are a tab of Access Control, not a page of their own.
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(expect.arrayContaining(['Secrets', 'Access Control', 'Settings']));
+    expect(within(nav).queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
     expect(within(nav).getByText('Instance')).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Identities' })).toBeInTheDocument();
   });
@@ -192,9 +196,8 @@ describe('the sidebar', () => {
     renderApp(api, secretsPath('platform'));
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     await waitFor(() =>
-      expect(within(nav).queryByRole('link', { name: 'Access' })).not.toBeInTheDocument(),
+      expect(within(nav).queryByRole('link', { name: 'Access Control' })).not.toBeInTheDocument(),
     );
-    expect(within(nav).queryByRole('link', { name: 'Roles' })).not.toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Secrets' })).toBeInTheDocument();
   });

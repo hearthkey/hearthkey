@@ -268,22 +268,13 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
           </Link>
         }
       />
-      {allowed('member', 'read') ? (
+      {/* One page, a tab per subject: shown when any of its tabs is. */}
+      {['member', 'identity', 'groups', 'role'].some((subject) => allowed(subject, 'read')) ? (
         <NavItem
           render={
             <Link to="/projects/$project/access" params={params} onClick={onNavigate}>
-              <UsersRoundIcon />
-              {m.shell_nav_access()}
-            </Link>
-          }
-        />
-      ) : null}
-      {allowed('role', 'read') ? (
-        <NavItem
-          render={
-            <Link to="/projects/$project/roles" params={params} onClick={onNavigate}>
               <ShieldIcon />
-              {m.shell_nav_roles()}
+              {m.shell_nav_access()}
             </Link>
           }
         />

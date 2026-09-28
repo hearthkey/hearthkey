@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The roles list and the role editor, through the real router.
+// The Roles tab of the access page and the role editor, through the real router.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,7 +7,7 @@ import { overwriteGetLocale } from '@/paraglide/runtime';
 import type { Rule } from '@/lib/can';
 import { builtInRoles, fakeApi, renderApp, secretsPath } from '@/test/harness';
 import type { FakeApiOptions, FakeRole } from '@/test/harness';
-import en from '../../../../../messages/en.json';
+import en from '../../../../../../messages/en.json';
 
 // The editor puts several Base UI popups on screen per rule, which jsdom is
 // slow to mount: one second is not enough for a page to settle here.
@@ -16,8 +16,9 @@ vi.setConfig({ testTimeout: 20000 });
 
 afterEach(() => localStorage.clear());
 
-const rolesPath = '/projects/homelab/roles';
-const rolePath = (slug: string) => `${rolesPath}/${slug}`;
+const accessPath = '/projects/homelab/access';
+const rolesPath = `${accessPath}?tab=roles`;
+const rolePath = (slug: string) => `${accessPath}/roles/${slug}`;
 const rolesApi = '/api/v1/projects/homelab/roles';
 
 /**
@@ -86,71 +87,115 @@ const ruleCards = () =>
  */
 const expectLocked = (el: HTMLElement) => expect(el).toHaveAttribute('aria-disabled', 'true');
 
-describe('the roles list', () => {
-  it('gives the custom role its count and no built-in one a count at all', async () => {
-    renderApp(withRoles(), rolesPath);
-    await screen.findByRole('heading', { name: 'Roles', level: 1 });
+/** The Roles tab, open, with its table on screen. */
+async function openRoles(api = withRoles()) {
+  const app = renderApp(api, rolesPath);
+  await screen.findByRole('tab', { name: /Roles/, selected: true });
+  return { api, app, user: userEvent.setup() };
+}
+
+/** A role's row in the table, found by the link its name is. */
+const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
+
+/** Opens a role's row menu and returns the menu. */
+async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  return screen.findByRole('menu');
+}
+
+describe('the Roles tab', () => {
+  it('lists every role in one table, counting only the custom ones', async () => {
+    await openRoles();
     for (const name of ['Admin', 'Developer', 'Viewer', 'No access']) {
-      const row = screen.getByRole('link', { name }).closest('li')!;
-      expect(within(row).queryByText(/membership/)).not.toBeInTheDocument();
+      expect(within(rowOf(name)).getByText('Built-in')).toBeInTheDocument();
+      expect(within(rowOf(name)).queryByText(/membership/)).not.toBeInTheDocument();
     }
-    const custom = screen.getByRole('link', { name: 'Jellyfin operator' });
-    expect(custom).toHaveAttribute('href', rolePath('jellyfin-operator'));
-    expect(screen.getByText('2 memberships')).toBeInTheDocument();
+    const custom = rowOf('Jellyfin operator');
+    expect(within(custom).getByText('Custom')).toBeInTheDocument();
+    expect(within(custom).getByText('2 memberships')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Jellyfin operator' })).toHaveAttribute(
+      'href',
+      rolePath('jellyfin-operator'),
+    );
   });
 
-  it('expands a built-in role into its rules, read-only', async () => {
-    renderApp(withRoles(), rolesPath);
+  it('opens a role in its editor from anywhere on its row', async () => {
+    const { app, user } = await openRoles();
+    await user.click(within(rowOf('Viewer')).getByText('viewer'));
+    await waitFor(() => expect(app.location().pathname).toBe(rolePath('viewer')));
+    expect(await screen.findByLabelText('Name')).toHaveValue('Viewer');
+  });
+
+  it('keeps the tab in the address, and the editor leads back to it', async () => {
+    const app = renderApp(withRoles(), accessPath);
     const user = userEvent.setup();
-    const expand = await screen.findByRole('button', { name: 'Show what Viewer allows' });
-    expect(expand).toHaveAttribute('aria-expanded', 'false');
-    await user.click(expand);
-    expect(expand).toHaveAttribute('aria-expanded', 'true');
-    const secrets = ruleCards().find((c) => within(c).queryByText('Read value'));
-    expect(secrets).toBeDefined();
-    expectLocked(within(secrets!).getByRole('checkbox', { name: 'Read value' }));
+    await user.click(await screen.findByRole('tab', { name: /Roles/ }));
+    await waitFor(() => expect(app.location().search).toEqual({ tab: 'roles' }));
+    await user.click(screen.getByRole('link', { name: 'Jellyfin operator' }));
+    await screen.findByLabelText('Name');
+    await user.click(screen.getByRole('button', { name: 'Access Control' }));
+    await waitFor(() => expect(app.location().pathname).toBe(accessPath));
+    expect(app.location().search).toEqual({ tab: 'roles' });
+    expect(await screen.findByRole('tab', { name: /Roles/, selected: true })).toBeInTheDocument();
   });
 
-  it('offers a Hidden switch on every built-in but Admin, and locks the instance ones', async () => {
+  it('offers Hide on every built-in but Admin, and leaves one the instance hides alone', async () => {
     const api = withRoles();
     const viewer = api.access.roles.find((r) => r.slug === 'viewer')!;
     viewer.hidden = true;
     viewer.hiddenBy = 'instance';
-    renderApp(api, rolesPath);
-    await screen.findByRole('heading', { name: 'Roles', level: 1 });
+    const { user } = await openRoles(api);
+    expect(within(rowOf('Viewer')).getByText('Hidden for the whole instance')).toBeInTheDocument();
 
-    expect(
-      screen.queryByRole('switch', { name: 'Hide Admin in this project' }),
-    ).not.toBeInTheDocument();
-    const developer = screen.getByRole('switch', { name: 'Hide Developer in this project' });
-    expect(developer).not.toBeChecked();
-    const locked = screen.getByRole('switch', { name: 'Hide Viewer in this project' });
-    expect(locked).toBeChecked();
-    expectLocked(locked);
-    expect(screen.getByText('Hidden for the whole instance')).toBeInTheDocument();
+    for (const [name, offered] of [
+      ['Admin', false],
+      ['Viewer', false],
+      ['Developer', true],
+      ['Jellyfin operator', false],
+    ] as const) {
+      const menu = await openMenu(user, name);
+      expect(!!within(menu).queryByRole('menuitem', { name: /in this project/ })).toBe(offered);
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    }
   });
 
-  it('hides a built-in role with one PATCH', async () => {
-    const api = withRoles();
-    renderApp(api, rolesPath);
-    const user = userEvent.setup();
-    const developer = await screen.findByRole('switch', { name: 'Hide Developer in this project' });
-    await user.click(developer);
+  it('hides a built-in role with one PATCH, and shows it again', async () => {
+    const { api, user } = await openRoles();
+    let menu = await openMenu(user, 'Developer');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Hide in this project' }));
     await waitFor(() => expect(api.find('PATCH', `${rolesApi}/member`)).toHaveLength(1));
     expect(api.find('PATCH', `${rolesApi}/member`)[0].body).toEqual({ hidden: true });
-    await waitFor(() => expect(developer).toBeChecked());
+    expect(await within(rowOf('Developer')).findByText('Hidden')).toBeInTheDocument();
+
+    menu = await openMenu(user, 'Developer');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Show in this project' }));
+    await waitFor(() => expect(api.find('PATCH', `${rolesApi}/member`)).toHaveLength(2));
+    expect(api.find('PATCH', `${rolesApi}/member`)[1].body).toEqual({ hidden: false });
+  });
+
+  it('narrows the table by name or slug', async () => {
+    const { user } = await openRoles();
+    await user.type(screen.getByRole('searchbox', { name: 'Search roles' }), 'jellyfin');
+    expect(screen.getByRole('link', { name: 'Jellyfin operator' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Viewer' })).not.toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox', { name: 'Search roles' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search roles' }), 'nothing-here');
+    expect(screen.getByText('No role matches.')).toBeInTheDocument();
   });
 
   it('leaves out every control a reader may not use', async () => {
-    renderApp(withRoles({ permissions: readerPermissions }), rolesPath);
-    await screen.findByRole('heading', { name: 'Roles', level: 1 });
+    await openRoles(withRoles({ permissions: readerPermissions }));
     expect(screen.queryByRole('button', { name: 'New role' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Duplicate/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
   });
 
-  it('sends someone with no role: read back to the project', async () => {
+  it('opens Access Control on the Roles tab for someone who may only read roles', async () => {
+    await openRoles(withRoles({ permissions: readerPermissions }));
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Roles5']);
+  });
+
+  it('sends someone who may read none of its tabs back to the project', async () => {
     const api = withRoles({
       permissions: [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }],
     });
@@ -159,10 +204,8 @@ describe('the roles list', () => {
   });
 
   it('creates a custom role and opens its editor', async () => {
-    const api = withRoles();
-    const app = renderApp(api, rolesPath);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'New role' }));
+    const { api, app, user } = await openRoles();
+    await user.click(screen.getByRole('button', { name: 'New role' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Name'), 'Media reader');
     expect(within(dialog).getByLabelText(/Slug/)).toHaveValue('media-reader');
@@ -176,11 +219,9 @@ describe('the roles list', () => {
   });
 
   it('duplicates a built-in role with its rules', async () => {
-    const api = withRoles();
-    const app = renderApp(api, rolesPath);
-    const user = userEvent.setup();
-    const viewerRow = (await screen.findByRole('link', { name: 'Viewer' })).closest('li')!;
-    await user.click(within(viewerRow).getByRole('button', { name: 'Duplicate as custom role' }));
+    const { api, app, user } = await openRoles();
+    const menu = await openMenu(user, 'Viewer');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Duplicate as custom role' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Viewer');
     fireEvent.change(within(dialog).getByLabelText(/Slug/), { target: { value: 'our-viewer' } });
@@ -191,10 +232,9 @@ describe('the roles list', () => {
   });
 
   it('refuses to delete a role that is still assigned, and says how many hold it', async () => {
-    const api = withRoles();
-    renderApp(api, rolesPath);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const { user } = await openRoles();
+    const menu = await openMenu(user, 'Jellyfin operator');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(
@@ -434,9 +474,10 @@ describe('under the pseudolocale', () => {
   beforeAll(() => overwriteGetLocale(() => 'en-XA'));
   afterAll(() => overwriteGetLocale(() => 'en'));
 
-  it('renders the roles list from the catalogue', async () => {
+  it('renders the Roles tab from the catalogue', async () => {
     renderApp(withRoles(), rolesPath);
     await screen.findByRole('heading', { level: 1 });
+    await screen.findByRole('table');
     expectNoEnglish();
   });
 

@@ -129,15 +129,14 @@ export function ProjectMenu({
 /** The pages a project has, by the segment of the path that names them. */
 const pageRoutes = {
   access: '/projects/$project/access',
-  roles: '/projects/$project/roles',
   settings: '/projects/$project/settings',
 } as const;
 
 type Page = keyof typeof pageRoutes;
 
 /**
- * What the menu's choices do. Switching project keeps the page: Access to
- * Access, Roles to Roles. The folder and the environment filter are not
+ * What the menu's choices do. Switching project keeps the page: Access
+ * Control to Access Control, including from a role's editor, which is part of it. The folder and the environment filter are not
  * carried over, since they belong to the project being left, so a secrets page
  * lands on the other project's root folder with every environment shown. A
  * page the caller cannot see there sends itself back to that project's secrets

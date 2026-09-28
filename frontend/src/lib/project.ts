@@ -68,20 +68,23 @@ export async function landingRedirect(queryClient: QueryClient) {
 /**
  * A project page's own guard, for the pages whose subjects carry no conditions
  * (`member`, `role`, `project`): someone who cannot see the page is sent to the
- * project's secrets page rather than shown an empty one. This only keeps the UI
- * honest; the server refuses the requests behind it either way.
+ * project's secrets page rather than shown an empty one. A page made of tabs
+ * names every tab's subject, and any one of them is enough to open it. This
+ * only keeps the UI honest; the server refuses the requests behind it either
+ * way.
  */
 export async function requireProjectAccess(
   queryClient: QueryClient,
   ref: string,
-  subject: string,
+  subject: string | string[],
   action: string,
 ) {
   const [project, permissions] = await Promise.all([
     queryClient.ensureQueryData(projectQueryOptions(ref)),
     queryClient.ensureQueryData(permissionsQueryOptions(ref)),
   ]);
-  if (!can(permissions.permissions, subject, action)) {
+  const subjects = Array.isArray(subject) ? subject : [subject];
+  if (!subjects.some((s) => can(permissions.permissions, s, action))) {
     throw redirect({ ...projectHome(project), replace: true });
   }
 }

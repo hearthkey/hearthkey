@@ -26,12 +26,8 @@ function ProjectSection({ heading }: { heading: string }) {
         Secrets
       </NavItem>
       <NavItem href="#">
-        <UsersRoundIcon />
-        Access
-      </NavItem>
-      <NavItem href="#">
         <ShieldIcon />
-        Roles
+        Access Control
       </NavItem>
       <NavItem href="#">
         <SettingsIcon />
