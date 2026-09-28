@@ -81,8 +81,9 @@ export function ChangeRolesDialog({
         <DialogBody>
           <FieldGroup>
             <Field>
-              <FieldLabel>{m.access_add_roles_label()}</FieldLabel>
+              <FieldLabel htmlFor="change-roles">{m.access_add_roles_label()}</FieldLabel>
               <RolePicker
+                id="change-roles"
                 roles={roles}
                 value={chosen}
                 onChange={setChosen}

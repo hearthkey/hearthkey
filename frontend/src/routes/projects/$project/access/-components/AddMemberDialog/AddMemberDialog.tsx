@@ -85,8 +85,8 @@ export function AddMemberDialog({
               {picker(subject, setSubject)}
 
               <Field>
-                <FieldLabel>{m.access_add_roles_label()}</FieldLabel>
-                <RolePicker roles={roles} value={chosen} onChange={setChosen} />
+                <FieldLabel htmlFor="add-roles">{m.access_add_roles_label()}</FieldLabel>
+                <RolePicker id="add-roles" roles={roles} value={chosen} onChange={setChosen} />
               </Field>
 
               <DurationField id="add-duration" value={range} onChange={setRange} />

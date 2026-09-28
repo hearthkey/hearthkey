@@ -6,7 +6,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Role picker',
   description:
-    'Which roles to give. Several can be chosen, because a membership is the union of its roles. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added, and a locked one cannot be turned off at all.',
+    'Which roles to give. Several can be chosen, because a membership is the union of its roles; they are typed for and shown as chips, so a project with many custom roles still fits. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added, and a locked one cannot be turned off at all.',
 };
 
 const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
@@ -28,6 +28,10 @@ const roles: ProjectRole[] = [
   projectRole({ slug: 'viewer', name: 'Viewer', hidden: true, hiddenBy: 'project' }),
   projectRole({ slug: 'no-access', name: 'No access' }),
   projectRole({ slug: 'jellyfin-operator', name: 'Jellyfin operator', builtIn: false }),
+  projectRole({ slug: 'backup-reader', name: 'Backup reader', builtIn: false }),
+  projectRole({ slug: 'ci-deployer', name: 'CI deployer', builtIn: false }),
+  projectRole({ slug: 'dns-editor', name: 'DNS editor', builtIn: false }),
+  projectRole({ slug: 'home-assistant', name: 'Home Assistant', builtIn: false }),
 ];
 
 export default function RolePickerStory() {

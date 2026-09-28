@@ -115,6 +115,16 @@ async function openRowMenu(user: ReturnType<typeof userEvent.setup>, name: strin
   return screen.findByRole('menu');
 }
 
+/** Types into a dialog's role picker and chooses the role it offers. */
+async function pickRole(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  name: string,
+) {
+  await user.type(within(dialog).getByRole('combobox', { name: 'Roles' }), name);
+  await user.click(await screen.findByRole('option', { name }));
+}
+
 describe('project access', () => {
   it('lists the members of each kind with counts on the tabs', async () => {
     await openPage(seeded());
@@ -179,7 +189,18 @@ describe('project access', () => {
 
     await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: /Admin/ })).toBeDisabled();
+    // Admin stays chosen: its chip has no remove button, Backspace leaves it
+    // and its option cannot be turned off.
+    expect(within(dialog).getByText('Admin')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Remove Admin' })).toBeNull();
+    const roles = within(dialog).getByRole('combobox', { name: 'Roles' });
+    await user.click(roles);
+    await user.keyboard('{Backspace}');
+    expect(within(dialog).getByText('Admin')).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Admin' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(within(dialog).getByText(/keeps at least one administrator/)).toBeInTheDocument();
     expect(api.find('DELETE', `${membershipsPath}/mb-1`)).toHaveLength(0);
   });
@@ -191,7 +212,7 @@ describe('project access', () => {
     const menu = await openRowMenu(user, 'Dana Okafor');
     await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: /Viewer/ }));
+    await pickRole(user, dialog, 'Viewer');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -229,7 +250,7 @@ describe('project access', () => {
     await user.click(await screen.findByRole('option', { name: /Noor Haddad/ }));
     expect(search).toHaveValue('Noor Haddad');
     expect(within(dialog).getByText('noor@example.com')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Developer' }));
+    await pickRole(user, dialog, 'Developer');
     await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -252,7 +273,7 @@ describe('project access', () => {
     // terraform-runner is already a member, so only ci-deploy is offered.
     expect(within(dialog).queryByRole('button', { name: /terraform-runner/ })).toBeNull();
     await user.click(await within(dialog).findByRole('button', { name: /ci-deploy/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Viewer' }));
+    await pickRole(user, dialog, 'Viewer');
     await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -295,7 +316,13 @@ describe('project access', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add user' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('button', { name: 'Viewer' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('combobox', { name: 'Roles' }));
+    expect(await screen.findByRole('option', { name: 'Developer' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Viewer/ })).not.toBeInTheDocument();
+    // Escape closes the list, not the dialog.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     // A membership that already holds it keeps it, marked, and can take it away.
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -303,7 +330,7 @@ describe('project access', () => {
     const menu = await openRowMenu(user, 'terraform-runner');
     await user.click(within(menu).getByRole('menuitem', { name: 'Change roles' }));
     const roles = await screen.findByRole('dialog');
-    expect(within(roles).getByRole('button', { name: /Viewer/ })).toBeInTheDocument();
+    expect(within(roles).getByRole('button', { name: 'Remove Viewer' })).toBeInTheDocument();
     expect(within(roles).getByText(/no longer offered/)).toBeInTheDocument();
   });
 

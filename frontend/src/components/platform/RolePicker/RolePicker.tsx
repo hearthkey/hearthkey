@@ -1,9 +1,18 @@
-import { CheckIcon } from 'lucide-react';
-import { Badge, Button, FieldDescription } from '@/components/primitive';
+import {
+  Badge,
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  FieldDescription,
+} from '@/components/primitive';
 import type { ProjectRole } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { m } from '@/paraglide/messages';
-import { roleDisplayName } from '../RoleChips';
+import { isHiddenRole, roleDisplayName } from '../RoleChips';
 
 type RolePickerProps = {
   roles: ProjectRole[];
@@ -22,12 +31,15 @@ type RolePickerProps = {
    * so the reason can be read beside it.
    */
   locked?: string[];
+  /** The field's id, for the label that names it. */
+  id?: string;
   className?: string;
 };
 
 /**
  * Which roles to give. Several can be chosen: a membership's rules are the
- * union of its roles, and forbid wins across the lot.
+ * union of its roles, and forbid wins across the lot. The roles are typed for
+ * rather than laid out, so a project with many custom roles still fits.
  */
 function RolePicker({
   roles,
@@ -35,34 +47,64 @@ function RolePicker({
   onChange,
   held = [],
   locked = [],
+  id,
   className,
 }: RolePickerProps) {
   const offered = roles.filter((r) => !r.hidden || held.includes(r.slug));
   const hiddenHeld = offered.some((r) => r.hidden);
-  const toggle = (slug: string) =>
-    onChange(value.includes(slug) ? value.filter((s) => s !== slug) : [...value, slug]);
+  const name = (slug: string) => roleDisplayName(slug, roles);
+  const hiddenMark = (slug: string) =>
+    isHiddenRole(slug, roles) ? (
+      <Badge variant="shaded">{m.access_role_hidden_mark()}</Badge>
+    ) : null;
 
   return (
     <div data-slot="role-picker" className={cn('space-y-2', className)}>
-      <div className="flex flex-wrap gap-2">
-        {offered.map((role) => {
-          const chosen = value.includes(role.slug);
-          return (
-            <Button
-              key={role.slug}
-              size="sm"
-              variant={chosen ? 'primary' : 'outline'}
-              aria-pressed={chosen}
-              isDisabled={locked.includes(role.slug)}
-              onClick={() => toggle(role.slug)}
+      <Combobox
+        multiple
+        items={offered.map((r) => r.slug)}
+        value={value}
+        // Backspace in an empty field drops the last chip, locked or not, so a
+        // locked role is put back.
+        onValueChange={(next: string[]) =>
+          onChange([...value.filter((s) => locked.includes(s) && !next.includes(s)), ...next])
+        }
+        itemToStringLabel={name}
+        filter={(slug: string, query: string) => {
+          const q = query.trim().toLocaleLowerCase();
+          return !q || name(slug).toLocaleLowerCase().includes(q) || slug.includes(q);
+        }}
+      >
+        <ComboboxChips
+          inputProps={{
+            id,
+            placeholder: value.length === 0 ? m.access_role_pick_placeholder() : undefined,
+          }}
+        >
+          {value.map((slug) => (
+            <ComboboxChip
+              key={slug}
+              removeLabel={
+                locked.includes(slug) ? undefined : m.access_role_remove({ role: name(slug) })
+              }
             >
-              {chosen ? <CheckIcon /> : null}
-              <bdi>{roleDisplayName(role.slug, roles)}</bdi>
-              {role.hidden ? <Badge variant="shaded">{m.access_role_hidden_mark()}</Badge> : null}
-            </Button>
-          );
-        })}
-      </div>
+              <bdi className="truncate">{name(slug)}</bdi>
+              {hiddenMark(slug)}
+            </ComboboxChip>
+          ))}
+        </ComboboxChips>
+        <ComboboxContent>
+          <ComboboxEmpty>{m.access_role_pick_empty()}</ComboboxEmpty>
+          <ComboboxList>
+            {(slug: string) => (
+              <ComboboxItem key={slug} value={slug} disabled={locked.includes(slug)}>
+                <bdi className="truncate">{name(slug)}</bdi>
+                {hiddenMark(slug)}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
       {hiddenHeld ? <FieldDescription>{m.access_hidden_role_note()}</FieldDescription> : null}
     </div>
   );
