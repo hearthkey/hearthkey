@@ -349,6 +349,77 @@ describe('secrets', () => {
     expect(api.find('GET', `${devSecrets}/DB_ROOT_PASSWORD`)).toHaveLength(0);
   });
 
+  it('copies a key from its row', async () => {
+    await openPage(seeded());
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Copy the key DB_PASSWORD' }));
+    expect(await navigator.clipboard.readText()).toBe('DB_PASSWORD');
+  });
+
+  it('copies the value of the environment whose cell it sits in, and keeps it out of every cache', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Copy the value of DB_PASSWORD in Production' }),
+    );
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('prod-pw'));
+    expect(api.find('GET', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(1);
+    expect(api.find('GET', `${devSecrets}/DB_PASSWORD`)).toHaveLength(0);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+    const cached = JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    );
+    expect(cached).not.toContain('prod-pw');
+    expect(storedText()).not.toContain('prod-pw');
+    expect(JSON.stringify(app.location())).not.toContain('prod-pw');
+  });
+
+  it('offers a value to copy only where the key is there and the caller may read it', async () => {
+    const api = seeded();
+    api.permissions = [
+      ...adminPermissions,
+      {
+        subject: 'secrets',
+        inverted: true,
+        action: ['readValue'],
+        conditions: { secretName: 'TOKEN' },
+      },
+    ];
+    await openPage(api);
+    // Missing in Development, and a value the rules forbid: no button either way.
+    expect(
+      within(cell('PROD_ONLY', 'Development')).queryByRole('button', { name: /^Copy the value/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Copy the value of TOKEN/ }),
+    ).not.toBeInTheDocument();
+    // The key itself can still be copied.
+    expect(screen.getByRole('button', { name: 'Copy the key TOKEN' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Copy the value of API_KEY in Development' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when a value could not be copied', async () => {
+    const api = seeded();
+    await openPage(api);
+    api.fails('GET', `${devSecrets}/API_KEY`, 500);
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Copy the value of API_KEY in Development' }),
+    );
+    expect(
+      await screen.findByRole('button', {
+        name: 'Could not copy the value of API_KEY in Development',
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('adds a missing key to that environment, prefilled', async () => {
     const api = seeded();
     const app = await openPage(api);

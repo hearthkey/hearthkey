@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
   CheckIcon,
+  CopyIcon,
   EllipsisIcon,
   EyeOffIcon,
   FolderIcon,
@@ -13,6 +14,7 @@ import {
   PlusIcon,
   ShieldIcon,
   Trash2Icon,
+  TriangleAlertIcon,
 } from 'lucide-react';
 import {
   Badge,
@@ -386,17 +388,34 @@ function SecretsPage() {
           {keyRows.map((row) => (
             <TableRow key={row.key}>
               <TableCell>
-                <KeyName name={row.key} />
+                <span className="flex items-center gap-1">
+                  <KeyName name={row.key} />
+                  <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
+                </span>
               </TableCell>
               {shown.map((e) => (
                 <TableCell key={e.slug} className="text-center">
-                  <PresenceCell
-                    present={row.present[e.slug] ?? null}
-                    secretKey={row.key}
-                    env={e}
-                    mayCreate={mayCreateIn(e.slug)}
-                    onOpen={() => setOpenKey(row.key, e.slug)}
-                  />
+                  <span className="inline-flex items-center gap-0.5">
+                    <PresenceCell
+                      present={row.present[e.slug] ?? null}
+                      secretKey={row.key}
+                      env={e}
+                      mayCreate={mayCreateIn(e.slug)}
+                      onOpen={() => setOpenKey(row.key, e.slug)}
+                    />
+                    {row.present[e.slug] &&
+                    can(rules, 'secrets', 'readValue', {
+                      environment: e.slug,
+                      secretPath: where.path,
+                      secretName: row.key,
+                    }) ? (
+                      <CopyValueButton
+                        where={{ project: where.project, env: e.slug, path: where.path }}
+                        secretKey={row.key}
+                        env={e}
+                      />
+                    ) : null}
+                  </span>
                 </TableCell>
               ))}
               <TableCell variant="action" />
@@ -563,6 +582,77 @@ function PresenceCell({
       <PlusIcon />
       {m.secrets_add()}
     </Button>
+  );
+}
+
+/**
+ * Copies one environment's current value of a key. The value is fetched on
+ * the click and handed straight to the clipboard: it is never a query, so it
+ * is in no cache, and it is not kept here once written. Where the browser has
+ * `ClipboardItem`, the write starts inside the click with the value still on
+ * its way, because a write that only begins after a request has come back can
+ * be refused for having lost the gesture that allowed it.
+ */
+function CopyValueButton({
+  where,
+  secretKey,
+  env,
+}: {
+  where: SecretsIn;
+  secretKey: string;
+  env: ShownEnvironment;
+}) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const t = setTimeout(() => setState('idle'), 1800);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  async function copy() {
+    // A value the caller may describe but not read comes back without one.
+    const value = getSecretValue(where, secretKey).then((v) => {
+      if (v.value === undefined || v.value === null) throw new Error('value hidden');
+      return v.value;
+    });
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': value.then((text) => new Blob([text], { type: 'text/plain' })),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(await value);
+      }
+      setState('copied');
+    } catch {
+      setState('failed');
+    }
+  }
+
+  const label = { key: secretKey, environment: env.name };
+  return (
+    <IconButton
+      variant="ghost-muted"
+      size="xs"
+      aria-label={
+        state === 'copied'
+          ? m.common_copied()
+          : state === 'failed'
+            ? m.secrets_copy_value_failed(label)
+            : m.secrets_copy_value(label)
+      }
+      onClick={() => void copy()}
+    >
+      {state === 'copied' ? (
+        <CheckIcon className="text-success" />
+      ) : state === 'failed' ? (
+        <TriangleAlertIcon className="text-danger" />
+      ) : (
+        <CopyIcon />
+      )}
+    </IconButton>
   );
 }
 

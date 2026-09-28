@@ -1005,6 +1005,9 @@
   "secrets_column_actions": "Actions",
   "secrets_column_comment": "Comment",
   "secrets_column_name": "Name",
+  "secrets_copy_key": "Copy the key {key}",
+  "secrets_copy_value": "Copy the value of {key} in {environment}",
+  "secrets_copy_value_failed": "Could not copy the value of {key} in {environment}",
   "secrets_count": [
     {
       "declarations": ["input count", "local n = count: plural"],
