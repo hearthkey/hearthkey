@@ -5,15 +5,15 @@ import { maxKeyLength } from './errors';
 import { listQuery, rootPath } from './folders';
 import { environmentPath, projectKey } from './projects';
 
-// Secrets. A secret lives in one environment of one project, in a folder;
-// `path` is that folder and `key` is the name inside it. Values are only ever
+// Secrets. A secret lives in one environment of one project, in a folder of
+// the project's tree; `path` is that folder and `key` is the name inside it. Values are only ever
 // fetched one at a time, on request; the list never carries them.
 
 /** Which environment, and which folder inside it, a call is about. */
 export interface SecretsIn {
   project: string;
   env: string;
-  /** Folder path, `/` for the environment's root. */
+  /** Folder path, `/` for the project's root. */
   path?: string;
 }
 
@@ -72,21 +72,17 @@ const secretPath = (where: SecretsIn, key: string) =>
   `${secretsPath(where)}${folderSegments(where.path ?? rootPath)}/${encodeURIComponent(key)}`;
 
 /**
- * The keys one folder holds, the environment's root by default. Keyed under
- * the project, so switching project never shows another project's rows and one
- * project's writes invalidate only its own, and under the filter, which the
- * server applies: a folder may hold more keys than one page carries, so a
- * filter that only looked at what arrived would lie. A short `staleTime`
- * keeps the route loader's `ensureQueryData` and the page's own
- * `useSuspenseQuery` reading the same fetch instead of the mount immediately
- * refetching what the loader just populated.
+ * The keys one folder of one environment holds, the root by default, as the
+ * side panel reads the one it opens: comment, version and whether its value is
+ * hidden, never the value. Keyed under the project, so one project's writes
+ * invalidate only its own. A short `staleTime` keeps a panel opened twice in a
+ * row from fetching the same listing twice.
  */
-export const secretsQueryOptions = (where: SecretsIn, options: { search?: string } = {}) => {
+export const secretsQueryOptions = (where: SecretsIn) => {
   const path = where.path ?? rootPath;
-  const search = options.search ?? '';
   return queryOptions({
-    queryKey: projectKey(where.project, 'secrets', where.env, path, search),
-    queryFn: () => api<SecretList>(`${secretsPath(where)}?${listQuery(path, search)}`),
+    queryKey: projectKey(where.project, 'secrets', where.env, path),
+    queryFn: () => api<SecretList>(`${secretsPath(where)}?${listQuery(path)}`),
     staleTime: 5_000,
   });
 };

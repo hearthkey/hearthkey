@@ -63,15 +63,13 @@ describe('the project switcher', () => {
   it("falls back to the project's secrets when the page is not theirs to see", async () => {
     const { app, user, menu } = await openSwitcher('/projects/homelab/access');
     await user.click(within(menu).getByRole('menuitemradio', { name: /Platform/ }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('platform', 'prod')));
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('platform')));
   });
 
   it('lands on the first environment, never the one being left', async () => {
-    const { app, user, menu } = await openSwitcher(secretsPath('homelab', 'staging'));
+    const { app, user, menu } = await openSwitcher(secretsPath('homelab'));
     await user.click(within(menu).getByRole('menuitemradio', { name: /Billing service/ }));
-    await waitFor(() =>
-      expect(app.location().pathname).toBe(secretsPath('billing-service', 'dev')),
-    );
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('billing-service')));
   });
 
   it('marks the project being viewed and shows the role in each', async () => {
@@ -191,7 +189,7 @@ describe('the sidebar', () => {
 
   it('leaves out the pages the caller cannot reach in this project', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() });
-    renderApp(api, secretsPath('platform', 'prod'));
+    renderApp(api, secretsPath('platform'));
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     await waitFor(() =>
       expect(within(nav).queryByRole('link', { name: 'Access' })).not.toBeInTheDocument(),
@@ -225,7 +223,7 @@ describe('the sidebar', () => {
 
   it('keeps the last project in reach from a page outside every project', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() });
-    const first = renderApp(api, secretsPath('billing-service', 'prod'));
+    const first = renderApp(api, secretsPath('billing-service'));
     await screen.findByRole('navigation', { name: 'Sections' });
     first.unmount();
 

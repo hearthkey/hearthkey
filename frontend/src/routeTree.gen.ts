@@ -37,7 +37,7 @@ import { Route as AccountEmailConfirmIndexRouteImport } from './routes/account_/
 import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_/email/confirm/$token';
 import { Route as ProjectsProjectRolesIndexRouteImport } from './routes/projects/$project/roles/index';
 import { Route as ProjectsProjectRolesSlugRouteRouteImport } from './routes/projects/$project/roles/$slug/route';
-import { Route as ProjectsProjectSecretsEnvSplatRouteRouteImport } from './routes/projects/$project/secrets/$env/$/route';
+import { Route as ProjectsProjectSecretsSplatRouteRouteImport } from './routes/projects/$project/secrets/$/route';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -187,10 +187,10 @@ const ProjectsProjectRolesSlugRouteRoute =
     path: '/$slug',
     getParentRoute: () => ProjectsProjectRolesRouteRoute,
   } as any);
-const ProjectsProjectSecretsEnvSplatRouteRoute =
-  ProjectsProjectSecretsEnvSplatRouteRouteImport.update({
-    id: '/secrets/$env/$',
-    path: '/secrets/$env/$',
+const ProjectsProjectSecretsSplatRouteRoute =
+  ProjectsProjectSecretsSplatRouteRouteImport.update({
+    id: '/secrets/$',
+    path: '/secrets/$',
     getParentRoute: () => ProjectsProjectRouteRoute,
   } as any);
 
@@ -220,10 +220,10 @@ export interface FileRoutesByFullPath {
   '/projects/$project/settings': typeof ProjectsProjectSettingsRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRouteRoute;
+  '/projects/$project/secrets/$': typeof ProjectsProjectSecretsSplatRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute;
-  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRouteRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
@@ -249,10 +249,10 @@ export interface FileRoutesByTo {
   '/projects/$project/settings': typeof ProjectsProjectSettingsRouteRoute;
   '/admin/groups': typeof AdminGroupsIndexRoute;
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRouteRoute;
+  '/projects/$project/secrets/$': typeof ProjectsProjectSecretsSplatRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm': typeof AccountEmailConfirmIndexRoute;
   '/projects/$project/roles': typeof ProjectsProjectRolesIndexRoute;
-  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRouteRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -281,10 +281,10 @@ export interface FileRoutesById {
   '/projects/$project/settings': typeof ProjectsProjectSettingsRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
   '/projects/$project/roles/$slug': typeof ProjectsProjectRolesSlugRouteRoute;
+  '/projects/$project/secrets/$': typeof ProjectsProjectSecretsSplatRouteRoute;
   '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account_/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/projects/$project/roles/': typeof ProjectsProjectRolesIndexRoute;
-  '/projects/$project/secrets/$env/$': typeof ProjectsProjectSecretsEnvSplatRouteRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -314,10 +314,10 @@ export interface FileRouteTypes {
     | '/projects/$project/settings'
     | '/admin/groups/'
     | '/projects/$project/roles/$slug'
+    | '/projects/$project/secrets/$'
     | '/account/email/confirm/$token'
     | '/account/email/confirm/'
-    | '/projects/$project/roles/'
-    | '/projects/$project/secrets/$env/$';
+    | '/projects/$project/roles/';
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
@@ -343,10 +343,10 @@ export interface FileRouteTypes {
     | '/projects/$project/settings'
     | '/admin/groups'
     | '/projects/$project/roles/$slug'
+    | '/projects/$project/secrets/$'
     | '/account/email/confirm/$token'
     | '/account/email/confirm'
-    | '/projects/$project/roles'
-    | '/projects/$project/secrets/$env/$';
+    | '/projects/$project/roles';
   id:
     | '__root__'
     | '/'
@@ -374,10 +374,10 @@ export interface FileRouteTypes {
     | '/projects/$project/settings'
     | '/admin/groups/'
     | '/projects/$project/roles/$slug'
+    | '/projects/$project/secrets/$'
     | '/account_/email/confirm/$token'
     | '/account_/email/confirm/'
-    | '/projects/$project/roles/'
-    | '/projects/$project/secrets/$env/$';
+    | '/projects/$project/roles/';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -601,11 +601,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectRolesSlugRouteRouteImport;
       parentRoute: typeof ProjectsProjectRolesRouteRoute;
     };
-    '/projects/$project/secrets/$env/$': {
-      id: '/projects/$project/secrets/$env/$';
-      path: '/secrets/$env/$';
-      fullPath: '/projects/$project/secrets/$env/$';
-      preLoaderRoute: typeof ProjectsProjectSecretsEnvSplatRouteRouteImport;
+    '/projects/$project/secrets/$': {
+      id: '/projects/$project/secrets/$';
+      path: '/secrets/$';
+      fullPath: '/projects/$project/secrets/$';
+      preLoaderRoute: typeof ProjectsProjectSecretsSplatRouteRouteImport;
       parentRoute: typeof ProjectsProjectRouteRoute;
     };
   }
@@ -645,7 +645,7 @@ interface ProjectsProjectRouteRouteChildren {
   ProjectsProjectOverviewRouteRoute: typeof ProjectsProjectOverviewRouteRoute;
   ProjectsProjectRolesRouteRoute: typeof ProjectsProjectRolesRouteRouteWithChildren;
   ProjectsProjectSettingsRouteRoute: typeof ProjectsProjectSettingsRouteRoute;
-  ProjectsProjectSecretsEnvSplatRouteRoute: typeof ProjectsProjectSecretsEnvSplatRouteRoute;
+  ProjectsProjectSecretsSplatRouteRoute: typeof ProjectsProjectSecretsSplatRouteRoute;
 }
 
 const ProjectsProjectRouteRouteChildren: ProjectsProjectRouteRouteChildren = {
@@ -653,8 +653,7 @@ const ProjectsProjectRouteRouteChildren: ProjectsProjectRouteRouteChildren = {
   ProjectsProjectOverviewRouteRoute: ProjectsProjectOverviewRouteRoute,
   ProjectsProjectRolesRouteRoute: ProjectsProjectRolesRouteRouteWithChildren,
   ProjectsProjectSettingsRouteRoute: ProjectsProjectSettingsRouteRoute,
-  ProjectsProjectSecretsEnvSplatRouteRoute:
-    ProjectsProjectSecretsEnvSplatRouteRoute,
+  ProjectsProjectSecretsSplatRouteRoute: ProjectsProjectSecretsSplatRouteRoute,
 };
 
 const ProjectsProjectRouteRouteWithChildren =

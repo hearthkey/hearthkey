@@ -1,15 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from '@tanstack/react-query';
-import {
+  CheckIcon,
   EllipsisIcon,
+  EyeOffIcon,
   FolderIcon,
   FolderInputIcon,
   FolderPlusIcon,
@@ -38,11 +34,18 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  Icon,
   IconButton,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Sheet,
   SheetBody,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   Spinner,
@@ -54,15 +57,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import {
-  ConfirmDialog,
-  EnvTab,
-  EnvTabs,
-  FolderPath,
-  KeyName,
-  PageHeader,
-  SecretField,
-} from '@/components/platform';
+import { ConfirmDialog, FolderPath, KeyName, PageHeader, SecretField } from '@/components/platform';
 import {
   createFolder,
   deleteFolder,
@@ -78,6 +73,7 @@ import {
   maxKeyLength,
   moveSecrets,
   overviewKey,
+  overviewQueryOptions,
   parentPath,
   pathSplat,
   permissionsQueryOptions,
@@ -90,7 +86,7 @@ import {
   splatPath,
   updateFolder,
 } from '@/lib/api';
-import type { ErrorBody, Folder, Secret, SecretsIn, SecretVersion } from '@/lib/api';
+import type { ErrorBody, Folder, FoldersIn, Secret, SecretsIn, SecretVersion } from '@/lib/api';
 import { can } from '@/lib/can';
 import type { Rule } from '@/lib/can';
 import { fullTime, timeAgo } from '@/lib/format';
@@ -100,132 +96,198 @@ import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
-export const Route = createFileRoute('/projects/$project/secrets/$env/$')({
-  // `key` names a key another page (the overview grid) already knows the
-  // location of: opened for editing when it exists here, or the new-secret
-  // panel prefilled with it otherwise. Optional, and never required reading.
-  validateSearch: (search: Record<string, unknown>): { key?: string } => ({
-    key: typeof search.key === 'string' ? search.key : undefined,
-  }),
+/** What the address says about the page beyond the folder. */
+interface SecretsSearch {
+  /**
+   * The environments shown, by slug; absent means every one. Written only
+   * when narrowed, so a plain link here (the nav, `projectHome`) needs none.
+   */
+  env?: string[];
+  /** The key whose panel is open, with `keyEnv` the environment it is open in. */
+  key?: string;
+  keyEnv?: string;
+}
+
+const text = (raw: unknown) => (typeof raw === 'string' && raw !== '' ? raw : undefined);
+
+/**
+ * The environment filter as the address carries it. The router writes an
+ * array as JSON; a single bare slug (typed by hand) is read as a list of one.
+ * Slugs the project does not have are dropped where the page reads it, since
+ * only the page knows the project's environments.
+ */
+function envList(raw: unknown): string[] | undefined {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  const slugs = [...new Set(list.filter((s): s is string => typeof s === 'string' && s !== ''))];
+  return slugs.length > 0 ? slugs : undefined;
+}
+
+export const Route = createFileRoute('/projects/$project/secrets/$')({
+  validateSearch: (search: Record<string, unknown>): SecretsSearch => {
+    const key = text(search.key);
+    return {
+      env: envList(search.env),
+      key,
+      keyEnv: key ? text(search.keyEnv) : undefined,
+    };
+  },
   beforeLoad: ({ location }) => requireSession(location.href),
   loader: ({ context, params }) => {
-    const where = { project: params.project, env: params.env, path: splatPath(params._splat) };
+    const where = { project: params.project, path: splatPath(params._splat) };
     return Promise.all([
       context.queryClient.ensureQueryData(foldersQueryOptions(where)),
-      context.queryClient.ensureQueryData(secretsQueryOptions(where)),
+      context.queryClient.ensureQueryData(overviewQueryOptions(where.project, where.path)),
     ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: SecretsPage,
 });
 
-/** The side panel: a key being written, or one being looked at. */
-type PanelState = null | { mode: 'new'; key?: string } | { mode: 'edit'; key: string };
+/** Where the page is: a project and one folder of its tree. */
+type Where = Required<FoldersIn>;
+
+/** One environment as the page shows it: the project's name and the overview's access. */
+interface ShownEnvironment {
+  slug: string;
+  name: string;
+  access: boolean;
+}
+
+/** The side panel: a key being written, or one being looked at, always in one environment. */
+type PanelState =
+  null | { mode: 'new'; key?: string; env?: string } | { mode: 'edit'; key: string; env: string };
 
 /** The one dialog that can be open over the table. */
 type DialogState =
   | null
   | { kind: 'create-folder' }
   | { kind: 'rename-folder'; folder: Folder }
-  | { kind: 'move-folder'; folder: Folder }
-  | { kind: 'delete-folder'; folder: Folder }
-  | { kind: 'move-secret'; secret: Secret }
-  | { kind: 'delete-secret'; secret: Secret };
+  | { kind: 'move-folder'; folder: Folder };
 
 /** A click on the row itself, never one that landed on a control inside it. */
 const onRow = (open: () => void) => (e: MouseEvent) => {
   if (!(e.target as HTMLElement).closest('a,button')) open();
 };
 
-/** What the table shows in place of a value it never loaded. */
-const MASK = '••••••••••••';
+const matches = (name: string, search: string) =>
+  search === '' || name.toLocaleLowerCase().includes(search.toLocaleLowerCase());
 
 function SecretsPage() {
   const params = Route.useParams();
-  const { key: openKey } = Route.useSearch();
-  const where = useMemo(
-    () => ({ project: params.project, env: params.env, path: splatPath(params._splat) }),
-    [params.project, params.env, params._splat],
+  const search = Route.useSearch();
+  const where: Where = useMemo(
+    () => ({ project: params.project, path: splatPath(params._splat) }),
+    [params.project, params._splat],
   );
   const { data: project } = useSuspenseQuery(projectQueryOptions(where.project));
   // The caller's own rules, loaded by the project layout. They decide which
   // controls are offered here; the server decides what is allowed.
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const rules = permissions.permissions;
-  const at = { environment: where.env, secretPath: where.path };
-  const mayCreateSecret = can(rules, 'secrets', 'create', at);
+  const { data: folderList } = useSuspenseQuery(foldersQueryOptions(where));
+  const { data: overview } = useSuspenseQuery(overviewQueryOptions(where.project, where.path));
+
+  // Every environment in the project's order, with whether the caller can see
+  // into it; the filter picks some of them, and none picked means all.
+  const environments = useMemo<ShownEnvironment[]>(
+    () =>
+      project.environments.map((e) => ({
+        slug: e.slug,
+        name: e.name,
+        access: overview.environments.find((o) => o.slug === e.slug)?.access ?? false,
+      })),
+    [project.environments, overview.environments],
+  );
+  const chosen = useMemo(
+    () => (search.env ?? []).filter((slug) => environments.some((e) => e.slug === slug)),
+    [search.env, environments],
+  );
+  const shown = useMemo(
+    () =>
+      chosen.length === 0 ? environments : environments.filter((e) => chosen.includes(e.slug)),
+    [chosen, environments],
+  );
+
+  const mayCreateIn = useCallback(
+    (env: string) => can(rules, 'secrets', 'create', { environment: env, secretPath: where.path }),
+    [rules, where.path],
+  );
+  const creatable = environments.filter((e) => mayCreateIn(e.slug));
   const mayCreateFolder = can(rules, 'secret-folders', 'create', { secretPath: where.path });
 
-  // What the folder holds, as the loader fetched it.
-  const { data: allFolders } = useSuspenseQuery(foldersQueryOptions(where));
-  const { data: allSecrets } = useSuspenseQuery(secretsQueryOptions(where));
-
-  // The filter belongs to the folder it was typed in, and the server applies
-  // it: a folder may hold more keys than one page carries, so a filter that
-  // only looked at what arrived would lie. The narrowed answer is its own
-  // query; until it comes back the folder's own listing stays on screen.
+  // The filter belongs to the folder it was typed in. The overview is the
+  // whole folder, never a page of it, so narrowing what arrived is the truth.
   const [filter, setFilter] = useState('');
-  const [filteredAt, setFilteredAt] = useState(`${where.env}${where.path}`);
-  if (filteredAt !== `${where.env}${where.path}`) {
-    setFilteredAt(`${where.env}${where.path}`);
+  const [filteredAt, setFilteredAt] = useState(where.path);
+  if (filteredAt !== where.path) {
+    setFilteredAt(where.path);
     setFilter('');
   }
-  const search = filter.trim();
-  const filtering = search !== '';
-  const folders = useQuery({
-    ...foldersQueryOptions(where, { search }),
-    enabled: filtering,
-    placeholderData: keepPreviousData,
-  });
-  const secrets = useQuery({
-    ...secretsQueryOptions(where, { search }),
-    enabled: filtering,
-    placeholderData: keepPreviousData,
-  });
-  const folderRows = (filtering ? (folders.data ?? allFolders) : allFolders).folders;
-  const secretRows = (filtering ? (secrets.data ?? allSecrets) : allSecrets).secrets;
+  const typed = filter.trim();
 
-  // The panel is the address. `?key=` names the key it is showing, so a
-  // reload, a shared link or the Back button all land on what is on screen,
-  // and closing the panel takes it back out rather than leaving a key that
-  // reopens itself. Every change goes through the router (`replace`, so
-  // opening and closing a panel does not fill the history), never around it.
+  const counts = useMemo(
+    () => new Map(overview.folders.map((f) => [f.name, f.counts])),
+    [overview.folders],
+  );
+  const folderRows = folderList.folders.filter((f) => matches(f.name, typed));
+  // A key belongs on screen when one of the environments shown holds it.
+  const inShown = overview.keys.filter((k) => shown.some((e) => k.present[e.slug] === true));
+  const keyRows = inShown.filter((k) => matches(k.key, typed));
+
+  // The panel is the address. `?key=` and `?keyEnv=` name the key it is
+  // showing and where, so a reload, a shared link or the Back button all land
+  // on what is on screen, and closing the panel takes them back out rather
+  // than leaving a key that reopens itself. Every change goes through the
+  // router (`replace`, so the panel and the filter do not fill the history).
   const navigate = Route.useNavigate();
   const setOpenKey = useCallback(
-    (key: string | undefined) => void navigate({ search: { key }, replace: true }),
+    (key?: string, keyEnv?: string) =>
+      void navigate({ search: (prev) => ({ ...prev, key, keyEnv }), replace: true }),
     [navigate],
   );
+  const setChosen = useCallback(
+    (next: string[]) => {
+      const order = project.environments.map((e) => e.slug);
+      const env = order.filter((slug) => next.includes(slug));
+      void navigate({
+        search: (prev) => ({ ...prev, env: env.length > 0 ? env : undefined }),
+        replace: true,
+      });
+    },
+    [navigate, project.environments],
+  );
   const [newPanelOpen, setNewPanelOpen] = useState(false);
-  const panel: PanelState = openKey
-    ? allSecrets.secrets.some((s) => s.key === openKey)
-      ? { mode: 'edit', key: openKey }
-      : // A key the overview grid found missing here: the new-secret panel,
-        // prefilled with it, and the address still names it.
-        { mode: 'new', key: openKey }
-    : newPanelOpen
-      ? { mode: 'new' }
-      : null;
-  const openPanel = useCallback((key: string) => setOpenKey(key), [setOpenKey]);
+  const addressed = project.environments.find((e) => e.slug === search.keyEnv);
+  const present =
+    search.key && addressed
+      ? overview.keys.find((k) => k.key === search.key)?.present[addressed.slug]
+      : undefined;
+  const panel: PanelState =
+    search.key && addressed && present !== null
+      ? present
+        ? { mode: 'edit', key: search.key, env: addressed.slug }
+        : // A key this environment lacks: the new-secret panel, prefilled
+          // for that environment, and the address still names it.
+          { mode: 'new', key: search.key, env: addressed.slug }
+      : newPanelOpen
+        ? { mode: 'new' }
+        : null;
   const openNewPanel = useCallback(() => {
     setNewPanelOpen(true);
-    setOpenKey(undefined);
+    setOpenKey(undefined, undefined);
   }, [setOpenKey]);
   const closePanel = useCallback(() => {
     setNewPanelOpen(false);
-    setOpenKey(undefined);
+    setOpenKey(undefined, undefined);
   }, [setOpenKey]);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [deleting, setDeleting] = useState<Folder | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
-
-  const editing = panel?.mode === 'edit' ? secretRows.find((s) => s.key === panel.key) : undefined;
 
   // The project's own crumb comes from the layout route; this page adds where
   // in the project it is.
   const crumbs = useMemo(() => {
-    const crumbs: Crumb[] = [
-      { label: m.secrets_title() },
-      { label: <bdi dir="ltr">{where.env}</bdi> },
-    ];
+    const crumbs: Crumb[] = [{ label: m.secrets_title() }];
     if (where.path !== rootPath) {
       crumbs.push({ label: <bdi dir="ltr">{where.path}</bdi> });
     }
@@ -235,35 +297,20 @@ function SecretsPage() {
 
   const summary = [
     folderRows.length > 0 ? m.secrets_count_folders({ count: folderRows.length }) : null,
-    m.secrets_count({ count: secretRows.length }),
+    m.secrets_count({ count: keyRows.length }),
   ]
     .filter(Boolean)
     .join(' · ');
+
+  const envName = (slug: string) => environments.find((e) => e.slug === slug)?.name ?? slug;
+  const defaultEnv = (shown.find((e) => mayCreateIn(e.slug)) ?? creatable[0])?.slug;
 
   return (
     <section className="space-y-4">
       <PageHeader title={m.secrets_title()} description={m.secrets_intro()} />
 
       <div className="flex flex-wrap items-center gap-3">
-        <EnvTabs className="flex-1">
-          {project.environments.map((env) => (
-            <EnvTab
-              key={env.id}
-              render={
-                <Link
-                  to="/projects/$project/secrets/$env/$"
-                  params={{
-                    project: params.project,
-                    env: env.slug,
-                    _splat: pathSplat(where.path),
-                  }}
-                />
-              }
-            >
-              <bdi>{env.name}</bdi>
-            </EnvTab>
-          ))}
-        </EnvTabs>
+        <EnvironmentFilter environments={environments} value={chosen} onChange={setChosen} />
         <Input
           type="search"
           isMono
@@ -274,28 +321,30 @@ function SecretsPage() {
           spellCheck={false}
           className="w-full sm:w-52"
         />
-        {mayCreateFolder ? (
-          <Button onClick={() => setDialog({ kind: 'create-folder' })}>
-            <FolderPlusIcon />
-            {m.secrets_new_folder()}
-          </Button>
-        ) : null}
-        {mayCreateSecret ? (
-          <Button variant="primary" onClick={openNewPanel}>
-            <PlusIcon />
-            {m.secrets_new()}
-          </Button>
-        ) : null}
+        <span className="flex flex-wrap items-center gap-3 sm:ms-auto">
+          {mayCreateFolder ? (
+            <Button onClick={() => setDialog({ kind: 'create-folder' })}>
+              <FolderPlusIcon />
+              {m.secrets_new_folder()}
+            </Button>
+          ) : null}
+          {creatable.length > 0 ? (
+            <Button variant="primary" onClick={openNewPanel}>
+              <PlusIcon />
+              {m.secrets_new()}
+            </Button>
+          ) : null}
+        </span>
       </div>
 
       <FolderPath
-        env={where.env}
         path={where.path}
         summary={summary}
         linkTo={(to) => (
           <Link
-            to="/projects/$project/secrets/$env/$"
-            params={{ project: params.project, env: params.env, _splat: pathSplat(to) }}
+            to="/projects/$project/secrets/$"
+            params={{ project: where.project, _splat: pathSplat(to) }}
+            search={{ env: search.env }}
           />
         )}
       />
@@ -304,41 +353,54 @@ function SecretsPage() {
         <TableHeader>
           <TableRow>
             <TableHead>{m.secrets_column_name()}</TableHead>
-            <TableHead>{m.secrets_column_value()}</TableHead>
-            <TableHead variant="numeric">{m.secrets_column_version()}</TableHead>
-            <TableHead>{m.secrets_column_updated()}</TableHead>
+            {shown.map((e) => (
+              <TableHead key={e.slug} className="text-center">
+                <EnvironmentHeading env={e} />
+              </TableHead>
+            ))}
             <TableHead variant="action">
               <span className="sr-only">{m.secrets_column_actions()}</span>
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {folderRows.length === 0 && secretRows.length === 0 ? (
-            <TableEmpty colSpan={5}>
-              {search === '' ? m.secrets_empty() : m.secrets_empty_filtered()}
+          {folderRows.length === 0 && keyRows.length === 0 ? (
+            <TableEmpty colSpan={shown.length + 2}>
+              {typed === '' ? m.secrets_empty() : m.secrets_empty_filtered()}
             </TableEmpty>
           ) : null}
           {folderRows.map((folder) => (
             <FolderRow
               key={folder.id}
+              project={where.project}
               folder={folder}
-              where={where}
+              counts={counts.get(folder.name)}
+              shown={shown}
+              envFilter={search.env}
               rules={rules}
               onRename={() => setDialog({ kind: 'rename-folder', folder })}
               onMove={() => setDialog({ kind: 'move-folder', folder })}
-              onDelete={() => setDialog({ kind: 'delete-folder', folder })}
+              onDelete={() => setDeleting(folder)}
             />
           ))}
-          {secretRows.map((secret) => (
-            <SecretRow
-              key={secret.id}
-              secret={secret}
-              where={where}
-              rules={rules}
-              onOpen={() => openPanel(secret.key)}
-              onMove={() => setDialog({ kind: 'move-secret', secret })}
-              onDelete={() => setDialog({ kind: 'delete-secret', secret })}
-            />
+          {keyRows.map((row) => (
+            <TableRow key={row.key}>
+              <TableCell>
+                <KeyName name={row.key} />
+              </TableCell>
+              {shown.map((e) => (
+                <TableCell key={e.slug} className="text-center">
+                  <PresenceCell
+                    present={row.present[e.slug] ?? null}
+                    secretKey={row.key}
+                    env={e}
+                    mayCreate={mayCreateIn(e.slug)}
+                    onOpen={() => setOpenKey(row.key, e.slug)}
+                  />
+                </TableCell>
+              ))}
+              <TableCell variant="action" />
+            </TableRow>
           ))}
         </TableBody>
       </Table>
@@ -349,12 +411,33 @@ function SecretsPage() {
             <SheetTitle>
               {panel?.mode === 'edit' ? <KeyName name={panel.key} /> : m.secrets_new()}
             </SheetTitle>
+            {panel?.mode === 'edit' ? (
+              <SheetDescription>
+                <Rich
+                  text={m.secrets_panel_environment({ environment: envName(panel.env) })}
+                  tags={{ env: (s) => <bdi className="font-medium text-foreground">{s}</bdi> }}
+                />
+              </SheetDescription>
+            ) : null}
           </SheetHeader>
           <SheetBody>
             {panel?.mode === 'new' ? (
-              <SecretForm where={where} initialKey={panel.key} onDone={closePanel} />
-            ) : panel?.mode === 'edit' && editing ? (
-              <SecretForm where={where} secret={editing} onDone={closePanel} />
+              <SecretForm
+                // A different key or environment is a different form, not an edit of this one.
+                key={`${panel.key ?? ''}/${panel.env ?? ''}`}
+                where={{ ...where, env: panel.env ?? defaultEnv ?? '' }}
+                environments={creatable}
+                initialKey={panel.key}
+                onDone={closePanel}
+              />
+            ) : panel?.mode === 'edit' ? (
+              <EditPanel
+                key={`${panel.key}/${panel.env}`}
+                where={{ ...where, env: panel.env }}
+                secretKey={panel.key}
+                envName={envName(panel.env)}
+                onDone={closePanel}
+              />
             ) : null}
           </SheetBody>
         </SheetContent>
@@ -369,27 +452,117 @@ function SecretsPage() {
       {dialog?.kind === 'move-folder' ? (
         <MoveDialog where={where} folder={dialog.folder} onDone={closeDialog} />
       ) : null}
-      {dialog?.kind === 'move-secret' ? (
-        <MoveDialog where={where} secret={dialog.secret} onDone={closeDialog} />
-      ) : null}
-      {dialog?.kind === 'delete-folder' ? (
-        <DeleteFolderDialog where={where} folder={dialog.folder} onDone={closeDialog} />
-      ) : null}
-      {dialog?.kind === 'delete-secret' ? (
-        <DeleteSecretDialog
-          where={where}
-          secret={dialog.secret}
-          isOpen
-          onOpenChange={(open) => !open && closeDialog()}
-          onDeleted={() => {
-            closeDialog();
-            // The panel is looking at the key that just went; nothing is left
-            // in it to read or write.
-            if (panel?.mode === 'edit' && panel.key === dialog.secret.key) closePanel();
-          }}
-        />
+      {deleting ? (
+        <DeleteFolderDialog where={where} folder={deleting} onDone={() => setDeleting(null)} />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Which environments the table shows, in the project's order. Nothing chosen
+ * is every environment, which is what the trigger then says.
+ */
+function EnvironmentFilter({
+  environments,
+  value,
+  onChange,
+}: {
+  environments: ShownEnvironment[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  const name = (slug: string) => environments.find((e) => e.slug === slug)?.name ?? slug;
+  return (
+    <Select multiple value={value} onValueChange={(v: string[]) => onChange(v)}>
+      <SelectTrigger aria-label={m.secrets_env_filter_label()} className="w-full sm:w-64">
+        <SelectValue placeholder={m.secrets_env_filter_all()}>
+          {(picked: string[]) =>
+            picked.length === 0 ? null : (
+              <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                {picked.map((slug) => (
+                  <Badge key={slug} variant="shaded">
+                    <bdi>{name(slug)}</bdi>
+                  </Badge>
+                ))}
+              </span>
+            )
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {environments.map((e) => (
+          <SelectItem key={e.slug} value={e.slug}>
+            <bdi>{e.name}</bdi>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** A column's heading: the environment's name, marked when the caller cannot see into it. */
+function EnvironmentHeading({ env }: { env: ShownEnvironment }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <bdi className="truncate">{env.name}</bdi>
+      {env.access ? null : (
+        <>
+          <Icon icon={EyeOffIcon} aria-hidden className="size-3.5 shrink-0 text-muted" />
+          <span className="sr-only">{m.secrets_env_no_access({ environment: env.name })}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * One key in one environment. Present opens it there; missing offers to add
+ * it (unless the caller has no `create` rule there, when it is a word); no
+ * access is words too, so it is never mistaken for missing. Each state reads
+ * differently in text or icon and name, never in colour alone.
+ */
+function PresenceCell({
+  present,
+  secretKey,
+  env,
+  mayCreate,
+  onOpen,
+}: {
+  present: boolean | null;
+  secretKey: string;
+  env: ShownEnvironment;
+  mayCreate: boolean;
+  onOpen: () => void;
+}) {
+  if (present === null) {
+    return <span className="text-sm text-accent">{m.secrets_no_access()}</span>;
+  }
+  if (present) {
+    return (
+      <IconButton
+        variant="ghost"
+        size="sm"
+        aria-label={m.secrets_open_key({ key: secretKey, environment: env.name })}
+        onClick={onOpen}
+      >
+        <Icon icon={CheckIcon} className="text-success" />
+      </IconButton>
+    );
+  }
+  if (!mayCreate) {
+    return <span className="text-sm text-muted">{m.secrets_missing()}</span>;
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={m.secrets_add_key({ key: secretKey, environment: env.name })}
+      onClick={onOpen}
+    >
+      <PlusIcon />
+      {m.secrets_add()}
+    </Button>
   );
 }
 
@@ -397,8 +570,8 @@ function SecretsPage() {
 function useInvalidate(project: string) {
   const queryClient = useQueryClient();
   return useCallback(async () => {
-    // A folder carries its keys with it, so both listings are stale after one,
-    // and so is the overview grid, which shows the same presence by folder.
+    // A folder carries every environment's keys with it, so both listings are
+    // stale after one, and so is the overview, which shows the same presence.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: foldersKey(project) }),
       queryClient.invalidateQueries({ queryKey: secretsKey(project) }),
@@ -421,62 +594,71 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function FolderRow({
+  project,
   folder,
-  where,
+  counts,
+  shown,
+  envFilter,
   rules,
   onRename,
   onMove,
   onDelete,
 }: {
+  project: string;
   folder: Folder;
-  where: SecretsIn & { path: string };
+  /** Its secrets by environment, from the overview; null where out of reach. */
+  counts: Record<string, number | null> | undefined;
+  shown: ShownEnvironment[];
+  envFilter: string[] | undefined;
   rules: Rule[];
   onRename: () => void;
   onMove: () => void;
   onDelete: () => void;
 }) {
   const navigate = useNavigate();
-  const to = {
-    to: '/projects/$project/secrets/$env/$',
-    params: { project: where.project, env: where.env, _splat: pathSplat(folder.path) },
+  // Into the folder, keeping the environments chosen; an open panel stays behind.
+  const link = {
+    to: '/projects/$project/secrets/$',
+    params: { project, _splat: pathSplat(folder.path) },
+    search: { env: envFilter },
   } as const;
-  // Moving or renaming a folder changes which rules cover everything under it,
-  // so the server checks the subtree as well; `edit` is what offers the item.
+  // A folder is the project's, in no environment, so only its path narrows
+  // the rules that offer these. Moving or renaming one changes which rules
+  // cover everything under it, so the server checks the subtree as well.
   const at = { secretPath: folder.path };
   const mayEdit = can(rules, 'secret-folders', 'edit', at);
   const mayDelete = can(rules, 'secret-folders', 'delete', at);
-  const holds =
-    folder.folderCount === 0 && folder.secretCount === 0
-      ? m.secrets_folder_empty()
-      : [
-          folder.folderCount > 0 ? m.secrets_count_folders({ count: folder.folderCount }) : null,
-          folder.secretCount > 0 ? m.secrets_count({ count: folder.secretCount }) : null,
-        ]
-          .filter(Boolean)
-          .join(' · ');
 
   return (
-    <TableRow onClick={onRow(() => void navigate(to))}>
+    <TableRow onClick={onRow(() => void navigate(link))}>
       <TableCell>
         <span className="flex items-center gap-2">
           <FolderIcon className="size-4 shrink-0 text-primary" />
           <Link
-            {...to}
+            {...link}
             className="rounded font-mono text-[14px] font-medium outline-0 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <bdi dir="ltr">{folder.name}</bdi>
           </Link>
+          {folder.folderCount > 0 ? (
+            <span className="text-sm whitespace-nowrap text-label">
+              {m.secrets_count_folders({ count: folder.folderCount })}
+            </span>
+          ) : null}
         </span>
       </TableCell>
-      <TableCell isTruncatable className="text-label">
-        {holds}
-      </TableCell>
-      <TableCell variant="numeric" />
-      <TableCell className="whitespace-nowrap text-label">
-        <time dateTime={folder.updatedAt} title={fullTime(folder.updatedAt)}>
-          {timeAgo(folder.updatedAt)}
-        </time>
-      </TableCell>
+      {shown.map((e) => {
+        const count = counts?.[e.slug] ?? null;
+        return (
+          <TableCell key={e.slug} className="text-center text-label tabular-nums">
+            {count === null ? (
+              <span className="text-sm text-accent">{m.secrets_no_access()}</span>
+            ) : (
+              m.secrets_count({ count })
+            )}
+          </TableCell>
+        );
+      })}
       {/* A menu is portalled but still a child in the React tree, so a click
           inside it would reach the row's own handler without this. */}
       <TableCell variant="action" onClick={(e) => e.stopPropagation()}>
@@ -507,87 +689,13 @@ function FolderRow({
   );
 }
 
-/** The badge a key the caller may describe but not read carries, in place of a mask. */
+/** The badge a key the caller may describe but not read carries, in place of a value. */
 function HiddenValue() {
   return (
     <Badge variant="outline">
       <ShieldIcon />
       {m.secrets_value_hidden()}
     </Badge>
-  );
-}
-
-function SecretRow({
-  secret,
-  where,
-  rules,
-  onOpen,
-  onMove,
-  onDelete,
-}: {
-  secret: Secret;
-  where: SecretsIn & { path: string };
-  rules: Rule[];
-  onOpen: () => void;
-  onMove: () => void;
-  onDelete: () => void;
-}) {
-  // Moving a key is checked as a delete here and a create there (D08), and
-  // deleting one is the same check, so the whole menu is offered to whoever
-  // may take this key away from this folder. There is no Rename: the server
-  // has no route for it.
-  const mayDelete = can(rules, 'secrets', 'delete', {
-    environment: where.env,
-    secretPath: where.path,
-    secretName: secret.key,
-  });
-  return (
-    <TableRow onClick={onRow(onOpen)}>
-      <TableCell>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="text-start outline-none focus-visible:underline"
-        >
-          <KeyName name={secret.key} />
-        </button>
-      </TableCell>
-      <TableCell>
-        {secret.secretValueHidden ? (
-          <HiddenValue />
-        ) : (
-          <span className="font-mono text-[14px] tracking-widest text-muted">{MASK}</span>
-        )}
-      </TableCell>
-      <TableCell variant="numeric" className="text-label">
-        {m.secrets_version_short({ version: secret.version })}
-      </TableCell>
-      <TableCell className="whitespace-nowrap text-label">
-        <time dateTime={secret.updatedAt} title={fullTime(secret.updatedAt)}>
-          {timeAgo(secret.updatedAt)}
-        </time>
-        {secret.updatedByName ? (
-          <>
-            {' · '}
-            <bdi>{secret.updatedByName}</bdi>
-          </>
-        ) : null}
-      </TableCell>
-      <TableCell variant="action" onClick={(e) => e.stopPropagation()}>
-        {mayDelete ? (
-          <RowMenu label={m.secrets_key_menu({ key: secret.key })}>
-            <DropdownMenuItem onClick={onMove}>
-              <FolderInputIcon />
-              {m.secrets_move()}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="danger" onClick={onDelete}>
-              <Trash2Icon />
-              {m.common_delete()}
-            </DropdownMenuItem>
-          </RowMenu>
-        ) : null}
-      </TableCell>
-    </TableRow>
   );
 }
 
@@ -600,7 +708,7 @@ function FolderDialog({
   folder,
   onDone,
 }: {
-  where: SecretsIn & { path: string };
+  where: Where;
   folder?: Folder;
   onDone: () => void;
 }) {
@@ -707,32 +815,39 @@ function FolderDialog({
 
 /**
  * Where a folder, or one key, goes. A folder moves by being given another
- * parent; a key moves between folders of the same environment. Neither creates
- * the destination: a path that is not there is refused by the server.
+ * parent, with every environment's keys in it; a key moves between folders
+ * within its own environment only. Neither creates the destination: a path
+ * that is not there is refused by the server.
  */
 function MoveDialog({
   where,
   folder,
   secret,
+  envName,
   onDone,
+  onMoved = onDone,
 }: {
-  where: SecretsIn & { path: string };
+  where: Where | SecretsIn;
   folder?: Folder;
   secret?: Secret;
+  /** The environment a key moves in, for the sentence that says only that copy moves. */
+  envName?: string;
   onDone: () => void;
+  onMoved?: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
+  const from = where.path ?? rootPath;
   const [destination, setDestination] = useState(
-    folder ? parentPath(folder.path) : (secret?.path ?? where.path),
+    folder ? parentPath(folder.path) : (secret?.path ?? from),
   );
   const move = useMutation({
     mutationFn: async () => {
       if (folder) await updateFolder(where, folder.id, { parentPath: destination });
-      else await moveSecrets(where, { from: where.path, to: destination, keys: [secret!.key] });
+      else await moveSecrets(where as SecretsIn, { from, to: destination, keys: [secret!.key] });
     },
     onSuccess: async () => {
       await invalidate();
-      onDone();
+      onMoved();
     },
   });
 
@@ -767,7 +882,14 @@ function MoveDialog({
             )}
           </DialogTitle>
           <DialogDescription>
-            {folder ? m.secrets_move_folder_description() : m.secrets_move_key_description()}
+            {folder ? (
+              m.secrets_move_folder_description()
+            ) : (
+              <Rich
+                text={m.secrets_move_key_description({ environment: envName ?? '' })}
+                tags={{ env: (s) => <bdi>{s}</bdi> }}
+              />
+            )}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-5">
@@ -814,16 +936,17 @@ function MoveDialog({
 }
 
 /**
- * Deleting a folder. An empty one goes on its own; one that holds anything
- * says what it holds, and the same button takes the subtree with it, which is
- * what `recursive` means to the server.
+ * Deleting a folder. The folder is the project's, so deleting it deletes it
+ * for every environment: an empty one goes on its own; one that holds anything
+ * says what it holds, and the same button takes the subtree with it, every
+ * environment's secrets included, which is what `recursive` means to the server.
  */
 function DeleteFolderDialog({
   where,
   folder,
   onDone,
 }: {
-  where: SecretsIn & { path: string };
+  where: Where;
   folder: Folder;
   onDone: () => void;
 }) {
@@ -871,9 +994,9 @@ function DeleteFolderDialog({
 }
 
 /**
- * The one confirmation a key's deletion goes through, asked for from the row
- * menu and from the side panel's own Delete. Both need `secrets: delete` at
- * this address, which is what offers either of them.
+ * The one confirmation a key's deletion goes through, from the side panel.
+ * It needs `secrets: delete` at this address, which is what offers it, and it
+ * takes only this environment's copy.
  */
 function DeleteSecretDialog({
   where,
@@ -882,7 +1005,7 @@ function DeleteSecretDialog({
   onOpenChange,
   onDeleted,
 }: {
-  where: SecretsIn & { path: string };
+  where: SecretsIn;
   secret: Secret;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -914,27 +1037,66 @@ function DeleteSecretDialog({
 }
 
 /**
- * Create or edit. When editing, the value stays unfetched until the field is
- * focused; saving only a comment fetches the current value at that moment,
- * since a write always carries one. A key whose value is hidden from the
- * caller is never fetched at all: there is nothing to write back, so the panel
- * only reads.
+ * A key in one environment, as its listing describes it: comment, version and
+ * whether the value is hidden from the caller. Never its value, which the form
+ * fetches only when its field is focused.
+ */
+function EditPanel({
+  where,
+  secretKey,
+  envName,
+  onDone,
+}: {
+  where: SecretsIn & { path: string };
+  secretKey: string;
+  envName: string;
+  onDone: () => void;
+}) {
+  const listing = useQuery(secretsQueryOptions(where));
+  if (listing.isPending) return <Spinner className="text-accent" />;
+  if (listing.isError) return <FieldError>{describeError(listing.error)}</FieldError>;
+  const secret = listing.data.secrets.find((s) => s.key === secretKey);
+  if (!secret) return null;
+  return <SecretForm where={where} secret={secret} envName={envName} onDone={onDone} />;
+}
+
+/**
+ * Create or edit, in one environment. When editing, the value stays unfetched
+ * until the field is focused; saving only a comment fetches the current value
+ * at that moment, since a write always carries one. A key whose value is
+ * hidden from the caller is never fetched at all: there is nothing to write
+ * back, so the panel only reads. A new key picks its environment from those
+ * the caller may create in here.
  */
 function SecretForm({
   where,
   secret,
+  environments,
+  envName,
   initialKey,
   onDone,
 }: {
   where: SecretsIn & { path: string };
   secret?: Secret;
-  /** Prefills a new secret's key, for instance from the overview grid's Missing button. */
+  /** For a new key: the environments it may be created in. */
+  environments?: ShownEnvironment[];
+  /** For an existing key: the name of the environment it is open in. */
+  envName?: string;
+  /** Prefills a new secret's key, for instance from a missing cell's Add button. */
   initialKey?: string;
   onDone: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const hidden = secret?.secretValueHidden ?? false;
+  const [env, setEnv] = useState(
+    environments?.some((e) => e.slug === where.env) ? where.env : (environments?.[0]?.slug ?? ''),
+  );
+  const here = useMemo(() => ({ ...where, env: secret ? where.env : env }), [where, secret, env]);
+  // Moving a key is checked as a delete here and a create there (D08), and
+  // deleting one is the same check, so both are offered to whoever may take
+  // this key away from this folder of this environment. There is no Rename:
+  // the server has no route for it.
   const mayDelete =
     !!secret &&
     can(permissions.permissions, 'secrets', 'delete', {
@@ -949,6 +1111,7 @@ function SecretForm({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // The findings the server wants acknowledged before it writes this key;
   // the next save carries the acknowledgement. Editing the key starts over.
@@ -959,10 +1122,10 @@ function SecretForm({
       const k = key.trim();
       let v = value;
       if (secret && !loaded && v === '') {
-        v = (await getSecretValue(where, secret.key)).value ?? '';
+        v = (await getSecretValue(here, secret.key)).value ?? '';
       }
       const input = secret && comment === secret.comment ? { value: v } : { value: v, comment };
-      return putSecret(where, k, flagged ? { ...input, acknowledgeWarnings: true } : input);
+      return putSecret(here, k, flagged ? { ...input, acknowledgeWarnings: true } : input);
     },
     onSuccess: async () => {
       await invalidate();
@@ -978,7 +1141,7 @@ function SecretForm({
     setLoading(true);
     setLoadError(null);
     try {
-      setValue((await getSecretValue(where, secret.key)).value ?? '');
+      setValue((await getSecretValue(here, secret.key)).value ?? '');
       setLoaded(true);
     } catch (e) {
       setLoadError(e);
@@ -996,7 +1159,11 @@ function SecretForm({
         : key.includes(keyWildcard)
           ? m.secrets_key_wildcard()
           : null;
-  const canSave = hidden ? false : secret ? true : key !== '' && !keyProblem && value !== '';
+  const canSave = hidden
+    ? false
+    : secret
+      ? true
+      : key !== '' && !keyProblem && value !== '' && env !== '';
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -1006,6 +1173,27 @@ function SecretForm({
   return (
     <form onSubmit={submit} className="space-y-6">
       <FieldGroup>
+        {secret || !environments ? null : (
+          <Field>
+            <FieldLabel htmlFor="secret-environment">{m.secrets_field_environment()}</FieldLabel>
+            <Select
+              value={env}
+              onValueChange={(v: string | null) => setEnv(v ?? '')}
+              items={environments.map((e) => ({ value: e.slug, label: e.name }))}
+            >
+              <SelectTrigger id="secret-environment">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((e) => (
+                  <SelectItem key={e.slug} value={e.slug}>
+                    <bdi>{e.name}</bdi>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
         {secret ? null : (
           <Field>
             <FieldLabel htmlFor="key" hint="DB_PASSWORD">
@@ -1091,7 +1279,7 @@ function SecretForm({
           {save.isError && !flaggedWarnings(save.error) ? describeError(save.error) : null}
         </FieldError>
       </FieldGroup>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {hidden ? null : (
           <Button type="submit" variant="primary" isDisabled={!canSave} isPending={save.isPending}>
             {flagged ? m.secrets_save_anyway() : secret ? m.common_save() : m.secrets_create()}
@@ -1101,9 +1289,15 @@ function SecretForm({
           {hidden ? m.common_close() : m.common_cancel()}
         </Button>
         {mayDelete ? (
-          <Button variant="danger" className="ms-auto" onClick={() => setConfirmDelete(true)}>
-            {m.common_delete()}
-          </Button>
+          <span className="ms-auto flex items-center gap-2">
+            <Button onClick={() => setMoving(true)}>
+              <FolderInputIcon />
+              {m.secrets_move()}
+            </Button>
+            <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+              {m.common_delete()}
+            </Button>
+          </span>
         ) : null}
       </div>
 
@@ -1120,19 +1314,27 @@ function SecretForm({
               {showHistory ? m.common_hide() : m.common_show()}
             </Button>
           </div>
-          {showHistory ? (
-            <History where={where} secretKey={secret.key} canReveal={!hidden} />
-          ) : null}
+          {showHistory ? <History where={here} secretKey={secret.key} canReveal={!hidden} /> : null}
         </div>
       ) : null}
 
       {secret ? (
         <DeleteSecretDialog
-          where={where}
+          where={here}
           secret={secret}
           isOpen={confirmDelete}
           onOpenChange={setConfirmDelete}
           onDeleted={onDone}
+        />
+      ) : null}
+      {secret && moving ? (
+        <MoveDialog
+          where={here}
+          secret={secret}
+          envName={envName}
+          onDone={() => setMoving(false)}
+          // The key has left this folder, so the panel has nothing left to show.
+          onMoved={onDone}
         />
       ) : null}
     </form>

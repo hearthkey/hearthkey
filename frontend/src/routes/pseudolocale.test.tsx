@@ -110,7 +110,7 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
       hidden: true,
       path: '/jellyfin',
     });
-    await open(api, secretsPath('homelab', 'dev', 'jellyfin'), anyTitle);
+    await open(api, secretsPath('homelab', 'jellyfin'), anyTitle);
     expectNoEnglish();
     const user = userEvent.setup();
     await user.click(screen.getAllByRole('button', { name: /db/ })[0]);

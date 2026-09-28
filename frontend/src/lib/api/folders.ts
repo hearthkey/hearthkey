@@ -71,25 +71,17 @@ export const isFolderPath = (path: string) =>
 
 const foldersPath = ({ project }: FoldersIn) => `${projectPath(project)}/folders`;
 
-/** `path`, `recursive` and the filter box's `search`, as the list routes take them. */
-export function listQuery(path: string, search = '') {
-  const q = new URLSearchParams({ path, recursive: 'false' });
-  if (search !== '') q.set('search', search);
-  return q.toString();
+/** `path` and `recursive`, as the list routes take them. */
+export function listQuery(path: string) {
+  return new URLSearchParams({ path, recursive: 'false' }).toString();
 }
 
-/**
- * The folders directly inside one folder, the project's root by default.
- * Keyed under the project, like every other project query, and under the
- * filter, so the filtered answer is its own entry and the unfiltered one stays
- * on screen while it loads.
- */
-export const foldersQueryOptions = (where: FoldersIn, options: { search?: string } = {}) => {
+/** The folders directly inside one folder, the project's root by default. */
+export const foldersQueryOptions = (where: FoldersIn) => {
   const path = where.path ?? rootPath;
-  const search = options.search ?? '';
   return queryOptions({
-    queryKey: projectKey(where.project, 'folders', path, search),
-    queryFn: () => api<FolderList>(`${foldersPath(where)}?${listQuery(path, search)}`),
+    queryKey: projectKey(where.project, 'folders', path),
+    queryFn: () => api<FolderList>(`${foldersPath(where)}?${listQuery(path)}`),
   });
 };
 

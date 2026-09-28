@@ -3072,11 +3072,12 @@ export function storedText(): string {
 }
 
 /**
- * The address of one environment's secrets, the page the app opens on. Tests
- * that only need "a signed-in page" use it with the defaults.
+ * The address of one project's secrets at one folder (`jellyfin/db`, the root
+ * by default), every environment shown: the page the app opens on. Tests that
+ * only need "a signed-in page" use it with the defaults.
  */
-export function secretsPath(project = 'homelab', env = 'dev', folder = '') {
-  return `/projects/${project}/secrets/${env}` + (folder ? `/${folder}` : '');
+export function secretsPath(project = 'homelab', folder = '') {
+  return `/projects/${project}/secrets` + (folder ? `/${folder}` : '');
 }
 
 /** The address of one project's overview grid, its root folder by default. */

@@ -66,7 +66,7 @@ describe('admin.projects: all projects', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText(/its other admins will see it/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Join' }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('payroll', 'dev')));
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('payroll')));
     expect(api.find('POST', '/api/v1/projects/p3:join')).toHaveLength(1);
   });
 

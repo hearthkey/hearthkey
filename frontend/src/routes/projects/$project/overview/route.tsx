@@ -300,9 +300,9 @@ function PresenceControl({
     return <span className="text-sm text-accent">{m.overview_no_access()}</span>;
   }
   const splat = path === '/' ? '' : path.slice(1);
-  const to = '/projects/$project/secrets/$env/$' as const;
-  const params = { project, env: env.slug, _splat: splat };
-  const search = { key: secretKey };
+  const to = '/projects/$project/secrets/$' as const;
+  const params = { project, _splat: splat };
+  const search = { key: secretKey, keyEnv: env.slug };
   if (present) {
     return (
       <IconButton

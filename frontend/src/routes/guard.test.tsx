@@ -14,7 +14,7 @@ describe('route guard', () => {
     expect(app.location().search).toEqual({ redirect: secretsPath() });
     // One question to the server about the session, and nothing about secrets.
     expect(api.find('GET', '/api/v1/auth/me')).toHaveLength(1);
-    expect(api.find('GET', '/api/v1/projects/homelab/environments/dev/secrets')).toHaveLength(0);
+    expect(api.find('GET', '/api/v1/projects/homelab/secrets:overview')).toHaveLength(0);
   });
 
   it('lets a session the cookie carries straight through', async () => {
@@ -78,9 +78,7 @@ describe('route guard', () => {
     second.unmount();
 
     const third = renderApp(api, '/');
-    await waitFor(() =>
-      expect(third.location().pathname).toBe(secretsPath('billing-service', 'prod')),
-    );
+    await waitFor(() => expect(third.location().pathname).toBe(secretsPath('billing-service')));
   });
 
   it('sends a signed-in visitor away from sign-in', async () => {

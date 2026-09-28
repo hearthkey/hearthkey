@@ -5,14 +5,13 @@ import { Example, Stack } from '../gallery/helpers';
 export const story = {
   name: 'Folder path',
   description:
-    'Where in an environment the page is. The environment badge repeats which tab is active, so a screenshot of a value is never ambiguous about where it lives, and each step of the path is a link back up. A path and a slug read one way whatever the page does: they keep their direction and their order when the gallery’s direction switch flips the layout.',
+    'Where in the project’s folder tree the secrets page is. The tree is shared by every environment, so the path names no environment; each step of it is a link back up. A path reads one way whatever the page does: it keeps its direction and its order when the gallery’s direction switch flips the layout.',
 };
 
 function Walkable({ start, summary }: { start: string; summary?: string }) {
   const [path, setPath] = useState(start);
   return (
     <FolderPath
-      env="prod"
       path={path}
       summary={summary}
       linkTo={(to) => (
@@ -37,7 +36,7 @@ export default function FolderPathStory() {
       <Example label="Deeper" note="the path wraps rather than scrolling the page sideways.">
         <Walkable start="/media/jellyfin/db/replicas" summary="1 key" />
       </Example>
-      <Example label="At the root of the environment">
+      <Example label="At the root of the project">
         <Walkable start="/" summary="4 folders" />
       </Example>
     </Stack>

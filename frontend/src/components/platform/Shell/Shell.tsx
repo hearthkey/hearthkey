@@ -255,23 +255,20 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
   const allowed = (subject: string, action: string) =>
     !permissions || can(permissions, subject, action);
   const params = { project: project.slug };
-  const env = project.environments[0];
   return (
     <NavSection heading={<bdi>{project.name}</bdi>}>
-      {env ? (
-        <NavItem
-          render={
-            <Link
-              to="/projects/$project/secrets/$env/$"
-              params={{ ...params, env: env.slug, _splat: '' }}
-              onClick={onNavigate}
-            >
-              <KeyRoundIcon />
-              {m.shell_nav_secrets()}
-            </Link>
-          }
-        />
-      ) : null}
+      <NavItem
+        render={
+          <Link
+            to="/projects/$project/secrets/$"
+            params={{ ...params, _splat: '' }}
+            onClick={onNavigate}
+          >
+            <KeyRoundIcon />
+            {m.shell_nav_secrets()}
+          </Link>
+        }
+      />
       <NavItem
         render={
           <Link to="/projects/$project/overview" params={params} onClick={onNavigate}>

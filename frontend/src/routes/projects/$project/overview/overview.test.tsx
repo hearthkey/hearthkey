@@ -173,7 +173,7 @@ describe('overview', () => {
     renderApp(api, overviewPath());
     const row = (await screen.findByText('FEATURE_FLAGS')).closest('tr')!;
     const link = within(row).getByRole('link', { name: 'Open FEATURE_FLAGS in Development' });
-    expect(link).toHaveAttribute('href', `${secretsPath('homelab', 'dev')}?key=FEATURE_FLAGS`);
+    expect(link).toHaveAttribute('href', `${secretsPath('homelab')}?key=FEATURE_FLAGS&keyEnv=dev`);
   });
 
   it('a missing key links to the add panel, prefilled, when the caller may create one', async () => {
@@ -181,7 +181,7 @@ describe('overview', () => {
     renderApp(api, overviewPath());
     const row = (await screen.findByText('FEATURE_FLAGS')).closest('tr')!;
     const link = within(row).getByRole('link', { name: 'Add FEATURE_FLAGS in Production' });
-    expect(link).toHaveAttribute('href', `${secretsPath('homelab', 'prod')}?key=FEATURE_FLAGS`);
+    expect(link).toHaveAttribute('href', `${secretsPath('homelab')}?key=FEATURE_FLAGS&keyEnv=prod`);
   });
 
   it('a missing key is plain text, not a control, without create permission', async () => {

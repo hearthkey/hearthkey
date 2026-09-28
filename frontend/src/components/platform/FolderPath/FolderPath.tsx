@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { ChevronRightIcon } from 'lucide-react';
 import {
-  Badge,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
@@ -14,9 +13,7 @@ import { pathSegments, rootPath } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 
 type FolderPathProps = Omit<React.ComponentProps<'nav'>, 'children'> & {
-  /** The environment's slug, repeated here so a screenshot says where a key lives. */
-  env: string;
-  /** The folder being looked at, `/` for the environment's root. */
+  /** The folder being looked at, `/` for the project's root. */
   path: string;
   /**
    * The element a step of the path is rendered as, given its absolute path.
@@ -28,11 +25,11 @@ type FolderPathProps = Omit<React.ComponentProps<'nav'>, 'children'> & {
 };
 
 /**
- * Where in an environment the page is: the environment as a badge, then the
- * folder path a step at a time. Paths and slugs read left to right whichever
- * way the page around them runs, so every step is isolated and directed.
+ * Where in the project's folder tree the page is, a step at a time. Paths read
+ * left to right whichever way the page around them runs, so every step is
+ * isolated and directed.
  */
-function FolderPath({ env, path, linkTo, summary, className, ...props }: FolderPathProps) {
+function FolderPath({ path, linkTo, summary, className, ...props }: FolderPathProps) {
   const segments = pathSegments(path);
   const atRoot = segments.length === 0;
   return (
@@ -42,9 +39,6 @@ function FolderPath({ env, path, linkTo, summary, className, ...props }: FolderP
       className={cn('flex min-w-0 flex-wrap items-center gap-2', className)}
       {...props}
     >
-      <Badge dir="ltr" className="font-mono">
-        {env}
-      </Badge>
       <BreadcrumbList className="gap-0.5 font-mono">
         <BreadcrumbItem>
           {atRoot ? (

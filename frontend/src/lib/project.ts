@@ -31,15 +31,16 @@ export function rememberProject(slug: string) {
   }
 }
 
-/** The page a project opens on: its first environment's secrets, else its overview. */
+/**
+ * The page a project opens on: its secrets, at the root folder, every
+ * environment shown. A project with no environments yet lands there too, on
+ * the table's empty state.
+ */
 export function projectHome(project: Project) {
-  const env = project.environments[0];
-  return env
-    ? ({
-        to: '/projects/$project/secrets/$env/$',
-        params: { project: project.slug, env: env.slug, _splat: '' },
-      } as const)
-    : ({ to: '/projects/$project/overview', params: { project: project.slug } } as const);
+  return {
+    to: '/projects/$project/secrets/$',
+    params: { project: project.slug, _splat: '' },
+  } as const;
 }
 
 /** The project to open with no page in mind: the last one, else the only one. */

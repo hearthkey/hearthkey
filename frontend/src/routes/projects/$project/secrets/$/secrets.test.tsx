@@ -1,0 +1,900 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  adminPermissions,
+  fakeApi,
+  renderApp,
+  renderAppInBrowser,
+  secretsPath,
+  settle,
+  storedText,
+} from '@/test/harness';
+import type { FakeApi } from '@/test/harness';
+import { overviewKey, overviewQueryOptions } from '@/lib/api';
+
+const api1 = '/api/v1/projects/homelab';
+const envSecrets = (env: string) => `${api1}/environments/${env}/secrets`;
+const devSecrets = envSecrets('dev');
+const foldersPath = `${api1}/folders`;
+const overviewUrl = `${api1}/secrets:overview`;
+
+const at = '2026-09-12T09:00:00.000Z';
+
+function seeded() {
+  const api = fakeApi({ signedIn: true });
+  api.folders.push({ path: '/jellyfin', updatedAt: at }, { path: '/jellyfin/db', updatedAt: at });
+  api.secrets.push(
+    { key: 'DB_PASSWORD', comment: 'database', versions: ['hunter2', 'hunter3'], updatedAt: at },
+    { key: 'DB_PASSWORD', comment: '', versions: ['prod-pw'], updatedAt: at, env: 'prod' },
+    { key: 'API_KEY', comment: '', versions: ['k'], updatedAt: at },
+    { key: 'TOKEN', comment: '', versions: ['t'], updatedAt: at },
+    { key: 'PROD_ONLY', comment: '', versions: ['p'], updatedAt: at, env: 'prod' },
+    // Inside folders, so the root's key rows do not carry them.
+    { key: 'MEDIA_KEY', comment: '', versions: ['m'], updatedAt: at, path: '/jellyfin' },
+    {
+      key: 'MEDIA_KEY',
+      comment: '',
+      versions: ['m2'],
+      updatedAt: at,
+      path: '/jellyfin',
+      env: 'staging',
+    },
+    { key: 'REPLICA_URL', comment: '', versions: ['r'], updatedAt: at, path: '/jellyfin/db' },
+  );
+  return api;
+}
+
+async function openPage(api: FakeApi, path = secretsPath()) {
+  const app = renderApp(api, path);
+  await screen.findByRole('navigation', { name: 'Folder path' });
+  return app;
+}
+
+const folderPath = () => screen.getByRole('navigation', { name: 'Folder path' });
+
+/**
+ * The column headings' text, the name column and the action column included;
+ * read even while an open panel hides the table from assistive technology.
+ */
+const columns = () =>
+  screen.getAllByRole('columnheader', { hidden: true }).map((h) => h.textContent ?? '');
+
+/** One row's cell under one environment's column. */
+function cell(rowText: string, envName: string) {
+  const row = screen.getByText(rowText).closest('tr')!;
+  const index = columns().findIndex((c) => c.startsWith(envName));
+  expect(index).toBeGreaterThan(0);
+  return within(row).getAllByRole('cell')[index];
+}
+
+async function chooseEnvironments(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
+  await user.click(screen.getByRole('combobox', { name: 'Environments' }));
+  for (const name of names) await user.click(await screen.findByRole('option', { name }));
+  await user.keyboard('{Escape}');
+}
+
+describe('secrets', () => {
+  it('shows every environment as a column by default, without values', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    expect(await screen.findByText('DB_PASSWORD')).toBeInTheDocument();
+    expect(columns().slice(1, 4)).toEqual(['Development', 'Staging', 'Production']);
+    expect(app.location().search).toEqual({});
+    // Folders first, then keys held in any environment.
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(rows[0]).getByText('jellyfin')).toBeInTheDocument();
+    expect(rows.slice(1).map((r) => r.querySelector('td')?.textContent)).toEqual([
+      'API_KEY',
+      'DB_PASSWORD',
+      'PROD_ONLY',
+      'TOKEN',
+    ]);
+    expect(within(folderPath()).getByText('1 folder · 4 keys')).toBeInTheDocument();
+    expect(screen.queryByText('REPLICA_URL')).not.toBeInTheDocument();
+    // One overview and one folder listing, both of the root; no secret listing.
+    expect(api.find('GET', overviewUrl)[0].query.get('path')).toBe('/');
+    expect(api.find('GET', foldersPath)[0].query.get('path')).toBe('/');
+    expect(api.find('GET', devSecrets)).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('hunter');
+  });
+
+  it('marks each key present, missing or out of reach per environment, in words and names', async () => {
+    const api = seeded();
+    await openPage(api);
+    expect(
+      within(cell('DB_PASSWORD', 'Development')).getByRole('button', {
+        name: 'Open DB_PASSWORD in Development',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(cell('DB_PASSWORD', 'Staging')).getByRole('button', {
+        name: 'Add DB_PASSWORD to Staging',
+      }),
+    ).toHaveTextContent('Add');
+    expect(
+      within(cell('PROD_ONLY', 'Production')).getByRole('button', {
+        name: 'Open PROD_ONLY in Production',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the default error screen when the folder fails to load', async () => {
+    const api = seeded();
+    api.fails('GET', foldersPath, 403, 'permission_denied');
+    renderApp(api, secretsPath());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('names the project and the folder in the header, and no environment', async () => {
+    await openPage(seeded(), secretsPath('homelab', 'jellyfin'));
+    const crumbs = screen.getByRole('navigation', { name: 'breadcrumb' });
+    expect(within(crumbs).getByText('Homelab')).toBeInTheDocument();
+    expect(within(crumbs).getByText('Secrets')).toBeInTheDocument();
+    expect(within(crumbs).getByText('/jellyfin')).toBeInTheDocument();
+    expect(within(crumbs).queryByText('dev')).not.toBeInTheDocument();
+  });
+
+  it('narrows the columns with the filter, and the address carries it', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await chooseEnvironments(user, 'Production', 'Development');
+
+    // In the project's order, whatever order they were picked in.
+    await waitFor(() => expect(app.location().search).toEqual({ env: ['dev', 'prod'] }));
+    expect(columns().slice(1, 3)).toEqual(['Development', 'Production']);
+    expect(columns()).not.toContain('Staging');
+
+    // Down to production alone, the keys it does not hold leave the table.
+    await user.click(screen.getByRole('combobox', { name: 'Environments' }));
+    await user.click(await screen.findByRole('option', { name: 'Development' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(app.location().search).toEqual({ env: ['prod'] }));
+    expect(screen.getByText('PROD_ONLY')).toBeInTheDocument();
+    expect(screen.queryByText('API_KEY')).not.toBeInTheDocument();
+    expect(within(folderPath()).getByText('1 folder · 2 keys')).toBeInTheDocument();
+
+    // Cleared, it is every environment again, and the address says nothing.
+    await user.click(screen.getByRole('combobox', { name: 'Environments' }));
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(app.location().search).toEqual({}));
+    expect(columns().slice(1, 4)).toEqual(['Development', 'Staging', 'Production']);
+  });
+
+  it('reads the filter out of the address, ignoring environments the project lacks', async () => {
+    const api = seeded();
+    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging","qa"]')}`);
+    await screen.findByText('jellyfin');
+    expect(columns().slice(1, -1)).toEqual(['Staging']);
+    expect(screen.getByRole('combobox', { name: 'Environments' })).toHaveTextContent('Staging');
+    // Staging holds no key at the root.
+    expect(screen.queryByText('DB_PASSWORD')).not.toBeInTheDocument();
+  });
+
+  it('marks an environment the caller cannot see into, and never calls its cells missing', async () => {
+    const api = seeded();
+    api.permissions = [
+      ...adminPermissions,
+      {
+        subject: 'secrets',
+        action: ['describeSecret'],
+        inverted: true,
+        conditions: { environment: 'prod' },
+      },
+    ];
+    await openPage(api);
+    const heading = screen
+      .getAllByRole('columnheader')
+      .find((h) => h.textContent?.startsWith('Production'))!;
+    expect(within(heading).getByText('No access to Production')).toBeInTheDocument();
+    expect(within(cell('DB_PASSWORD', 'Production')).getByText('No access')).toBeInTheDocument();
+    expect(within(cell('DB_PASSWORD', 'Production')).queryByRole('button')).toBeNull();
+    expect(within(cell('jellyfin', 'Production')).getByText('No access')).toBeInTheDocument();
+    // What only production held is out of sight altogether.
+    expect(screen.queryByText('PROD_ONLY')).not.toBeInTheDocument();
+  });
+
+  it('counts each folder’s keys per environment, 0 where it holds none', async () => {
+    await openPage(seeded());
+    expect(cell('jellyfin', 'Development')).toHaveTextContent('1 key');
+    expect(cell('jellyfin', 'Staging')).toHaveTextContent('1 key');
+    expect(cell('jellyfin', 'Production')).toHaveTextContent('0 keys');
+    const row = screen.getByText('jellyfin').closest('tr')!;
+    expect(within(row).getByText('1 folder')).toBeInTheDocument();
+  });
+
+  it('walks into a folder keeping the filter, with Back to come out', async () => {
+    const api = seeded();
+    const app = await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging"]')}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'jellyfin' }));
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('homelab', 'jellyfin')));
+    expect(app.location().search).toEqual({ env: ['staging'] });
+    await screen.findByText('MEDIA_KEY');
+    expect(columns().slice(1, -1)).toEqual(['Staging']);
+    expect(api.find('GET', overviewUrl).at(-1)?.query.get('path')).toBe('/jellyfin');
+    expect(api.find('GET', foldersPath).at(-1)?.query.get('path')).toBe('/jellyfin');
+
+    // The path's own links keep it too.
+    await user.click(within(folderPath()).getByRole('link', { name: 'Root folder' }));
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    expect(app.location().search).toEqual({ env: ['staging'] });
+
+    app.router.history.back();
+    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('homelab', 'jellyfin')));
+  });
+
+  it('filters the rows on screen by name, and starts over in another folder', async () => {
+    const api = seeded();
+    await openPage(api);
+    const overviews = api.find('GET', overviewUrl).length;
+    const user = userEvent.setup();
+    const box = screen.getByPlaceholderText('Filter this folder');
+    await user.type(box, 'api');
+    await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument());
+    expect(screen.getByText('API_KEY')).toBeInTheDocument();
+    expect(screen.queryByText('jellyfin')).not.toBeInTheDocument();
+    // The overview is the whole folder, so nothing is asked of the server.
+    expect(api.find('GET', overviewUrl)).toHaveLength(overviews);
+
+    await user.clear(box);
+    await user.type(box, 'nothing-like-it');
+    expect(await screen.findByText('No key matches.')).toBeInTheDocument();
+
+    await user.clear(box);
+    await user.type(box, 'jelly');
+    await user.click(await screen.findByRole('link', { name: 'jellyfin' }));
+    await screen.findByText('MEDIA_KEY');
+    expect(screen.getByPlaceholderText('Filter this folder')).toHaveValue('');
+  });
+
+  it('says a folder is empty, rather than that nothing matches', async () => {
+    const api = seeded();
+    api.folders.push({ path: '/empty' });
+    await openPage(api, secretsPath('homelab', 'empty'));
+    expect(await screen.findByText('No secrets yet.')).toBeInTheDocument();
+  });
+
+  it('opens a present key in the environment whose cell was clicked', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Production' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
+    expect(within(sheet).getByText('Production')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'prod' }),
+    );
+    // The listing of that environment describes it; the value waits for a reveal.
+    expect(api.find('GET', envSecrets('prod'))).toHaveLength(1);
+    expect(api.find('GET', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(0);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Reveal' }));
+    await waitFor(() => expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('prod-pw'));
+    expect(api.find('GET', `${devSecrets}/DB_PASSWORD`)).toHaveLength(0);
+  });
+
+  it('loads a value only on reveal, hides it again, and keeps it out of every cache', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('••••••••');
+
+    await user.click(within(sheet).getByRole('button', { name: 'Reveal' }));
+    await waitFor(() => expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('hunter3'));
+    expect(api.find('GET', `${devSecrets}/DB_PASSWORD`)).toHaveLength(1);
+    await user.click(within(sheet).getByRole('button', { name: 'Hide' }));
+    expect(within(sheet).getByLabelText(/^Value/)).toHaveValue('••••••••');
+
+    const cached = JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    );
+    expect(cached).not.toContain('hunter');
+    expect(storedText()).not.toContain('hunter');
+    expect(JSON.stringify(app.location())).not.toContain('hunter');
+  });
+
+  it('never asks for a value that is hidden from the caller', async () => {
+    const api = seeded();
+    api.secrets.push({
+      key: 'DB_ROOT_PASSWORD',
+      comment: 'the one nobody reads',
+      versions: ['a', 'b'],
+      updatedAt: at,
+      updatedByName: 'Sam Whitfield',
+      hidden: true,
+    });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: 'Open DB_ROOT_PASSWORD in Development' }),
+    );
+    const sheet = await screen.findByRole('dialog');
+    // A badge, not a mask: "you cannot see this" never reads as "not revealed yet".
+    expect(await within(sheet).findByText('Value hidden from you')).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Reveal' })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(api.find('GET', `${devSecrets}/DB_ROOT_PASSWORD`)).toHaveLength(0);
+  });
+
+  it('adds a missing key to that environment, prefilled', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add DB_PASSWORD to Staging' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('DB_PASSWORD');
+    expect(within(sheet).getByRole('combobox', { name: /Environment/ })).toHaveTextContent(
+      'Staging',
+    );
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'staging' }),
+    );
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('staging-pw');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [put] = api.find('PUT', `${envSecrets('staging')}/DB_PASSWORD`);
+    expect(put.body).toEqual({ value: 'staging-pw', comment: '' });
+    expect(
+      await screen.findByRole('button', { name: 'Open DB_PASSWORD in Staging' }),
+    ).toBeInTheDocument();
+    expect(app.location().search).toEqual({});
+  });
+
+  it('shows a missing key as a word where the caller may not create it', async () => {
+    const api = seeded();
+    // May add keys in development only.
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      { subject: 'secrets', action: ['create'], conditions: { environment: 'dev' } },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    const missing = cell('DB_PASSWORD', 'Staging');
+    expect(missing).toHaveTextContent('Missing');
+    expect(within(missing).queryByRole('button')).toBeNull();
+    expect(
+      within(cell('PROD_ONLY', 'Development')).getByRole('button', {
+        name: 'Add PROD_ONLY to Development',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('creates a secret in the environment picked in the panel', async () => {
+    const api = seeded();
+    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging","prod"]')}`);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    // The first environment shown is where it starts.
+    const env = within(sheet).getByRole('combobox', { name: /Environment/ });
+    expect(env).toHaveTextContent('Staging');
+    await user.click(env);
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await waitFor(() => expect(env).toHaveTextContent('Production'));
+
+    await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('UTC');
+    await user.type(within(sheet).getByLabelText(/^Comment/), 'timezone');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('PUT', `${devSecrets}/TZ`)).toHaveLength(0);
+    const [put] = api.find('PUT', `${envSecrets('prod')}/TZ`);
+    expect(put.body).toEqual({ value: 'UTC', comment: 'timezone' });
+    expect(
+      await screen.findByRole('button', { name: 'Open TZ in Production' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers only the environments the caller may create in, and no button without one', async () => {
+    const api = seeded();
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      { subject: 'secrets', action: ['create'], conditions: { environment: 'staging' } },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    const env = within(sheet).getByRole('combobox', { name: /Environment/ });
+    expect(env).toHaveTextContent('Staging');
+    await user.click(env);
+    expect(await screen.findAllByRole('option')).toHaveLength(1);
+  });
+
+  it('shows what the server flagged and saves on the second try', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.type(within(sheet).getByLabelText(/^Key/), 'DB:HOST');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('h');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    // Refused once: the findings are listed, nothing was written, and the
+    // button now says what the next click does.
+    expect(await within(sheet).findByText('A key cannot contain a colon.')).toBeInTheDocument();
+    expect(within(sheet).getByText(/flagged this key/)).toBeInTheDocument();
+    expect(api.secrets.some((s) => s.key === 'DB:HOST')).toBe(false);
+    expect(api.find('PUT', `${devSecrets}/DB%3AHOST`)[0].body).toEqual({ value: 'h', comment: '' });
+
+    await user.click(within(sheet).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const puts = api.find('PUT', `${devSecrets}/DB%3AHOST`);
+    expect(puts).toHaveLength(2);
+    expect(puts[1].body).toEqual({ value: 'h', comment: '', acknowledgeWarnings: true });
+    await screen.findByText('DB:HOST');
+  });
+
+  it('forgets the acknowledgement when the key changes', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.type(within(sheet).getByLabelText(/^Key/), 'DB:HOST');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('h');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await within(sheet).findByRole('button', { name: 'Save anyway' });
+    await user.type(within(sheet).getByLabelText(/^Key/), '2');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toBeInTheDocument();
+    expect(within(sheet).queryByText(/flagged this key/)).not.toBeInTheDocument();
+  });
+
+  it('rejects a malformed key before sending it', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.type(within(sheet).getByLabelText(/^Key/), 'A*');
+    expect(await within(sheet).findByText(/cannot contain \*/)).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toBeDisabled();
+  });
+
+  it('deletes one environment’s copy through the confirm dialog', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Production' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(await within(sheet).findByRole('button', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Delete DB_PASSWORD?');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('DELETE', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(1);
+    // Development still holds it.
+    expect(
+      await screen.findByRole('button', { name: 'Add DB_PASSWORD to Production' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }),
+    ).toBeInTheDocument();
+  });
+
+  it('moves one environment’s copy of a key from its panel', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(await within(sheet).findByRole('button', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog', { name: /Move DB_PASSWORD/ });
+    expect(dialog).toHaveTextContent('Only its copy in Development moves.');
+    const destination = within(dialog).getByLabelText(/^Destination folder/);
+    await user.clear(destination);
+    await user.type(destination, '/jellyfin');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('POST', `${devSecrets}:move`)[0].body).toEqual({
+      from: '/',
+      to: '/jellyfin',
+      keys: ['DB_PASSWORD'],
+    });
+    // Production's copy stays where it was.
+    expect(
+      await screen.findByRole('button', { name: 'Add DB_PASSWORD to Development' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open DB_PASSWORD in Production' }),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves Move and Delete off a key the caller may not remove', async () => {
+    const api = seeded();
+    // May read, and may add a key, but never take one away.
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue', 'create'] },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open API_KEY in Development' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(await within(sheet).findByRole('button', { name: 'Reveal' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument();
+  });
+
+  it('invalidates the folders, the listings and the overview on save and on delete', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+
+    // As if another folder's overview had already been fetched: a write here
+    // should leave that cache stale. Priming and reading it back need the
+    // query's own exact key; invalidating matches on the shared prefix.
+    const other = overviewQueryOptions('homelab', '/jellyfin');
+    await app.queryClient.ensureQueryData(other);
+    expect(app.queryClient.getQueryState(other.queryKey)?.isInvalidated).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Open API_KEY in Development' }));
+    const editSheet = await screen.findByRole('dialog');
+    await user.type(await within(editSheet).findByLabelText(/^Comment/), 'looked up');
+    await user.click(within(editSheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(app.queryClient.getQueryState(other.queryKey)?.isInvalidated).toBe(true);
+
+    await app.queryClient.refetchQueries({ queryKey: overviewKey('homelab') });
+    expect(app.queryClient.getQueryState(other.queryKey)?.isInvalidated).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Open TOKEN in Development' }));
+    const deleteSheet = await screen.findByRole('dialog');
+    await user.click(await within(deleteSheet).findByRole('button', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument());
+    expect(app.queryClient.getQueryState(other.queryKey)?.isInvalidated).toBe(true);
+  });
+
+  it('creates a folder in the project’s tree, at the folder being looked at', async () => {
+    const api = seeded();
+    await openPage(api, secretsPath('homelab', 'jellyfin'));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'New folder' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('for every environment');
+    await user.type(within(dialog).getByLabelText(/^Name/), 'plugins');
+    await user.click(within(dialog).getByRole('button', { name: 'Create folder' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [post] = api.find('POST', foldersPath);
+    expect(post.body).toEqual({ path: '/jellyfin', name: 'plugins', description: '' });
+    expect(await screen.findByText('plugins')).toBeInTheDocument();
+    expect(cell('plugins', 'Production')).toHaveTextContent('0 keys');
+  });
+
+  it('renames a folder from its row menu, taking every environment’s keys along', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder jellyfin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    const name = within(dialog).getByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, 'media');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const [patch] = api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`);
+    expect(patch.body).toEqual({ name: 'media', description: '' });
+    expect(await screen.findByText('media')).toBeInTheDocument();
+    expect(
+      api.secrets.filter((s) => s.key === 'MEDIA_KEY').map((s) => `${s.env ?? 'dev'}:${s.path}`),
+    ).toEqual(['dev:/media', 'staging:/media']);
+  });
+
+  it('moves a folder to another parent', async () => {
+    const api = seeded();
+    api.folders.push({ path: '/media' });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder jellyfin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog');
+    const destination = within(dialog).getByLabelText(/^Destination folder/);
+    // It opens on the folder's own parent, the root here, which is a destination.
+    expect(destination).toHaveValue('/');
+    expect(within(dialog).getByRole('button', { name: 'Move' })).toBeEnabled();
+    await user.clear(destination);
+    await user.type(destination, '/media');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`)[0].body).toEqual({
+      parentPath: '/media',
+    });
+    // The folder and everything under it moved with it.
+    expect(api.folders.map((f) => f.path).sort()).toEqual([
+      '/media',
+      '/media/jellyfin',
+      '/media/jellyfin/db',
+    ]);
+  });
+
+  it('refuses to move a folder inside itself, before sending it', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder jellyfin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog');
+    const destination = within(dialog).getByLabelText(/^Destination folder/);
+    await user.clear(destination);
+    await user.type(destination, '/jellyfin/db');
+    expect(
+      await within(dialog).findByText('A folder cannot move inside itself.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Move' })).toBeDisabled();
+    expect(api.find('PATCH', `${foldersPath}/f-homelab-%2Fjellyfin`)).toHaveLength(0);
+  });
+
+  it('says a folder’s keys go in every environment before deleting it', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder jellyfin' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('in every environment');
+    expect(within(confirm).getByText(/1 folder · 2 keys/)).toBeInTheDocument();
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByText('jellyfin')).not.toBeInTheDocument());
+    const [del] = api.find('DELETE', `${foldersPath}/f-homelab-%2Fjellyfin`);
+    expect(del.query.get('recursive')).toBe('true');
+    expect(api.folders).toEqual([]);
+    expect(api.secrets.some((s) => s.key === 'MEDIA_KEY' || s.key === 'REPLICA_URL')).toBe(false);
+  });
+
+  it('deletes an empty folder on its own', async () => {
+    const api = seeded();
+    api.folders.push({ path: '/empty' });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder empty' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('The folder is removed from every environment.');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByText('empty')).not.toBeInTheDocument());
+    expect(api.find('DELETE', `${foldersPath}/f-homelab-%2Fempty`)[0].query.get('recursive')).toBe(
+      null,
+    );
+  });
+
+  it('refuses a plain delete while another environment still holds a key there', async () => {
+    const api = seeded();
+    // Production holds a key the caller cannot see: the folder looks empty.
+    api.folders.push({ path: '/sealed' });
+    api.secrets.push({
+      key: 'SEALED',
+      comment: '',
+      versions: ['s'],
+      updatedAt: at,
+      env: 'prod',
+      path: '/sealed',
+    });
+    api.permissions = [
+      ...adminPermissions,
+      {
+        subject: 'secrets',
+        action: ['describeSecret'],
+        inverted: true,
+        conditions: { environment: 'prod', secretPath: '/sealed' },
+      },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Actions for the folder sealed' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    expect(await within(confirm).findByText(/not empty/i)).toBeInTheDocument();
+    expect(api.secrets.some((s) => s.key === 'SEALED')).toBe(true);
+  });
+
+  it('leaves out the controls the caller has no rule for', async () => {
+    const api = seeded();
+    // A viewer: they may see the keys and read them, and may neither add nor
+    // remove one, nor touch a folder.
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    expect(screen.queryByRole('button', { name: 'Add secret' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New folder' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Actions for the folder jellyfin' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open API_KEY in Development' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(await within(sheet).findByRole('button', { name: 'Reveal' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('offers New folder only where the caller may create one, by path alone', async () => {
+    const api = seeded();
+    // Allowed to make folders under /jellyfin, and nowhere else.
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      { subject: 'secret-folders', action: ['read'] },
+      {
+        subject: 'secret-folders',
+        action: ['create'],
+        conditions: { secretPath: { $glob: '/jellyfin/**' } },
+      },
+    ];
+    await openPage(api);
+    expect(screen.queryByRole('button', { name: 'New folder' })).not.toBeInTheDocument();
+    await openPage(api, secretsPath('homelab', 'jellyfin'));
+    expect(await screen.findByRole('button', { name: 'New folder' })).toBeInTheDocument();
+  });
+
+  it('reads a folder out of the address', async () => {
+    const api = seeded();
+    await openPage(api, secretsPath('homelab', 'jellyfin/db'));
+    await screen.findByText('REPLICA_URL');
+    expect(screen.queryByText('DB_PASSWORD')).not.toBeInTheDocument();
+    expect(api.find('GET', overviewUrl).at(-1)?.query.get('path')).toBe('/jellyfin/db');
+  });
+
+  it('opens a key straight away when the address names it and its environment', async () => {
+    const api = seeded();
+    renderApp(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=prod`);
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
+    expect(within(sheet).getByText('Production')).toBeInTheDocument();
+    expect(api.find('GET', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(0);
+  });
+
+  it('prefills the new-secret panel when the address names a key that environment lacks', async () => {
+    const api = seeded();
+    renderApp(api, `${secretsPath()}?key=NEW_KEY&keyEnv=staging`);
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY');
+    expect(within(sheet).getByRole('combobox', { name: /Environment/ })).toHaveTextContent(
+      'Staging',
+    );
+  });
+
+  it('opens nothing for an environment the project does not have', async () => {
+    const api = seeded();
+    await openPage(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=qa`);
+    await screen.findByText('DB_PASSWORD');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // The address follows the panel, so a reload or a Back never reopens a key
+  // that was closed, or the one that was open before this one.
+  it('writes the open key into the address and takes it out again', async () => {
+    const api = seeded();
+    const app = await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["dev"]')}`);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }));
+    await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ env: ['dev'], key: 'DB_PASSWORD', keyEnv: 'dev' }),
+    );
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(app.location().search).toEqual({ env: ['dev'] }));
+
+    await user.click(screen.getByRole('button', { name: 'Open API_KEY in Development' }));
+    await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ env: ['dev'], key: 'API_KEY', keyEnv: 'dev' }),
+    );
+  });
+
+  it('takes the key out of the address when the new-secret panel is opened instead', async () => {
+    const api = seeded();
+    const app = renderApp(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=dev`);
+    await screen.findByRole('dialog');
+    const user = userEvent.setup();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('');
+    expect(app.location().search).toEqual({});
+  });
+
+  // This route reads and rewrites the URL, so it needs a browser history as
+  // well as the memory one: only there does the router re-match what the
+  // rewrite did, exactly as a browser does.
+  it('rewrites the real address through the router, not around it', async () => {
+    const api = seeded();
+    const app = renderAppInBrowser(api, `${secretsPath()}?key=API_KEY&keyEnv=dev`);
+    await screen.findByRole('dialog');
+    expect(new URLSearchParams(window.location.search).get('key')).toBe('API_KEY');
+
+    const user = userEvent.setup();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The address is clean and the router still matches this page: a raw
+    // history rewrite would have sent it off to sign in instead.
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(window.location.pathname).toBe(secretsPath());
+    expect(app.location().pathname).toBe(secretsPath());
+    expect(screen.getByText('API_KEY')).toBeInTheDocument();
+
+    // The filter lands in the real address and survives the round trip.
+    await chooseEnvironments(user, 'Production');
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('env')).toBe('["prod"]'),
+    );
+    expect(app.location().search).toEqual({ env: ['prod'] });
+    expect(columns().slice(1, -1)).toEqual(['Production']);
+
+    // And opening a key puts it back beside the filter, with the panel on it.
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Production' }));
+    await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('keyEnv')).toBe('prod'),
+    );
+    expect(new URLSearchParams(window.location.search).get('key')).toBe('DB_PASSWORD');
+    expect(window.location.href).not.toContain('prod-pw');
+  });
+
+  it('reopens the panel and the filter from a real address on load', async () => {
+    const api = seeded();
+    const app = renderAppInBrowser(
+      api,
+      `${secretsPath()}?env=${encodeURIComponent('["prod"]')}&key=DB_PASSWORD&keyEnv=prod`,
+    );
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
+    expect(app.location().search).toEqual({ env: ['prod'], key: 'DB_PASSWORD', keyEnv: 'prod' });
+    expect(columns().slice(1, -1)).toEqual(['Production']);
+  });
+
+  // A render, effect or focus loop in the page or in the sheet would leave the
+  // tree committing forever: the panel would be on screen but the tab would be
+  // spinning, which no other assertion here notices. Counting commits does.
+  it('opens the panel in a handful of commits and then stays quiet', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    await settle();
+    const before = app.commits();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }));
+    await screen.findByRole('dialog');
+    await settle();
+    const opened = app.commits();
+    expect(opened - before).toBeLessThan(30);
+
+    // Nothing is waiting to run: an open panel costs no further commits.
+    await settle(150);
+    expect(app.commits()).toBe(opened);
+  });
+});

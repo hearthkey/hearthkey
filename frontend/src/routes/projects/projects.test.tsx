@@ -121,9 +121,7 @@ describe('the new project dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [post] = api.find('POST', '/api/v1/projects');
     expect(post.body).toEqual({ name: 'Media library', slug: 'media-library' });
-    await waitFor(() =>
-      expect(app.location().pathname).toBe('/projects/media-library/secrets/dev'),
-    );
+    await waitFor(() => expect(app.location().pathname).toBe('/projects/media-library/secrets'));
   });
 
   it('explains a taken slug and keeps the dialog open', async () => {
