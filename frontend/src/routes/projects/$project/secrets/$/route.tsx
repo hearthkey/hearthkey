@@ -440,12 +440,12 @@ function SecretsPage() {
                   className={cn('transition-transform', isExpanded && 'rotate-90')}
                 />
               </IconButton>
-              <KeyName name={row.key} />
               <CopyButton
                 value={row.key}
                 aria-label={m.secrets_copy_key({ key: row.key })}
                 tooltip={m.secrets_copy_key_tooltip()}
               />
+              <KeyName name={row.key} />
             </span>
           </TableCell>
           {shown.map((e) => (
