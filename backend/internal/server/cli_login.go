@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -45,10 +46,10 @@ type CLILoginResponse struct {
 // CLILoginPollResponse is returned by POST /auth/cli/{id}/poll. Token,
 // ExpiresAt and User are present only when Status is approved.
 type CLILoginPollResponse struct {
-	Status    string        `json:"status"`
-	Token     string        `json:"token,omitempty"`
-	ExpiresAt *httpx.Time   `json:"expiresAt,omitempty"`
-	User      *UserResponse `json:"user,omitempty"`
+	Status    string            `json:"status"`
+	Token     string            `json:"token,omitempty"`
+	ExpiresAt *httpx.Time       `json:"expiresAt,omitempty"`
+	User      *api.UserResponse `json:"user,omitempty"`
 }
 
 type startCLILoginRequest struct {
@@ -199,7 +200,7 @@ func (s *Server) pollCLILogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 	case res.Status == string(model.CLILoginApproved):
 		exp := httpx.NewTime(res.Session.ExpiresAt)
-		user := newUserResponse(res.User)
+		user := api.NewUserResponse(res.User)
 		httpx.JSON(w, http.StatusOK, CLILoginPollResponse{Status: res.Status, Token: res.Session.Token, ExpiresAt: &exp, User: &user})
 	default:
 		httpx.JSON(w, http.StatusOK, CLILoginPollResponse{Status: res.Status})

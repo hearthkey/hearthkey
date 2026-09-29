@@ -7,6 +7,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
@@ -107,48 +108,11 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error
 	httpx.Fail(w, http.StatusInternalServerError, httpx.ErrInternal)
 }
 
-// UserResponse is a user as the API returns it.
-type UserResponse struct {
-	ID          string     `json:"id"`
-	Email       string     `json:"email"`
-	FirstName   string     `json:"firstName"`
-	LastName    string     `json:"lastName"`
-	DisplayName string     `json:"displayName"`
-	PhotoURL    *string    `json:"photoUrl"`
-	CreatedAt   httpx.Time `json:"createdAt"`
-	UpdatedAt   httpx.Time `json:"updatedAt"`
-}
-
-func newUserResponse(u model.User) UserResponse {
-	return UserResponse{
-		ID:          u.ID.String(),
-		Email:       u.Email,
-		FirstName:   u.FirstName,
-		LastName:    u.LastName,
-		DisplayName: u.DisplayName,
-		PhotoURL:    api.PhotoURL(u.ID, u.PhotoVersion),
-		CreatedAt:   httpx.NewTime(u.CreatedAt),
-		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
-	}
-}
-
-// SessionResponse is returned by setup and login. Token is absent when the
-// session was issued as a cookie instead.
-type SessionResponse struct {
-	Token     string       `json:"token,omitempty"`
-	ExpiresAt httpx.Time   `json:"expiresAt"`
-	User      UserResponse `json:"user"`
-}
-
-func newSessionResponse(u model.User, sess auth.Session) SessionResponse {
-	return SessionResponse{Token: sess.Token, ExpiresAt: httpx.NewTime(sess.ExpiresAt), User: newUserResponse(u)}
-}
-
 // respondSession answers setup and login. A browser asks for the session as
 // a cookie, which keeps the token out of script reach; everything else gets
 // it in the body.
 func (s *Server) respondSession(w http.ResponseWriter, r *http.Request, status int, u model.User, sess auth.Session, cookie bool) {
-	res := newSessionResponse(u, sess)
+	res := api.NewSessionResponse(u, sess)
 	if cookie {
 		setSessionCookie(w, r, sess.Token)
 		res.Token = ""
@@ -157,48 +121,6 @@ func (s *Server) respondSession(w http.ResponseWriter, r *http.Request, status i
 		}
 	}
 	httpx.JSON(w, status, res)
-}
-
-// MeResponse is returned by GET /auth/me.
-type MeResponse struct {
-	Type model.PrincipalType `json:"type"`
-	ID   string              `json:"id"`
-	Name string              `json:"name"`
-	// Email and the names are set for users.
-	Email       string `json:"email,omitempty"`
-	FirstName   string `json:"firstName,omitempty"`
-	LastName    string `json:"lastName,omitempty"`
-	DisplayName string `json:"displayName,omitempty"`
-	// InstanceRole is the role a user holds on the instance; empty for an
-	// identity, which holds none.
-	InstanceRole string `json:"instanceRole,omitempty"`
-	// Locale is the language a user chose, null when they chose none.
-	Locale *string `json:"locale"`
-	// PhotoURL is a user's photo, null when they have none and for an
-	// identity, which has no profile.
-	PhotoURL *string `json:"photoUrl"`
-	// ClientID is set for identities.
-	ClientID string `json:"clientId,omitempty"`
-	// CanCreateProjects is the resolved answer to whether this caller may
-	// create a project, so a client offers the control rather than working the
-	// rule out. Always false for an identity.
-	CanCreateProjects bool `json:"canCreateProjects"`
-	// AuthMethods is what this session proved when it was made: "pwd", and
-	// whatever second step went with it. Always present.
-	AuthMethods    []string   `json:"authMethods"`
-	TokenExpiresAt httpx.Time `json:"tokenExpiresAt"`
-}
-
-type setupRequest struct {
-	Email     string `json:"email"`
-	Password  string `json:"password"`
-	FirstName string `json:"firstName"`
-	LastName  string `json:"lastName"`
-	// SetupToken is what a server started with HEARTHKEY_REQUIRE_SETUP_TOKEN
-	// asks for; it is ignored by one that does not.
-	SetupToken string `json:"setupToken"`
-	// Cookie asks for the session as an http-only cookie instead of a token.
-	Cookie bool `json:"cookie"`
 }
 
 // isNameError reports whether err is one of the first/last name checks.
@@ -214,7 +136,7 @@ func isNameError(err error) bool {
 // setup creates the admin user. 409 once any user exists, and 401 on a server
 // that requires a setup token when the request does not carry it.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	var req setupRequest
+	var req api.SetupRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -237,19 +159,12 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	// Cookie asks for the session as an http-only cookie instead of a token.
-	Cookie bool `json:"cookie"`
-}
-
 // login exchanges email and password for a session token, or, for a person
 // with a second factor, for the challenge that has to be completed first. The
 // second shape carries no cookie and no token: nothing a client holds after it
 // will authenticate anything.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var req loginRequest
+	var req api.LoginRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -272,16 +187,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type logoutRequest struct {
-	// Everywhere revokes every session of the caller, not only this one.
-	Everywhere bool `json:"everywhere"`
-}
-
 // logout revokes the calling token, or with {"everywhere": true} every
 // token of the caller's principal, and clears the session cookie when that
 // is how the caller arrived.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	var req logoutRequest
+	var req api.LogoutRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
 			httpx.Fail(w, http.StatusBadRequest, err)
@@ -313,41 +223,21 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := MeResponse{
-		Type:              c.Principal.Type,
-		ID:                c.Principal.ID.String(),
-		Name:              c.Name(),
-		CanCreateProjects: canCreateProjects,
-		AuthMethods:       c.Token.AuthMethods.Strings(),
-		TokenExpiresAt:    httpx.NewTime(c.Token.ExpiresAt),
-	}
-	switch {
-	case c.User != nil:
-		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
-		res.Locale = c.User.Locale
-		res.PhotoURL = api.PhotoURL(c.User.ID, c.User.PhotoVersion)
-		// The instance role answers "may I see the administration at all",
-		// which every client asks straight after signing in.
-		role, err := s.users.InstanceRole(r.Context(), c.User.ID)
-		if err != nil {
+	// The instance role answers "may I see the administration at all", which
+	// every client asks straight after signing in; an identity holds none.
+	var role authz.InstanceRole
+	if c.User != nil {
+		if role, err = s.users.InstanceRole(r.Context(), c.User.ID); err != nil {
 			s.internalError(w, r, err)
 			return
 		}
-		res.InstanceRole = string(role)
-	case c.Identity != nil:
-		res.ClientID = c.Identity.ClientID.String()
 	}
-	httpx.JSON(w, http.StatusOK, res)
-}
-
-type changePasswordRequest struct {
-	CurrentPassword string `json:"currentPassword"`
-	NewPassword     string `json:"newPassword"`
+	httpx.JSON(w, http.StatusOK, api.NewMeResponse(c, canCreateProjects, role))
 }
 
 // changePassword replaces the caller's password and revokes their other sessions.
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
-	var req changePasswordRequest
+	var req api.ChangePasswordRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return

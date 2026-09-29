@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
@@ -58,7 +59,7 @@ func TestCookieSession(t *testing.T) {
 	s := newDBServer(t)
 
 	// Setup as a browser: the session arrives as a cookie, not in the body.
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res := s.do(http.MethodPost, "/api/v1/setup", nil, map[string]any{"email": "admin@example.com", "password": "password1", "firstName": "Ada", "lastName": "Lovelace", "cookie": true}, &sess)
 	if res.StatusCode != http.StatusCreated || sess.Token != "" || sess.User.Email != "admin@example.com" {
 		t.Fatalf("setup: %d %+v", res.StatusCode, sess)
@@ -87,7 +88,7 @@ func TestCookieSession(t *testing.T) {
 	s.project(bearer, "homelab")
 
 	cookie := map[string]string{"Cookie": c.Name + "=" + c.Value}
-	var me MeResponse
+	var me api.MeResponse
 	if res := s.do(http.MethodGet, "/api/v1/auth/me", cookie, nil, &me); res.StatusCode != http.StatusOK || me.Email != "admin@example.com" {
 		t.Fatalf("me via cookie: %d %+v", res.StatusCode, me)
 	}

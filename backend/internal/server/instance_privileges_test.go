@@ -62,7 +62,7 @@ func TestInstancePrivilegeOverHTTP(t *testing.T) {
 		t.Fatalf("create: %d %+v", res.StatusCode, project)
 	}
 	// Their own answer to "may I" says so too, and an identity's never does.
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &me)
 	if !me.CanCreateProjects {
 		t.Fatalf("me %+v", me)
@@ -236,7 +236,7 @@ func TestInstancePrivilegesAreUserOnly(t *testing.T) {
 			t.Errorf("%s %s: status %d code %q", tc.method, tc.path, res.StatusCode, bad.Error.Code)
 		}
 	}
-	var me MeResponse
+	var me api.MeResponse
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", token, nil, &me); res.StatusCode != http.StatusOK {
 		t.Fatalf("me: %d", res.StatusCode)
 	}

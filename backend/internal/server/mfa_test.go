@@ -125,7 +125,7 @@ func TestTwoStepLoginOverTheAPI(t *testing.T) {
 		t.Fatalf("second step: %d %+v", res.StatusCode, second)
 	}
 	// The session says how it was made, on /auth/me and in the session list.
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", second.Token, nil, &me)
 	if len(me.AuthMethods) != 2 {
 		t.Fatalf("auth methods %v", me.AuthMethods)

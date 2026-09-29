@@ -71,7 +71,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 	}
 	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: "wrong"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
-	var me MeResponse
+	var me api.MeResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", login.AccessToken, nil, &me)
 	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalIdentity || me.Name != "jellyfin" || me.ClientID != created.ClientID {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)

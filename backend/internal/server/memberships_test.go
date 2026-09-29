@@ -381,7 +381,7 @@ func TestInvitingSomebodyIntoProjects(t *testing.T) {
 	}
 	// The access is there before the invitation is accepted, which is the
 	// point of creating the row first.
-	var sess SessionResponse
+	var sess api.SessionResponse
 	if res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(inv.Link)+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": memberPassword}, &sess); res.StatusCode != http.StatusOK {
 		t.Fatalf("accept: %d", res.StatusCode)
@@ -413,7 +413,7 @@ func TestInvitingSomebodyIntoProjects(t *testing.T) {
 func (s *dbServer) invited(adminToken, email, first, last string) (string, string) {
 	s.t.Helper()
 	inv := s.invite(adminToken, map[string]any{"email": email})
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(inv.Link)+":accept", "",
 		map[string]any{"firstName": first, "lastName": last, "password": memberPassword}, &sess)
 	if res.StatusCode != http.StatusOK || sess.Token == "" {

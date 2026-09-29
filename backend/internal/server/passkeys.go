@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
@@ -211,7 +212,7 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request, run func(
 	if s.mfaError(w, r, err) {
 		return
 	}
-	out := SecondStepResponse{SessionResponse: newSessionResponse(res.User, res.Session)}
+	out := SecondStepResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session)}
 	if req.Cookie {
 		setSessionCookie(w, r, res.Session.Token)
 		out.Token = ""

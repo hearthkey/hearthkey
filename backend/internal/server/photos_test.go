@@ -185,7 +185,7 @@ func TestAccountPhoto(t *testing.T) {
 	}
 
 	// Every shape that names a person carries the same URL.
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", admin, nil, &me)
 	if me.PhotoURL == nil || *me.PhotoURL != res.PhotoURL {
 		t.Errorf("me: %v", me.PhotoURL)
@@ -314,7 +314,7 @@ func TestPhotoUploadRefusals(t *testing.T) {
 		}
 	}
 	// Nothing was stored by any of that.
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", admin, nil, &me)
 	if me.PhotoURL != nil {
 		t.Fatalf("a refused upload was stored: %v", *me.PhotoURL)
@@ -379,7 +379,7 @@ func TestPhotoRouteAccess(t *testing.T) {
 // because it is outside the content-type one.
 func TestPhotoUploadThroughCookie(t *testing.T) {
 	s := newDBServer(t)
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res := s.do(http.MethodPost, "/api/v1/setup", nil,
 		map[string]any{"email": "admin@example.com", "password": "password1", "firstName": "Ada", "lastName": "Lovelace", "cookie": true}, &sess)
 	c := sessionCookieFrom(t, res)

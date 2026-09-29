@@ -27,7 +27,7 @@ func decodeTOTPSecret(t *testing.T, secret string) []byte {
 // principalID is the id of whoever holds this session.
 func (s *dbServer) principalID(token string) string {
 	s.t.Helper()
-	var me MeResponse
+	var me api.MeResponse
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", token, nil, &me); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("auth/me: %d", res.StatusCode)
 	}
@@ -302,7 +302,7 @@ func TestEnrolPasskeyInsideLoginOverTheAPI(t *testing.T) {
 	if res.StatusCode != http.StatusOK || out.Token == "" || len(out.RecoveryCodes) != auth.RecoveryCodeCount {
 		t.Fatalf("finish: %d %+v", res.StatusCode, out)
 	}
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", out.Token, nil, &me)
 	if !slices.Equal(me.AuthMethods, []string{"pwd", "passkey"}) {
 		t.Fatalf("authMethods %v", me.AuthMethods)

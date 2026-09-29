@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
@@ -130,20 +131,20 @@ func (s *dbServer) call(method, path, token string, body any, out any) *http.Res
 	return res
 }
 
-func (s *dbServer) setup() SessionResponse {
+func (s *dbServer) setup() api.SessionResponse {
 	s.t.Helper()
-	var sess SessionResponse
-	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}, &sess)
+	var sess api.SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/setup", "", api.SetupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}, &sess)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("setup: status %d", res.StatusCode)
 	}
 	return sess
 }
 
-func (s *dbServer) login(password string) (SessionResponse, *http.Response) {
+func (s *dbServer) login(password string) (api.SessionResponse, *http.Response) {
 	s.t.Helper()
-	var sess SessionResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: password}, &sess)
+	var sess api.SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "admin@example.com", Password: password}, &sess)
 	return sess, res
 }
 
@@ -191,7 +192,7 @@ func TestSetupTokenRequired(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 
-	req := setupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}
+	req := api.SetupRequest{Email: "admin@example.com", Password: "password1", FirstName: "Ada", LastName: "Lovelace"}
 	var denied httpx.ErrorResponse
 	res := s.call(http.MethodPost, "/api/v1/setup", "", req, &denied)
 	errorCode(t, res, &denied, http.StatusUnauthorized, "setup_token_invalid")
@@ -206,7 +207,7 @@ func TestSetupTokenRequired(t *testing.T) {
 	if req.SetupToken != crypto.SetupToken(root) {
 		t.Fatalf("SetupToken() = %q, not the derivation an operator computes", req.SetupToken)
 	}
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res = s.call(http.MethodPost, "/api/v1/setup", "", req, &sess)
 	if res.StatusCode != http.StatusCreated || sess.User.Email != "admin@example.com" {
 		t.Fatalf("setup with the right token: %d %+v", res.StatusCode, sess)
@@ -228,7 +229,7 @@ func TestSetupOnceAndStatus(t *testing.T) {
 	}
 
 	var bad httpx.ErrorResponse
-	res := s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "nope", Password: "password1"}, &bad)
+	res := s.call(http.MethodPost, "/api/v1/setup", "", api.SetupRequest{Email: "nope", Password: "password1"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "email_invalid")
 	res = s.call(http.MethodPost, "/api/v1/setup", "", `{"email": "a@b", "password": `, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "body_malformed")
@@ -245,13 +246,13 @@ func TestSetupOnceAndStatus(t *testing.T) {
 	}
 
 	var conflict httpx.ErrorResponse
-	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "b@example.com", Password: "password1", FirstName: "B", LastName: "C"}, &conflict)
+	res = s.call(http.MethodPost, "/api/v1/setup", "", api.SetupRequest{Email: "b@example.com", Password: "password1", FirstName: "B", LastName: "C"}, &conflict)
 	errorCode(t, res, &conflict, http.StatusConflict, "setup_complete")
 	// Both names are required and checked before anything else is touched.
 	var missing httpx.ErrorResponse
-	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "c@example.com", Password: "password1", LastName: "C"}, &missing)
+	res = s.call(http.MethodPost, "/api/v1/setup", "", api.SetupRequest{Email: "c@example.com", Password: "password1", LastName: "C"}, &missing)
 	errorCode(t, res, &missing, http.StatusBadRequest, "first_name_empty")
-	res = s.call(http.MethodPost, "/api/v1/setup", "", setupRequest{Email: "c@example.com", Password: "password1", FirstName: "B", LastName: " "}, &missing)
+	res = s.call(http.MethodPost, "/api/v1/setup", "", api.SetupRequest{Email: "c@example.com", Password: "password1", FirstName: "B", LastName: " "}, &missing)
 	errorCode(t, res, &missing, http.StatusBadRequest, "last_name_empty")
 
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
@@ -261,7 +262,7 @@ func TestSetupOnceAndStatus(t *testing.T) {
 
 	// Timestamps are RFC 3339 with exactly three fractional digits.
 	var raw map[string]json.RawMessage
-	s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &raw)
+	s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "admin@example.com", Password: "password1"}, &raw)
 	if ts := string(raw["expiresAt"]); len(ts) != len(`"2026-09-09T12:00:00.000Z"`) || !strings.HasSuffix(ts, `Z"`) {
 		t.Fatalf("expiresAt %s", ts)
 	}
@@ -282,7 +283,7 @@ func TestLoginLogoutMe(t *testing.T) {
 		t.Fatalf("login: %d %+v", res.StatusCode, sess)
 	}
 
-	var me MeResponse
+	var me api.MeResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &me)
 	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalUser || me.ID != sess.User.ID || me.Name != "Ada Lovelace" || me.Email != "admin@example.com" || me.ClientID != "" {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)
@@ -317,7 +318,7 @@ func TestLogoutEverywhere(t *testing.T) {
 	s.setup()
 	first, _ := s.login("password1")
 	second, _ := s.login("password1")
-	if res := s.call(http.MethodPost, "/api/v1/auth/logout", first.Token, logoutRequest{Everywhere: true}, nil); res.StatusCode != http.StatusNoContent {
+	if res := s.call(http.MethodPost, "/api/v1/auth/logout", first.Token, api.LogoutRequest{Everywhere: true}, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("logout everywhere: %d", res.StatusCode)
 	}
 	var body httpx.ErrorResponse
@@ -362,7 +363,7 @@ func TestLoginBackoff(t *testing.T) {
 		}
 	}
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "wrong"}, &body)
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "admin@example.com", Password: "wrong"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
 	retryAfter := res.Header.Get("Retry-After")
 	if retryAfter == "" {
@@ -389,12 +390,12 @@ func TestLoginAddressBudget(t *testing.T) {
 	s.forwardedFor = "198.51.100.7"
 	// Malformed emails fail without a hash and count against the address.
 	for range 50 {
-		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
+		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("status %d", res.StatusCode)
 		}
 	}
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "admin@example.com", Password: "password1"}, &body)
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "admin@example.com", Password: "password1"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
 	if res.Header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After header")
@@ -410,7 +411,7 @@ func TestLoginAddressBudget(t *testing.T) {
 	s.setup()
 	for i := range 50 {
 		s.forwardedFor = fmt.Sprintf("203.0.113.%d", i+1)
-		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
+		if res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "not-an-email", Password: "x"}, nil); res.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("status %d", res.StatusCode)
 		}
 	}
@@ -427,12 +428,12 @@ func TestChangePassword(t *testing.T) {
 	other, _ := s.login("password1")
 
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "nope", NewPassword: "password2"}, &body)
+	res := s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, api.ChangePasswordRequest{CurrentPassword: "nope", NewPassword: "password2"}, &body)
 	errorCode(t, res, &body, http.StatusUnauthorized, "current_password_incorrect")
-	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "short"}, &body)
+	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, api.ChangePasswordRequest{CurrentPassword: "password1", NewPassword: "short"}, &body)
 	errorCode(t, res, &body, http.StatusBadRequest, "password_weak")
 
-	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
+	res = s.call(http.MethodPut, "/api/v1/auth/password", keep.Token, api.ChangePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("change: %d", res.StatusCode)
 	}
@@ -455,13 +456,13 @@ func TestChangePasswordBackoff(t *testing.T) {
 	s.setup()
 	sess, _ := s.login("password1")
 	for range 5 {
-		res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, nil)
+		res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, api.ChangePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, nil)
 		if res.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("status %d", res.StatusCode)
 		}
 	}
 	var body httpx.ErrorResponse
-	res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, &body)
+	res := s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, api.ChangePasswordRequest{CurrentPassword: "wrong", NewPassword: "password2"}, &body)
 	errorCode(t, res, &body, http.StatusTooManyRequests, "rate_limited")
 	if res.Header.Get("Retry-After") == "" {
 		t.Fatal("no Retry-After header")
@@ -470,7 +471,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("calling session: %d", res.StatusCode)
 	}
-	res = s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, changePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
+	res = s.call(http.MethodPut, "/api/v1/auth/password", sess.Token, api.ChangePasswordRequest{CurrentPassword: "password1", NewPassword: "password2"}, nil)
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("right current password under backoff: %d", res.StatusCode)
 	}
@@ -507,13 +508,13 @@ func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var me MeResponse
+	var me api.MeResponse
 	res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &me)
 	if res.StatusCode != http.StatusOK || me.Type != model.PrincipalIdentity || me.Name != "jellyfin" || me.Email != "" || me.ClientID == "" {
 		t.Fatalf("me: %d %+v", res.StatusCode, me)
 	}
 	var body httpx.ErrorResponse
-	res = s.call(http.MethodPut, "/api/v1/auth/password", tok, changePasswordRequest{CurrentPassword: "a", NewPassword: "password2"}, &body)
+	res = s.call(http.MethodPut, "/api/v1/auth/password", tok, api.ChangePasswordRequest{CurrentPassword: "a", NewPassword: "password2"}, &body)
 	errorCode(t, res, &body, http.StatusForbidden, "user_session_required")
 	if res := s.call(http.MethodPost, "/api/v1/auth/logout", tok, nil, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("identity logout: %d", res.StatusCode)

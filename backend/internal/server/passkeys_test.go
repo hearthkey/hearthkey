@@ -9,6 +9,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -130,7 +131,7 @@ func TestPasskeyRoutesOverTheAPI(t *testing.T) {
 	if options.PublicKey.RelyingPartyID != "hearthkey.example" {
 		t.Fatalf("relying party %q", options.PublicKey.RelyingPartyID)
 	}
-	var second SessionResponse
+	var second api.SessionResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/passkey", "", map[string]any{
 		"mfaToken":   first.MFAToken,
 		"credential": json.RawMessage(a.Assert(t, options.assertion(), credID, webauthntest.Ceremony{})),
@@ -200,7 +201,7 @@ func TestPasskeyFirstSignInOverTheAPI(t *testing.T) {
 		"credential":  json.RawMessage(a.Assert(t, options.assertion(), credID, webauthntest.Ceremony{})),
 		"cookie":      true,
 	}
-	var session SessionResponse
+	var session api.SessionResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/passkey", "", body, &session)
 	if res.StatusCode != http.StatusOK || session.Token != "" {
 		t.Fatalf("sign-in: %d %+v", res.StatusCode, session)

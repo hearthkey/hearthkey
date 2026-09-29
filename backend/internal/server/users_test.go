@@ -49,7 +49,7 @@ const memberPassword = "password2"
 func (s *dbServer) member(adminToken string) (string, string) {
 	s.t.Helper()
 	inv := s.invite(adminToken, map[string]any{"email": "dana@example.com"})
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(inv.Link)+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": memberPassword}, &sess)
 	if res.StatusCode != http.StatusOK || sess.Token == "" {
@@ -81,13 +81,13 @@ func TestInviteAcceptAndSignIn(t *testing.T) {
 	}
 
 	token := tokenFrom(inv.Link)
-	var page InvitationResponse
+	var page api.InvitationResponse
 	res := s.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, &page)
 	if res.StatusCode != http.StatusOK || page.Email != "dana@example.com" || page.InvitedByName != "Ada Lovelace" {
 		t.Fatalf("invitation page: %d %+v", res.StatusCode, page)
 	}
 
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res = s.call(http.MethodPost, "/api/v1/invitations/"+token+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, &sess)
 	if res.StatusCode != http.StatusOK || sess.Token == "" || sess.User.Email != "dana@example.com" {
@@ -104,8 +104,8 @@ func TestInviteAcceptAndSignIn(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "invitation_invalid")
 
 	// They are active now, can sign in, and the listing shows it.
-	var login SessionResponse
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &login)
+	var login api.SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password2"}, &login)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("login: %d", res.StatusCode)
 	}
@@ -348,19 +348,19 @@ func TestDisableAndEnableOverHTTP(t *testing.T) {
 	var bad httpx.ErrorResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "account_disabled")
 	// A wrong password on a disabled account is the same answer as ever, so
 	// the code is no oracle.
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "wrong"}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "wrong"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
 
 	res = s.call(http.MethodPatch, "/api/v1/users/"+id, admin, map[string]any{"status": "active"}, &patched)
 	if res.StatusCode != http.StatusOK || patched.Status != "active" {
 		t.Fatalf("enable: %d %+v", res.StatusCode, patched)
 	}
-	var sess SessionResponse
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &sess)
+	var sess api.SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password2"}, &sess)
 	if res.StatusCode != http.StatusOK || sess.Token == "" {
 		t.Fatalf("login after enabling: %d", res.StatusCode)
 	}
@@ -553,8 +553,8 @@ func TestPasswordResetOverHTTP(t *testing.T) {
 	res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "password4"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
 
-	var sess SessionResponse
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password3"}, &sess)
+	var sess api.SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password3"}, &sess)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("login with the new password: %d", res.StatusCode)
 	}
@@ -592,8 +592,8 @@ func TestPasswordChangeRevokesResetLinks(t *testing.T) {
 	// Issuing the link signed Dana out; she signs in with the password she
 	// still has and changes it, and the link mailed before is then refused.
 	mailed := issue()
-	var sess SessionResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: memberPassword}, &sess)
+	var sess api.SessionResponse
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: memberPassword}, &sess)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("login: %d", res.StatusCode)
 	}
@@ -618,7 +618,7 @@ func TestPasswordChangeRevokesResetLinks(t *testing.T) {
 		res = s.call(http.MethodPost, "/api/v1/auth/password/reset", "", map[string]any{"token": token, "newPassword": "password6"}, &bad)
 		errorCode(t, res, &bad, http.StatusBadRequest, "reset_token_invalid")
 	}
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password5"}, &sess)
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password5"}, &sess)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("login with the password the second link set: %d", res.StatusCode)
 	}
@@ -657,7 +657,7 @@ func TestInvitedUserCannotSignIn(t *testing.T) {
 	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
 
 	var bad httpx.ErrorResponse
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
+	res := s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "dana@example.com", Password: "password2"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
 	res = s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "user_status_invalid")

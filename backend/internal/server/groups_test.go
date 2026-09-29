@@ -256,7 +256,7 @@ func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
 	if res := s.call(http.MethodPost, "/api/v1/projects", dana, map[string]any{"name": "hers"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("with the grant: %d", res.StatusCode)
 	}
-	var me MeResponse
+	var me api.MeResponse
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", dana, nil, &me); res.StatusCode != http.StatusOK || !me.CanCreateProjects {
 		t.Fatalf("canCreateProjects: %d %+v", res.StatusCode, me)
 	}
@@ -397,7 +397,7 @@ func TestInviteIntoAGroupOverHTTP(t *testing.T) {
 	if len(inv.User.Groups) != 1 || inv.User.Groups[0].Slug != "platform" {
 		t.Fatalf("invited into: %+v", inv.User.Groups)
 	}
-	var sess SessionResponse
+	var sess api.SessionResponse
 	res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(inv.Link)+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": memberPassword}, &sess)
 	if res.StatusCode != http.StatusOK {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -72,14 +73,14 @@ type MFAEnrollmentResponse struct {
 // EnrolledResponse is a session issued by finishing enrolment, with the ten
 // recovery codes the first factor earns, shown once.
 type EnrolledResponse struct {
-	SessionResponse
+	api.SessionResponse
 	RecoveryCodes []string `json:"recoveryCodes"`
 }
 
 // SecondStepResponse is a session issued by the second step. RecoveryCodes
 // Remaining is set only by the recovery route, so a client can warn.
 type SecondStepResponse struct {
-	SessionResponse
+	api.SessionResponse
 	RecoveryCodesRemaining *int `json:"recoveryCodesRemaining,omitempty"`
 }
 
@@ -139,7 +140,7 @@ func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method strin
 	if s.mfaError(w, r, err) {
 		return
 	}
-	out := SecondStepResponse{SessionResponse: newSessionResponse(res.User, res.Session)}
+	out := SecondStepResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session)}
 	if method == "recovery" {
 		left := res.RecoveryCodesRemaining
 		out.RecoveryCodesRemaining = &left
@@ -234,7 +235,7 @@ func (s *Server) enrolment(w http.ResponseWriter, r *http.Request, method string
 // respondEnrolled answers a finished enrolment: the session, as a cookie where
 // the client asked for one, and the codes shown exactly once.
 func (s *Server) respondEnrolled(w http.ResponseWriter, r *http.Request, res auth.LoginResult, codes []string, cookie bool) {
-	out := EnrolledResponse{SessionResponse: newSessionResponse(res.User, res.Session), RecoveryCodes: codes}
+	out := EnrolledResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session), RecoveryCodes: codes}
 	if cookie {
 		setSessionCookie(w, r, res.Session.Token)
 		out.Token = ""

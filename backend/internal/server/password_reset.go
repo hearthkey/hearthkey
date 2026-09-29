@@ -3,17 +3,9 @@ package server
 import (
 	"net/http"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
-
-type forgotPasswordRequest struct {
-	Email string `json:"email"`
-}
-
-type resetPasswordRequest struct {
-	Token       string `json:"token"`
-	NewPassword string `json:"newPassword"`
-}
 
 // forgotPassword always answers 202 with an empty object, whatever the
 // address was: whether an account exists is not something an anonymous
@@ -22,7 +14,7 @@ type resetPasswordRequest struct {
 // configured, and it leaves on its own goroutine so the answer never waits
 // on a relay.
 func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
-	var req forgotPasswordRequest
+	var req api.ForgotPasswordRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -34,13 +26,13 @@ func (s *Server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, s.users.Forgot(r.Context(), req.Email, s.clientAddr(r))) {
 		return
 	}
-	httpx.JSON(w, http.StatusAccepted, struct{}{})
+	httpx.JSON(w, http.StatusAccepted, api.ForgotPasswordResponse{})
 }
 
 // resetPassword spends a reset link: it sets the password, revokes every
 // session the account had, and mails the address a notice.
 func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
-	var req resetPasswordRequest
+	var req api.ResetPasswordRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return

@@ -49,7 +49,7 @@ func TestAccountProfileAndLocale(t *testing.T) {
 		t.Fatalf("locale %+v", acct.Locale)
 	}
 	// The language follows the person, not the browser, so it is on /auth/me.
-	var me MeResponse
+	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", admin.Token, nil, &me)
 	if me.Locale == nil || *me.Locale != "pt-BR" || me.InstanceRole != "admin" || me.PhotoURL != nil {
 		t.Fatalf("me %+v", me)
@@ -180,8 +180,8 @@ func TestAccountEmailChangeRoutes(t *testing.T) {
 	// The address is the login name, so every session signs in again.
 	res = s.call(http.MethodGet, "/api/v1/auth/me", admin.Token, nil, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
-	var sess SessionResponse
-	res = s.call(http.MethodPost, "/api/v1/auth/login", "", loginRequest{Email: "new@example.com", Password: "password1"}, &sess)
+	var sess api.SessionResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/login", "", api.LoginRequest{Email: "new@example.com", Password: "password1"}, &sess)
 	if res.StatusCode != http.StatusOK || sess.User.Email != "new@example.com" {
 		t.Fatalf("new address after confirming: %d %+v", res.StatusCode, sess.User)
 	}
