@@ -5,6 +5,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // secrets:overview reads across every environment of a project at once,
@@ -15,14 +17,6 @@ import (
 // the environments the caller may describe something in at the path (the
 // service decides that with Scope.Allows before calling either), since a
 // query only ever adds rows to what comes back, never a "no access" marker.
-
-// OverviewFolder is one child folder row of the overview: which folder, and
-// nothing it holds.
-type OverviewFolder struct {
-	ID          uuid.UUID
-	Name        string
-	Description string
-}
 
 // OverviewFolderCount is one child folder's count of describable secrets in
 // one environment, for GET /projects/{project}/secrets:overview.
@@ -55,19 +49,19 @@ const overviewFolderColumns = "cf.id, cf.name, cf.description"
 // the cursor name, and how many there are across every page. A folder is the
 // project's, so the rows do not depend on any environment; what a folder
 // holds in each is OverviewFolderCounts' question, asked for the page alone.
-func (s *Store) OverviewFolderPage(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, page PageQuery) (Paged[OverviewFolder], error) {
+func (s *Store) OverviewFolderPage(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, page PageQuery) (Paged[model.OverviewFolder], error) {
 	l := overviewFolderListing(projectID, folders, path, search)
 	return listPage(ctx, s, l, columns(overviewFolderColumns), "cf.name", afterOne("cf.name", page.After), page,
-		pgx.RowToStructByName[OverviewFolder])
+		pgx.RowToStructByName[model.OverviewFolder])
 }
 
 // OverviewFolderFromEnd returns the folder row n rows back from the last one
 // OverviewFolderPage would list (0 is the last), or nil when there are not
 // that many: where a previous page that reaches back from the key rows into
 // the folder rows starts after. It reads n+1 rows at most.
-func (s *Store) OverviewFolderFromEnd(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, n int) (*OverviewFolder, error) {
+func (s *Store) OverviewFolderFromEnd(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, n int) (*model.OverviewFolder, error) {
 	l := overviewFolderListing(projectID, folders, path, search)
-	return rowBefore(ctx, s, l, columns(overviewFolderColumns), "cf.name", nil, n, pgx.RowToStructByName[OverviewFolder])
+	return rowBefore(ctx, s, l, columns(overviewFolderColumns), "cf.name", nil, n, pgx.RowToStructByName[model.OverviewFolder])
 }
 
 // OverviewFolderCounts returns, for each folder named and each environment

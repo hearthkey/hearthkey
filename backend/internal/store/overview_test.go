@@ -222,7 +222,7 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 
 // countsOf renders a page of folder rows by name, then the non-zero counts
 // by environment slug, summed across the folders.
-func countsOf(rows []OverviewFolder, cells []OverviewFolderCount) string {
+func countsOf(rows []model.OverviewFolder, cells []OverviewFolderCount) string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, r.Name)
@@ -256,7 +256,7 @@ func envsOf(t *testing.T, keys []OverviewKey) string {
 // is the query's own guarantee, checked here by reflection rather than by
 // parsing SQL text.
 func TestOverviewSelectsNoValueColumn(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeOf(OverviewFolder{}), reflect.TypeOf(OverviewFolderCount{}), reflect.TypeOf(OverviewKey{})} {
+	for _, typ := range []reflect.Type{reflect.TypeOf(model.OverviewFolder{}), reflect.TypeOf(OverviewFolderCount{}), reflect.TypeOf(OverviewKey{})} {
 		for i := 0; i < typ.NumField(); i++ {
 			name := strings.ToLower(typ.Field(i).Name)
 			if strings.Contains(name, "cipher") || strings.Contains(name, "value") {

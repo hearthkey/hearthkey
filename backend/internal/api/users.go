@@ -77,7 +77,7 @@ func NewAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		Name:              d.Name(),
 		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
 		Status:            string(d.Status),
-		InstanceRole:      string(d.InstanceRole),
+		InstanceRole:      d.InstanceRole,
 		CanCreateProjects: d.CanCreateProjects,
 		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
 		Groups:            NewGroupRefs(d.Groups),

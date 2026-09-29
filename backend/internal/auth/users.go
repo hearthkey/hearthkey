@@ -101,9 +101,7 @@ func NewUsers(st *store.Store, svc *Service, sink audit.Sink, mailer *mail.Maile
 // instance role their membership carries, and when an outstanding invitation
 // runs out.
 type UserDetails struct {
-	model.User
-	InstanceRole    authz.InstanceRole
-	InviteExpiresAt *time.Time
+	model.UserWithRole
 	// CanCreateProjects is the resolved answer to whether this person may
 	// create a project: their instance role, or a grant of theirs that is in
 	// force. It is resolved here so that no client evaluates the rule itself.
@@ -119,18 +117,14 @@ type UserDetails struct {
 	Groups []model.Group
 }
 
-func details(row store.UserWithRole) UserDetails {
-	return UserDetails{
-		User:            row.User,
-		InstanceRole:    authz.InstanceRole(row.InstanceRole),
-		InviteExpiresAt: row.InviteExpiresAt,
-	}
+func details(row model.UserWithRole) UserDetails {
+	return UserDetails{UserWithRole: row}
 }
 
 // resolved is details with canCreateProjects filled in for a whole page of
 // people: the grants in force are read in one query rather than one per
 // person, and the verdict is authz's either way.
-func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]UserDetails, error) {
+func (u *Users) resolved(ctx context.Context, rows []model.UserWithRole) ([]UserDetails, error) {
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
@@ -161,7 +155,7 @@ func (u *Users) resolved(ctx context.Context, rows []store.UserWithRole) ([]User
 		if err != nil {
 			return nil, err
 		}
-		d.CanCreateProjects = authz.GrantsProjectCreation(d.InstanceRole, docs)
+		d.CanCreateProjects = authz.GrantsProjectCreation(authz.InstanceRole(d.InstanceRole), docs)
 		d.TOTP = totp[row.ID]
 		d.Passkeys = passkeys[row.ID]
 		d.Groups = groups[row.ID]
@@ -221,7 +215,7 @@ func (u *Users) Get(ctx context.Context, id uuid.UUID) (UserDetails, error) {
 	case err != nil:
 		return UserDetails{}, fmt.Errorf("get user: %w", err)
 	}
-	list, err := u.resolved(ctx, []store.UserWithRole{row})
+	list, err := u.resolved(ctx, []model.UserWithRole{row})
 	if err != nil {
 		return UserDetails{}, err
 	}

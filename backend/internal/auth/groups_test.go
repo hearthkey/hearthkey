@@ -187,7 +187,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 	}
 	// Her own record still says member, because that is what she holds, and
 	// the instance's last administrator is still the one who set it up.
-	if person, err := f.users.Get(ctx, dana.ID); err != nil || person.InstanceRole != authz.InstanceAdmin {
+	if person, err := f.users.Get(ctx, dana.ID); err != nil || authz.InstanceRole(person.InstanceRole) != authz.InstanceAdmin {
 		t.Fatalf("her resolved role: %+v %v", person, err)
 	}
 	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{Status: strptr("disabled")}); !errors.Is(err, ErrCannotModifySelf) {
@@ -288,7 +288,7 @@ func TestInviteIntoGroups(t *testing.T) {
 		t.Fatalf("their groups: %+v", dana.Groups)
 	}
 	// The role the group carries is already theirs, resolved, in the answer.
-	if dana.InstanceRole != authz.InstanceAdmin || !dana.CanCreateProjects {
+	if authz.InstanceRole(dana.InstanceRole) != authz.InstanceAdmin || !dana.CanCreateProjects {
 		t.Fatalf("resolved standing: %+v", dana)
 	}
 	if dana.InviteExpiresAt == nil {

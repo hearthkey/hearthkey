@@ -7,6 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"time"
+
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
@@ -123,4 +125,13 @@ func (u User) Name() string {
 		return u.DisplayName
 	}
 	return FullName(u.FirstName, u.LastName)
+}
+
+// UserWithRole is a user row with what the administrative views need beside
+// it: the instance role their membership carries ("" for none) and when their
+// outstanding invitation expires (nil when there is none).
+type UserWithRole struct {
+	User
+	InstanceRole    string
+	InviteExpiresAt *time.Time
 }

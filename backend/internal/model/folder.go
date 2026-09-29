@@ -182,3 +182,11 @@ func PathUnder(path, root string) bool {
 func PathChildOf(path, parent string) bool {
 	return path != parent && PathUnder(path, parent) && ParentPath(path) == parent
 }
+
+// OverviewFolder is one child folder row of the overview: which folder, and
+// nothing it holds.
+type OverviewFolder struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+}

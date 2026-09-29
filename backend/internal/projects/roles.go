@@ -469,7 +469,7 @@ func builtInRole(b authz.BuiltInRole, hid hidden) Role {
 
 // customRole is one stored role as the routes serve it. A stored document was
 // validated on the way in, so anything unreadable here is a broken row.
-func customRole(r store.ProjectRole, assigned int) (Role, error) {
+func customRole(r model.ProjectRole, assigned int) (Role, error) {
 	var document authz.Document
 	if err := json.Unmarshal(r.Permissions, &document); err != nil {
 		return Role{}, fmt.Errorf("read role permissions: %w", err)

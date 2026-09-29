@@ -149,7 +149,7 @@ func TestInviteAndAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if user.Email != "dana@example.com" || user.Status != model.UserInvited || user.InstanceRole != authz.InstanceMember {
+	if user.Email != "dana@example.com" || user.Status != model.UserInvited || authz.InstanceRole(user.InstanceRole) != authz.InstanceMember {
 		t.Fatalf("invited %+v", user)
 	}
 	if user.CanCreateProjects {
@@ -611,7 +611,7 @@ func TestListAndDirectory(t *testing.T) {
 	if err != nil || len(list) != 2 || next != "" {
 		t.Fatalf("list: %d %q %v", len(list), next, err)
 	}
-	if list[0].InstanceRole != authz.InstanceAdmin || !list[0].CanCreateProjects {
+	if authz.InstanceRole(list[0].InstanceRole) != authz.InstanceAdmin || !list[0].CanCreateProjects {
 		t.Fatalf("the administrator: %+v", list[0])
 	}
 	page, next, err := unpage(f.users.List(ctx, store.UserFilter{}, httpx.Page{Limit: 1}))

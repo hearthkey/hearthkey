@@ -63,15 +63,6 @@ func userWithRoleColumns(at string) string {
 		inviteExpiryExpr(at) + " AS invite_expires_at"
 }
 
-// UserWithRole is a user row with what the administrative views need beside
-// it: the instance role their membership carries ("" for none) and when their
-// outstanding invitation expires (nil when there is none).
-type UserWithRole struct {
-	model.User
-	InstanceRole    string
-	InviteExpiresAt *time.Time
-}
-
 // UserFilter narrows a user listing. Empty fields do not filter.
 type UserFilter struct {
 	Status model.UserStatus
@@ -82,7 +73,7 @@ type UserFilter struct {
 
 // UserCursorKey is the sort key a user listing pages on. Emails are unique,
 // so nothing more is needed to make the listing advance.
-func UserCursorKey(u UserWithRole) string { return u.Email }
+func UserCursorKey(u model.UserWithRole) string { return u.Email }
 
 // CountUsers returns how many user rows exist. Setup is allowed only at zero.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -220,18 +211,18 @@ func (s *Store) GetUsersByID(ctx context.Context, ids []uuid.UUID) ([]model.User
 
 // GetUserWithRole is GetUser plus the instance role and invitation expiry the
 // administrative views show, as they stand at at.
-func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID, at time.Time) (UserWithRole, error) {
+func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID, at time.Time) (model.UserWithRole, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+userWithRoleColumns("$2")+" FROM users u WHERE u.id = $1", id, at)
 	if err != nil {
-		return UserWithRole{}, wrapErr(err)
+		return model.UserWithRole{}, wrapErr(err)
 	}
-	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[UserWithRole])
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.UserWithRole])
 	return u, wrapErr(err)
 }
 
 // ListUsers returns one page of users in email order, narrowed by the filter, and how many users the filter
 // selects across every page.
-func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at time.Time) (Paged[UserWithRole], error) {
+func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at time.Time) (Paged[model.UserWithRole], error) {
 	l := newListing("users u")
 	if f.Status != "" {
 		l.where("u.status = " + l.bind(f.Status))
@@ -245,12 +236,12 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at 
 		return userWithRoleColumns(fmt.Sprintf("$%d", len(*args)))
 	}
 	return listPage(ctx, s, l, sel, "u.email", afterOne("u.email", page.After), page,
-		pgx.RowToStructByName[UserWithRole])
+		pgx.RowToStructByName[model.UserWithRole])
 }
 
 // SearchUsers is the directory lookup: at most limit users whose name starts
 // with the query or whose email is exactly it, active and invited alike.
-func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at time.Time) ([]UserWithRole, error) {
+func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at time.Time) ([]model.UserWithRole, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+userWithRoleColumns("$5")+" FROM users u WHERE u.status <> $1 AND ("+
 			"u.email = $2 OR u.first_name ILIKE $3 ESCAPE '\\' OR u.last_name ILIKE $3 ESCAPE '\\' OR u.display_name ILIKE $3 ESCAPE '\\') "+
@@ -259,7 +250,7 @@ func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at tim
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[UserWithRole])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[model.UserWithRole])
 	return list, wrapErr(err)
 }
 

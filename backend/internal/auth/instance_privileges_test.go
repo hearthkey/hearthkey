@@ -57,7 +57,7 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 	// The administrative view of the person says so too, without a client
 	// reading the document.
 	details, err := f.users.Get(ctx, dana.ID)
-	if err != nil || !details.CanCreateProjects || details.InstanceRole != authz.InstanceMember {
+	if err != nil || !details.CanCreateProjects || authz.InstanceRole(details.InstanceRole) != authz.InstanceMember {
 		t.Fatalf("details %+v %v", details, err)
 	}
 

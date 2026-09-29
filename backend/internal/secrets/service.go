@@ -569,9 +569,7 @@ type OverviewEnvironment struct {
 // project the caller may read, whether or not they may describe anything in
 // it anywhere.
 type OverviewFolder struct {
-	ID          uuid.UUID
-	Name        string
-	Description string
+	model.OverviewFolder
 	// Counts is by environment slug: the secrets directly inside the folder
 	// the caller may describe there, nil where that environment's Access is
 	// false.
@@ -595,7 +593,7 @@ const (
 // overviewRow is one row of the sequence: a folder, or a key when folder is
 // nil.
 type overviewRow struct {
-	folder *store.OverviewFolder
+	folder *model.OverviewFolder
 	key    string
 }
 
@@ -706,7 +704,7 @@ func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environment
 	}
 	l := httpx.PageOf(rows, folderCount+keyCount, offset, before, page, overviewRowKey)
 
-	var pageFolders []store.OverviewFolder
+	var pageFolders []model.OverviewFolder
 	var folderIDs []uuid.UUID
 	var pageKeys []string
 	for _, r := range l.Rows {
@@ -736,7 +734,7 @@ func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environment
 // environment: the count where the query named one, zero for an accessible
 // environment it named none for, nil where that environment has no access
 // at all.
-func overviewFolders(envs []OverviewEnvironment, rows []store.OverviewFolder, counts []store.OverviewFolderCount) []OverviewFolder {
+func overviewFolders(envs []OverviewEnvironment, rows []model.OverviewFolder, counts []store.OverviewFolderCount) []OverviewFolder {
 	byFolder := map[uuid.UUID]map[string]int{}
 	for _, c := range counts {
 		if byFolder[c.FolderID] == nil {
@@ -746,7 +744,7 @@ func overviewFolders(envs []OverviewEnvironment, rows []store.OverviewFolder, co
 	}
 	out := make([]OverviewFolder, 0, len(rows))
 	for _, f := range rows {
-		out = append(out, OverviewFolder{ID: f.ID, Name: f.Name, Description: f.Description, Counts: overviewCounts(envs, byFolder[f.ID])})
+		out = append(out, OverviewFolder{OverviewFolder: f, Counts: overviewCounts(envs, byFolder[f.ID])})
 	}
 	return out
 }
