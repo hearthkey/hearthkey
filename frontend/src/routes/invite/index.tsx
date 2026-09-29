@@ -14,7 +14,7 @@ import {
 import {
   AuthPanel,
   DeadLinkPanel,
-  EnrolmentPanel,
+  EnrollmentPanel,
   PasswordStrengthMeter,
   SecondStepPanel,
 } from '@/components/platform';
@@ -127,7 +127,7 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
   }
 
   if (after?.at === 'enrol') {
-    return <EnrolmentPanel challenge={after.challenge} onRestart={restart} onSignedIn={finish} />;
+    return <EnrollmentPanel challenge={after.challenge} onRestart={restart} onSignedIn={finish} />;
   }
 
   if (after?.at === 'sign-in') {

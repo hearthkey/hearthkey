@@ -34,7 +34,7 @@ import { RecoveryCodesDialog } from '../RecoveryCodesDialog';
 import { TotpSetupSteps } from '../TotpSetupSteps';
 import { spentChallenge } from './spentChallenge';
 
-export interface EnrolmentPanelProps {
+export interface EnrollmentPanelProps {
   /** The `mfa_enroll` challenge, with its `mfaToken`: component state only. */
   challenge: MfaEnrollmentRequired;
   /** Back to the first step, with the sentence to show there. */
@@ -88,7 +88,7 @@ function Choice({
  * The codes and the session live in this component's state and nowhere else:
  * both mutations carry `gcTime: 0`, so neither answer outlives the panel.
  */
-export function EnrolmentPanel({ challenge, onRestart, onSignedIn }: EnrolmentPanelProps) {
+export function EnrollmentPanel({ challenge, onRestart, onSignedIn }: EnrollmentPanelProps) {
   const passkeyOffered = challenge.methods.includes('passkey') && webauthnAvailable();
   const [choice, setChoice] = React.useState<null | 'passkey' | 'totp'>(null);
   const [setup, setSetup] = React.useState<TotpSetup | null>(null);

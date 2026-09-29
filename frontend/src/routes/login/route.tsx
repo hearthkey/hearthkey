@@ -12,7 +12,7 @@ import {
   Input,
   Spinner,
 } from '@/components/primitive';
-import { AuthPanel, EnrolmentPanel, OrDivider, SecondStepPanel } from '@/components/platform';
+import { AuthPanel, EnrollmentPanel, OrDivider, SecondStepPanel } from '@/components/platform';
 import type { SecondStepDone } from '@/components/platform';
 import {
   describeError,
@@ -187,7 +187,7 @@ function LoginPage() {
   }
 
   if (step.at === 'enrol') {
-    return <EnrolmentPanel challenge={step.challenge} onRestart={restart} onSignedIn={finish} />;
+    return <EnrollmentPanel challenge={step.challenge} onRestart={restart} onSignedIn={finish} />;
   }
 
   return (

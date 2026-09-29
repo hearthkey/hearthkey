@@ -1,2 +1,2 @@
 export * from './SecondStepPanel';
-export * from './EnrolmentPanel';
+export * from './EnrollmentPanel';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { EnrolmentPanel, SecondStepPanel } from '@/components/platform';
+import { EnrollmentPanel, SecondStepPanel } from '@/components/platform';
 import type { MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
@@ -85,7 +85,7 @@ export default function SignInStepsStory() {
         />
       </Example>
       <Example label="Required set-up" className="pt-0">
-        <EnrolmentPanel
+        <EnrollmentPanel
           challenge={enrolment}
           onRestart={(message) => setState(message ?? 'back to the first step')}
           onSignedIn={() => setState('signed in, codes saved')}
