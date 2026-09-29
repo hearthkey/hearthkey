@@ -257,7 +257,8 @@ func TestMembershipRoutes(t *testing.T) {
 	var bad httpx.ErrorResponse
 
 	m := s.addMember(admin, "homelab", danaID, "viewer")
-	if m.Subject.Type != "user" || m.User == nil || m.User.Name != "Dana Okafor" || m.Identity != nil || m.Group != nil {
+	if m.Subject.Type != "user" || m.User == nil || m.User.Name != "Dana Okafor" ||
+		m.User.Email != "dana@example.com" || m.Identity != nil || m.Group != nil {
 		t.Fatalf("membership shape: %+v", m)
 	}
 	if len(m.Roles) != 1 || m.Roles[0].Role != "viewer" || m.Roles[0].IsTemporary || m.Roles[0].Expired ||
@@ -279,6 +280,12 @@ func TestMembershipRoutes(t *testing.T) {
 		var list MembershipListResponse
 		if res := s.call(http.MethodGet, homelab+"/memberships"+tc.query, admin, nil, &list); res.StatusCode != http.StatusOK || len(list.Memberships) != tc.want {
 			t.Fatalf("list %q: %d %d rows", tc.query, res.StatusCode, len(list.Memberships))
+		}
+		// A person in the listing carries their address.
+		for _, row := range list.Memberships {
+			if row.User != nil && row.User.Email == "" {
+				t.Fatalf("list %q: no email on %+v", tc.query, row.User)
+			}
 		}
 	}
 	res = s.call(http.MethodGet, homelab+"/memberships?type=robot", admin, nil, &bad)

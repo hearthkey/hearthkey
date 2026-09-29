@@ -67,17 +67,6 @@ func groupRefs(groups []model.Group) []GroupRefResponse {
 	return out
 }
 
-// DirectoryUserResponse is how someone appears to a caller who is not an
-// administrator but needs to find them: a name, and the address they were
-// looked up by. Nothing about their access.
-type DirectoryUserResponse struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	PhotoURL *string `json:"photoUrl"`
-	Status   string  `json:"status"`
-	Email    string  `json:"email"`
-}
-
 // UserListResponse is returned by GET /users.
 type UserListResponse struct {
 	Users []AdminUserResponse `json:"users"`
@@ -86,7 +75,7 @@ type UserListResponse struct {
 
 // DirectoryListResponse is returned by GET /directory/users.
 type DirectoryListResponse struct {
-	Users []DirectoryUserResponse `json:"users"`
+	Users []PersonRefResponse `json:"users"`
 }
 
 // InviteResponse is returned by POST /users: the person, and the link to
@@ -120,13 +109,6 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
 		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
 		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
-	}
-}
-
-func newDirectoryUserResponse(d auth.UserDetails) DirectoryUserResponse {
-	return DirectoryUserResponse{
-		ID: d.ID.String(), Name: d.Name(), PhotoURL: photoURL(d.ID, d.PhotoVersion),
-		Status: string(d.Status), Email: d.Email,
 	}
 }
 
@@ -411,9 +393,9 @@ func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := DirectoryListResponse{Users: make([]DirectoryUserResponse, 0, len(list))}
+	res := DirectoryListResponse{Users: make([]PersonRefResponse, 0, len(list))}
 	for _, d := range list {
-		res.Users = append(res.Users, newDirectoryUserResponse(d))
+		res.Users = append(res.Users, newPersonRefResponse(d.User))
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }

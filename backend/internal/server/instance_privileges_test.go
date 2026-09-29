@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -51,13 +50,9 @@ func TestInstancePrivilegeOverHTTP(t *testing.T) {
 	if granted.CreatedBy == nil || granted.CreatedBy.Name != "Ada Lovelace" || len(granted.Permissions) != 1 {
 		t.Fatalf("granted %+v", granted)
 	}
-	// The holder is named, never addressed: a grant says nothing about email.
-	body, err := json.Marshal(granted)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(body), "@") {
-		t.Fatalf("the grant carries an address: %s", body)
+	// The holder and the granter are named and addressed.
+	if granted.User.Email != "dana@example.com" || granted.CreatedBy.Email != "admin@example.com" {
+		t.Fatalf("grant addresses: %+v %+v", granted.User, granted.CreatedBy)
 	}
 
 	var project ProjectResponse

@@ -16,9 +16,10 @@ import (
 
 // PersonRefResponse is how a person appears beside something else — who holds
 // a grant, who made it — to a caller who has no business with their whole
-// record: a name and a photo, never an address.
+// record: a name, an address and a photo.
 type PersonRefResponse struct {
 	ID       string  `json:"id"`
+	Email    string  `json:"email"`
 	Name     string  `json:"name"`
 	PhotoURL *string `json:"photoUrl"`
 	Status   string  `json:"status"`
@@ -26,7 +27,7 @@ type PersonRefResponse struct {
 
 func newPersonRefResponse(u model.User) PersonRefResponse {
 	return PersonRefResponse{
-		ID: u.ID.String(), Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
+		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
 	}
 }
 
