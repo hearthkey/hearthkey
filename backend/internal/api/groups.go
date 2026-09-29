@@ -47,7 +47,7 @@ type GroupProjectResponse struct {
 type GroupMemberResponse struct {
 	ID        string       `json:"id"`
 	Subject   Subject      `json:"subject"`
-	User      *PersonRef   `json:"user"`
+	User      *UserRef     `json:"user"`
 	Identity  *IdentityRef `json:"identity"`
 	CreatedAt httpx.Time   `json:"createdAt"`
 }
@@ -112,7 +112,7 @@ func NewGroupMemberResponse(m auth.GroupMemberDetails) GroupMemberResponse {
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
 	if m.User != nil {
-		person := NewPersonRef(*m.User)
+		person := NewUserRef(*m.User)
 		res.User = &person
 	}
 	if m.Identity != nil {

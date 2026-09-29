@@ -15,7 +15,7 @@ type InstancePrivilegeResponse struct {
 	ID      string  `json:"id"`
 	Subject Subject `json:"subject"`
 	// User is the holder and Group the group that is; exactly one is set.
-	User  *PersonRef    `json:"user"`
+	User  *UserRef      `json:"user"`
 	Group *GroupSubject `json:"group"`
 	// Permissions is the document, as it is stored.
 	Permissions authz.Document `json:"permissions"`
@@ -23,7 +23,7 @@ type InstancePrivilegeResponse struct {
 	// expire, and Expired says the window has closed on one that does: the row
 	// is kept and listed, marked, until someone removes it.
 	TemporaryWindowResponse
-	CreatedBy *PersonRef `json:"createdBy"`
+	CreatedBy *UserRef   `json:"createdBy"`
 	CreatedAt httpx.Time `json:"createdAt"`
 }
 
@@ -42,7 +42,7 @@ func NewInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeRes
 		CreatedAt:               httpx.NewTime(p.CreatedAt),
 	}
 	if p.Holder != nil {
-		ref := NewPersonRef(*p.Holder)
+		ref := NewUserRef(*p.Holder)
 		res.Subject = Subject{Type: string(model.PrincipalUser), ID: ref.ID}
 		res.User = &ref
 	}
@@ -52,7 +52,7 @@ func NewInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeRes
 		res.Group = &ref
 	}
 	if p.CreatedBy != nil {
-		ref := NewPersonRef(*p.CreatedBy)
+		ref := NewUserRef(*p.CreatedBy)
 		res.CreatedBy = &ref
 	}
 	return res

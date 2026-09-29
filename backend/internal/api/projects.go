@@ -53,9 +53,9 @@ type ProjectResponse struct {
 	// Admins is who holds the admin role here, directly or through a group:
 	// set only on an instance administrator's ?all=true listing, and omitted
 	// everywhere else, which is what a nil pointer says.
-	Admins    *[]PersonRef `json:"admins,omitempty"`
-	CreatedAt httpx.Time   `json:"createdAt"`
-	UpdatedAt httpx.Time   `json:"updatedAt"`
+	Admins    *[]UserRef `json:"admins,omitempty"`
+	CreatedAt httpx.Time `json:"createdAt"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
 }
 
 // NewProjectResponse renders a project with what the caller holds in it.
@@ -147,9 +147,9 @@ func NewProjectListResponse(list httpx.Listing[projects.Project], roles map[uuid
 		held, member := roles[p.ID]
 		out := NewProjectResponse(p, held, member, c)
 		if withAdmins {
-			refs := make([]PersonRef, 0, len(admins[p.ID]))
+			refs := make([]UserRef, 0, len(admins[p.ID]))
 			for _, u := range admins[p.ID] {
-				refs = append(refs, NewPersonRef(u))
+				refs = append(refs, NewUserRef(u))
 			}
 			out.Admins = &refs
 		}

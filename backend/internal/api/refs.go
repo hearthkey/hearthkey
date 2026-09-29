@@ -7,7 +7,7 @@
 //
 // Names follow one scheme. A body a handler decodes is an XRequest and one it
 // writes is an XResponse; the small shapes that name another object inside
-// either direction — PersonRef, GroupRef, GroupSubject, IdentityRef and
+// either direction — UserRef, GroupRef, GroupSubject, IdentityRef and
 // Subject — are refs and carry no suffix. A builder is New followed by the
 // name of what it returns, so NewMembershipResponse builds a
 // MembershipResponse and NewGroupRefs a []GroupRef.
@@ -24,10 +24,10 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// PersonRef is how a person appears beside something else — who holds a
+// UserRef is how a user appears beside something else — who holds a
 // grant, who made it — to a caller who has no business with their whole
 // record: a name, an address and a photo.
-type PersonRef struct {
+type UserRef struct {
 	ID       string  `json:"id"`
 	Email    string  `json:"email"`
 	Name     string  `json:"name"`
@@ -35,9 +35,9 @@ type PersonRef struct {
 	Status   string  `json:"status"`
 }
 
-// NewPersonRef names a person.
-func NewPersonRef(u model.User) PersonRef {
-	return PersonRef{
+// NewUserRef names a user.
+func NewUserRef(u model.User) UserRef {
+	return UserRef{
 		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
 	}
 }

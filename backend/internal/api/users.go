@@ -7,7 +7,7 @@ import (
 
 // AdminUserResponse is a person as the administrative routes return them:
 // the whole record, which only an instance administrator sees. Everyone else
-// sees PersonRef.
+// sees UserRef.
 type AdminUserResponse struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
@@ -49,7 +49,7 @@ type UserListResponse struct {
 
 // DirectoryListResponse is returned by GET /directory/users.
 type DirectoryListResponse struct {
-	Users []PersonRef `json:"users"`
+	Users []UserRef `json:"users"`
 }
 
 // InviteResponse is returned by POST /users: the person, and the link to
@@ -138,9 +138,9 @@ func NewUserListResponse(list httpx.Listing[auth.UserDetails]) UserListResponse 
 // NewDirectoryListResponse renders the people a directory search found, each
 // as the ref everybody may see.
 func NewDirectoryListResponse(list []auth.UserDetails) DirectoryListResponse {
-	res := DirectoryListResponse{Users: make([]PersonRef, 0, len(list))}
+	res := DirectoryListResponse{Users: make([]UserRef, 0, len(list))}
 	for _, d := range list {
-		res.Users = append(res.Users, NewPersonRef(d.User))
+		res.Users = append(res.Users, NewUserRef(d.User))
 	}
 	return res
 }

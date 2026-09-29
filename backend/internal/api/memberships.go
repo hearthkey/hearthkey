@@ -11,7 +11,7 @@ type MembershipResponse struct {
 	ID      string  `json:"id"`
 	Subject Subject `json:"subject"`
 	// User, Identity and Group name the subject; exactly one is set.
-	User     *PersonRef               `json:"user"`
+	User     *UserRef                 `json:"user"`
 	Identity *IdentityRef             `json:"identity"`
 	Group    *GroupSubject            `json:"group"`
 	Roles    []RoleAssignmentResponse `json:"roles"`
@@ -80,7 +80,7 @@ func NewMembershipResponse(m projects.Membership) MembershipResponse {
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
 	if m.User != nil {
-		person := NewPersonRef(*m.User)
+		person := NewUserRef(*m.User)
 		res.User = &person
 	}
 	if m.Identity != nil {
