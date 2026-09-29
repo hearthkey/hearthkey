@@ -14,22 +14,15 @@ import {
   Input,
 } from '@/components/primitive';
 import { describeError } from '@/lib/api';
+import type { IdentityRef, PersonRef } from '@/lib/api';
 import { m } from '@/paraglide/messages';
-
-export interface DirectoryResult {
-  id: string;
-  name: string;
-  email: string;
-  /** Their photo, when they have one; the directory answers a `PersonRef`. */
-  photoUrl?: string | null;
-}
 
 export interface AddGroupMemberDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   /** Identities not already a member, offered alongside the directory search. */
-  identities: { id: string; name: string }[];
-  onSearchUsers: (query: string) => Promise<DirectoryResult[]>;
+  identities: IdentityRef[];
+  onSearchUsers: (query: string) => Promise<PersonRef[]>;
   onAddUser: (id: string) => Promise<unknown>;
   onAddIdentity: (id: string) => Promise<unknown>;
 }
@@ -51,7 +44,7 @@ function AddGroupMemberDialog({
   onAddIdentity,
 }: AddGroupMemberDialogProps) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<DirectoryResult[]>([]);
+  const [results, setResults] = useState<PersonRef[]>([]);
   const [searching, setSearching] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -80,7 +73,7 @@ function AddGroupMemberDialog({
     }, 150);
   }
 
-  async function addUser(user: DirectoryResult) {
+  async function addUser(user: PersonRef) {
     setPending(`user:${user.id}`);
     setError(null);
     try {

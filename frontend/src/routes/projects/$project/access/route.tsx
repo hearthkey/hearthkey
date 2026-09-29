@@ -15,12 +15,11 @@ import {
   assignmentSlug,
   membershipPageQueryOptions,
   permissionsQueryOptions,
-  projectRolesQueryOptions,
+  rolesQueryOptions,
   rolePageQueryOptions,
 } from '@/lib/api';
-import type { MemberKind, ProjectRole } from '@/lib/api';
+import type { MemberKind, Role, Rule } from '@/lib/api';
 import { can } from '@/lib/can';
-import type { Rule } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { ensurePage, pagedSearch, storedPageSize, textParam, usePageSize } from '@/lib/pagination';
@@ -106,7 +105,7 @@ const openTab = (shown: AccessTab[], tab: AccessTab | undefined) =>
   tab && shown.includes(tab) ? tab : shown[0];
 
 /** The role filter the address names, when the project has that role; else every role. */
-const roleFilter = (roles: ProjectRole[], role: string | undefined) =>
+const roleFilter = (roles: Role[], role: string | undefined) =>
   role && roles.some((r) => r.slug === role) ? role : '';
 
 /** A tab that is not open: nothing narrowed, and nothing it could change. */
@@ -144,9 +143,7 @@ export const Route = createFileRoute('/projects/$project/access')({
     );
     const tabs = readableKinds(permissions.permissions);
     const limit = storedPageSize();
-    const roles = await context.queryClient.ensureQueryData(
-      projectRolesQueryOptions(params.project),
-    );
+    const roles = await context.queryClient.ensureQueryData(rolesQueryOptions(params.project));
     // The open tab's page, as the address names it; the other tabs' first
     // pages below are their counts.
     const tab = openTab(shownTabs(permissions.permissions), deps.tab);
@@ -205,7 +202,7 @@ function AccessPage() {
   const admins = useSuspenseQueries({
     queries: adminKinds(tabs).map((k) => adminMembershipsQueryOptions(ref, k.kind)),
   });
-  const { data: projectRoles } = useSuspenseQuery(projectRolesQueryOptions(ref));
+  const { data: projectRoles } = useSuspenseQuery(rolesQueryOptions(ref));
   const shown = shownTabs(permissions.permissions);
   const tab = openTab(shown, search.tab);
   // Switching tab is a new entry, and the new tab starts with nothing of the

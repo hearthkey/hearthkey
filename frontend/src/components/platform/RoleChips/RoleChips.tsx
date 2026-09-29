@@ -1,7 +1,7 @@
 import { ClockIcon } from 'lucide-react';
 import { Badge } from '@/components/primitive';
 import { assignmentSlug } from '@/lib/api';
-import type { ProjectRole, RoleAssignment } from '@/lib/api';
+import type { Role, RoleAssignment } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { durationLeft, shortDate } from '@/lib/format';
 import { isBuiltInRole, roleName } from '@/lib/roles';
@@ -11,18 +11,18 @@ import { m } from '@/paraglide/messages';
  * What a role is called on screen: a built-in's name is a message keyed by its
  * slug, a custom role's is what someone named it, shown as entered.
  */
-export function roleDisplayName(slug: string, roles: ProjectRole[]): string {
+export function roleDisplayName(slug: string, roles: Role[]): string {
   if (isBuiltInRole(slug)) return roleName(slug);
   return roles.find((r) => r.slug === slug)?.name ?? slug;
 }
 
 /** Whether this project no longer offers the role, so it cannot be newly assigned. */
-export const isHiddenRole = (slug: string, roles: ProjectRole[]) =>
+export const isHiddenRole = (slug: string, roles: Role[]) =>
   roles.find((r) => r.slug === slug)?.hidden ?? false;
 
 type RoleChipsProps = {
   assignments: RoleAssignment[];
-  roles: ProjectRole[];
+  roles: Role[];
   className?: string;
 };
 

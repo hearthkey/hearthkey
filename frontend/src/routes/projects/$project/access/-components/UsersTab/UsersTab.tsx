@@ -24,11 +24,11 @@ import {
 } from '@/components/primitive';
 import { PrincipalLabel, RoleChips } from '@/components/platform';
 import {
-  directoryQueryOptions,
+  directoryUsersQueryOptions,
   membershipPageQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
-  projectRolesQueryOptions,
+  rolesQueryOptions,
 } from '@/lib/api';
 import type { PersonRef } from '@/lib/api';
 import { can } from '@/lib/can';
@@ -54,7 +54,7 @@ export function UsersTab({
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
+  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';
@@ -177,7 +177,7 @@ function DirectoryPicker({
   const [search, setSearch] = useState('');
   const [person, setPerson] = useState<PersonRef | null>(null);
   const query = search.trim();
-  const directory = useQuery({ ...directoryQueryOptions(query), enabled: query.length > 1 });
+  const directory = useQuery({ ...directoryUsersQueryOptions(query), enabled: query.length > 1 });
   const found = (directory.data ?? []).filter(
     (candidate) => !members.some((member) => member.subject.id === candidate.id),
   );

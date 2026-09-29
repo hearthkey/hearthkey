@@ -96,14 +96,15 @@ import type {
   ErrorBody,
   Folder,
   FoldersIn,
+  OverviewEnvironment,
   OverviewFilters,
   OverviewFolder,
+  Rule,
   Secret,
-  SecretsIn,
   SecretVersion,
+  SecretsIn,
 } from '@/lib/api';
 import { can } from '@/lib/can';
-import type { Rule } from '@/lib/api';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
@@ -214,13 +215,6 @@ export const Route = createFileRoute('/projects/$project/secrets/$')({
 /** Where the page is: a project and one folder of its tree. */
 type Where = Required<FoldersIn>;
 
-/** One environment as the page shows it: the project's name and the overview's access. */
-interface ShownEnvironment {
-  slug: string;
-  name: string;
-  access: boolean;
-}
-
 /** The side panel: a key being written, or one being looked at, always in one environment. */
 type PanelState =
   null | { mode: 'new'; key?: string; env?: string } | { mode: 'edit'; key: string; env: string };
@@ -315,7 +309,7 @@ function SecretsPage() {
 
   // Every environment in the project's order, with whether the caller can see
   // into it; the filter picks some of them, and none picked means all.
-  const environments = useMemo<ShownEnvironment[]>(
+  const environments = useMemo<OverviewEnvironment[]>(
     () =>
       project.environments.map((e) => ({
         slug: e.slug,
@@ -609,7 +603,7 @@ function EnvironmentFilter({
   value,
   onChange,
 }: {
-  environments: ShownEnvironment[];
+  environments: OverviewEnvironment[];
   value: string[];
   onChange: (value: string[]) => void;
 }) {
@@ -643,7 +637,7 @@ function EnvironmentFilter({
 }
 
 /** A column's heading: the environment's name, marked when the caller cannot see into it. */
-function EnvironmentHeading({ env }: { env: ShownEnvironment }) {
+function EnvironmentHeading({ env }: { env: OverviewEnvironment }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <bdi className="truncate">{env.name}</bdi>
@@ -672,7 +666,7 @@ function PresenceCell({
 }: {
   present: boolean | null;
   secretKey: string;
-  env: ShownEnvironment;
+  env: OverviewEnvironment;
   mayCreate: boolean;
   onOpen: () => void;
 }) {
@@ -722,7 +716,7 @@ function CopyValueButton({
 }: {
   where: SecretsIn;
   secretKey: string;
-  env: ShownEnvironment;
+  env: OverviewEnvironment;
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
@@ -817,7 +811,7 @@ function FolderRow({
 }: {
   project: string;
   folder: FolderItem;
-  shown: ShownEnvironment[];
+  shown: OverviewEnvironment[];
   envFilter: string[] | undefined;
   rules: Rule[];
   onRename: () => void;
@@ -1301,7 +1295,7 @@ function SecretForm({
   where: SecretsIn & { path: string };
   secret?: Secret;
   /** For a new key: the environments it may be created in. */
-  environments?: ShownEnvironment[];
+  environments?: OverviewEnvironment[];
   /** For an existing key: the name of the environment it is open in. */
   envName?: string;
   /** Prefills a new secret's key, for instance from a missing cell's Add button. */

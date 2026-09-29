@@ -21,7 +21,7 @@ import type {
   PermissionCheck,
   PermissionCheckRequest,
   Privilege,
-  ProjectRole,
+  Role,
 } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
@@ -36,7 +36,7 @@ import { RuleWords, actionWords } from './RuleWords';
  */
 export function heldRules(
   membership: Membership,
-  roles: ProjectRole[],
+  roles: Role[],
   privileges: Privilege[],
 ): MatchedRule[] {
   const out: MatchedRule[] = [];
@@ -91,7 +91,7 @@ export function splitAddress(address: string): { secretPath?: string; secretName
 
 type EffectiveAccessProps = {
   environments: { slug: string; name: string }[];
-  roles: ProjectRole[];
+  roles: Role[];
   /** Everything that applies, for the counts and the full list. */
   rules: MatchedRule[];
   counts: { roles: number; privileges: number };
@@ -254,7 +254,7 @@ function Count({ label, value }: { label: string; value: number }) {
 }
 
 /** One rule, with the role it is in and how the principal holds that role. */
-function RuleRow({ matched, roles }: { matched: MatchedRule; roles: ProjectRole[] }) {
+function RuleRow({ matched, roles }: { matched: MatchedRule; roles: Role[] }) {
   const group = matched.via.startsWith('group:') ? matched.via.slice('group:'.length) : null;
   return (
     <li className="flex gap-2">

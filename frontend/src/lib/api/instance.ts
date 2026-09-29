@@ -5,7 +5,6 @@ import { projectPath } from './projects';
 import type {
   AdminProject,
   CreateInstancePrivilegeRequest,
-  DirectoryUserList,
   InstancePrivilege,
   InstanceSettings,
   Project,
@@ -47,18 +46,6 @@ export function createInstancePrivilege(
 export function deleteInstancePrivilege(id: string) {
   return send<void>('DELETE', `${base}/instance/privileges/${encodeURIComponent(id)}`);
 }
-
-/** At most 10 matches, per the contract; instance admin and user sessions only. */
-export const directoryUsersQueryOptions = (query: string) =>
-  queryOptions({
-    queryKey: ['directory', 'users', query],
-    queryFn: () =>
-      query.trim()
-        ? api<DirectoryUserList>(
-            `${base}/directory/users?query=${encodeURIComponent(query.trim())}`,
-          ).then((r) => r.users)
-        : Promise.resolve([]),
-  });
 
 /** Every project, including deleted ones. Instance admin only (P2 §1, ?all=true). */
 export const allProjectsQueryOptions = queryOptions({

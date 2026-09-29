@@ -4,7 +4,6 @@ import { fetchAll, fetchPage } from './paging';
 import type {
   AddGroupMemberRequest,
   CreateGroupRequest,
-  DirectoryUserList,
   Group,
   GroupDetail,
   GroupMember,
@@ -81,10 +80,4 @@ export function addGroupMember(id: string, subject: Principal) {
 
 export function removeGroupMember(id: string, memberId: string) {
   return send<void>('DELETE', `${groupPath(id)}/members/${encodeURIComponent(memberId)}`);
-}
-
-/** The instance directory of users, for adding one to a group by name or email. At most 10 come back. */
-export function searchDirectoryUsers(query: string) {
-  const q = new URLSearchParams({ query });
-  return api<DirectoryUserList>(`${base}/directory/users?${q}`).then((r) => r.users);
 }

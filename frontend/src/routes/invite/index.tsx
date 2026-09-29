@@ -20,13 +20,11 @@ import {
 } from '@/components/platform';
 import type { SecondStepDone } from '@/components/platform';
 import { ApiError, describeError, isMfaRequired, isSession } from '@/lib/api';
-import type { MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
+import type { Invitation, MfaEnrollmentRequired, MfaRequired, Session } from '@/lib/api';
 import { acceptInvitation, getInvitation } from '@/lib/api/invitations';
-import type { Invitation } from '@/lib/api';
 import { peekLinkToken, useLinkToken } from '@/lib/linkToken';
 import { Rich } from '@/lib/i18n';
 import { setSession } from '@/lib/session';
-import type { Session } from '@/lib/api';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { m } from '@/paraglide/messages';
 

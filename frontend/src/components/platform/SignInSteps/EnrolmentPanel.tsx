@@ -20,8 +20,7 @@ import {
   enrollTotpConfirm,
   enrollTotpSetup,
 } from '@/lib/api';
-import type { MfaEnrollmentRequired, TotpSetup } from '@/lib/api';
-import type { Session } from '@/lib/api';
+import type { MfaEnrollmentRequired, Session, TotpSetup } from '@/lib/api';
 import {
   PasskeyAbandoned,
   createCredential,

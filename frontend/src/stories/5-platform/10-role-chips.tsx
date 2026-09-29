@@ -1,5 +1,5 @@
 import { RoleChips } from '@/components/platform';
-import type { ProjectRole, RoleAssignment } from '@/lib/api';
+import type { Role, RoleAssignment } from '@/lib/api';
 import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
@@ -22,7 +22,7 @@ const role = (over: Partial<RoleAssignment> & { id: string; role: string }): Rol
   ...over,
 });
 
-const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
+const projectRole = (over: Partial<Role> & { slug: string; name: string }): Role => ({
   id: null,
   description: '',
   builtIn: true,
@@ -35,7 +35,7 @@ const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }
   ...over,
 });
 
-const roles: ProjectRole[] = [
+const roles: Role[] = [
   projectRole({ slug: 'admin', name: 'Admin' }),
   projectRole({ slug: 'member', name: 'Developer' }),
   projectRole({ slug: 'viewer', name: 'Viewer', hidden: true, hiddenBy: 'instance' }),

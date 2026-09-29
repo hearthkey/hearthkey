@@ -9,13 +9,13 @@ import {
   ComboboxList,
   FieldDescription,
 } from '@/components/primitive';
-import type { ProjectRole } from '@/lib/api';
+import type { Role } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { m } from '@/paraglide/messages';
 import { isHiddenRole, roleDisplayName } from '../RoleChips';
 
 type RolePickerProps = {
-  roles: ProjectRole[];
+  roles: Role[];
   /** The slugs currently chosen. */
   value: string[];
   onChange: (slugs: string[]) => void;

@@ -61,8 +61,8 @@ import {
   assignableProjectRoles,
   deleteUser,
   describeError,
-  groupOptionsQueryOptions,
-  instancePolicyQueryOptions,
+  groupsQueryOptions,
+  instanceSettingsQueryOptions,
   inviteUser,
   mfaRequiredByPolicy,
   permissionsQueryOptions,
@@ -79,7 +79,7 @@ import {
 import type {
   AdminUser,
   AssignableProjectRole,
-  InstancePolicy,
+  InstanceSettings,
   InstanceRole,
   InviteRequest,
   IssuedLink,
@@ -145,7 +145,7 @@ export const Route = createFileRoute('/admin/users')({
       // second step is worth highlighting and which built-in roles the invite
       // dialog offers. Prefetched so the first paint has it, and swallowed so
       // a server that cannot answer it still shows the user list.
-      context.queryClient.ensureQueryData(instancePolicyQueryOptions).catch(() => null),
+      context.queryClient.ensureQueryData(instanceSettingsQueryOptions).catch(() => null),
     ]),
   component: AdminUsersPage,
 });
@@ -190,7 +190,7 @@ type Panel =
 function AdminUsersPage() {
   // Undefined while it loads, and for good if it fails: everything that reads
   // it falls back to what it would say with the policy turned off.
-  const { data: policy } = useQuery(instancePolicyQueryOptions);
+  const { data: policy } = useQuery(instanceSettingsQueryOptions);
   const selfId = useSession()?.user.id;
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -408,7 +408,7 @@ function StatusBadge({ user }: { user: AdminUser }) {
 /** "None" is highlighted only while the instance's two-step policy currently
  * requires it of this person (D06 enforcement); otherwise it is a plain dash,
  * which is also what an unread policy leaves. */
-function TwoStepSummary({ user, policy }: { user: AdminUser; policy?: InstancePolicy }) {
+function TwoStepSummary({ user, policy }: { user: AdminUser; policy?: InstanceSettings }) {
   if (user.status !== 'active') return <span className="text-muted">{m.common_dash()}</span>;
   const factors: string[] = [];
   if (user.mfa.passkeys > 0) factors.push(m.admin_users_mfa_passkey());
@@ -429,7 +429,7 @@ function UserRow({
 }: {
   user: AdminUser;
   isSelf: boolean;
-  policy?: InstancePolicy;
+  policy?: InstanceSettings;
   onOpenDetail: (user: AdminUser) => void;
   onSendLink: (kind: 'resend' | 'copy-link' | 'reset', user: AdminUser) => void;
 }) {
@@ -855,7 +855,7 @@ function InviteForm({
   onCancel,
   onSubmit,
 }: {
-  policy?: InstancePolicy;
+  policy?: InstanceSettings;
   isPending: boolean;
   error: unknown;
   onCancel: () => void;
@@ -866,7 +866,7 @@ function InviteForm({
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [grants, setGrants] = useState<{ project: string; role: AssignableProjectRole }[]>([]);
 
-  const groupsQuery = useQuery(groupOptionsQueryOptions);
+  const groupsQuery = useQuery(groupsQueryOptions);
   const projectsQuery = useQuery(projectsQueryOptions);
   const projects = projectsQuery.data ?? [];
   const permissionQueries = useQueries({
@@ -1139,7 +1139,7 @@ function UserDetailSheet({
 }: {
   user: AdminUser | null;
   isSelf: boolean;
-  policy?: InstancePolicy;
+  policy?: InstanceSettings;
   onClose: () => void;
 }) {
   return (

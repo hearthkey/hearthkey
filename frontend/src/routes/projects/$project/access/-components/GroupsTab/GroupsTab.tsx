@@ -27,7 +27,7 @@ import {
   membershipPageQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
-  projectRolesQueryOptions,
+  rolesQueryOptions,
 } from '@/lib/api';
 import type { Group } from '@/lib/api';
 import { can } from '@/lib/can';
@@ -53,7 +53,7 @@ export function GroupsTab({
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
+  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';

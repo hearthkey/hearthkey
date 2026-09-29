@@ -33,7 +33,7 @@ import {
   membershipPageQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
-  projectRolesQueryOptions,
+  rolesQueryOptions,
 } from '@/lib/api';
 import type { IdentityCredentials } from '@/lib/api';
 import { can } from '@/lib/can';
@@ -60,7 +60,7 @@ export function IdentitiesTab({
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
+  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';

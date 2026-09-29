@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { EffectiveAccess } from '@/components/platform';
-import type { MatchedRule, PermissionCheck, ProjectRole } from '@/lib/api';
-import type { Rule } from '@/lib/api';
+import type { MatchedRule, PermissionCheck, Role, Rule } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
 export const story = {
@@ -32,7 +31,7 @@ const operatorRules: Rule[] = [
   { subject: 'secret-folders', action: ['read', 'create'] },
 ];
 
-const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
+const projectRole = (over: Partial<Role> & { slug: string; name: string }): Role => ({
   id: null,
   description: '',
   builtIn: true,
@@ -45,7 +44,7 @@ const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }
   ...over,
 });
 
-const roles: ProjectRole[] = [
+const roles: Role[] = [
   projectRole({ slug: 'viewer', name: 'Viewer', permissions: viewerRules }),
   projectRole({
     slug: 'jellyfin-operator',

@@ -1,27 +1,9 @@
-import type { HiddenBy } from './enums';
 import type { GroupSubject, IdentityRef, PersonRef, Subject, TemporaryGrant } from './refs';
 import type { Rule } from './rules';
 
 // Who reaches a project, and as what: memberships of users, identities and
 // groups, the roles and additional privileges they carry, and the question
 // "may this principal do this here" answered by the server.
-
-/** A project role: the four built-ins, then the project's own. */
-export interface ProjectRole {
-  /** Null on a built-in: it is a Go value, not a row. */
-  id: string | null;
-  slug: string;
-  name: string;
-  description: string;
-  builtIn: boolean;
-  permissions: Rule[];
-  assignedCount: number;
-  /** Built-ins only; always false on a custom role and on admin. */
-  hidden: boolean;
-  hiddenBy: HiddenBy | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 /** One role held by one membership, with the temporary fields every grant carries. */
 export interface RoleAssignment extends TemporaryGrant {

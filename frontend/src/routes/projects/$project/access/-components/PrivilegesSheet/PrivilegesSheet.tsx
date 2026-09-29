@@ -31,8 +31,7 @@ import {
   membershipsKey,
   privilegesQueryOptions,
 } from '@/lib/api';
-import type { Membership, Privilege } from '@/lib/api';
-import type { Rule } from '@/lib/api';
+import type { Membership, Privilege, Rule } from '@/lib/api';
 import { durationLeft, shortDate } from '@/lib/format';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';

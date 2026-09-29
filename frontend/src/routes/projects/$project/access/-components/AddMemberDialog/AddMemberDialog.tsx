@@ -18,7 +18,7 @@ import {
 } from '@/components/primitive';
 import { RolePicker } from '@/components/platform';
 import { createMembership, describeError, membershipsKey } from '@/lib/api';
-import type { MemberKind, ProjectRole } from '@/lib/api';
+import type { MemberKind, Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
 import { roleInput } from '../members';
@@ -48,7 +48,7 @@ export function AddMemberDialog({
   project: string;
   kind: MemberKind;
   title: string;
-  roles: ProjectRole[];
+  roles: Role[];
   picker: (chosen: Candidate | null, onChoose: (candidate: Candidate | null) => void) => ReactNode;
   /** Makes a new candidate and answers its id. */
   create?: (name: string) => Promise<string>;

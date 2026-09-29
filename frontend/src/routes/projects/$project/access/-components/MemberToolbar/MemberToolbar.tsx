@@ -9,7 +9,7 @@ import {
   buttonVariants,
 } from '@/components/primitive';
 import { roleDisplayName } from '@/components/platform';
-import type { ProjectRole } from '@/lib/api';
+import type { Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 
 /**
@@ -28,7 +28,7 @@ export function MemberToolbar({
   searchLabel: string;
   search: string;
   onSearch: (search: string) => void;
-  roles: ProjectRole[];
+  roles: Role[];
   /** A role's slug, or empty for every role. */
   role: string;
   onRole: (role: string) => void;

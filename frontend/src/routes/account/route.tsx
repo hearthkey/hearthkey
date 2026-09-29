@@ -82,7 +82,7 @@ import {
   updateAccount,
   uploadAccountPhoto,
 } from '@/lib/api';
-import type { Account, AccountSession, Passkey, TotpSetup } from '@/lib/api';
+import type { Account, AccountSession, Passkey, SessionUser, TotpSetup } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
@@ -93,7 +93,6 @@ import { Rich } from '@/lib/i18n';
 import { localeNames, pickableLocales } from '@/lib/locale';
 import { isBuiltInRole, roleName } from '@/lib/roles';
 import { getSession, setSession, useSession, userLabel } from '@/lib/session';
-import type { SessionUser } from '@/lib/api';
 import { useRecoveryNotice } from '@/lib/signInNotice';
 import { parseUserAgent } from '@/lib/userAgent';
 import {

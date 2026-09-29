@@ -1,5 +1,5 @@
 import type { MfaSummary } from './account';
-import type { InstanceRole, RequireMfa, UserStatus } from './enums';
+import type { InstanceRole, UserStatus } from './enums';
 import type { GroupRef, PersonRef } from './refs';
 
 // Administration: users, invitations and password resets (D04), as only an
@@ -64,13 +64,4 @@ export interface IssuedInvite extends IssuedLink {
 /** `GET /directory/users`: at most ten people, by name or email. */
 export interface DirectoryUserList {
   users: PersonRef[];
-}
-
-/**
- * The two-step policy and which built-in project roles are hidden everywhere
- * (D06 enforcement; D15's roles page), as the users page reads them.
- */
-export interface InstancePolicy {
-  requireMfa: RequireMfa;
-  hiddenBuiltInRoles: string[];
 }

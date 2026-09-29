@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { projectQueryOptions, projectRolesQueryOptions } from '@/lib/api';
+import { projectQueryOptions, rolesQueryOptions } from '@/lib/api';
 import type { Membership } from '@/lib/api';
 import { ChangeRolesDialog } from '../ChangeRolesDialog';
 import { EffectiveAccessSheet } from '../EffectiveAccessSheet';
@@ -26,7 +26,7 @@ export function MemberPanels({
   onClose: () => void;
 }) {
   const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
-  const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(ref));
+  const { data: roles } = useSuspenseQuery(rolesQueryOptions(ref));
   if (!panel) return null;
   const { membership } = panel;
 

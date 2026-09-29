@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RolePicker } from '@/components/platform';
-import type { ProjectRole } from '@/lib/api';
+import type { Role } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
 export const story = {
@@ -9,7 +9,7 @@ export const story = {
     'Which roles to give. Several can be chosen, because a membership is the union of its roles; they are typed for and shown as chips, so a project with many custom roles still fits. A hidden role is offered only when the membership already holds it, so it can be kept or taken away but not added, and a locked one cannot be turned off at all.',
 };
 
-const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }): ProjectRole => ({
+const projectRole = (over: Partial<Role> & { slug: string; name: string }): Role => ({
   id: null,
   description: '',
   builtIn: true,
@@ -22,7 +22,7 @@ const projectRole = (over: Partial<ProjectRole> & { slug: string; name: string }
   ...over,
 });
 
-const roles: ProjectRole[] = [
+const roles: Role[] = [
   projectRole({ slug: 'admin', name: 'Admin' }),
   projectRole({ slug: 'member', name: 'Developer' }),
   projectRole({ slug: 'viewer', name: 'Viewer', hidden: true, hiddenBy: 'project' }),

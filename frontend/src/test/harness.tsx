@@ -23,8 +23,7 @@ import { forgetSession } from '@/lib/guard';
 import { clearLinkTokens } from '@/lib/linkToken';
 import { clearSignInNotice } from '@/lib/signInNotice';
 import { can, matchGlob } from '@/lib/can';
-import type { Rule } from '@/lib/api';
-import type { AccountSession } from '@/lib/api';
+import type { AccountSession, Rule } from '@/lib/api';
 
 export interface FakeSecret {
   key: string;

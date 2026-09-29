@@ -1,10 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, base, post, send } from './client';
-import { fetchAll, fetchPage } from './paging';
+import { fetchPage } from './paging';
 import type {
   AdminUser,
-  GroupRef,
-  InstancePolicy,
+  DirectoryUserList,
+  InstanceSettings,
   InstanceRole,
   InviteRequest,
   IssuedInvite,
@@ -82,17 +82,30 @@ export function resetUserMfa(id: string) {
   return post<void>(`${usersPath(id)}:reset-mfa`);
 }
 
-export const instancePolicyQueryOptions = queryOptions({
-  queryKey: ['instance-settings'],
-  queryFn: () =>
-    api<
-      InstancePolicy & { usersWithoutMfa: number; hiddenRoleAssignments: Record<string, number> }
-    >(`${base}/instance/settings`),
-});
+/**
+ * The directory search: at most ten people by name or email, the only call in
+ * the web UI that answers with an email address, which is why it is a search
+ * rather than a listing. Instance admin and user sessions only.
+ */
+export function searchDirectoryUsers(query: string) {
+  return api<DirectoryUserList>(`${base}/directory/users?query=${encodeURIComponent(query)}`).then(
+    (r) => r.users,
+  );
+}
 
-/** Whether the instance's two-step policy currently requires it of this person. */
+/** The directory search behind "Add people" and the project-creator picker. Empty asks nothing. */
+export const directoryUsersQueryOptions = (query: string) =>
+  queryOptions({
+    queryKey: ['directory', 'users', query],
+    queryFn: () => (query.trim() ? searchDirectoryUsers(query.trim()) : Promise.resolve([])),
+  });
+
+/**
+ * Whether the instance's two-step policy (`instanceSettingsQueryOptions`)
+ * currently requires it of this person.
+ */
 export function mfaRequiredByPolicy(
-  policy: InstancePolicy,
+  policy: Pick<InstanceSettings, 'requireMfa'>,
   user: Pick<AdminUser, 'instanceRole'>,
 ): boolean {
   return (
@@ -100,15 +113,6 @@ export function mfaRequiredByPolicy(
     (policy.requireMfa === 'admins' && user.instanceRole === 'admin')
   );
 }
-
-/**
- * Existing groups, read-only, for the invite dialog's group picker. Creating
- * and managing groups themselves is `TF-08`'s `/admin/groups` page.
- */
-export const groupOptionsQueryOptions = queryOptions({
-  queryKey: ['groups'],
-  queryFn: () => fetchAll<GroupRef>(`${base}/groups`, 'groups'),
-});
 
 /**
  * The project roles a person can be invited into, in the order offered.

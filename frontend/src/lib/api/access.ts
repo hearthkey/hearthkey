@@ -1,11 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
-import { api, base, post, send } from './client';
+import { api, post, send } from './client';
 import { fetchAll, fetchPage } from './paging';
 import { projectKey, projectPath } from './projects';
 import type {
   CreateMembershipRequest,
   CreatePrivilegeRequest,
-  DirectoryUserList,
   MemberKind,
   Membership,
   MembershipFilters,
@@ -14,7 +13,6 @@ import type {
   PermissionCheckRequest,
   Privilege,
   PrivilegeList,
-  ProjectRole,
   RoleAssignment,
   RoleAssignmentRequest,
   UpdateMembershipRequest,
@@ -75,32 +73,11 @@ export const membershipPageQueryOptions = (
       ),
   });
 
-/** Every role assignable in this project, built-ins first. */
-export const projectRolesQueryOptions = (project: string) =>
-  queryOptions({
-    queryKey: projectKey(project, 'roles'),
-    queryFn: () => fetchAll<ProjectRole>(`${projectPath(project)}/roles`, 'roles'),
-  });
-
 export const privilegesQueryOptions = (project: string, membershipId: string) =>
   queryOptions({
     queryKey: projectKey(project, 'memberships', membershipId, 'privileges'),
     queryFn: () =>
       api<PrivilegeList>(privilegesPath(project, membershipId)).then((r) => r.privileges),
-  });
-
-/**
- * The directory search behind "Add people". It is the only call in the web UI
- * that answers with an email address, which is why it is a search rather than
- * a listing: an admin looks someone up, they do not browse everyone.
- */
-export const directoryQueryOptions = (query: string) =>
-  queryOptions({
-    queryKey: ['directory', 'users', query],
-    queryFn: () =>
-      api<DirectoryUserList>(`${base}/directory/users?query=${encodeURIComponent(query)}`).then(
-        (r) => r.users,
-      ),
   });
 
 export function createMembership(project: string, input: CreateMembershipRequest) {
