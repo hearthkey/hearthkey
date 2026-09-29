@@ -135,11 +135,10 @@ func (s *Store) GetProject(ctx context.Context, ref string, includeDeleted bool)
 	return p, wrapErr(err)
 }
 
-// ListProjects returns projects in slug order, at most limit rows, resuming
-// after the cursor key, narrowed by the filter, and how many projects the
+// ListProjects returns one page of projects in slug order, narrowed by the filter, and how many projects the
 // filter selects across every page. Deleted projects are left out unless
 // asked for.
-func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string, limit int) ([]model.Project, int, error) {
+func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, page PageQuery) (Paged[model.Project], error) {
 	l := newListing("projects p")
 	if !f.IncludeDeleted {
 		l.where("p.deleted_at IS NULL")
@@ -150,13 +149,13 @@ func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, after string,
 		// exactly the projects their next request would be let into.
 		held, ok := heldBy(*f.MemberOf, l.bind(f.MemberOf.ID))
 		if !ok {
-			return []model.Project{}, 0, nil
+			return Paged[model.Project]{Rows: []model.Project{}}, nil
 		}
 		l.where("EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")")
 	}
 	l.where(searchAny(f.Search, &l.args, "p.name", "p.slug"))
-	slug, id := splitCursor(after)
-	return listPage(ctx, s, l, columns(projectColumns), "p.slug, p.id", afterPair("p.slug", "p.id", slug, id), limit,
+	slug, id := splitCursor(page.After)
+	return listPage(ctx, s, l, columns(projectColumns), "p.slug, p.id", afterPair("p.slug", "p.id", slug, id), page,
 		pgx.RowToStructByName[model.Project])
 }
 

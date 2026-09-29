@@ -229,10 +229,9 @@ func (s *Store) GetUserWithRole(ctx context.Context, id uuid.UUID, at time.Time)
 	return u, wrapErr(err)
 }
 
-// ListUsers returns users in email order, at most limit rows, resuming after
-// the cursor key, narrowed by the filter, and how many users the filter
+// ListUsers returns one page of users in email order, narrowed by the filter, and how many users the filter
 // selects across every page.
-func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit int, at time.Time) ([]UserWithRole, int, error) {
+func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at time.Time) (Paged[UserWithRole], error) {
 	l := newListing("users u")
 	if f.Status != "" {
 		l.where("u.status = " + l.bind(f.Status))
@@ -245,7 +244,7 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter, after string, limit
 		*args = append(*args, at)
 		return userWithRoleColumns(fmt.Sprintf("$%d", len(*args)))
 	}
-	return listPage(ctx, s, l, sel, "u.email", afterOne("u.email", after), limit,
+	return listPage(ctx, s, l, sel, "u.email", afterOne("u.email", page.After), page,
 		pgx.RowToStructByName[UserWithRole])
 }
 

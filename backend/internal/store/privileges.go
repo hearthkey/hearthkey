@@ -90,13 +90,12 @@ func AdditionalPrivilegeCursorKey(p AdditionalPrivilege) string {
 }
 
 // ListAdditionalPrivileges returns the privileges one membership carries,
-// oldest first, at most limit rows, resuming after the cursor key, and how
-// many it carries. Expired ones are included: they are what answers "who could
+// one page oldest first, and how many it carries. Expired ones are included: they are what answers "who could
 // do this last Tuesday" until somebody removes them.
-func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, after string, limit int) ([]AdditionalPrivilege, int, error) {
+func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, page PageQuery) (Paged[AdditionalPrivilege], error) {
 	l := newListing("additional_privileges ap", membershipID).where("ap.membership_id = $1")
-	at, id := splitTimeCursor(after)
-	return listPage(ctx, s, l, columns(additionalPrivilegeColumns), "ap.created_at, ap.id", afterPair("ap.created_at", "ap.id", at, id), limit,
+	at, id := splitTimeCursor(page.After)
+	return listPage(ctx, s, l, columns(additionalPrivilegeColumns), "ap.created_at, ap.id", afterPair("ap.created_at", "ap.id", at, id), page,
 		pgx.RowToStructByName[AdditionalPrivilege])
 }
 

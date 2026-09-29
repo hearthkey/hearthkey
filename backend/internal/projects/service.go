@@ -214,11 +214,11 @@ func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 // may see: their own projects, or, for an instance administrator who asked,
 // every project including the deleted ones.
 func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page httpx.Page) (httpx.Listing[Project], error) {
-	rows, total, err := s.st.ListProjects(ctx, filter, page.After, page.Rows())
+	got, err := s.st.ListProjects(ctx, filter, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Project]{}, fmt.Errorf("list projects: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.ProjectCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.ProjectCursorKey)
 	ids := make([]uuid.UUID, 0, len(l.Rows))
 	for _, p := range l.Rows {
 		ids = append(ids, p.ID)

@@ -111,11 +111,11 @@ type GroupRoleAssignment struct {
 // Groups returns one page of groups in slug order whose name or slug
 // contains search, and how many groups that is across every page.
 func (u *Users) Groups(ctx context.Context, search string, page httpx.Page) (httpx.Listing[GroupDetails], error) {
-	rows, total, err := u.st.ListGroups(ctx, search, page.After, page.Rows())
+	got, err := u.st.ListGroups(ctx, search, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[GroupDetails]{}, fmt.Errorf("list groups: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.GroupCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.GroupCursorKey)
 	list, err := u.groupDetails(ctx, l.Rows)
 	if err != nil {
 		return httpx.Listing[GroupDetails]{}, err
@@ -319,11 +319,11 @@ func (u *Users) GroupMembers(ctx context.Context, id uuid.UUID, search string, p
 	if _, err := u.group(ctx, id); err != nil {
 		return httpx.Listing[GroupMemberDetails]{}, err
 	}
-	rows, total, err := u.st.ListGroupMembers(ctx, id, search, page.After, page.Rows())
+	got, err := u.st.ListGroupMembers(ctx, id, search, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[GroupMemberDetails]{}, fmt.Errorf("list group members: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.GroupMemberCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.GroupMemberCursorKey)
 	list, err := u.namedGroupMembers(ctx, l.Rows)
 	if err != nil {
 		return httpx.Listing[GroupMemberDetails]{}, err

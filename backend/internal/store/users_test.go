@@ -202,7 +202,7 @@ func TestListAndSearchUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	all, _, err := st.ListUsers(ctx, UserFilter{}, "", 10, time.Now())
+	all, _, err := rowsOf(st.ListUsers(ctx, UserFilter{}, PageQuery{Limit: 10}, time.Now()))
 	if err != nil || len(all) != 3 {
 		t.Fatalf("list: %d %v", len(all), err)
 	}
@@ -214,7 +214,7 @@ func TestListAndSearchUsers(t *testing.T) {
 	}
 
 	// The cursor key is the email, so a page resumes after it.
-	page, _, err := st.ListUsers(ctx, UserFilter{}, UserCursorKey(all[0]), 10, time.Now())
+	page, _, err := rowsOf(st.ListUsers(ctx, UserFilter{}, PageQuery{After: UserCursorKey(all[0]), Limit: 10}, time.Now()))
 	if err != nil || len(page) != 2 || page[0].Email != "dana@example.com" {
 		t.Fatalf("second page: %+v %v", page, err)
 	}
@@ -230,7 +230,7 @@ func TestListAndSearchUsers(t *testing.T) {
 		{"search by name", UserFilter{Search: "okaf"}, 1},
 		{"search matches nothing", UserFilter{Search: "%"}, 0},
 	} {
-		got, _, err := st.ListUsers(ctx, tc.filter, "", 10, time.Now())
+		got, _, err := rowsOf(st.ListUsers(ctx, tc.filter, PageQuery{Limit: 10}, time.Now()))
 		if err != nil || len(got) != tc.want {
 			t.Errorf("%s: %d rows, want %d (%v)", tc.name, len(got), tc.want, err)
 		}

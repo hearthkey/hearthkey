@@ -469,7 +469,10 @@ func newOverviewResponse(o secrets.Overview) OverviewResponse {
 		Keys:         make([]OverviewKeyResponse, 0, len(o.Keys)),
 		FolderCount:  o.FolderCount,
 		KeyCount:     o.KeyCount,
-		PageInfo:     httpx.PageInfo{NextCursor: httpx.Cursor(o.Next), TotalCount: o.FolderCount + o.KeyCount},
+		PageInfo: httpx.PageInfo{
+			NextCursor: httpx.Cursor(o.Next), PrevCursor: httpx.Cursor(o.Prev),
+			TotalCount: o.FolderCount + o.KeyCount, Offset: o.Offset,
+		},
 	}
 	for _, e := range o.Environments {
 		res.Environments = append(res.Environments, OverviewEnvironmentResponse{Slug: e.Slug, Name: e.Name, Access: e.Access})

@@ -176,11 +176,11 @@ func (s *Service) List(ctx context.Context, c Caller, loc Location, path string,
 	if err != nil {
 		return httpx.Listing[store.SecretInfo]{}, err
 	}
-	rows, total, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, search, page.After, page.Rows())
+	got, err := s.st.ListSecrets(ctx, loc.EnvironmentID, c.Describe, folder, recursive, search, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[store.SecretInfo]{}, fmt.Errorf("list secrets: %w", err)
 	}
-	return httpx.PageOf(rows, total, page, cursorKey), nil
+	return httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, cursorKey), nil
 }
 
 // Get returns one version of a secret with its value; version 0 is the current
@@ -489,11 +489,11 @@ func (s *Service) Export(ctx context.Context, c Caller, loc Location, paths []st
 		}
 		folders = append(folders, folder)
 	}
-	rows, total, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, c.Read, folders, recursive, page.After, page.Rows())
+	got, err := s.st.ExportSecrets(ctx, loc.EnvironmentID, c.Read, folders, recursive, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Value]{}, fmt.Errorf("export secrets: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, func(v store.SecretValue) string { return cursorKey(v.Secret) })
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, func(v store.SecretValue) string { return cursorKey(v.Secret) })
 	values := make([]Value, 0, len(l.Rows))
 	for _, row := range l.Rows {
 		v, err := s.open(row)
@@ -516,11 +516,11 @@ func (s *Service) ListFolders(ctx context.Context, c Caller, loc Location, path 
 	if err != nil {
 		return httpx.Listing[store.FolderInfo]{}, err
 	}
-	rows, total, err := s.st.ListFolders(ctx, loc.ProjectID, c.Folders.Read, c.Describe, folder, recursive, search, page.After, page.Rows())
+	got, err := s.st.ListFolders(ctx, loc.ProjectID, c.Folders.Read, c.Describe, folder, recursive, search, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[store.FolderInfo]{}, fmt.Errorf("list folders: %w", err)
 	}
-	return httpx.PageOf(rows, total, page, func(f store.FolderInfo) string { return f.Path }), nil
+	return httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, func(f store.FolderInfo) string { return f.Path }), nil
 }
 
 // Overview is one page of the grid GET /projects/{project}/secrets:overview
@@ -534,10 +534,14 @@ type Overview struct {
 	Folders      []OverviewFolder
 	Keys         []OverviewKey
 	// FolderCount and KeyCount are the matching rows of each kind across
-	// every page; Next is the cursor for the page after this one.
+	// every page; Next is the cursor for the page after this one, Prev the
+	// one for the page before it, and Offset how many rows, folders then
+	// keys, come before this page's first.
 	FolderCount int
 	KeyCount    int
 	Next        string
+	Prev        string
+	Offset      int
 }
 
 // OverviewQuery narrows the grid's rows. Search keeps the folders whose name
@@ -645,27 +649,62 @@ func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environment
 	if !found {
 		part, after = overviewCursorFolder, page.After
 	}
-	folderAfter, keyAfter, folderRows := after, "", page.Rows()
-	if part == overviewCursorKey {
-		folderAfter, keyAfter, folderRows = "", after, 0
+	inKeys := part == overviewCursorKey
+	var folderQuery, keyQuery store.PageQuery
+	if inKeys {
+		// The page is keys alone: the folders are only counted, and so is
+		// how many keys come before the page, and which row the previous
+		// page follows when it is a key.
+		keyQuery = store.PageAt(after, page.Limit)
+	} else {
+		folderQuery = store.PageAt(after, page.Limit)
 	}
-	folderPage, folderCount, err := s.st.OverviewFolderPage(ctx, projectID, folders, folder, q.Search, folderAfter, folderRows)
+	folderPage, err := s.st.OverviewFolderPage(ctx, projectID, folders, folder, q.Search, folderQuery)
 	if err != nil {
 		return Overview{}, fmt.Errorf("overview folders: %w", err)
 	}
-	keyPage, keyCount, err := s.st.OverviewKeyPage(ctx, projectID, keyEnvironments, scope, folder, q.Search, keyAfter, page.Rows()-len(folderPage))
+	if !inKeys {
+		// Keys from their start fill whatever room the folders left.
+		keyQuery = store.PageQuery{Limit: max(0, page.Rows()-len(folderPage.Rows))}
+	}
+	keyPage, err := s.st.OverviewKeyPage(ctx, projectID, keyEnvironments, scope, folder, q.Search, keyQuery)
 	if err != nil {
 		return Overview{}, fmt.Errorf("overview keys: %w", err)
 	}
+	folderCount, keyCount := folderPage.Total, keyPage.Total
 
-	rows := make([]overviewRow, 0, len(folderPage)+len(keyPage))
-	for i := range folderPage {
-		rows = append(rows, overviewRow{folder: &folderPage[i]})
+	rows := make([]overviewRow, 0, len(folderPage.Rows)+len(keyPage.Rows))
+	for i := range folderPage.Rows {
+		rows = append(rows, overviewRow{folder: &folderPage.Rows[i]})
 	}
-	for _, k := range keyPage {
+	for _, k := range keyPage.Rows {
 		rows = append(rows, overviewRow{key: k})
 	}
-	l := httpx.PageOf(rows, folderCount+keyCount, page, overviewRowKey)
+
+	// The row the previous page follows is page.Limit+1 rows back from the
+	// cursor: in the part the cursor is in when that part holds that many
+	// before it, otherwise, from a cursor among the keys, a folder counted
+	// back from the last one.
+	offset, before := folderPage.Offset, (*overviewRow)(nil)
+	if folderPage.Before != nil {
+		before = &overviewRow{folder: folderPage.Before}
+	}
+	if inKeys {
+		offset = folderCount + keyPage.Offset
+		switch {
+		case keyPage.Before != nil:
+			before = &overviewRow{key: *keyPage.Before}
+		case offset > page.Limit:
+			f, err := s.st.OverviewFolderFromEnd(ctx, projectID, folders, folder, q.Search, page.Limit-keyPage.Offset)
+			if err != nil {
+				return Overview{}, fmt.Errorf("overview folders: %w", err)
+			}
+			if f != nil {
+				before = &overviewRow{folder: f}
+			}
+		}
+	}
+	l := httpx.PageOf(rows, folderCount+keyCount, offset, before, page, overviewRowKey)
 
 	var pageFolders []store.OverviewFolder
 	var folderIDs []uuid.UUID
@@ -689,7 +728,7 @@ func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environment
 	return Overview{
 		Path: folder, Environments: envs,
 		Folders: overviewFolders(envs, pageFolders, counts), Keys: overviewKeys(envs, pageKeys, present),
-		FolderCount: folderCount, KeyCount: keyCount, Next: l.Next,
+		FolderCount: folderCount, KeyCount: keyCount, Next: l.Next, Prev: l.Prev, Offset: l.Offset,
 	}, nil
 }
 

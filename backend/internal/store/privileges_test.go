@@ -77,7 +77,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	}
 
 	// The listing shows both, expired included, oldest first.
-	list, _, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100)
+	list, _, err := rowsOf(st.ListAdditionalPrivileges(ctx, m.ID, PageQuery{Limit: 100}))
 	if err != nil || len(list) != 2 || list[0].Slug != "shared-tz" || list[1].Slug != "lapsed" {
 		t.Fatalf("list: %+v %v", list, err)
 	}
@@ -86,7 +86,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	if _, err := st.DeleteProjectMembership(ctx, p.ID, m.ID); err != nil {
 		t.Fatal(err)
 	}
-	if list, _, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100); err != nil || len(list) != 0 {
+	if list, _, err := rowsOf(st.ListAdditionalPrivileges(ctx, m.ID, PageQuery{Limit: 100})); err != nil || len(list) != 0 {
 		t.Fatalf("after the membership went: %+v %v", list, err)
 	}
 }
@@ -170,7 +170,7 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 		t.Fatalf("later: %d %v", len(later.Privileges), err)
 	}
 	// And the row it stopped returning is still stored, for the listing.
-	if list, _, err := st.ListAdditionalPrivileges(ctx, m.ID, "", 100); err != nil || len(list) != 3 {
+	if list, _, err := rowsOf(st.ListAdditionalPrivileges(ctx, m.ID, PageQuery{Limit: 100})); err != nil || len(list) != 3 {
 		t.Fatalf("stored: %d %v", len(list), err)
 	}
 	// A stranger's standing carries nothing at all: the privileges are read

@@ -73,7 +73,7 @@ func TestProjectRoleCRUD(t *testing.T) {
 		t.Fatalf("a role that is not there: %v", err)
 	}
 
-	list, _, err := st.ListProjectRoles(ctx, p.ID, "", "", 10)
+	list, _, err := rowsOf(st.ListProjectRoles(ctx, p.ID, "", PageQuery{Limit: 10}))
 	if err != nil || len(list) != 1 || list[0].Slug != "jellyfin" {
 		t.Fatalf("listing %+v %v", list, err)
 	}

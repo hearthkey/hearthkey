@@ -123,11 +123,11 @@ func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page h
 		}
 		filter.HolderID = id
 	}
-	rows, total, err := u.st.ListInstancePrivileges(ctx, filter, page.After, page.Rows())
+	got, err := u.st.ListInstancePrivileges(ctx, filter, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[InstancePrivilege]{}, fmt.Errorf("list instance privileges: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.InstancePrivilegeCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.InstancePrivilegeCursorKey)
 	list, err := u.privileges(ctx, l.Rows)
 	if err != nil {
 		return httpx.Listing[InstancePrivilege]{}, err

@@ -58,7 +58,7 @@ func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 		t.Fatalf("a group inside a group: %v", err)
 	}
 
-	members, _, err := st.ListGroupMembers(ctx, platform.ID, "", "", 10)
+	members, _, err := rowsOf(st.ListGroupMembers(ctx, platform.ID, "", PageQuery{Limit: 10}))
 	if err != nil || len(members) != 2 {
 		t.Fatalf("members: %+v %v", members, err)
 	}
@@ -168,7 +168,7 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 
 	// Leaving one takes its roles away on the next read, with nothing having
 	// run in between.
-	members, _, err := st.ListGroupMembers(ctx, platform.ID, "", "", 10)
+	members, _, err := rowsOf(st.ListGroupMembers(ctx, platform.ID, "", PageQuery{Limit: 10}))
 	if err != nil || len(members) != 1 {
 		t.Fatalf("platform members: %+v %v", members, err)
 	}
@@ -247,10 +247,10 @@ func TestAGroupsInstanceStandingReachesItsPeople(t *testing.T) {
 	if err != nil || standings[ops.ID].Role != "admin" || len(standings[ops.ID].Permissions) != 1 {
 		t.Fatalf("group standing: %+v %v", standings, err)
 	}
-	if list, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{GroupsOnly: true}, "", 10); err != nil || len(list) != 1 {
+	if list, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{GroupsOnly: true}, PageQuery{Limit: 10})); err != nil || len(list) != 1 {
 		t.Fatalf("group grants: %+v %v", list, err)
 	}
-	if list, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UsersOnly: true}, "", 10); err != nil || len(list) != 0 {
+	if list, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UsersOnly: true}, PageQuery{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("user grants: %+v %v", list, err)
 	}
 
@@ -265,7 +265,7 @@ func TestAGroupsInstanceStandingReachesItsPeople(t *testing.T) {
 	if err := st.DeleteGroup(ctx, ops.ID); err != nil {
 		t.Fatal(err)
 	}
-	if list, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, "", 10); err != nil || len(list) != 0 {
+	if list, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, PageQuery{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("grants after the group went: %+v %v", list, err)
 	}
 }

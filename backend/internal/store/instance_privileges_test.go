@@ -120,22 +120,22 @@ func TestInstancePrivileges(t *testing.T) {
 	}
 
 	// The listing shows expired grants too, oldest first, and pages.
-	all, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UsersOnly: true}, "", 10)
+	all, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{UsersOnly: true}, PageQuery{Limit: 10}))
 	if err != nil || len(all) != 2 || all[0].ID != granted.ID || all[1].ID != temporary.ID {
 		t.Fatalf("listing %+v %v", all, err)
 	}
-	page, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, InstancePrivilegeCursorKey(all[0]), 10)
+	page, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, PageQuery{After: InstancePrivilegeCursorKey(all[0]), Limit: 10}))
 	if err != nil || len(page) != 1 || page[0].ID != temporary.ID {
 		t.Fatalf("second page %+v %v", page, err)
 	}
 	// A cursor nobody issued resumes at the start rather than failing.
-	if page, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, "nonsense", 10); err != nil || len(page) != 2 {
+	if page, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, PageQuery{After: "nonsense", Limit: 10})); err != nil || len(page) != 2 {
 		t.Fatalf("made-up cursor %+v %v", page, err)
 	}
-	if page, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: admin.ID}, "", 10); err != nil || len(page) != 0 {
+	if page, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: admin.ID}, PageQuery{Limit: 10})); err != nil || len(page) != 0 {
 		t.Fatalf("another holder %+v %v", page, err)
 	}
-	if page, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: dana.ID}, "", 1); err != nil || len(page) != 1 {
+	if page, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{HolderID: dana.ID}, PageQuery{Limit: 1})); err != nil || len(page) != 1 {
 		t.Fatalf("limit %+v %v", page, err)
 	}
 
@@ -156,7 +156,7 @@ func TestInstancePrivileges(t *testing.T) {
 	if err := st.AnonymiseUser(ctx, dana.ID, "deleted-"+dana.ID.String()+"@users.invalid", now); err != nil {
 		t.Fatal(err)
 	}
-	if page, _, err := st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, "", 10); err != nil || len(page) != 0 {
+	if page, _, err := rowsOf(st.ListInstancePrivileges(ctx, InstancePrivilegeFilter{}, PageQuery{Limit: 10})); err != nil || len(page) != 0 {
 		t.Fatalf("grants of a deleted person %+v %v", page, err)
 	}
 	if role, docs, err := st.InstanceStanding(ctx, dana.ID, now); err != nil || role != "" || len(docs) != 0 {

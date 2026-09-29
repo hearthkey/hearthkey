@@ -80,11 +80,11 @@ type PrivilegePatchInput struct {
 // Privileges returns one page of the privileges a membership carries, oldest
 // first, expired ones included and marked.
 func (s *Service) Privileges(ctx context.Context, membershipID uuid.UUID, page httpx.Page) (httpx.Listing[Privilege], error) {
-	rows, total, err := s.st.ListAdditionalPrivileges(ctx, membershipID, page.After, page.Rows())
+	got, err := s.st.ListAdditionalPrivileges(ctx, membershipID, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Privilege]{}, fmt.Errorf("list privileges: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.AdditionalPrivilegeCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.AdditionalPrivilegeCursorKey)
 	at := s.now()
 	list := make([]Privilege, 0, len(l.Rows))
 	for _, r := range l.Rows {

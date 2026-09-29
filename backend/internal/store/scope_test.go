@@ -173,7 +173,7 @@ func TestScopePredicateAgreesWithTheEvaluator(t *testing.T) {
 
 			var got []string
 			for _, env := range envs {
-				list, _, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", "", 1000)
+				list, _, err := rowsOf(st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", PageQuery{Limit: 1000}))
 				if err != nil {
 					t.Fatalf("list %s: %v", env.Slug, err)
 				}
@@ -210,7 +210,7 @@ func TestTheDesignDocumentSelectsWhatTheDesignSays(t *testing.T) {
 
 	var got []string
 	for _, env := range envs {
-		list, _, err := st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", "", 1000)
+		list, _, err := rowsOf(st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", PageQuery{Limit: 1000}))
 		if err != nil {
 			t.Fatalf("list %s: %v", env.Slug, err)
 		}
@@ -277,13 +277,13 @@ func TestRuleScopeAppliesToEveryRead(t *testing.T) {
 	// name the environment and the scope carries the one the query is pinned
 	// to.
 	other := RuleScope(envs[2].Slug, authz.Reduce(doc, authz.SubjectSecrets, authz.ActionReadValue))
-	list, _, err := st.ListSecrets(ctx, envs[2].ID, other, model.RootPath, true, "", "", 100)
+	list, _, err := rowsOf(st.ListSecrets(ctx, envs[2].ID, other, model.RootPath, true, "", PageQuery{Limit: 100}))
 	if err != nil || len(list) != 0 {
 		t.Errorf("other environment: %v %v", list, err)
 	}
 	// /jellyfin holds three keys and /jellyfin/db one; /jellyfin2 is not below
 	// /jellyfin and the rest of the environment is outside the rule.
-	exported, _, err := st.ExportSecrets(ctx, dev.ID, scope, nil, true, "", 100)
+	exported, _, err := rowsOf(st.ExportSecrets(ctx, dev.ID, scope, nil, true, PageQuery{Limit: 100}))
 	if err != nil || len(exported) != 4 {
 		t.Errorf("export: %d rows, %v", len(exported), err)
 	}
@@ -328,7 +328,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 		slices.Sort(out)
 		return join(out, " ")
 	}
-	all, _, err := st.ListFolders(ctx, dev.ProjectID, Unscoped(), Unscoped(), model.RootPath, true, "", "", 100)
+	all, _, err := rowsOf(st.ListFolders(ctx, dev.ProjectID, Unscoped(), Unscoped(), model.RootPath, true, "", PageQuery{Limit: 100}))
 	if err != nil || paths(all) != "/café /jellyfin /jellyfin/db /jellyfin2 /shared" {
 		t.Fatalf("every folder: %q %v", paths(all), err)
 	}
@@ -351,7 +351,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scope := folderScope(t, tc.doc, authz.ActionRead)
-			list, _, err := st.ListFolders(ctx, dev.ProjectID, scope, Unscoped(), model.RootPath, true, "", "", 100)
+			list, _, err := rowsOf(st.ListFolders(ctx, dev.ProjectID, scope, Unscoped(), model.RootPath, true, "", PageQuery{Limit: 100}))
 			if err != nil || paths(list) != tc.want {
 				t.Errorf("listed %q, want %q (%v)", paths(list), tc.want, err)
 			}

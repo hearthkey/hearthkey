@@ -123,11 +123,10 @@ func (s *Store) DeleteInstancePrivilege(ctx context.Context, id uuid.UUID) (Inst
 	return p, wrapErr(err)
 }
 
-// ListInstancePrivileges returns grants oldest first, at most limit rows,
-// resuming after the cursor key, and how many grants the filter selects across
+// ListInstancePrivileges returns one page of grants oldest first, and how many grants the filter selects across
 // every page. Expired grants are included: they are what answers "who had
 // this last Tuesday" until someone removes them.
-func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, after string, limit int) ([]InstancePrivilege, int, error) {
+func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, page PageQuery) (Paged[InstancePrivilege], error) {
 	l := newListing("instance_privileges ip")
 	if f.UsersOnly {
 		l.where("ip.user_id IS NOT NULL")
@@ -139,8 +138,8 @@ func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeF
 		holder := l.bind(f.HolderID)
 		l.where("(ip.user_id = " + holder + " OR ip.group_id = " + holder + ")")
 	}
-	at, id := splitTimeCursor(after)
-	return listPage(ctx, s, l, columns(instancePrivilegeColumns), "ip.created_at, ip.id", afterPair("ip.created_at", "ip.id", at, id), limit,
+	at, id := splitTimeCursor(page.After)
+	return listPage(ctx, s, l, columns(instancePrivilegeColumns), "ip.created_at, ip.id", afterPair("ip.created_at", "ip.id", at, id), page,
 		pgx.RowToStructByName[InstancePrivilege])
 }
 

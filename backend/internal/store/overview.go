@@ -39,17 +39,35 @@ type OverviewKey struct {
 	Key         string
 }
 
+// overviewFolderListing is the folder rows of the overview: the direct child
+// folders of path that folders selects and whose name contains search.
+func overviewFolderListing(projectID uuid.UUID, folders Scope, path, search string) *listing {
+	l := newListing("folders cf", projectID)
+	l.where("cf.project_id = $1", "cf.deleted_at IS NULL", pathChildOf("cf.path", path, &l.args),
+		folders.folderPredicateAt(queryColumn("cf.path"), &l.args), containsCI("cf.name", search, &l.args))
+	return l
+}
+
+const overviewFolderColumns = "cf.id, cf.name, cf.description"
+
 // OverviewFolderPage returns one page of the direct child folders of path
 // that folders selects and whose name contains search, in name order after
 // the cursor name, and how many there are across every page. A folder is the
 // project's, so the rows do not depend on any environment; what a folder
 // holds in each is OverviewFolderCounts' question, asked for the page alone.
-func (s *Store) OverviewFolderPage(ctx context.Context, projectID uuid.UUID, folders Scope, path, search, after string, limit int) ([]OverviewFolder, int, error) {
-	l := newListing("folders cf", projectID)
-	l.where("cf.project_id = $1", "cf.deleted_at IS NULL", pathChildOf("cf.path", path, &l.args),
-		folders.folderPredicateAt(queryColumn("cf.path"), &l.args), containsCI("cf.name", search, &l.args))
-	return listPage(ctx, s, l, columns("cf.id, cf.name, cf.description"), "cf.name", afterOne("cf.name", after), limit,
+func (s *Store) OverviewFolderPage(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, page PageQuery) (Paged[OverviewFolder], error) {
+	l := overviewFolderListing(projectID, folders, path, search)
+	return listPage(ctx, s, l, columns(overviewFolderColumns), "cf.name", afterOne("cf.name", page.After), page,
 		pgx.RowToStructByName[OverviewFolder])
+}
+
+// OverviewFolderFromEnd returns the folder row n rows back from the last one
+// OverviewFolderPage would list (0 is the last), or nil when there are not
+// that many: where a previous page that reaches back from the key rows into
+// the folder rows starts after. It reads n+1 rows at most.
+func (s *Store) OverviewFolderFromEnd(ctx context.Context, projectID uuid.UUID, folders Scope, path, search string, n int) (*OverviewFolder, error) {
+	l := overviewFolderListing(projectID, folders, path, search)
+	return rowBefore(ctx, s, l, columns(overviewFolderColumns), "cf.name", nil, n, pgx.RowToStructByName[OverviewFolder])
 }
 
 // OverviewFolderCounts returns, for each folder named and each environment
@@ -90,13 +108,13 @@ func overviewKeyListing(projectID uuid.UUID, environmentIDs []uuid.UUID, scope S
 // path in any of the environments named, that the caller may describe there
 // and that contain search, in key order after the cursor key, and how many
 // there are across every page. No environment named is no key.
-func (s *Store) OverviewKeyPage(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path, search, after string, limit int) ([]string, int, error) {
+func (s *Store) OverviewKeyPage(ctx context.Context, projectID uuid.UUID, environmentIDs []uuid.UUID, scope Scope, path, search string, page PageQuery) (Paged[string], error) {
 	if len(environmentIDs) == 0 {
-		return []string{}, 0, nil
+		return Paged[string]{Rows: []string{}}, nil
 	}
 	l := overviewKeyListing(projectID, environmentIDs, scope, path, search)
 	l.counted = "count(DISTINCT s.key)"
-	return listPage(ctx, s, l, columns("DISTINCT s.key AS key"), "s.key", afterOne("s.key", after), limit, pgx.RowTo[string])
+	return listPage(ctx, s, l, columns("DISTINCT s.key AS key"), "s.key", afterOne("s.key", page.After), page, pgx.RowTo[string])
 }
 
 // OverviewKeys returns where each of keys lives directly at path, across the

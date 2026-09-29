@@ -159,25 +159,25 @@ func TestListProjectsPagesAndCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	live, _, err := st.ListProjects(ctx, ProjectFilter{}, "", 100)
+	live, _, err := rowsOf(st.ListProjects(ctx, ProjectFilter{}, PageQuery{Limit: 100}))
 	if err != nil || slugs(live) != "[alpha bravo charlie delta]" {
 		t.Fatalf("live: %s %v", slugs(live), err)
 	}
-	all, _, err := st.ListProjects(ctx, ProjectFilter{IncludeDeleted: true}, "", 100)
+	all, _, err := rowsOf(st.ListProjects(ctx, ProjectFilter{IncludeDeleted: true}, PageQuery{Limit: 100}))
 	if err != nil || slugs(all) != "[alpha bravo charlie delta echo]" {
 		t.Fatalf("all: %s %v", slugs(all), err)
 	}
-	first, _, err := st.ListProjects(ctx, ProjectFilter{}, "", 2)
+	first, _, err := rowsOf(st.ListProjects(ctx, ProjectFilter{}, PageQuery{Limit: 2}))
 	if err != nil || slugs(first) != "[alpha bravo]" {
 		t.Fatalf("first page: %s %v", slugs(first), err)
 	}
-	next, _, err := st.ListProjects(ctx, ProjectFilter{}, ProjectCursorKey(first[1]), 2)
+	next, _, err := rowsOf(st.ListProjects(ctx, ProjectFilter{}, PageQuery{After: ProjectCursorKey(first[1]), Limit: 2}))
 	if err != nil || slugs(next) != "[charlie delta]" {
 		t.Fatalf("second page: %s %v", slugs(next), err)
 	}
 	// A cursor a client made up is read as a slug with the nil id, so the
 	// listing resumes somewhere sensible rather than failing.
-	if made, _, err := st.ListProjects(ctx, ProjectFilter{}, "bravo", 100); err != nil || slugs(made) != "[bravo charlie delta]" {
+	if made, _, err := rowsOf(st.ListProjects(ctx, ProjectFilter{}, PageQuery{After: "bravo", Limit: 100})); err != nil || slugs(made) != "[bravo charlie delta]" {
 		t.Fatalf("invented cursor: %s %v", slugs(made), err)
 	}
 

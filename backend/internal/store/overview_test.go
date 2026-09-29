@@ -102,11 +102,11 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 
 	// The key is one row of the listing however many environments hold it,
 	// and a row only where the scope describes it.
-	if page, total, err := st.OverviewKeyPage(ctx, envs[0].ProjectID, ids, Unscoped(), "/api", "", "", 10); err != nil ||
+	if page, total, err := rowsOf(st.OverviewKeyPage(ctx, envs[0].ProjectID, ids, Unscoped(), "/api", "", PageQuery{Limit: 10})); err != nil ||
 		total != 1 || strings.Join(page, " ") != "DB_URL" {
 		t.Fatalf("key page: %v %d %v", page, total, err)
 	}
-	if page, total, err := st.OverviewKeyPage(ctx, envs[0].ProjectID, []uuid.UUID{dev.ID}, onlyProd, "/api", "", "", 10); err != nil ||
+	if page, total, err := rowsOf(st.OverviewKeyPage(ctx, envs[0].ProjectID, []uuid.UUID{dev.ID}, onlyProd, "/api", "", PageQuery{Limit: 10})); err != nil ||
 		total != 0 || len(page) != 0 {
 		t.Fatalf("key page where it is not described: %v %d %v", page, total, err)
 	}
@@ -142,7 +142,7 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 	// counts in the environments named under the secrets scope.
 	counts := func(folders, scope Scope, envIDs []uuid.UUID) string {
 		t.Helper()
-		rows, total, err := st.OverviewFolderPage(ctx, project, folders, "/api", "", "", 10)
+		rows, total, err := rowsOf(st.OverviewFolderPage(ctx, project, folders, "/api", "", PageQuery{Limit: 10}))
 		if err != nil || total != len(rows) {
 			t.Fatalf("folder page: %+v %d %v", rows, total, err)
 		}
@@ -210,11 +210,11 @@ func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
 
 	// The page is a page: in name order, after the cursor, with the count of
 	// every matching row; ?search= narrows both.
-	page, total, err := st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "", "empty", 10)
+	page, total, err := rowsOf(st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "", PageQuery{After: "empty", Limit: 10}))
 	if err != nil || total != 2 || len(page) != 1 || page[0].Name != "webhooks" {
 		t.Fatalf("after the cursor: %+v %d %v", page, total, err)
 	}
-	page, total, err = st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "HOOK", "", 10)
+	page, total, err = rowsOf(st.OverviewFolderPage(ctx, project, Unscoped(), "/api", "HOOK", PageQuery{Limit: 10}))
 	if err != nil || total != 1 || len(page) != 1 || page[0].Name != "webhooks" {
 		t.Fatalf("search: %+v %d %v", page, total, err)
 	}

@@ -37,13 +37,13 @@ func (s *Store) GetIdentityByClientID(ctx context.Context, clientID uuid.UUID) (
 func IdentityCursorKey(i model.Identity) string { return i.Name + "\x1f" + i.ID.String() }
 
 // ListIdentities returns identities in name order whose name contains search
-// (every one when it is empty), at most limit rows, resuming after the cursor
-// key, and how many that is across every page.
-func (s *Store) ListIdentities(ctx context.Context, search, after string, limit int) ([]model.Identity, int, error) {
+// (every one when it is empty), one page of them,
+// and how many that is across every page.
+func (s *Store) ListIdentities(ctx context.Context, search string, page PageQuery) (Paged[model.Identity], error) {
 	l := newListing("identities")
 	l.where(searchAny(search, &l.args, "name"))
-	name, id := splitCursor(after)
-	return listPage(ctx, s, l, columns(identityColumns), "name, id", afterPair("name", "id", name, id), limit,
+	name, id := splitCursor(page.After)
+	return listPage(ctx, s, l, columns(identityColumns), "name, id", afterPair("name", "id", name, id), page,
 		pgx.RowToStructByName[model.Identity])
 }
 

@@ -158,46 +158,72 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 			builtIns = append(builtIns, role)
 		}
 	}
+	// Where the cursor falls: none, into the built-ins (whose position is
+	// found here, since they are Go values), or into the custom roles.
 	part, after, _ := strings.Cut(page.After, "\x1f")
-	list := make([]Role, 0, page.Rows())
+	start, custom := 0, false
 	customAfter := ""
 	switch {
 	case page.After == "":
-		list = append(list, builtIns...)
 	case part == roleCursorBuiltIn:
 		// The built-ins after the one named; a slug that is none of them
 		// starts the custom part, since a cursor grants nothing of its own.
+		start = len(builtIns)
 		if i := slices.IndexFunc(builtIns, func(r Role) bool { return r.Slug == after }); i >= 0 {
-			list = append(list, builtIns[i+1:]...)
+			start = i + 1
 		}
 	case part == roleCursorCustom:
-		customAfter = after
+		custom, customAfter = true, after
 	default:
-		customAfter = page.After
+		custom, customAfter = true, page.After
 	}
-	if len(list) > page.Rows() {
-		list = list[:page.Rows()]
+
+	list := make([]Role, 0, page.Rows())
+	var query store.PageQuery
+	if custom {
+		// The page is custom roles alone, and so, as far as it reaches back
+		// that far, is the previous one.
+		query = store.PageAt(customAfter, page.Limit)
+	} else {
+		// The built-ins after the cursor, and custom roles from their start
+		// for whatever room is left; everything before the page is built-in.
+		list = append(list, builtIns[start:min(len(builtIns), start+page.Rows())]...)
+		query = store.PageQuery{Limit: page.Rows() - len(list)}
 	}
-	rows, customTotal, err := s.st.ListProjectRoles(ctx, projectID, search, customAfter, page.Rows()-len(list))
+	got, err := s.st.ListProjectRoles(ctx, projectID, search, query)
 	if err != nil {
 		return httpx.Listing[Role]{}, fmt.Errorf("list roles: %w", err)
 	}
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
+	ids := make([]uuid.UUID, 0, len(got.Rows))
+	for _, r := range got.Rows {
 		ids = append(ids, r.ID)
 	}
 	counts, err := s.st.CountCustomRoleAssignments(ctx, ids)
 	if err != nil {
 		return httpx.Listing[Role]{}, fmt.Errorf("count assignments: %w", err)
 	}
-	for _, r := range rows {
+	for _, r := range got.Rows {
 		role, err := customRole(r, counts[r.ID])
 		if err != nil {
 			return httpx.Listing[Role]{}, err
 		}
 		list = append(list, role)
 	}
-	return httpx.PageOf(list, len(builtIns)+customTotal, page, roleCursorKey), nil
+
+	// The row the previous page follows is page.Limit+1 rows back from the
+	// cursor: a custom role when that many custom ones come before it,
+	// otherwise a built-in, found by its place in the whole sequence.
+	offset, before := start, (*Role)(nil)
+	if custom {
+		offset = len(builtIns) + got.Offset
+		if got.Before != nil {
+			before = &Role{Slug: got.Before.Slug}
+		}
+	}
+	if at := offset - page.Limit - 1; before == nil && at >= 0 && at < len(builtIns) {
+		before = &builtIns[at]
+	}
+	return httpx.PageOf(list, len(builtIns)+got.Total, offset, before, page, roleCursorKey), nil
 }
 
 // The two parts of the role sequence a cursor can point into.

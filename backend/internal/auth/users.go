@@ -237,11 +237,11 @@ func (u *Users) List(ctx context.Context, f store.UserFilter, page httpx.Page) (
 	if f.Role != "" && !authz.InstanceRole(f.Role).Valid() {
 		return httpx.Listing[UserDetails]{}, authz.ErrRoleNotFound
 	}
-	rows, total, err := u.st.ListUsers(ctx, f, page.After, page.Rows(), u.now())
+	got, err := u.st.ListUsers(ctx, f, store.PageAt(page.After, page.Limit), u.now())
 	if err != nil {
 		return httpx.Listing[UserDetails]{}, fmt.Errorf("list users: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.UserCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.UserCursorKey)
 	list, err := u.resolved(ctx, l.Rows)
 	if err != nil {
 		return httpx.Listing[UserDetails]{}, err

@@ -204,15 +204,6 @@ func (r membershipRow) membership() Membership {
 	}
 }
 
-// memberships turns a page of scanned rows into memberships.
-func memberships(rows []membershipRow) []Membership {
-	list := make([]Membership, 0, len(rows))
-	for _, r := range rows {
-		list = append(list, r.membership())
-	}
-	return list
-}
-
 // Principal is who the membership is for, or the zero principal when it
 // attaches a group, which is a set of principals rather than one.
 func (m Membership) Principal() model.Principal {
@@ -618,12 +609,11 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 }
 
 // ListProjectMemberships returns the memberships of one project, oldest first,
-// at most limit rows, resuming after the cursor key and narrowed by the
-// filter, and how many memberships the filter selects across every page. The
+// one page of them narrowed by the filter, and how many memberships the filter selects across every page. The
 // roles of the page are read in a second query rather than one per row.
-func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, after string, limit int) ([]Membership, int, error) {
+func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, page PageQuery) (Paged[Membership], error) {
 	if !f.Users && !f.Identities && !f.Groups {
-		return []Membership{}, 0, nil
+		return Paged[Membership]{Rows: []Membership{}}, nil
 	}
 	kinds := make([]string, 0, 3)
 	if f.Users {
@@ -650,14 +640,16 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 			" WHERE (gm.user_id = m.user_id OR gm.identity_id = m.identity_id) AND " + liveRole(l.bind(f.At)) +
 			" AND COALESCE(cr.slug, mr.role) = " + role + "))")
 	}
-	at, id := splitTimeCursor(after)
-	raw, total, err := listPage(ctx, s, l, columns(membershipColumns), "m.created_at, m.id",
-		afterPair("m.created_at", "m.id", at, id), limit, pgx.RowToStructByName[membershipRow])
+	at, id := splitTimeCursor(page.After)
+	raw, err := listPage(ctx, s, l, columns(membershipColumns), "m.created_at, m.id",
+		afterPair("m.created_at", "m.id", at, id), page, pgx.RowToStructByName[membershipRow])
 	if err != nil {
-		return nil, 0, err
+		return Paged[Membership]{}, err
 	}
-	list, err := s.withRoles(ctx, memberships(raw))
-	return list, total, err
+	// Before is only ever a sort key, so it goes without its roles.
+	list := mapPaged(raw, membershipRow.membership)
+	list.Rows, err = s.withRoles(ctx, list.Rows)
+	return list, err
 }
 
 // withRoles fills in the role assignments of a page of memberships.

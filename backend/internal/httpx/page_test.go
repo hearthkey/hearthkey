@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http/httptest"
 	"testing"
@@ -64,15 +65,63 @@ func TestNextCursorRoundTrip(t *testing.T) {
 // cursor, null on the last page.
 func TestPageOfKeepsTheTotal(t *testing.T) {
 	key := func(s string) string { return s }
-	l := PageOf([]string{"a", "b", "c"}, 7, Page{Limit: 2}, key)
+	l := PageOf([]string{"a", "b", "c"}, 7, 0, nil, Page{Limit: 2}, key)
 	if len(l.Rows) != 2 || l.Next == "" || l.Total != 7 {
 		t.Fatalf("first page: %+v", l)
 	}
 	if info := l.Info(); info.NextCursor == nil || info.TotalCount != 7 {
 		t.Fatalf("info: %+v", info)
 	}
-	last := ListingOf(PageOf([]string{"g"}, 7, Page{Limit: 2}, key), []int{1})
+	before := "d"
+	last := ListingOf(PageOf([]string{"g"}, 7, 6, &before, Page{Limit: 2}, key), []int{1})
 	if last.Rows[0] != 1 || last.Next != "" || last.Info().NextCursor != nil || last.Info().TotalCount != 7 {
 		t.Fatalf("last page: %+v", last)
+	}
+	// ListingOf carries the position over too.
+	if info := last.Info(); info.Offset != 6 || info.PrevCursor == nil || *info.PrevCursor != base64.RawURLEncoding.EncodeToString([]byte("d")) {
+		t.Fatalf("last page position: %+v", info)
+	}
+}
+
+// The start cursor reads as no cursor at all, and cannot be mistaken for a
+// sort key: it is not base64 of anything.
+func TestStartCursorIsNoCursor(t *testing.T) {
+	p, err := parse(t, "limit=3&cursor="+StartCursor)
+	if err != nil || p.After != "" || p.Limit != 3 {
+		t.Fatalf("start: %+v %v", p, err)
+	}
+	if _, err := base64.RawURLEncoding.DecodeString(StartCursor); err == nil {
+		t.Fatalf("%q decodes, so a sort key could be issued as it", StartCursor)
+	}
+}
+
+// PrevCursor is null on the first page, the start cursor when the previous
+// page is the first, and the key of the row that page follows otherwise.
+func TestPrevCursor(t *testing.T) {
+	key := func(s string) string { return s }
+	p := Page{Limit: 3}
+	row := "c"
+	for _, tc := range []struct {
+		offset int
+		before *string
+		want   string
+	}{
+		{0, nil, ""},           // the first page
+		{0, &row, ""},          // still the first page, whatever the store found
+		{1, nil, StartCursor},  // one row before: the previous page is it
+		{3, nil, StartCursor},  // exactly a page before
+		{3, &row, StartCursor}, // a row found at the page's size is not needed
+		{4, &row, "Yw"},        // a page and one: start after row c
+		{9, nil, StartCursor},  // a listing that shrank under the query
+		{-1, nil, ""},          // nonsense is the first page
+	} {
+		if got := PrevCursor(tc.offset, tc.before, p, key); got != tc.want {
+			t.Errorf("offset %d before %v: %q, want %q", tc.offset, tc.before, got, tc.want)
+		}
+	}
+	// A prevCursor round-trips through ParsePage to the row's key.
+	back, err := parse(t, "cursor="+PrevCursor(4, &row, p, key))
+	if err != nil || back.After != "c" {
+		t.Fatalf("round trip: %+v %v", back, err)
 	}
 }

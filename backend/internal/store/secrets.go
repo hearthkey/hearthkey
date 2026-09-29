@@ -128,9 +128,8 @@ const (
 // ListSecrets returns the live secrets of one environment within scope that
 // live at path, or anywhere below it when recursive, and whose key contains
 // search as a case-insensitive substring (every one, when search is empty),
-// in (path, key) order, resuming after the cursor address and at most limit
-// rows, and how many secrets that selects across every page.
-func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search, after string, limit int) ([]SecretInfo, int, error) {
+// in (path, key) order, one page of them, and how many secrets that selects across every page.
+func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, path string, recursive bool, search string, page PageQuery) (Paged[SecretInfo], error) {
 	l := newListing(secretTables, environmentID)
 	var within string
 	if recursive {
@@ -140,16 +139,9 @@ func (s *Store) ListSecrets(ctx context.Context, environmentID uuid.UUID, scope 
 	}
 	l.where("s.deleted_at IS NULL", "f.deleted_at IS NULL", "s.environment_id = $1", within,
 		scope.predicate(&l.args), containsCI("s.key", search, &l.args))
-	raw, total, err := listPage(ctx, s, l, columns(secretColumns+", "+updatedByColumns), "f.path, s.key",
-		func(args *[]any) string { return addressAfter(after, args) }, limit, pgx.RowToStructByName[secretRow])
-	if err != nil {
-		return nil, 0, err
-	}
-	list := make([]SecretInfo, len(raw))
-	for i, r := range raw {
-		list[i] = r.info()
-	}
-	return list, total, nil
+	raw, err := listPage(ctx, s, l, columns(secretColumns+", "+updatedByColumns), "f.path, s.key",
+		func(args *[]any) string { return addressAfter(page.After, args) }, page, pgx.RowToStructByName[secretRow])
+	return mapPaged(raw, secretRow.info), err
 }
 
 // GetSecret returns a live secret of one environment within scope. Missing,
@@ -188,9 +180,8 @@ func (s *Store) GetSecretValue(ctx context.Context, environmentID uuid.UUID, sco
 // ExportSecrets returns the current value of every live secret of one
 // environment in scope that lives at any of paths, or below one of them when
 // recursive; an empty list is everything in the environment. Rows come in
-// (path, key) order, resuming after the cursor address and at most limit
-// rows, with how many secrets that selects across every page.
-func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, paths []string, recursive bool, after string, limit int) ([]SecretValue, int, error) {
+// (path, key) order, one page of them, with how many secrets that selects across every page.
+func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scope Scope, paths []string, recursive bool, page PageQuery) (Paged[SecretValue], error) {
 	l := newListing(secretTables+secretValueJoin, environmentID)
 	within := "TRUE"
 	if len(paths) > 0 {
@@ -206,16 +197,9 @@ func (s *Store) ExportSecrets(ctx context.Context, environmentID uuid.UUID, scop
 	}
 	l.where("s.deleted_at IS NULL", "f.deleted_at IS NULL", "s.environment_id = $1", "w.version = s.current_version",
 		within, scope.predicate(&l.args))
-	raw, total, err := listPage(ctx, s, l, columns(secretValueColumns), "f.path, s.key",
-		func(args *[]any) string { return addressAfter(after, args) }, limit, pgx.RowToStructByName[secretValueRow])
-	if err != nil {
-		return nil, 0, err
-	}
-	values := make([]SecretValue, len(raw))
-	for i, r := range raw {
-		values[i] = r.value()
-	}
-	return values, total, nil
+	raw, err := listPage(ctx, s, l, columns(secretValueColumns), "f.path, s.key",
+		func(args *[]any) string { return addressAfter(page.After, args) }, page, pgx.RowToStructByName[secretValueRow])
+	return mapPaged(raw, secretValueRow.value), err
 }
 
 // SealFunc seals a value for the row that is about to hold it. The store

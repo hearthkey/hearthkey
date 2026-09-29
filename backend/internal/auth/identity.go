@@ -41,11 +41,11 @@ func newClientSecret() (string, error) {
 // ListIdentities returns one page of identities in name order whose name
 // contains search, and how many identities that is across every page.
 func (s *Service) ListIdentities(ctx context.Context, search string, page httpx.Page) (httpx.Listing[model.Identity], error) {
-	rows, total, err := s.st.ListIdentities(ctx, search, page.After, page.Rows())
+	got, err := s.st.ListIdentities(ctx, search, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[model.Identity]{}, fmt.Errorf("list identities: %w", err)
 	}
-	return httpx.PageOf(rows, total, page, store.IdentityCursorKey), nil
+	return httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.IdentityCursorKey), nil
 }
 
 // GetIdentity returns one identity by id.

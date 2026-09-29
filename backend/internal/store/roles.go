@@ -53,12 +53,12 @@ type RolePatch struct {
 func ProjectRoleCursorKey(r ProjectRole) string { return r.Slug }
 
 // ListProjectRoles returns a project's custom roles in slug order whose name
-// or slug contains search (every one when it is empty), at most limit rows,
-// resuming after the cursor key, and how many that is across every page.
-func (s *Store) ListProjectRoles(ctx context.Context, projectID uuid.UUID, search, after string, limit int) ([]ProjectRole, int, error) {
+// or slug contains search (every one when it is empty), one page,
+// and how many that is across every page.
+func (s *Store) ListProjectRoles(ctx context.Context, projectID uuid.UUID, search string, page PageQuery) (Paged[ProjectRole], error) {
 	l := newListing("project_roles r", projectID)
 	l.where("r.project_id = $1", searchAny(search, &l.args, "r.name", "r.slug"))
-	return listPage(ctx, s, l, columns(projectRoleColumns), "r.slug", afterOne("r.slug", after), limit,
+	return listPage(ctx, s, l, columns(projectRoleColumns), "r.slug", afterOne("r.slug", page.After), page,
 		pgx.RowToStructByName[ProjectRole])
 }
 

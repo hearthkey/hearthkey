@@ -91,12 +91,12 @@ func (s *Store) readFolder(ctx context.Context, args []any, predicate string, de
 
 // ListFolders returns the live folders under a path that are within scope and
 // whose name contains search as a case-insensitive substring (every one, when
-// search is empty), in path order, resuming after the cursor path and at most
-// limit rows, with how many folders that selects across every page: the
-// direct children, or the whole subtree below it when recursive. The folder itself is never in the listing. An unknown path lists
+// search is empty), in path order, one page of them, with how many folders
+// that selects across every page: the direct children, or the whole subtree
+// below it when recursive. The folder itself is never in the listing. An unknown path lists
 // nothing; it is not an error, because a read of a folder that has been
 // deleted under the caller is an empty folder, not a failure.
-func (s *Store) ListFolders(ctx context.Context, projectID uuid.UUID, scope, describe Scope, path string, recursive bool, search, after string, limit int) ([]FolderInfo, int, error) {
+func (s *Store) ListFolders(ctx context.Context, projectID uuid.UUID, scope, describe Scope, path string, recursive bool, search string, page PageQuery) (Paged[FolderInfo], error) {
 	l := newListing("folders f", projectID)
 	var within string
 	if recursive {
@@ -106,7 +106,7 @@ func (s *Store) ListFolders(ctx context.Context, projectID uuid.UUID, scope, des
 	}
 	l.where("f.project_id = $1", "f.deleted_at IS NULL", within, scope.folderPredicate(&l.args), containsCI("f.name", search, &l.args))
 	sel := func(args *[]any) string { return folderColumns + ", " + folderCountColumns(describe, args) }
-	return listPage(ctx, s, l, sel, "f.path", func(args *[]any) string { return pathAfter("f.path", after, args) }, limit,
+	return listPage(ctx, s, l, sel, "f.path", func(args *[]any) string { return pathAfter("f.path", page.After, args) }, page,
 		pgx.RowToStructByName[FolderInfo])
 }
 

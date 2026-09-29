@@ -330,11 +330,11 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 // call.
 func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.MembershipFilter, page httpx.Page) (httpx.Listing[Membership], error) {
 	f.At = s.now()
-	rows, total, err := s.st.ListProjectMemberships(ctx, projectID, f, page.After, page.Rows())
+	got, err := s.st.ListProjectMemberships(ctx, projectID, f, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Membership]{}, fmt.Errorf("list memberships: %w", err)
 	}
-	l := httpx.PageOf(rows, total, page, store.MembershipCursorKey)
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.MembershipCursorKey)
 	list, err := s.named(ctx, projectID, l.Rows)
 	if err != nil {
 		return httpx.Listing[Membership]{}, err
