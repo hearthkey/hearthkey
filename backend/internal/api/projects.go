@@ -69,7 +69,7 @@ func NewProjectResponse(p projects.Project, standing authz.Standing, member bool
 		EnforceMFA:   p.EnforceMFA,
 		MFARequired:  authz.MfaRequired(p.EnforceMFA, c.Token),
 		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
-		Roles:        RoleSlugs(standing.Roles), ViaGroups: GroupSlugs(standing.Groups), IsMember: member,
+		Roles:        roleSlugs(standing.Roles), ViaGroups: groupSlugs(standing.Groups), IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
 		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
 	}
@@ -170,8 +170,8 @@ type EnvironmentRequest struct {
 	RewriteRules bool `json:"rewriteRules"`
 }
 
-// RoleSlugs is a caller's roles as the API answers them.
-func RoleSlugs(roles []authz.RoleSlug) []string {
+// roleSlugs is a caller's roles as the API answers them.
+func roleSlugs(roles []authz.RoleSlug) []string {
 	out := make([]string, 0, len(roles))
 	for _, role := range roles {
 		out = append(out, string(role))
@@ -179,9 +179,9 @@ func RoleSlugs(roles []authz.RoleSlug) []string {
 	return out
 }
 
-// GroupSlugs names the groups a caller's access comes through, which is what
+// groupSlugs names the groups a caller's access comes through, which is what
 // viaGroups is wherever it is a list of slugs rather than of slugs and roles.
-func GroupSlugs(groups []authz.GroupRoles) []string {
+func groupSlugs(groups []authz.GroupRoles) []string {
 	out := make([]string, 0, len(groups))
 	for _, g := range groups {
 		out = append(out, g.Slug)

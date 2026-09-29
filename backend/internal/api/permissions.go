@@ -47,7 +47,7 @@ type MatchedRuleResponse struct {
 // NewPermissionsResponse renders a caller's resolved rules. A caller whose
 // roles carry no rule answers an empty document, never null.
 func NewPermissionsResponse(rules authz.Resolution) PermissionsResponse {
-	res := PermissionsResponse{Permissions: rules.Rules, Roles: RoleSlugs(rules.Roles)}
+	res := PermissionsResponse{Permissions: rules.Rules, Roles: roleSlugs(rules.Roles)}
 	if res.Permissions == nil {
 		res.Permissions = authz.Document{}
 	}

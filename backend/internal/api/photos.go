@@ -12,10 +12,10 @@ type PhotoResponse struct {
 	PhotoURL string `json:"photoUrl"`
 }
 
-// PhotoURL is where a photo is fetched from, or nil for someone who has
+// photoURL is where a photo is fetched from, or nil for someone who has
 // none, in which case a client draws initials instead. The version is what
 // makes the immutable cache safe.
-func PhotoURL(id uuid.UUID, version *string) *string {
+func photoURL(id uuid.UUID, version *string) *string {
 	if version == nil || *version == "" {
 		return nil
 	}
@@ -26,5 +26,5 @@ func PhotoURL(id uuid.UUID, version *string) *string {
 // NewPhotoResponse renders the address a photo just stored is served at.
 func NewPhotoResponse(photo model.UserPhoto) PhotoResponse {
 	version := photo.Version()
-	return PhotoResponse{PhotoURL: *PhotoURL(photo.UserID, &version)}
+	return PhotoResponse{PhotoURL: *photoURL(photo.UserID, &version)}
 }

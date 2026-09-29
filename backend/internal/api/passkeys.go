@@ -11,7 +11,7 @@ import (
 
 // PasskeyCredentialRequest is what a browser sends back from either ceremony:
 // the WebAuthn JSON, passed through untouched because the library parses it,
-// not this package.
+// not the handler.
 type PasskeyCredentialRequest struct {
 	Credential json.RawMessage `json:"credential"`
 	// Name is what to call the credential; registration only.

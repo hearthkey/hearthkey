@@ -49,7 +49,7 @@ type SecondStepRequest struct {
 	MFAToken string `json:"mfaToken"`
 	Code     string `json:"code"`
 	// Credential is the WebAuthn assertion, for the passkey second step. It
-	// is passed through untouched: the library parses it, not this package.
+	// is passed through untouched: the library parses it, not the handler.
 	Credential json.RawMessage `json:"credential"`
 	// Cookie asks for the session as an http-only cookie instead of a token.
 	Cookie bool `json:"cookie"`

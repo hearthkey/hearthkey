@@ -77,7 +77,7 @@ func NewAccountResponse(a auth.Account, mine []projects.Project, roles map[uuid.
 func NewAccountProjectResponse(p projects.Project, standing authz.Standing) AccountProjectResponse {
 	res := AccountProjectResponse{
 		ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
-		ViaGroups: GroupSlugs(standing.Groups), Roles: []AccountRoleResponse{},
+		ViaGroups: groupSlugs(standing.Groups), Roles: []AccountRoleResponse{},
 	}
 	for _, role := range standing.Roles {
 		res.Roles = append(res.Roles, AccountRoleResponse{

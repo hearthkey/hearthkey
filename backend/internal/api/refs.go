@@ -38,7 +38,7 @@ type PersonRef struct {
 // NewPersonRef names a person.
 func NewPersonRef(u model.User) PersonRef {
 	return PersonRef{
-		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: PhotoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
+		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
 	}
 }
 

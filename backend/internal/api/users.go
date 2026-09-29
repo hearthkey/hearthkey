@@ -75,7 +75,7 @@ func NewAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		ID: d.ID.String(), Email: d.Email,
 		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
 		Name:              d.Name(),
-		PhotoURL:          PhotoURL(d.ID, d.PhotoVersion),
+		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
 		Status:            string(d.Status),
 		InstanceRole:      string(d.InstanceRole),
 		CanCreateProjects: d.CanCreateProjects,

@@ -27,7 +27,7 @@ func NewUserResponse(u model.User) UserResponse {
 		FirstName:   u.FirstName,
 		LastName:    u.LastName,
 		DisplayName: u.DisplayName,
-		PhotoURL:    PhotoURL(u.ID, u.PhotoVersion),
+		PhotoURL:    photoURL(u.ID, u.PhotoVersion),
 		CreatedAt:   httpx.NewTime(u.CreatedAt),
 		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
 	}
@@ -156,7 +156,7 @@ func NewMeResponse(c auth.Caller, canCreateProjects bool, role authz.InstanceRol
 	case c.User != nil:
 		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
 		res.Locale = c.User.Locale
-		res.PhotoURL = PhotoURL(c.User.ID, c.User.PhotoVersion)
+		res.PhotoURL = photoURL(c.User.ID, c.User.PhotoVersion)
 		res.InstanceRole = string(role)
 	case c.Identity != nil:
 		res.ClientID = c.Identity.ClientID.String()
