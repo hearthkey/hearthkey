@@ -100,7 +100,7 @@ func TestRoleRoutes(t *testing.T) {
 		t.Fatalf("count %v", bad.Error.Params)
 	}
 	// The holder's own permissions carry what the role says, by its own slug.
-	var permissions PermissionsResponse
+	var permissions api.PermissionsResponse
 	if res := s.call(http.MethodGet, homelab+"/permissions", dana, nil, &permissions); res.StatusCode != http.StatusOK ||
 		len(permissions.Roles) != 1 || permissions.Roles[0] != "jellyfin" || len(permissions.Permissions) != 1 {
 		t.Fatalf("resolved: %d %+v", res.StatusCode, permissions)
@@ -133,7 +133,7 @@ func TestHidingARoleThroughTheRoutes(t *testing.T) {
 		t.Fatalf("hidden: %d %+v", res.StatusCode, role)
 	}
 	// The holder still reads, and their resolved roles still name it.
-	var permissions PermissionsResponse
+	var permissions api.PermissionsResponse
 	if res := s.call(http.MethodGet, homelab+"/permissions", dana, nil, &permissions); res.StatusCode != http.StatusOK ||
 		len(permissions.Roles) != 1 || permissions.Roles[0] != "viewer" {
 		t.Fatalf("the holder lost the role: %d %+v", res.StatusCode, permissions)
@@ -314,11 +314,11 @@ func TestPermissionsCheckNamesTheRuleThatDecided(t *testing.T) {
 			"environment": "prod", "secretPath": "/jellyfin", "secretName": name,
 		}, out)
 	}
-	var check CheckResponse
+	var check api.CheckResponse
 	if res := ask(admin, "DB_ROOT_PASSWORD", &check); res.StatusCode != http.StatusOK || check.Allowed || check.Reason != "forbidden" {
 		t.Fatalf("root password: %d %+v", res.StatusCode, check)
 	}
-	var forbid *MatchedRuleResponse
+	var forbid *api.MatchedRuleResponse
 	for i, matched := range check.Matched {
 		if matched.Effect == "forbid" {
 			forbid = &check.Matched[i]

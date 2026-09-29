@@ -184,7 +184,7 @@ func TestRulesAreTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	s.addToGroup(admin, platform.ID, "user", danaID)
 	s.addToGroup(admin, oncall.ID, "user", danaID)
 
-	var perms PermissionsResponse
+	var perms api.PermissionsResponse
 	if res := s.call(http.MethodGet, homelab+"/permissions", dana, nil, &perms); res.StatusCode != http.StatusOK {
 		t.Fatalf("permissions: %d", res.StatusCode)
 	}

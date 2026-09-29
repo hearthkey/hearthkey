@@ -331,7 +331,7 @@ func TestMembershipRoutes(t *testing.T) {
 		map[string]any{"roles": []map[string]any{{"role": "member"}, {"role": "viewer"}}}, &updated); res.StatusCode != http.StatusOK || len(updated.Roles) != 2 {
 		t.Fatalf("patch: %d %+v", res.StatusCode, updated)
 	}
-	var permissions PermissionsResponse
+	var permissions api.PermissionsResponse
 	if res := s.call(http.MethodGet, homelab+"/permissions", dana, nil, &permissions); res.StatusCode != http.StatusOK {
 		t.Fatalf("permissions: %d", res.StatusCode)
 	}
