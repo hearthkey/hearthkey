@@ -5,7 +5,15 @@ import { configure, fireEvent, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import type { Rule } from '@/lib/can';
-import { builtInRoles, fakeApi, renderApp, secretsPath } from '@/test/harness';
+import {
+  addressParams,
+  builtInRoles,
+  fakeApi,
+  historyGo,
+  renderApp,
+  renderAppInBrowser,
+  secretsPath,
+} from '@/test/harness';
 import type { FakeApiOptions, FakeRole } from '@/test/harness';
 import en from '../../../../../../messages/en.json';
 
@@ -440,6 +448,66 @@ describe('the role editor', () => {
     expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     expectLocked(screen.getAllByRole('checkbox')[0]);
+  });
+});
+
+describe('the role editor, in the address', () => {
+  const selected = (name: string | RegExp) =>
+    expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+
+  it('keeps the open tab as `view`, a new entry each, and Back returns', async () => {
+    renderAppInBrowser(withRoles(), rolePath('jellyfin-operator'));
+    await screen.findByRole('heading', { level: 1 });
+    const user = userEvent.setup();
+    selected(/Rules/);
+    expect(addressParams().has('view')).toBe(false);
+    const entries = window.history.length;
+
+    await user.click(screen.getByRole('tab', { name: 'JSON' }));
+    await screen.findByRole('textbox', { name: 'JSON' });
+    expect(addressParams().get('view')).toBe('json');
+    expect(window.history.length).toBe(entries + 1);
+
+    await historyGo(-1);
+    await waitFor(() => selected(/Rules/));
+    expect(addressParams().has('view')).toBe(false);
+    await historyGo(1);
+    await waitFor(() => selected('JSON'));
+  });
+
+  it('opens on the view the address names, and on the rules for one it does not know', async () => {
+    const api = withRoles();
+    let app = renderApp(api, `${rolePath('jellyfin-operator')}?view=json`);
+    const json = await screen.findByRole('textbox', { name: 'JSON' });
+    expect(JSON.parse((json as HTMLTextAreaElement).value)).toHaveLength(4);
+    app.unmount();
+
+    app = renderApp(api, `${rolePath('jellyfin-operator')}?view=assigned`);
+    expect(await screen.findByText('Dana Okafor')).toBeInTheDocument();
+    app.unmount();
+
+    renderApp(api, `${rolePath('jellyfin-operator')}?view=yaml`);
+    await screen.findByRole('heading', { level: 1 });
+    selected(/Rules/);
+  });
+
+  it('leaves text that does not parse behind when Back leaves the JSON tab', async () => {
+    renderAppInBrowser(withRoles(), rolePath('jellyfin-operator'));
+    await screen.findByRole('heading', { level: 1 });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'JSON' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'JSON' }), {
+      target: { value: '[{' },
+    });
+    await screen.findByText('That is not valid JSON, so the rules cannot be shown yet.');
+
+    await historyGo(-1);
+    await waitFor(() => selected(/Rules/));
+    // The rules it last parsed, and nothing holding the save back.
+    expect(ruleCards()).toHaveLength(4);
+    expect(
+      screen.queryByText('That is not valid JSON, so the rules cannot be shown yet.'),
+    ).not.toBeInTheDocument();
   });
 });
 

@@ -53,7 +53,15 @@ import { m } from '@/paraglide/messages';
  * custom and the caller may edit roles, read-only otherwise. The role list is
  * loaded too, because a save from here invalidates the same key the tab reads.
  */
+/** The editor's tabs, as the address names them (`view`); absent is the rules. */
+type RoleView = 'rules' | 'json' | 'assigned';
+const roleViews: RoleView[] = ['rules', 'json', 'assigned'];
+
 export const Route = createFileRoute('/projects/$project/access_/roles/$slug')({
+  // The open tab is the address, so a reload or a link lands on it.
+  validateSearch: (search: Record<string, unknown>): { view?: RoleView } => ({
+    view: roleViews.find((v) => v === search.view),
+  }),
   beforeLoad: ({ context, params }) =>
     requireProjectAccess(context.queryClient, params.project, 'role', 'read'),
   loader: async ({ context, params }) => {
@@ -111,7 +119,9 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
   );
 
   const [draft, setDraft] = useState<Draft>(() => draftOf(role));
-  const [tab, setTab] = useState('rules');
+  const view = Route.useSearch({ select: (search) => search.view });
+  const tab: RoleView = view ?? 'rules';
+  const moveTo = Route.useNavigate();
   // The document as text, while the JSON tab is the one being edited.
   const [json, setJson] = useState<string | null>(null);
   const [jsonProblem, setJsonProblem] = useState<string | null>(null);
@@ -225,11 +235,22 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
   }, [mayEdit, mayCreate, role.builtIn, isDirty, canSave, save, discard]);
   useHeader(crumbs, actions);
 
-  /** Moving between tabs. The JSON tab keeps the caller until its text parses. */
+  // Leaving the JSON tab by the address (Back, a link) rather than its own
+  // tab list: the text it was holding goes, and the rules it last parsed stay.
+  if (tab !== 'json' && json !== null) {
+    setJson(null);
+    setJsonProblem(null);
+  }
+
+  /**
+   * Moving between tabs, a history entry each, so Back returns to the one
+   * before. The JSON tab keeps the caller until its text parses.
+   */
   function chooseTab(next: string) {
-    if (tab === 'json' && next !== 'json' && jsonProblem) return;
-    if (next === 'json') setJson(formatDocument(draft.rules));
-    setTab(next);
+    const view = roleViews.find((v) => v === next);
+    if (!view || view === tab) return;
+    if (tab === 'json' && jsonProblem) return;
+    void moveTo({ search: { view: view === 'rules' ? undefined : view } });
   }
 
   function changeJson(text: string) {
