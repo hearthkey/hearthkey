@@ -23,7 +23,41 @@ import { forgetSession } from '@/lib/guard';
 import { clearLinkTokens } from '@/lib/linkToken';
 import { clearSignInNotice } from '@/lib/signInNotice';
 import { can, matchGlob } from '@/lib/can';
-import type { AccountSession, Rule } from '@/lib/api';
+import type {
+  AccountSession,
+  AdminProject,
+  AdminUser,
+  CliLoginStatus,
+  Environment,
+  Folder,
+  Group,
+  GroupMember,
+  GroupRef,
+  GroupSource,
+  GroupSubject,
+  HiddenBy,
+  Identity,
+  InstancePrivilege,
+  InstancePrivilegeKind,
+  InstanceRole,
+  IssuedLink,
+  MemberKind,
+  Membership,
+  Overview,
+  Passkey,
+  PersonRef,
+  Principal,
+  Privilege,
+  Project,
+  RequireMfa,
+  Role,
+  RoleAssignment,
+  Rule,
+  Secret,
+  SessionKind,
+  Subject,
+  UserStatus,
+} from '@/lib/api';
 
 export interface FakeSecret {
   key: string;
@@ -87,14 +121,16 @@ export interface FakeProject {
 /** Who besides an instance admin may create a project (P2 §8). */
 export interface FakeInstancePrivilege {
   id: string;
-  subject: { type: 'user' | 'group'; id: string };
+  subject: Subject<InstancePrivilegeKind>;
+  /** The range it was granted for, as the create call sent it. */
+  temporaryRange?: string | null;
   /** Unset or null: no expiry. */
   temporaryAccessEndTime?: string | null;
   expired?: boolean;
 }
 
 export interface FakeInstanceSettings {
-  requireMfa: 'off' | 'admins' | 'everyone';
+  requireMfa: RequireMfa;
   hiddenBuiltInRoles: string[];
   usersWithoutMfa: number;
   hiddenRoleAssignments: Record<string, number>;
@@ -120,7 +156,7 @@ export interface FakeCliLogin {
   /** The code the CLI printed; approving needs it. */
   userCode: string;
   startedFrom: string;
-  status: 'pending' | 'approved' | 'denied';
+  status: CliLoginStatus;
 }
 
 export interface FakeSession {
@@ -129,7 +165,7 @@ export interface FakeSession {
   firstName: string;
   lastName: string;
   displayName: string;
-  instanceRole: 'admin' | 'member';
+  instanceRole: InstanceRole;
   photoUrl: string | null;
   canCreateProjects: boolean;
 }
@@ -150,7 +186,7 @@ export interface FakePasswordReset {
 
 export interface FakeAccountSession {
   id: string;
-  kind: 'browser' | 'cli';
+  kind: SessionKind;
   label: string;
   userAgent: string;
   createdFrom: string;
@@ -226,11 +262,7 @@ export interface FakeMfaOptions extends Partial<Omit<FakeMfaState, 'passkeys'>> 
   passkeys?: FakePasskey[];
 }
 
-export interface FakeAccountGroup {
-  id: string;
-  slug: string;
-  name: string;
-}
+export type FakeAccountGroup = GroupRef;
 
 export interface FakeAccountProject {
   id: string;
@@ -280,7 +312,7 @@ export interface FakePerson {
   name: string;
   email: string;
   photoUrl?: string | null;
-  status?: 'invited' | 'active' | 'disabled';
+  status?: UserStatus;
 }
 
 export interface FakeGroupRole {
@@ -308,10 +340,10 @@ export interface FakeGroup {
   slug: string;
   name: string;
   description?: string;
-  source?: 'local' | 'oidc' | 'scim' | 'ldap';
-  instanceRole?: 'admin' | 'member' | null;
+  source?: GroupSource;
+  instanceRole?: InstanceRole | null;
   /** Each entry is one user id or one identity id; a pair is unique. */
-  members?: Array<{ type: 'user' | 'identity'; id: string }>;
+  members?: Principal[];
   memberCount?: number;
   projects?: FakeGroupReach[];
 }
@@ -324,7 +356,7 @@ export interface FakeRole {
   builtIn?: boolean;
   permissions: Rule[];
   hidden?: boolean;
-  hiddenBy?: 'instance' | 'project' | null;
+  hiddenBy?: HiddenBy | null;
   /** Who holds it, for the role editor's "Assigned to" tab. */
   assignedTo?: FakeRoleAssignee[];
   /** Which project holds it. Left out, the first one. */
@@ -349,7 +381,7 @@ export interface FakePrivilege {
 
 export interface FakeMembership {
   id: string;
-  type: 'user' | 'identity' | 'group';
+  type: MemberKind;
   /** The id of the person, identity or group it belongs to. */
   subjectId: string;
   roles: FakeRoleAssignment[];
@@ -372,7 +404,7 @@ export const fromNow = (minutes: number) => new Date(Date.now() + minutes * 60_0
 export interface FakeRoleAssignee {
   /** The membership the assignment sits on; two roles may share one. */
   membershipId: string;
-  kind: 'user' | 'identity' | 'group';
+  kind: MemberKind;
   name: string;
   /** Set to make the assignment a temporary one. */
   endsAt?: string | null;
@@ -388,8 +420,8 @@ export interface FakeUser {
   firstName: string;
   lastName: string;
   displayName?: string;
-  status: 'invited' | 'active' | 'disabled';
-  instanceRole: 'admin' | 'member';
+  status: UserStatus;
+  instanceRole: InstanceRole;
   photoUrl?: string | null;
   mfa?: { totp?: boolean; passkeys?: number };
   /** Group ids, resolved against `groups` when the row is shaped. */
@@ -431,7 +463,7 @@ export interface FakeApi {
    * test see a whole-list read follow `nextCursor` without a thousand rows.
    */
   pageCap: number | null;
-  requireMfa: 'off' | 'admins' | 'everyone';
+  requireMfa: RequireMfa;
   hiddenBuiltInRoles: string[];
   instancePrivileges: FakeInstancePrivilege[];
   instanceSettings: FakeInstanceSettings;
@@ -594,7 +626,7 @@ const defaultAccountSessions = (): FakeAccountSession[] => [
   },
 ];
 
-const passkeyRow = (p: FakePasskey) => ({
+const passkeyRow = (p: FakePasskey): Passkey => ({
   id: p.id,
   name: p.name,
   synced: p.synced ?? false,
@@ -695,7 +727,7 @@ export interface FakeApiOptions {
   groups?: FakeGroup[];
   /** Whether the server can send mail, which `/status` and the account page also read. */
   mailConfigured?: boolean;
-  requireMfa?: 'off' | 'admins' | 'everyone';
+  requireMfa?: RequireMfa;
   hiddenBuiltInRoles?: string[];
   instancePrivileges?: FakeInstancePrivilege[];
   instanceSettings?: Partial<FakeInstanceSettings>;
@@ -1027,7 +1059,7 @@ interface Where {
   path: string;
 }
 
-const secretRow = (s: FakeSecret, where: Where) => ({
+const secretRow = (s: FakeSecret, where: Where): Secret => ({
   id: `s-${where.project}-${where.env}-${where.path}-${s.key}`,
   key: s.key,
   path: where.path,
@@ -1093,7 +1125,7 @@ const describable = (state: FakeApi, s: FakeSecret) => {
  * One folder as the server answers it: the project's, in no environment, with
  * the secrets directly in it counted across every environment.
  */
-function folderRow(state: FakeApi, folder: FakeFolder, projectId: string) {
+function folderRow(state: FakeApi, folder: FakeFolder, projectId: string): Folder {
   const project = projectOf(state, folder);
   const path = folder.path;
   return {
@@ -1115,27 +1147,38 @@ function folderRow(state: FakeApi, folder: FakeFolder, projectId: string) {
   };
 }
 
-const identityRow = (i: FakeIdentity) => ({ ...i, createdAt: now, updatedAt: now });
+const identityRow = (i: FakeIdentity): Identity => ({ ...i, createdAt: now, updatedAt: now });
 
-const groupRef = (id: string, groups: FakeGroup[]) => {
+const groupRef = (id: string, groups: FakeGroup[]): GroupRef | null => {
   const g = groups.find((x) => x.id === id);
   return g ? { id: g.id, slug: g.slug, name: g.name } : null;
 };
 
-const groupRow = (g: FakeGroup) => ({
+/** How many principals a group holds: its members when a test lists them, else the count it gave. */
+const memberCountOf = (g: FakeGroup) => (g.members ? g.members.length : (g.memberCount ?? 0));
+
+/** A group named as the subject of a membership or a grant (the server's GroupSubject). */
+const groupSubjectRow = (g: FakeGroup): GroupSubject => ({
+  id: g.id,
+  slug: g.slug,
+  name: g.name,
+  memberCount: memberCountOf(g),
+});
+
+const groupRow = (g: FakeGroup): Group => ({
   id: g.id,
   name: g.name,
   slug: g.slug,
-  description: g.description,
+  description: g.description ?? '',
   instanceRole: g.instanceRole ?? null,
   canCreateProjects: g.instanceRole === 'admin',
   source: g.source ?? 'local',
-  memberCount: g.members ? g.members.length : (g.memberCount ?? 0),
+  memberCount: memberCountOf(g),
   createdAt: now,
   updatedAt: now,
 });
 
-const userRow = (u: FakeUser, groups: FakeGroup[]) => ({
+const userRow = (u: FakeUser, groups: FakeGroup[]): AdminUser => ({
   id: u.id,
   email: u.email,
   firstName: u.firstName,
@@ -1156,7 +1199,7 @@ const userRow = (u: FakeUser, groups: FakeGroup[]) => ({
 
 /** The signed-in user, shaped as their own row: a real instance always lists
  * the caller too, and this is the only way this fake ever gets to be one. */
-const selfUserRow = (session: FakeSession) => ({
+const selfUserRow = (session: FakeSession): AdminUser => ({
   id: session.id,
   email: session.email,
   firstName: session.firstName,
@@ -1164,11 +1207,11 @@ const selfUserRow = (session: FakeSession) => ({
   displayName: session.displayName,
   name: session.displayName || `${session.firstName} ${session.lastName}`.trim(),
   photoUrl: session.photoUrl,
-  status: 'active' as const,
+  status: 'active',
   instanceRole: session.instanceRole,
   canCreateProjects: session.canCreateProjects,
   mfa: { totp: false, passkeys: 0 },
-  groups: [] as ReturnType<typeof groupRef>[],
+  groups: [],
   inviteExpiresAt: null,
   lastLoginAt: now,
   createdAt: now,
@@ -1177,7 +1220,7 @@ const selfUserRow = (session: FakeSession) => ({
 
 /** Whether `role` on `id` would leave the instance with no admin at all,
  * counting the synthesised session row alongside `state.users`. */
-function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: 'admin' | 'member'): boolean {
+function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: InstanceRole): boolean {
   if (currentRole !== 'admin') return false;
   const isSessionAdmin = state.session?.instanceRole === 'admin';
   const otherAdmins = state.users.filter(
@@ -1188,16 +1231,15 @@ function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: 'admin' | 'm
 }
 
 let linkTokenSeq = 1;
-const linkResult = (state: FakeApi, prefix: string, body: { sendMail?: boolean }) => ({
+const linkResult = (state: FakeApi, prefix: string, body: { sendMail?: boolean }): IssuedLink => ({
   link: `${prefix}${linkTokenSeq++}`,
   linkExpiresAt: '2026-09-23T10:00:00.000Z',
   mailSent: state.account.mailConfigured && body.sendMail !== false,
 });
 
-const groupMemberId = (member: { type: 'user' | 'identity'; id: string }) =>
-  `${member.type}:${member.id}`;
+const groupMemberId = (member: Principal) => `${member.type}:${member.id}`;
 
-function groupMemberRow(state: FakeApi, member: { type: 'user' | 'identity'; id: string }) {
+function groupMemberRow(state: FakeApi, member: Principal): GroupMember {
   if (member.type === 'user') {
     const u = state.access.people.find((x) => x.id === member.id);
     return {
@@ -1216,7 +1258,7 @@ function groupMemberRow(state: FakeApi, member: { type: 'user' | 'identity'; id:
   };
 }
 
-const environmentRow = (e: FakeEnvironment, index: number) => ({
+const environmentRow = (e: FakeEnvironment, index: number): Environment => ({
   id: e.id,
   name: e.name,
   slug: e.slug,
@@ -1225,7 +1267,7 @@ const environmentRow = (e: FakeEnvironment, index: number) => ({
   updatedAt: now,
 });
 
-const projectRow = (p: FakeProject) => ({
+const projectRow = (p: FakeProject): Project => ({
   id: p.id,
   name: p.name,
   slug: p.slug,
@@ -1238,7 +1280,13 @@ const projectRow = (p: FakeProject) => ({
   viaGroups: p.viaGroups ?? [],
   isMember: p.isMember ?? true,
   deletedAt: p.deletedAt ?? null,
-  // Instance-admin (?all=true) view only; a plain listing ignores the extra field.
+  createdAt: now,
+  updatedAt: now,
+});
+
+/** The instance-admin `?all=true` view: the one listing the server adds `admins` to. */
+const adminProjectRow = (p: FakeProject): AdminProject => ({
+  ...projectRow(p),
   admins: (p.admins ?? []).map((name, i) => ({
     id: `admin-${p.id}-${i}`,
     email: `admin-${p.id}-${i}@example.com`,
@@ -1246,8 +1294,6 @@ const projectRow = (p: FakeProject) => ({
     photoUrl: null,
     status: 'active',
   })),
-  createdAt: now,
-  updatedAt: now,
 });
 
 /** The design leaves the maximum up to the server; the fake picks one so
@@ -1272,7 +1318,11 @@ const fakeSlugify = (name: string) =>
  * at the path in any environment, present, missing, or null where the caller
  * may not describe that key there.
  */
-function overviewRow(state: FakeApi, project: FakeProject, path: string) {
+function overviewRow(
+  state: FakeApi,
+  project: FakeProject,
+  path: string,
+): Pick<Overview, 'path' | 'environments' | 'folders' | 'keys'> {
   const perms = rulesIn(state, project.slug);
   const rows = state.secrets.filter((s) => projectOf(state, s) === project.slug);
   const envOf = (s: FakeSecret) => whereOf(state, s).env;
@@ -1374,7 +1424,11 @@ function overviewPage(state: FakeApi, project: FakeProject, q: URLSearchParams):
 
 const isExpired = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now();
 
-const roleAssignmentRow = (a: FakeRoleAssignment, membershipId: string, index: number) => {
+const roleAssignmentRow = (
+  a: FakeRoleAssignment,
+  membershipId: string,
+  index: number,
+): RoleAssignment => {
   const builtIn = ['admin', 'member', 'viewer', 'no-access'].includes(a.role);
   return {
     id: `ra-${membershipId}-${index}`,
@@ -1390,7 +1444,7 @@ const roleAssignmentRow = (a: FakeRoleAssignment, membershipId: string, index: n
   };
 };
 
-const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
+const privilegeRow = (p: FakePrivilege, membershipId: string): Privilege => ({
   id: `pv-${membershipId}-${p.slug}`,
   slug: p.slug,
   permissions: p.permissions,
@@ -1403,18 +1457,18 @@ const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
 });
 
 /** A person as anyone but an instance admin sees them. */
-const personRefRow = (p: FakePerson) => ({
+const personRefRow = (p: FakePerson): PersonRef => ({
   id: p.id,
   email: p.email,
   name: p.name,
-  photoUrl: null,
+  photoUrl: p.photoUrl ?? null,
   status: p.status ?? 'active',
 });
 
 /** The four slugs a custom role may not take. */
 const reservedSlugs = ['admin', 'member', 'viewer', 'no-access'];
 
-const roleRow = (r: FakeRole) => ({
+const roleRow = (r: FakeRole): Role => ({
   id: r.builtIn ? null : `cr-${r.slug}`,
   slug: r.slug,
   name: r.name,
@@ -1428,7 +1482,7 @@ const roleRow = (r: FakeRole) => ({
   updatedAt: now,
 });
 
-function membershipRow(state: FakeApi, m: FakeMembership) {
+function membershipRow(state: FakeApi, m: FakeMembership): Membership {
   const person = state.access.people.find((p) => p.id === m.subjectId);
   const identity = state.identities.find((i) => i.id === m.subjectId);
   const group = state.access.groups.find((g) => g.id === m.subjectId);
@@ -1437,7 +1491,7 @@ function membershipRow(state: FakeApi, m: FakeMembership) {
     subject: { type: m.type, id: m.subjectId },
     user: m.type === 'user' && person ? personRefRow(person) : null,
     identity: m.type === 'identity' && identity ? { id: identity.id, name: identity.name } : null,
-    group: m.type === 'group' && group ? group : null,
+    group: m.type === 'group' && group ? groupSubjectRow(group) : null,
     roles: m.roles.map((a, i) => roleAssignmentRow(a, m.id, i)),
     privilegeCount: (m.privileges ?? []).length,
     viaGroups: m.viaGroups ?? [],
@@ -2281,7 +2335,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const rows = (all ? state.projects : state.projects.filter((x) => !x.deletedAt)).filter((x) =>
       matchesSearch(q.get('search'), x.name, x.slug),
     );
-    return paged(state, q, 'projects', rows.map(projectRow), inOrder);
+    return paged(state, q, 'projects', rows.map(all ? adminProjectRow : projectRow), inOrder);
   }
   if (p === '/projects' && method === 'POST') {
     if (!state.session?.canCreateProjects) {
@@ -3076,30 +3130,19 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     }
   }
 
-  const privilegeRow = (fp: FakeInstancePrivilege) => {
+  const privilegeRow = (fp: FakeInstancePrivilege): InstancePrivilege => {
     const directoryUser = state.access.people.find((u) => u.id === fp.subject.id);
     const group = state.access.groups.find((g) => g.id === fp.subject.id);
     const isTemporary = fp.temporaryAccessEndTime != null;
     return {
       id: fp.id,
       subject: fp.subject,
-      user:
-        fp.subject.type === 'user' && directoryUser
-          ? {
-              id: directoryUser.id,
-              email: directoryUser.email,
-              name: directoryUser.name,
-              photoUrl: directoryUser.photoUrl ?? null,
-              status: directoryUser.status ?? 'active',
-            }
-          : null,
-      group:
-        fp.subject.type === 'group' && group
-          ? { id: group.id, slug: group.slug, name: group.name, memberCount: group.memberCount }
-          : null,
+      user: fp.subject.type === 'user' && directoryUser ? personRefRow(directoryUser) : null,
+      group: fp.subject.type === 'group' && group ? groupSubjectRow(group) : null,
       permissions: [{ subject: 'project', action: ['create'] }],
       isTemporary,
       temporaryMode: isTemporary ? 'relative' : null,
+      temporaryRange: isTemporary ? (fp.temporaryRange ?? null) : null,
       temporaryAccessStartTime: isTemporary ? now : null,
       temporaryAccessEndTime: fp.temporaryAccessEndTime ?? null,
       expired: fp.expired ?? false,
@@ -3134,6 +3177,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const created: FakeInstancePrivilege = {
       id: `priv-${nextId++}`,
       subject: body.subject,
+      temporaryRange: body.temporaryRange ?? null,
       temporaryAccessEndTime: body.temporaryRange ? '2026-09-27T10:00:00.000Z' : null,
       expired: false,
     };

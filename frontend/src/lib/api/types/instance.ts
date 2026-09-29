@@ -22,15 +22,14 @@ export type UpdateInstanceSettingsRequest = Partial<
 >;
 
 /** Who besides an instance admin may create a project (D03, D04, P2 §8). */
-export interface InstancePrivilege extends Pick<
-  TemporaryGrant,
-  'isTemporary' | 'temporaryAccessEndTime' | 'expired'
-> {
+export interface InstancePrivilege extends TemporaryGrant {
   id: string;
   subject: Subject<InstancePrivilegeKind>;
   user: PersonRef | null;
   group: GroupSubject | null;
   permissions: Rule[];
+  /** Who granted it, when the server knows. */
+  createdBy: PersonRef | null;
   createdAt: string;
 }
 
