@@ -23,7 +23,7 @@ internal/kms/           data keys: generated on first start, wrapped under the r
 internal/logging/       slog setup
 internal/mail/          mail.Mailer: renders one of seven templates and sends through SMTP (HEARTHKEY_SMTP_HOST set) or the log; links come from mail.Links, never a request
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
-internal/model/         domain types mirroring the schema, key, slug, name and glob validation
+internal/model/         one domain type per concept (the schema's rows, memberships, grants and their temporary window), key, slug, name and glob validation
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
 internal/secrets/       secrets service: one environment's secrets, scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers and route authorisation
