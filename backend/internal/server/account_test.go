@@ -353,9 +353,9 @@ func TestAccountSessionsNeverListPendingCLILogins(t *testing.T) {
 	admin := s.setup()
 	_, member := s.member(admin.Token)
 
-	start := func(label string) CLILoginStartResponse {
+	start := func(label string) api.CLILoginStartResponse {
 		t.Helper()
-		var out CLILoginStartResponse
+		var out api.CLILoginStartResponse
 		if res := s.call(http.MethodPost, "/api/v1/auth/cli", "", map[string]any{"label": label}, &out); res.StatusCode != http.StatusCreated {
 			t.Fatalf("start cli login: %d", res.StatusCode)
 		}

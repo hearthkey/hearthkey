@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
@@ -12,7 +13,7 @@ func TestCLILoginRoutes(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()
 
-	var start CLILoginStartResponse
+	var start api.CLILoginStartResponse
 	res := s.call(http.MethodPost, "/api/v1/auth/cli", "", map[string]string{"label": "alice@laptop"}, &start)
 	if res.StatusCode != http.StatusCreated || start.ID == "" || start.Secret == "" || len(start.UserCode) != 9 || start.PollInterval < 1 {
 		t.Fatalf("start: %d %+v", res.StatusCode, start)
@@ -24,7 +25,7 @@ func TestCLILoginRoutes(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 	// The page sees the self-reported label and the server-observed
 	// addresses, never the code.
-	var info CLILoginResponse
+	var info api.CLILoginResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/cli/"+start.ID, admin.Token, nil, &info)
 	if res.StatusCode != http.StatusOK || info.Label != "alice@laptop" || info.Status != "pending" || info.StartedFrom != "127.0.0.1" || info.ViewedFrom != "127.0.0.1" {
 		t.Fatalf("get: %d %+v", res.StatusCode, info)
@@ -37,7 +38,7 @@ func TestCLILoginRoutes(t *testing.T) {
 	res = s.call(http.MethodGet, "/api/v1/auth/cli/not-a-uuid", admin.Token, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "login_request_not_found")
 
-	var poll CLILoginPollResponse
+	var poll api.CLILoginPollResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/cli/"+start.ID+"/poll", "", map[string]string{"secret": start.Secret}, &poll)
 	if res.StatusCode != http.StatusOK || poll.Status != "pending" || poll.Token != "" {
 		t.Fatalf("poll: %d %+v", res.StatusCode, poll)
@@ -101,12 +102,12 @@ func TestCLILoginStartedFromProxy(t *testing.T) {
 			s := newDBServerWith(t, tc.cfg)
 			admin := s.setup()
 			s.forwardedFor = "10.0.0.9, 192.0.2.10"
-			var start CLILoginStartResponse
+			var start api.CLILoginStartResponse
 			if res := s.call(http.MethodPost, "/api/v1/auth/cli", "", nil, &start); res.StatusCode != http.StatusCreated {
 				t.Fatalf("start: %d", res.StatusCode)
 			}
 			s.forwardedFor = ""
-			var info CLILoginResponse
+			var info api.CLILoginResponse
 			s.call(http.MethodGet, "/api/v1/auth/cli/"+start.ID, admin.Token, nil, &info)
 			if info.StartedFrom != tc.want || info.ViewedFrom != "127.0.0.1" {
 				t.Fatalf("addresses %+v, want started from %s", info, tc.want)
