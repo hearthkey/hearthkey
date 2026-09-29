@@ -429,6 +429,7 @@ function SecretsPage() {
                 variant="ghost-muted"
                 size="xs"
                 aria-label={m.secrets_expand_key({ key: row.key })}
+                tooltip={isExpanded ? m.common_collapse() : m.common_expand()}
                 aria-expanded={isExpanded}
                 aria-controls={isExpanded ? detailsId : undefined}
                 onClick={() => toggleExpanded(row.key)}
@@ -440,7 +441,11 @@ function SecretsPage() {
                 />
               </IconButton>
               <KeyName name={row.key} />
-              <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
+              <CopyButton
+                value={row.key}
+                aria-label={m.secrets_copy_key({ key: row.key })}
+                tooltip={m.secrets_copy_key_tooltip()}
+              />
             </span>
           </TableCell>
           {shown.map((e) => (
@@ -767,6 +772,7 @@ function PresenceCell({
         variant="ghost"
         size="sm"
         aria-label={m.secrets_open_key({ key: secretKey, environment: env.name })}
+        tooltip={m.secrets_open()}
         onClick={onOpen}
       >
         <Icon icon={CheckIcon} className="text-success" />
@@ -846,6 +852,13 @@ function CopyValueButton({
           : state === 'failed'
             ? m.secrets_copy_value_failed(label)
             : m.secrets_copy_value(label)
+      }
+      tooltip={
+        state === 'copied'
+          ? m.common_copied()
+          : state === 'failed'
+            ? m.secrets_copy_value_failed_tooltip()
+            : m.secrets_copy_value_tooltip()
       }
       onClick={() => void copy()}
     >
@@ -948,6 +961,7 @@ function EnvironmentRow({
                 aria-label={
                   value === null ? m.secrets_reveal_value(label) : m.secrets_hide_value(label)
                 }
+                tooltip={value === null ? m.common_reveal() : m.common_hide()}
                 aria-pressed={value !== null}
                 isPending={reveal.isPending}
                 onClick={() => (value === null ? reveal.mutate() : setValue(null))}
@@ -1008,7 +1022,14 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<IconButton variant="ghost-muted" size="xs" aria-label={label} />}
+        render={
+          <IconButton
+            variant="ghost-muted"
+            size="xs"
+            aria-label={label}
+            tooltip={m.common_actions()}
+          />
+        }
       >
         <EllipsisIcon />
       </DropdownMenuTrigger>

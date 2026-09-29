@@ -24,18 +24,14 @@ export default function TooltipStory() {
             <TooltipContent side={side}>Shown on the {side}</TooltipContent>
           </Tooltip>
         ))}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <IconButton variant="ghost-muted" size="sm" aria-label="About allow patterns" />
-            }
-          >
-            <InfoIcon />
-          </TooltipTrigger>
-          <TooltipContent>
-            A pattern is a key with * standing for any run of characters, slashes included.
-          </TooltipContent>
-        </Tooltip>
+        <IconButton
+          variant="ghost-muted"
+          size="sm"
+          aria-label="About allow patterns"
+          tooltip="A pattern is a key with * standing for any run of characters, slashes included."
+        >
+          <InfoIcon />
+        </IconButton>
       </Row>
     </Example>
   );

@@ -92,6 +92,7 @@ export function ActionsCell({
                 variant="ghost-muted"
                 size="sm"
                 aria-label={m.access_row_menu({ name })}
+                tooltip={m.common_actions()}
               />
             }
           >

@@ -1,3 +1,4 @@
+import type * as React from 'react';
 import { mergeProps } from '@base-ui/react/merge-props';
 import { useRender } from '@base-ui/react/use-render';
 import { cva } from 'class-variance-authority';
@@ -39,8 +40,10 @@ const iconButtonVariants = cva(
 
 type IconButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof iconButtonVariants> & {
-    /** Icon-only controls need a name; it becomes the accessible label and the tooltip. */
+    /** Icon-only controls need a name; it becomes the accessible label. */
     'aria-label': string;
+    /** The hover hint, when the label is longer than a glance needs; the label otherwise. */
+    tooltip?: React.ReactNode;
     isPending?: boolean;
     isDisabled?: boolean;
   };
@@ -51,6 +54,7 @@ function IconButton({
   size,
   isPending = false,
   isDisabled = false,
+  tooltip,
   render,
   ref,
   type = 'button',
@@ -82,7 +86,7 @@ function IconButton({
   return (
     <Tooltip>
       <TooltipTrigger render={button} />
-      <TooltipContent>{props['aria-label']}</TooltipContent>
+      <TooltipContent>{tooltip ?? props['aria-label']}</TooltipContent>
     </Tooltip>
   );
 }

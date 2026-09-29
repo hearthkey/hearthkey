@@ -441,6 +441,7 @@ function NewProjectDialog({
                             size="xs"
                             type="button"
                             aria-label={m.projects_env_remove({ name: env.name || env.slug })}
+                            tooltip={m.common_remove()}
                             onClick={() => removeEnv(index)}
                           >
                             <XIcon />

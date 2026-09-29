@@ -145,6 +145,7 @@ function RuleCard({
             size="sm"
             className="ms-auto"
             aria-label={m.roles_rule_remove({ number: index + 1 })}
+            tooltip={m.common_remove()}
             onClick={onRemove}
           >
             <Trash2Icon />

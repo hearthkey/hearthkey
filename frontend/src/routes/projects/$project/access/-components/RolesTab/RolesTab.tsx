@@ -260,6 +260,7 @@ function RoleActions({
               variant="ghost-muted"
               size="sm"
               aria-label={m.roles_row_menu({ role: role.name })}
+              tooltip={m.common_actions()}
             />
           }
         >

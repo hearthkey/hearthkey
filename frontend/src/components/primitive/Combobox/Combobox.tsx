@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { m } from '@/paraglide/messages';
 import { inputVariants } from '../Input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
 
@@ -122,7 +123,7 @@ function ComboboxChip({ className, children, removeLabel, ...props }: ComboboxCh
           >
             <XIcon className="size-3.5" />
           </TooltipTrigger>
-          <TooltipContent>{removeLabel}</TooltipContent>
+          <TooltipContent>{m.common_remove()}</TooltipContent>
         </Tooltip>
       ) : null}
     </ComboboxPrimitive.Chip>

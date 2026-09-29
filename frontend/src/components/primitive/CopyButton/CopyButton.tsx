@@ -35,6 +35,8 @@ type CopyButtonProps = Omit<
 function CopyButton({
   value,
   onClick,
+  'aria-label': label,
+  tooltip,
   variant = 'ghost-muted',
   size = 'xs',
   ...props
@@ -44,7 +46,8 @@ function CopyButton({
     <IconButton
       variant={variant}
       size={size}
-      aria-label={copied ? m.common_copied() : m.common_copy_to_clipboard()}
+      aria-label={copied ? m.common_copied() : (label ?? m.common_copy_to_clipboard())}
+      tooltip={copied ? m.common_copied() : tooltip}
       onClick={async (e) => {
         if (await copyText(value)) markCopied();
         onClick?.(e);

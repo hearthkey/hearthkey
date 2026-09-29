@@ -5,7 +5,7 @@ import { Example, Row } from '../gallery/helpers';
 export const story = {
   name: 'Icon button',
   description:
-    'A square button holding one icon. It requires an aria-label, which is also its tooltip. Same variants and sizes as Button.',
+    'A square button holding one icon. It requires an aria-label, which is also its tooltip unless a shorter `tooltip` is given. Same variants and sizes as Button.',
 };
 
 const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const;

@@ -854,6 +854,7 @@ function SecurityCard() {
                         variant="ghost-muted"
                         size="xs"
                         aria-label={m.account_security_passkey_menu({ name: passkey.name })}
+                        tooltip={m.common_actions()}
                       />
                     }
                   >

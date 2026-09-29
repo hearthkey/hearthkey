@@ -526,6 +526,7 @@ function UserRow({
                 variant="ghost-muted"
                 size="xs"
                 aria-label={m.admin_users_row_menu({ name: user.name || user.email })}
+                tooltip={m.common_actions()}
               />
             }
           >
@@ -944,6 +945,7 @@ function InviteForm({
                   size="xs"
                   className="size-4 rounded-sm"
                   aria-label={m.admin_users_remove_group({ name: g.name })}
+                  tooltip={m.common_remove()}
                   onClick={() => setGroupIds((ids) => ids.filter((id) => id !== g.id))}
                 >
                   <XIcon className="size-3" />
@@ -1015,6 +1017,7 @@ function InviteForm({
                   variant="ghost-muted"
                   size="xs"
                   aria-label={m.admin_users_remove_project({ name: projectName(g.project) })}
+                  tooltip={m.common_remove()}
                   onClick={() => setGrants((rows) => rows.filter((_row, j) => j !== i))}
                 >
                   <XIcon />
