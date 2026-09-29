@@ -65,7 +65,10 @@ const folderPath = () => screen.getByRole('navigation', { name: 'Folder path' })
  * read even while an open panel hides the table from assistive technology.
  */
 const columns = () =>
-  screen.getAllByRole('columnheader', { hidden: true }).map((h) => h.textContent ?? '');
+  within(screen.getAllByRole('table', { hidden: true })[0])
+    .getAllByRole('columnheader', { hidden: true })
+    .filter((h) => !h.closest('td'))
+    .map((h) => h.textContent ?? '');
 
 /** One row's cell under one environment's column. */
 function cell(rowText: string, envName: string) {
@@ -73,6 +76,30 @@ function cell(rowText: string, envName: string) {
   const index = columns().findIndex((c) => c.startsWith(envName));
   expect(index).toBeGreaterThan(0);
   return within(row).getAllByRole('cell')[index];
+}
+
+/** An expanded key's own table, one row per environment shown. */
+const details = (key: string) =>
+  screen.queryByRole('table', { name: `${key} in each environment` });
+
+/** The environment each row of an expanded key's table names. */
+const envNames = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((r) => r.querySelector('td')?.textContent);
+
+/** An expanded key's row for one environment, in whichever key's table is open. */
+const envRow = (envName: string) =>
+  screen
+    .getAllByRole('table')
+    .slice(1)
+    .flatMap((t) => within(t).getAllByRole('row'))
+    .find((r) => r.querySelector('td')?.textContent === envName);
+
+/** Opens a key into its rows per environment. */
+async function expand(user: ReturnType<typeof userEvent.setup>, key: string) {
+  await user.click(screen.getByRole('button', { name: `${key} in each environment` }));
 }
 
 async function chooseEnvironments(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
@@ -439,6 +466,235 @@ describe('secrets', () => {
         name: 'Could not copy the value of API_KEY in Development',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('opens a key into a row per environment, and closes it again', async () => {
+    await openPage(seeded());
+    const user = userEvent.setup();
+    const toggle = screen.getByRole('button', { name: 'DB_PASSWORD in each environment' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(details('DB_PASSWORD')).toBeNull();
+
+    await expand(user, 'DB_PASSWORD');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const table = details('DB_PASSWORD')!;
+    expect(toggle).toHaveAttribute('aria-controls', table.id);
+    // Its own headings, right under its key, and the page's columns untouched.
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent),
+    ).toEqual(['Environment', 'Value', 'Actions']);
+    expect(screen.getByText('DB_PASSWORD').closest('tr')!.nextElementSibling).toContainElement(
+      table,
+    );
+    expect(envNames(table)).toEqual(['Development', 'Staging', 'Production']);
+    expect(within(envRow('Development')!).getByText('Value not revealed')).toBeInTheDocument();
+    expect(within(envRow('Staging')!).getByText('Missing')).toBeInTheDocument();
+
+    // A click on the row itself toggles it too.
+    await user.click(screen.getByText('DB_PASSWORD'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(details('DB_PASSWORD')).toBeNull();
+  });
+
+  it('shows a row only for each environment shown', async () => {
+    await openPage(seeded());
+    const user = userEvent.setup();
+    await chooseEnvironments(user, 'Production');
+    await waitFor(() => expect(columns().slice(1, -1)).toEqual(['Production']));
+    await expand(user, 'DB_PASSWORD');
+    expect(envNames(details('DB_PASSWORD')!)).toEqual(['Production']);
+    expect(columns().slice(1, -1)).toEqual(['Production']);
+  });
+
+  it('reveals one environment’s value in its row, hides it, and keeps it out of every cache', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_PASSWORD');
+    // Nothing is fetched by opening the key.
+    expect(api.find('GET', `${devSecrets}/DB_PASSWORD`)).toHaveLength(0);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Reveal the value of DB_PASSWORD in Development' }),
+    );
+    expect(await within(envRow('Development')!).findByText('hunter3')).toBeInTheDocument();
+    expect(api.find('GET', `${devSecrets}/DB_PASSWORD`)).toHaveLength(1);
+    expect(api.find('GET', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(0);
+    expect(within(envRow('Production')!).getByText('Value not revealed')).toBeInTheDocument();
+
+    const cached = JSON.stringify(
+      app.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state.data),
+    );
+    expect(cached).not.toContain('hunter');
+    expect(storedText()).not.toContain('hunter');
+    expect(JSON.stringify(app.location())).not.toContain('hunter');
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide the value of DB_PASSWORD in Development' }),
+    );
+    expect(screen.queryByText('hunter3')).not.toBeInTheDocument();
+
+    // Closing the key forgets a revealed value: opening it again shows the mask.
+    await user.click(
+      screen.getByRole('button', { name: 'Reveal the value of DB_PASSWORD in Development' }),
+    );
+    await within(envRow('Development')!).findByText('hunter3');
+    await expand(user, 'DB_PASSWORD');
+    await expand(user, 'DB_PASSWORD');
+    expect(screen.queryByText('hunter3')).not.toBeInTheDocument();
+  });
+
+  it('copies one environment’s value from its row', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_PASSWORD');
+    await user.click(
+      within(envRow('Production')!).getByRole('button', {
+        name: 'Copy the value of DB_PASSWORD in Production',
+      }),
+    );
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('prod-pw'));
+  });
+
+  it('offers neither reveal nor copy where the value is out of reach, and says so', async () => {
+    const api = seeded();
+    api.permissions = [
+      ...adminPermissions,
+      {
+        subject: 'secrets',
+        inverted: true,
+        action: ['readValue'],
+        conditions: { secretName: 'TOKEN' },
+      },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'TOKEN');
+    const row = envRow('Development')!;
+    expect(within(row).getByText('Value hidden from you')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /^Reveal/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Actions for TOKEN in Development' }));
+    expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeInTheDocument();
+  });
+
+  it('shows the hidden badge when the server keeps a value back on reveal', async () => {
+    const api = seeded();
+    api.secrets.push({
+      key: 'DB_ROOT_PASSWORD',
+      comment: '',
+      versions: ['a'],
+      updatedAt: at,
+      hidden: true,
+    });
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_ROOT_PASSWORD');
+    await user.click(
+      screen.getByRole('button', { name: 'Reveal the value of DB_ROOT_PASSWORD in Development' }),
+    );
+    expect(
+      await within(envRow('Development')!).findByText('Value hidden from you'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Reveal the value of DB_ROOT_PASSWORD/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('says No access in the row of an environment the caller cannot see into', async () => {
+    const api = seeded();
+    api.permissions = [
+      ...adminPermissions,
+      {
+        subject: 'secrets',
+        action: ['describeSecret'],
+        inverted: true,
+        conditions: { environment: 'prod' },
+      },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_PASSWORD');
+    const row = envRow('Production')!;
+    expect(within(row).getByText('No access')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
+  });
+
+  it('edits and adds a key in one environment from its row menu', async () => {
+    const api = seeded();
+    const app = await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_PASSWORD');
+    await user.click(screen.getByRole('button', { name: 'Actions for DB_PASSWORD in Production' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'prod' }),
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Actions for DB_PASSWORD in Staging' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Add' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('DB_PASSWORD');
+    expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'staging' });
+  });
+
+  it('moves and deletes one environment’s copy from its row menu', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'DB_PASSWORD');
+
+    await user.click(
+      screen.getByRole('button', { name: 'Actions for DB_PASSWORD in Development' }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Move' }));
+    const dialog = await screen.findByRole('dialog', { name: /Move DB_PASSWORD/ });
+    expect(dialog).toHaveTextContent('Only its copy in Development moves.');
+    const destination = within(dialog).getByLabelText(/^Destination folder/);
+    await user.clear(destination);
+    await user.type(destination, '/jellyfin');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('POST', `${devSecrets}:move`)[0].body).toEqual({
+      from: '/',
+      to: '/jellyfin',
+      keys: ['DB_PASSWORD'],
+    });
+    await waitFor(() =>
+      expect(within(envRow('Development')!).getByText('Missing')).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Actions for DB_PASSWORD in Production' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(confirm).toHaveTextContent('Delete DB_PASSWORD?');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(api.find('DELETE', `${envSecrets('prod')}/DB_PASSWORD`)).toHaveLength(1);
+  });
+
+  it('leaves Move and Delete out of a row menu the caller may not remove from', async () => {
+    const api = seeded();
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue', 'create'] },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await expand(user, 'API_KEY');
+    await user.click(screen.getByRole('button', { name: 'Actions for API_KEY in Development' }));
+    expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Move' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
   });
 
   it('adds a missing key to that environment, prefilled', async () => {

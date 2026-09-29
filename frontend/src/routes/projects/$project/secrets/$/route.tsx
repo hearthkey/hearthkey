@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
   CheckIcon,
+  ChevronRightIcon,
   CopyIcon,
   EllipsisIcon,
+  EyeIcon,
   EyeOffIcon,
   FolderIcon,
   FolderInputIcon,
@@ -105,6 +107,7 @@ import type {
   SecretsIn,
 } from '@/lib/api';
 import { can } from '@/lib/can';
+import { cn } from '@/lib/cn';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
@@ -224,7 +227,9 @@ type DialogState =
   | null
   | { kind: 'create-folder' }
   | { kind: 'rename-folder'; folder: FolderItem }
-  | { kind: 'move-folder'; folder: FolderItem };
+  | { kind: 'move-folder'; folder: FolderItem }
+  | { kind: 'move-key'; key: string; env: string }
+  | { kind: 'delete-key'; key: string; env: string };
 
 /** A click on the row itself, never one that landed on a control inside it. */
 const onRow = (open: () => void) => (e: MouseEvent) => {
@@ -396,47 +401,113 @@ function SecretsPage() {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [deleting, setDeleting] = useState<FolderItem | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
+  // The keys opened into a row per environment, by folder and key, so a key
+  // of the same name in another folder does not open with it. Kept only here:
+  // a revealed value goes when its row closes, and nothing brings it back.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const expandedId = (key: string) => `${where.path}\n${key}`;
+  const toggleExpanded = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(expandedId(key))) next.add(expandedId(key));
+      return next;
+    });
 
   // The project's own crumb comes from the layout route; this page adds where
   // in the project it is.
   // A key's row, drawn here rather than as a component of its own because
   // every cell reads this page's rules, panel and environments.
-  const keyRow = (row: (typeof keyRows)[number]) => (
-    <TableRow key={row.key}>
-      <TableCell>
-        <span className="flex items-center gap-1">
-          <KeyName name={row.key} />
-          <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
-        </span>
-      </TableCell>
-      {shown.map((e) => (
-        <TableCell key={e.slug} className="text-center">
-          <span className="inline-flex items-center gap-0.5">
-            <PresenceCell
-              present={row.present[e.slug] ?? null}
-              secretKey={row.key}
-              env={e}
-              mayCreate={mayCreateIn(e.slug)}
-              onOpen={() => setOpenKey(row.key, e.slug)}
-            />
-            {row.present[e.slug] &&
-            can(rules, 'secrets', 'readValue', {
-              environment: e.slug,
-              secretPath: where.path,
-              secretName: row.key,
-            }) ? (
-              <CopyValueButton
-                where={{ project: where.project, env: e.slug, path: where.path }}
-                secretKey={row.key}
-                env={e}
-              />
-            ) : null}
-          </span>
-        </TableCell>
-      ))}
-      <TableCell variant="action" />
-    </TableRow>
-  );
+  const keyRow = (row: (typeof keyRows)[number]) => {
+    const isExpanded = expanded.has(expandedId(row.key));
+    const detailsId = `key-details-${encodeURIComponent(row.key)}`;
+    return (
+      <Fragment key={row.key}>
+        <TableRow onClick={onRow(() => toggleExpanded(row.key))}>
+          <TableCell>
+            <span className="flex items-center gap-1">
+              <IconButton
+                variant="ghost-muted"
+                size="xs"
+                aria-label={m.secrets_expand_key({ key: row.key })}
+                aria-expanded={isExpanded}
+                aria-controls={isExpanded ? detailsId : undefined}
+                onClick={() => toggleExpanded(row.key)}
+              >
+                <Icon
+                  icon={ChevronRightIcon}
+                  mirrors
+                  className={cn('transition-transform', isExpanded && 'rotate-90')}
+                />
+              </IconButton>
+              <KeyName name={row.key} />
+              <CopyButton value={row.key} aria-label={m.secrets_copy_key({ key: row.key })} />
+            </span>
+          </TableCell>
+          {shown.map((e) => (
+            <TableCell key={e.slug} className="text-center">
+              <span className="inline-flex items-center gap-0.5">
+                <PresenceCell
+                  present={row.present[e.slug] ?? null}
+                  secretKey={row.key}
+                  env={e}
+                  mayCreate={mayCreateIn(e.slug)}
+                  onOpen={() => setOpenKey(row.key, e.slug)}
+                />
+                {row.present[e.slug] &&
+                can(rules, 'secrets', 'readValue', {
+                  environment: e.slug,
+                  secretPath: where.path,
+                  secretName: row.key,
+                }) ? (
+                  <CopyValueButton
+                    where={{ project: where.project, env: e.slug, path: where.path }}
+                    secretKey={row.key}
+                    env={e}
+                  />
+                ) : null}
+              </span>
+            </TableCell>
+          ))}
+          <TableCell variant="action" />
+        </TableRow>
+        {/* A table of its own in one cell spanning the row, with its own
+            columns, so opening a key never shifts the columns above it. */}
+        {isExpanded ? (
+          <TableRow className="hover:bg-transparent">
+            <TableCell colSpan={shown.length + 2} className="ps-12">
+              <Table id={detailsId} aria-label={m.secrets_expand_key({ key: row.key })}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead size="min">{m.secrets_column_environment()}</TableHead>
+                    <TableHead>{m.secrets_column_value()}</TableHead>
+                    <TableHead variant="action">
+                      <span className="sr-only">{m.secrets_column_actions()}</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((e) => (
+                    <EnvironmentRow
+                      key={e.slug}
+                      where={{ project: where.project, env: e.slug, path: where.path }}
+                      secretKey={row.key}
+                      env={e}
+                      present={row.present[e.slug] ?? null}
+                      rules={rules}
+                      mayCreate={mayCreateIn(e.slug)}
+                      onOpen={() => setOpenKey(row.key, e.slug)}
+                      onMove={() => setDialog({ kind: 'move-key', key: row.key, env: e.slug })}
+                      onDelete={() => setDialog({ kind: 'delete-key', key: row.key, env: e.slug })}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </TableCell>
+          </TableRow>
+        ) : null}
+      </Fragment>
+    );
+  };
 
   const crumbs = useMemo(() => {
     const crumbs: Crumb[] = [{ label: m.secrets_title() }];
@@ -586,6 +657,23 @@ function SecretsPage() {
       ) : null}
       {dialog?.kind === 'move-folder' ? (
         <MoveDialog where={where} folder={dialog.folder} onDone={closeDialog} />
+      ) : null}
+      {dialog?.kind === 'move-key' ? (
+        <MoveDialog
+          where={{ ...where, env: dialog.env }}
+          secretKey={dialog.key}
+          envName={envName(dialog.env)}
+          onDone={closeDialog}
+        />
+      ) : null}
+      {dialog?.kind === 'delete-key' ? (
+        <DeleteSecretDialog
+          where={{ ...where, env: dialog.env }}
+          secretKey={dialog.key}
+          isOpen
+          onOpenChange={(open) => !open && closeDialog()}
+          onDeleted={closeDialog}
+        />
       ) : null}
       {deleting ? (
         <DeleteFolderDialog where={where} folder={deleting} onDone={() => setDeleting(null)} />
@@ -769,6 +857,136 @@ function CopyValueButton({
         <CopyIcon />
       )}
     </IconButton>
+  );
+}
+
+/** What stands in for a value not revealed; the words are for screen readers. */
+const mask = '••••••••';
+
+/**
+ * One environment's copy of an expanded key: its value, masked until Reveal,
+ * with Copy and a menu of what can be done to that copy. The value is fetched
+ * on Reveal and held only while shown, never in a query, so Hide or closing
+ * the key forgets it. A copy the caller may not read shows the hidden badge
+ * and offers neither; a missing one offers Add where the caller may create.
+ */
+function EnvironmentRow({
+  where,
+  secretKey,
+  env,
+  present,
+  rules,
+  mayCreate,
+  onOpen,
+  onMove,
+  onDelete,
+}: {
+  where: SecretsIn & { path: string };
+  secretKey: string;
+  env: OverviewEnvironment;
+  present: boolean | null;
+  rules: Rule[];
+  mayCreate: boolean;
+  onOpen: () => void;
+  onMove: () => void;
+  onDelete: () => void;
+}) {
+  const at = { environment: env.slug, secretPath: where.path, secretName: secretKey };
+  const mayRead = can(rules, 'secrets', 'readValue', at);
+  const mayEdit = can(rules, 'secrets', 'edit', at);
+  // Moving is a delete here and a create there (D08), as in the panel.
+  const mayDelete = can(rules, 'secrets', 'delete', at);
+  const [value, setValue] = useState<string | null>(null);
+  // The rules said yes but the server kept the value back.
+  const [withheld, setWithheld] = useState(false);
+  const reveal = useMutation({
+    mutationFn: () => getSecretValue(where, secretKey),
+    onSuccess: (v) => {
+      if (v.value === undefined || v.value === null) setWithheld(true);
+      else setValue(v.value);
+    },
+  });
+  const readable = present === true && mayRead && !withheld;
+  const label = { key: secretKey, environment: env.name };
+
+  return (
+    <TableRow>
+      <TableCell className="whitespace-nowrap">
+        <bdi>{env.name}</bdi>
+      </TableCell>
+      <TableCell className="max-w-0">
+        {present === null ? (
+          <span className="text-sm text-accent">{m.secrets_no_access()}</span>
+        ) : !present ? (
+          <span className="text-sm text-muted">{m.secrets_missing()}</span>
+        ) : !readable ? (
+          <HiddenValue />
+        ) : value !== null ? (
+          <div
+            dir="auto"
+            className="max-h-40 overflow-auto font-mono text-[13px] break-all whitespace-pre-wrap"
+          >
+            {value === '' ? <span className="text-muted">{m.secrets_value_empty()}</span> : value}
+          </div>
+        ) : (
+          <>
+            <span aria-hidden className="font-mono tracking-widest text-muted">
+              {mask}
+            </span>
+            <span className="sr-only">{m.secrets_value_not_revealed()}</span>
+          </>
+        )}
+        <FieldError>{reveal.isError ? describeError(reveal.error) : null}</FieldError>
+      </TableCell>
+      <TableCell variant="action">
+        <span className="inline-flex items-center gap-0.5">
+          {readable ? (
+            <>
+              <IconButton
+                variant="ghost-muted"
+                size="xs"
+                aria-label={
+                  value === null ? m.secrets_reveal_value(label) : m.secrets_hide_value(label)
+                }
+                aria-pressed={value !== null}
+                isPending={reveal.isPending}
+                onClick={() => (value === null ? reveal.mutate() : setValue(null))}
+              >
+                {value === null ? <EyeIcon /> : <EyeOffIcon />}
+              </IconButton>
+              <CopyValueButton where={where} secretKey={secretKey} env={env} />
+            </>
+          ) : null}
+          {present === true ? (
+            <RowMenu label={m.secrets_env_menu(label)}>
+              <DropdownMenuItem onClick={onOpen}>
+                <PencilIcon />
+                {mayEdit && readable ? m.secrets_edit() : m.secrets_open()}
+              </DropdownMenuItem>
+              {mayDelete ? (
+                <>
+                  <DropdownMenuItem onClick={onMove}>
+                    <FolderInputIcon />
+                    {m.secrets_move()}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="danger" onClick={onDelete}>
+                    <Trash2Icon />
+                    {m.common_delete()}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </RowMenu>
+          ) : present === false && mayCreate ? (
+            <RowMenu label={m.secrets_env_menu(label)}>
+              <DropdownMenuItem onClick={onOpen}>
+                <PlusIcon />
+                {m.secrets_add()}
+              </DropdownMenuItem>
+            </RowMenu>
+          ) : null}
+        </span>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -1025,14 +1243,14 @@ function FolderDialog({
 function MoveDialog({
   where,
   folder,
-  secret,
+  secretKey,
   envName,
   onDone,
   onMoved = onDone,
 }: {
   where: Where | SecretsIn;
   folder?: Pick<Folder, 'id' | 'name' | 'path'>;
-  secret?: Secret;
+  secretKey?: string;
   /** The environment a key moves in, for the sentence that says only that copy moves. */
   envName?: string;
   onDone: () => void;
@@ -1040,13 +1258,11 @@ function MoveDialog({
 }) {
   const invalidate = useInvalidate(where.project);
   const from = where.path ?? rootPath;
-  const [destination, setDestination] = useState(
-    folder ? parentPath(folder.path) : (secret?.path ?? from),
-  );
+  const [destination, setDestination] = useState(folder ? parentPath(folder.path) : from);
   const move = useMutation({
     mutationFn: async () => {
       if (folder) await updateFolder(where, folder.id, { parentPath: destination });
-      else await moveSecrets(where as SecretsIn, { from, to: destination, keys: [secret!.key] });
+      else await moveSecrets(where as SecretsIn, { from, to: destination, keys: [secretKey!] });
     },
     onSuccess: async () => {
       await invalidate();
@@ -1079,7 +1295,7 @@ function MoveDialog({
               />
             ) : (
               <Rich
-                text={m.secrets_move_key_title({ key: secret?.key ?? '' })}
+                text={m.secrets_move_key_title({ key: secretKey ?? '' })}
                 tags={{ key: (s) => <span dir="ltr">{s}</span> }}
               />
             )}
@@ -1210,26 +1426,27 @@ function DeleteFolderDialog({
 }
 
 /**
- * The one confirmation a key's deletion goes through, from the side panel.
+ * The one confirmation a key's deletion goes through, from the side panel or
+ * the key's row for that environment.
  * It needs `secrets: delete` at this address, which is what offers it, and it
  * takes only this environment's copy.
  */
 function DeleteSecretDialog({
   where,
-  secret,
+  secretKey,
   isOpen,
   onOpenChange,
   onDeleted,
 }: {
   where: SecretsIn;
-  secret: Secret;
+  secretKey: string;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onDeleted: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
   const remove = useMutation({
-    mutationFn: () => deleteSecret(where, secret.key),
+    mutationFn: () => deleteSecret(where, secretKey),
     onSuccess: async () => {
       await invalidate();
       onDeleted();
@@ -1242,7 +1459,7 @@ function DeleteSecretDialog({
       onOpenChange={onOpenChange}
       onConfirm={() => remove.mutate()}
       title={
-        <Rich text={m.secrets_delete_confirm_title({ key: secret.key })} tags={{ key: (s) => s }} />
+        <Rich text={m.secrets_delete_confirm_title({ key: secretKey })} tags={{ key: (s) => s }} />
       }
       description={m.secrets_delete_confirm_description()}
       confirmLabel={m.common_delete()}
@@ -1537,7 +1754,7 @@ function SecretForm({
       {secret ? (
         <DeleteSecretDialog
           where={here}
-          secret={secret}
+          secretKey={secret.key}
           isOpen={confirmDelete}
           onOpenChange={setConfirmDelete}
           onDeleted={onDone}
@@ -1546,7 +1763,7 @@ function SecretForm({
       {secret && moving ? (
         <MoveDialog
           where={here}
-          secret={secret}
+          secretKey={secret.key}
           envName={envName}
           onDone={() => setMoving(false)}
           // The key has left this folder, so the panel has nothing left to show.
