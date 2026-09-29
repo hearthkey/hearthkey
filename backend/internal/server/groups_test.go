@@ -80,7 +80,7 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 	if !slices.Equal(list.Projects[0].ViaGroups, []string{"platform"}) {
 		t.Fatalf("viaGroups in the listing: %+v", list.Projects[0])
 	}
-	var account AccountResponse
+	var account api.AccountResponse
 	if res := s.call(http.MethodGet, "/api/v1/account", dana, nil, &account); res.StatusCode != http.StatusOK {
 		t.Fatalf("account: %d", res.StatusCode)
 	}

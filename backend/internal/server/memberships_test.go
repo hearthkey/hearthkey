@@ -431,7 +431,7 @@ func TestTheAccountListsTheProjectsItsOwnerBelongsTo(t *testing.T) {
 	s.project(admin, "billing")
 	danaID, dana := s.member(admin)
 
-	var account AccountResponse
+	var account api.AccountResponse
 	if res := s.call(http.MethodGet, "/api/v1/account", dana, nil, &account); res.StatusCode != http.StatusOK || len(account.Projects) != 0 {
 		t.Fatalf("before any membership: %d %+v", res.StatusCode, account.Projects)
 	}
@@ -445,7 +445,7 @@ func TestTheAccountListsTheProjectsItsOwnerBelongsTo(t *testing.T) {
 		t.Fatalf("the shape of a role assignment: %+v", account.Projects[0])
 	}
 	// The administrator sees both of their own, and nobody else's.
-	var theirs AccountResponse
+	var theirs api.AccountResponse
 	s.call(http.MethodGet, "/api/v1/account", admin, nil, &theirs)
 	if len(theirs.Projects) != 2 {
 		t.Fatalf("the creator's projects: %+v", theirs.Projects)

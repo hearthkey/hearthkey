@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -12,71 +11,9 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
-
-// AccountResponse is returned by GET and PATCH /account: the caller's own
-// record, the language they chose, the address they are waiting to confirm,
-// and what they can reach.
-type AccountResponse struct {
-	User   api.AdminUserResponse `json:"user"`
-	Locale *string               `json:"locale"`
-	// PendingEmail is null unless a change is waiting to be confirmed; until
-	// it is, the address in User is still theirs.
-	PendingEmail      *PendingEmailResponse `json:"pendingEmail"`
-	PasswordChangedAt *httpx.Time           `json:"passwordChangedAt"`
-	// Groups is every group the caller is in and Projects every project they
-	// belong to, with the roles they hold there. The page they fill is
-	// read-only either way.
-	Groups   []api.GroupRef           `json:"groups"`
-	Projects []AccountProjectResponse `json:"projects"`
-}
-
-// PendingEmailResponse is an address waiting to be confirmed.
-type PendingEmailResponse struct {
-	Email     string     `json:"email"`
-	ExpiresAt httpx.Time `json:"expiresAt"`
-}
-
-// AccountProjectResponse is one project the caller can reach, with the roles
-// they hold in it and where each comes from.
-type AccountProjectResponse struct {
-	ID        string                `json:"id"`
-	Slug      string                `json:"slug"`
-	Name      string                `json:"name"`
-	ViaGroups []string              `json:"viaGroups"`
-	Roles     []AccountRoleResponse `json:"roles"`
-}
-
-// AccountRoleResponse is one role assignment, with its expiry when it is
-// temporary.
-type AccountRoleResponse struct {
-	Role                   string      `json:"role"`
-	TemporaryAccessEndTime *httpx.Time `json:"temporaryAccessEndTime"`
-}
-
-func newAccountResponse(a auth.Account) AccountResponse {
-	res := AccountResponse{
-		User:              api.NewAdminUserResponse(a.UserDetails),
-		Locale:            a.Locale,
-		PasswordChangedAt: httpx.NewTimePtr(a.PasswordChangedAt),
-		Groups:            api.NewGroupRefs(a.Groups),
-		Projects:          []AccountProjectResponse{},
-	}
-	if a.PendingEmail != nil {
-		res.PendingEmail = &PendingEmailResponse{
-			Email: a.PendingEmail.Email, ExpiresAt: httpx.NewTime(a.PendingEmail.ExpiresAt),
-		}
-	}
-	return res
-}
-
-type patchAccountRequest struct {
-	FirstName   *string `json:"firstName"`
-	LastName    *string `json:"lastName"`
-	DisplayName *string `json:"displayName"`
-	Locale      *string `json:"locale"`
-}
 
 // getAccount answers with the caller's own record and what they can reach.
 func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
@@ -85,21 +22,20 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := newAccountResponse(account)
-	if !s.fillAccountProjects(w, r, c, &res) {
+	mine, roles, ok := s.accountProjects(w, r, c)
+	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewAccountResponse(account, mine, roles))
 }
 
-// fillAccountProjects lists the projects the caller belongs to with the roles
-// they hold in each, which is the read-only half of the account page. A
-// temporary assignment carries the moment it runs out, so the page can say so.
-func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, res *AccountResponse) bool {
+// accountProjects reads the projects the caller belongs to and the roles they
+// hold in each, which is the read-only half of the account page.
+func (s *Server) accountProjects(w http.ResponseWriter, r *http.Request, c auth.Caller) ([]projects.Project, map[uuid.UUID]authz.Standing, bool) {
 	all, err := s.projects.List(r.Context(), store.ProjectFilter{MemberOf: &c.Principal}, httpx.Page{Limit: httpx.MaxLimit})
 	if err != nil {
 		s.internalError(w, r, err)
-		return false
+		return nil, nil, false
 	}
 	mine := all.Rows
 	ids := make([]uuid.UUID, 0, len(mine))
@@ -109,48 +45,15 @@ func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c a
 	roles, err := s.projects.RolesOf(r.Context(), c.Principal, ids)
 	if err != nil {
 		s.internalError(w, r, err)
-		return false
+		return nil, nil, false
 	}
-	for _, p := range mine {
-		entry := AccountProjectResponse{
-			ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
-			ViaGroups: []string{}, Roles: []AccountRoleResponse{},
-		}
-		standing := roles[p.ID]
-		entry.ViaGroups = api.GroupSlugs(standing.Groups)
-		for _, role := range standing.Roles {
-			entry.Roles = append(entry.Roles, AccountRoleResponse{
-				Role: string(role), TemporaryAccessEndTime: httpx.NewTimePtr(endsAt(standing, role)),
-			})
-		}
-		res.Projects = append(res.Projects, entry)
-	}
-	return true
-}
-
-// endsAt is when a role somebody holds runs out, nil when it does not. A role
-// held twice — their own and a group's — runs until the last of them ends, and
-// one that does not expire ends never.
-func endsAt(standing authz.Standing, role authz.RoleSlug) *time.Time {
-	var latest *time.Time
-	for _, g := range standing.RoleGrants {
-		if g.Slug != role {
-			continue
-		}
-		if g.EndsAt == nil {
-			return nil
-		}
-		if latest == nil || g.EndsAt.After(*latest) {
-			latest = g.EndsAt
-		}
-	}
-	return latest
+	return mine, roles, true
 }
 
 // patchAccount changes the caller's names, display name or language. An
 // empty display name or locale clears it.
 func (s *Server) patchAccount(w http.ResponseWriter, r *http.Request) {
-	var req patchAccountRequest
+	var req api.PatchAccountRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -166,33 +69,18 @@ func (s *Server) patchAccount(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := newAccountResponse(account)
-	if !s.fillAccountProjects(w, r, c, &res) {
+	mine, roles, ok := s.accountProjects(w, r, c)
+	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, res)
-}
-
-// PendingEmailChangeResponse is returned by POST /account/email: the address
-// now waiting to be confirmed. Until it is, nothing has changed.
-type PendingEmailChangeResponse struct {
-	PendingEmail PendingEmailResponse `json:"pendingEmail"`
-}
-
-type startEmailChangeRequest struct {
-	NewEmail        string `json:"newEmail"`
-	CurrentPassword string `json:"currentPassword"`
-}
-
-type confirmEmailChangeRequest struct {
-	Token string `json:"token"`
+	httpx.JSON(w, http.StatusOK, api.NewAccountResponse(account, mine, roles))
 }
 
 // startEmailChange sends a confirmation link to a new address and a notice to
 // the old one. 409 mail_not_configured where there is no relay: an
 // administrator changes the address instead.
 func (s *Server) startEmailChange(w http.ResponseWriter, r *http.Request) {
-	var req startEmailChangeRequest
+	var req api.EmailChangeRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -208,9 +96,7 @@ func (s *Server) startEmailChange(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.userError(w, r, err)
 	default:
-		httpx.JSON(w, http.StatusAccepted, PendingEmailChangeResponse{PendingEmail: PendingEmailResponse{
-			Email: pending.Email, ExpiresAt: httpx.NewTime(pending.ExpiresAt),
-		}})
+		httpx.JSON(w, http.StatusAccepted, api.NewPendingEmailChangeResponse(pending))
 	}
 }
 
@@ -218,7 +104,7 @@ func (s *Server) startEmailChange(w http.ResponseWriter, r *http.Request) {
 // credential, as it is for an invitation or a reset, so the route is outside
 // requireAuth: the person may be reading the message anywhere.
 func (s *Server) confirmEmailChange(w http.ResponseWriter, r *http.Request) {
-	var req confirmEmailChangeRequest
+	var req api.ConfirmEmailChangeRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -239,47 +125,6 @@ func (s *Server) cancelEmailChange(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// SessionResponseItem is one row of GET /account/sessions. It carries the
-// token row's id and what the login looked like, and nothing derived from the
-// token: the server holds only its SHA-256, and that never leaves either.
-type SessionResponseItem struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
-	// Label describes a CLI session; empty for a browser one.
-	Label       string `json:"label"`
-	UserAgent   string `json:"userAgent"`
-	CreatedFrom string `json:"createdFrom"`
-	// AuthMethods is how this session signed in: "pwd", and whatever second
-	// step went with it.
-	AuthMethods []string `json:"authMethods"`
-	// Current marks the session this request came in on.
-	Current    bool        `json:"current"`
-	CreatedAt  httpx.Time  `json:"createdAt"`
-	LastUsedAt *httpx.Time `json:"lastUsedAt"`
-	ExpiresAt  httpx.Time  `json:"expiresAt"`
-}
-
-// SessionListResponse is returned by GET /account/sessions.
-type SessionListResponse struct {
-	Sessions []SessionResponseItem `json:"sessions"`
-}
-
-// RevokedSessionsResponse is returned by POST /account/sessions:revoke-others.
-type RevokedSessionsResponse struct {
-	Revoked int64 `json:"revoked"`
-}
-
-func newSessionResponseItem(s auth.SessionInfo) SessionResponseItem {
-	return SessionResponseItem{
-		ID: s.ID.String(), Kind: string(s.Kind), Label: s.Label,
-		UserAgent: s.UserAgent, CreatedFrom: s.CreatedFrom,
-		AuthMethods: s.AuthMethods.Strings(),
-		Current:     s.Current,
-		CreatedAt:   httpx.NewTime(s.CreatedAt), LastUsedAt: httpx.NewTimePtr(s.LastUsedAt),
-		ExpiresAt: httpx.NewTime(s.ExpiresAt),
-	}
-}
-
 // listSessions answers with every live session of the caller.
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
@@ -287,11 +132,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := SessionListResponse{Sessions: make([]SessionResponseItem, 0, len(list))}
-	for _, info := range list {
-		res.Sessions = append(res.Sessions, newSessionResponseItem(info))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewSessionListResponse(list))
 }
 
 // revokeSession signs one session out. Revoking the calling one clears the
@@ -321,5 +162,5 @@ func (s *Server) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, RevokedSessionsResponse{Revoked: revoked})
+	httpx.JSON(w, http.StatusOK, api.RevokedSessionsResponse{Revoked: revoked})
 }

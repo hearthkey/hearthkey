@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
@@ -24,7 +25,7 @@ func TestAccountProfileAndLocale(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()
 
-	var acct AccountResponse
+	var acct api.AccountResponse
 	res := s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
 	if res.StatusCode != http.StatusOK || acct.User.Email != "admin@example.com" || acct.User.InstanceRole != "admin" {
 		t.Fatalf("account: %d %+v", res.StatusCode, acct.User)
@@ -126,14 +127,14 @@ func TestAccountEmailChangeRoutes(t *testing.T) {
 		map[string]any{"newEmail": "new@example.com", "currentPassword": "wrong"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "current_password_incorrect")
 
-	var pending PendingEmailChangeResponse
+	var pending api.PendingEmailChangeResponse
 	res = s.call(http.MethodPost, "/api/v1/account/email", admin.Token,
 		map[string]any{"newEmail": "new@example.com", "currentPassword": "password1"}, &pending)
 	if res.StatusCode != http.StatusAccepted || pending.PendingEmail.Email != "new@example.com" {
 		t.Fatalf("start: %d %+v", res.StatusCode, pending)
 	}
 	// The account says what is outstanding, and the address is unchanged.
-	var acct AccountResponse
+	var acct api.AccountResponse
 	s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
 	if acct.User.Email != "admin@example.com" || acct.PendingEmail == nil || acct.PendingEmail.Email != "new@example.com" {
 		t.Fatalf("account %+v", acct)
@@ -266,9 +267,9 @@ func TestAccountSessionsListAndRevoke(t *testing.T) {
 		}
 	}
 
-	var list SessionListResponse
+	var list api.SessionListResponse
 	s.call(http.MethodGet, "/api/v1/account/sessions", second.Token, nil, &list)
-	var current, other SessionResponseItem
+	var current, other api.AccountSessionResponse
 	for _, row := range list.Sessions {
 		if row.Current {
 			current = row
@@ -306,7 +307,7 @@ func TestAccountSessionsListAndRevoke(t *testing.T) {
 
 	// Signing out everywhere else keeps this session, whatever else goes.
 	third, _ := s.login("password1")
-	var revoked RevokedSessionsResponse
+	var revoked api.RevokedSessionsResponse
 	res = s.call(http.MethodPost, "/api/v1/account/sessions:revoke-others", second.Token, nil, &revoked)
 	if res.StatusCode != http.StatusOK || revoked.Revoked != 1 {
 		t.Fatalf("revoke others: %d %+v", res.StatusCode, revoked)
@@ -329,7 +330,7 @@ func TestAccountSessionsAreNotAnotherPersonsBusiness(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("dana sees %d sessions", len(rows))
 	}
-	var list SessionListResponse
+	var list api.SessionListResponse
 	s.call(http.MethodGet, "/api/v1/account/sessions", admin.Token, nil, &list)
 	if len(list.Sessions) != 1 {
 		t.Fatalf("the administrator sees %d sessions", len(list.Sessions))

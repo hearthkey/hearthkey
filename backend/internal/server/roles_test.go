@@ -463,7 +463,7 @@ func TestTheAccountShowsWhenATemporaryRoleEnds(t *testing.T) {
 	}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("membership: %d", res.StatusCode)
 	}
-	var account AccountResponse
+	var account api.AccountResponse
 	if res := s.call(http.MethodGet, "/api/v1/account", dana, nil, &account); res.StatusCode != http.StatusOK ||
 		len(account.Projects) != 1 || len(account.Projects[0].Roles) != 1 {
 		t.Fatalf("account: %d %+v", res.StatusCode, account.Projects)
