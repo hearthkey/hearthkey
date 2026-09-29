@@ -1,11 +1,11 @@
 import { PencilIcon, RefreshCwIcon, Trash2Icon, XIcon } from 'lucide-react';
-import { IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@/components/primitive';
+import { IconButton } from '@/components/primitive';
 import { Example, Row } from '../gallery/helpers';
 
 export const story = {
   name: 'Icon button',
   description:
-    'A square button holding one icon. It requires an aria-label, which is also the tooltip text when one is wanted. Same variants and sizes as Button.',
+    'A square button holding one icon. It requires an aria-label, which is also its tooltip. Same variants and sizes as Button.',
 };
 
 const variants = ['primary', 'outline', 'ghost', 'ghost-muted', 'danger'] as const;
@@ -37,30 +37,15 @@ export default function IconButtonStory() {
         note="ghost-muted xs, the way the identities table uses them."
       >
         <Row className="gap-1">
-          <Tooltip>
-            <TooltipTrigger
-              render={<IconButton variant="ghost-muted" size="xs" aria-label="Edit" />}
-            >
-              <PencilIcon />
-            </TooltipTrigger>
-            <TooltipContent>Edit</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={<IconButton variant="ghost-muted" size="xs" aria-label="Rotate secret" />}
-            >
-              <RefreshCwIcon />
-            </TooltipTrigger>
-            <TooltipContent>Rotate secret</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger
-              render={<IconButton variant="ghost-muted" size="xs" aria-label="Delete" />}
-            >
-              <Trash2Icon />
-            </TooltipTrigger>
-            <TooltipContent>Delete</TooltipContent>
-          </Tooltip>
+          <IconButton variant="ghost-muted" size="xs" aria-label="Edit">
+            <PencilIcon />
+          </IconButton>
+          <IconButton variant="ghost-muted" size="xs" aria-label="Rotate secret">
+            <RefreshCwIcon />
+          </IconButton>
+          <IconButton variant="ghost-muted" size="xs" aria-label="Delete">
+            <Trash2Icon />
+          </IconButton>
         </Row>
       </Example>
       <Example label="Pending and disabled">

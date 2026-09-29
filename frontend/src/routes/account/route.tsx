@@ -33,7 +33,7 @@ import {
   FieldGroup,
   FieldLabel,
   FieldNotice,
-  iconButtonVariants,
+  IconButton,
   Input,
   Spinner,
   Table,
@@ -849,8 +849,13 @@ function SecurityCard() {
                 </span>
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    aria-label={m.account_security_passkey_menu({ name: passkey.name })}
-                    className={iconButtonVariants({ variant: 'ghost-muted', size: 'xs' })}
+                    render={
+                      <IconButton
+                        variant="ghost-muted"
+                        size="xs"
+                        aria-label={m.account_security_passkey_menu({ name: passkey.name })}
+                      />
+                    }
                   >
                     <MoreVerticalIcon />
                   </DropdownMenuTrigger>

@@ -1,7 +1,7 @@
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { cn } from '@/lib/cn';
 
-function TooltipProvider({ delay = 300, ...props }: TooltipPrimitive.Provider.Props) {
+function TooltipProvider({ delay = 150, ...props }: TooltipPrimitive.Provider.Props) {
   return <TooltipPrimitive.Provider delay={delay} {...props} />;
 }
 

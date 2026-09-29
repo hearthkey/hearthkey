@@ -38,7 +38,6 @@ import {
   FieldError,
   FieldLabel,
   IconButton,
-  iconButtonVariants,
   Input,
   Pagination,
   Sheet,
@@ -522,8 +521,13 @@ function UserRow({
       <TableCell variant="action" onClick={(e) => e.stopPropagation()}>
         <DropdownMenu>
           <DropdownMenuTrigger
-            aria-label={m.admin_users_row_menu({ name: user.name || user.email })}
-            className={iconButtonVariants({ variant: 'ghost-muted', size: 'xs' })}
+            render={
+              <IconButton
+                variant="ghost-muted"
+                size="xs"
+                aria-label={m.admin_users_row_menu({ name: user.name || user.email })}
+              />
+            }
           >
             <MoreVerticalIcon />
           </DropdownMenuTrigger>

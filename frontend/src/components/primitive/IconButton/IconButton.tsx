@@ -4,6 +4,7 @@ import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
 import { Spinner } from '../Spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
 
 const iconButtonVariants = cva(
   cn(
@@ -38,7 +39,7 @@ const iconButtonVariants = cva(
 
 type IconButtonProps = useRender.ComponentProps<'button'> &
   VariantProps<typeof iconButtonVariants> & {
-    /** Icon-only controls need a name; it becomes the accessible label. */
+    /** Icon-only controls need a name; it becomes the accessible label and the tooltip. */
     'aria-label': string;
     isPending?: boolean;
     isDisabled?: boolean;
@@ -56,7 +57,7 @@ function IconButton({
   children,
   ...props
 }: IconButtonProps) {
-  return useRender({
+  const button = useRender({
     defaultTagName: 'button',
     render,
     ref,
@@ -78,6 +79,12 @@ function IconButton({
       }),
     },
   });
+  return (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent>{props['aria-label']}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 export { IconButton, iconButtonVariants };

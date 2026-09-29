@@ -3,6 +3,7 @@ import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { inputVariants } from '../Input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../Tooltip';
 
 /**
  * A field to type into that offers a list to pick from, shaped like an
@@ -109,13 +110,20 @@ function ComboboxChip({ className, children, removeLabel, ...props }: ComboboxCh
     >
       {children}
       {removeLabel ? (
-        <ComboboxPrimitive.ChipRemove
-          data-slot="combobox-chip-remove"
-          aria-label={removeLabel}
-          className="flex size-6 cursor-pointer items-center justify-center rounded text-muted outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          <XIcon className="size-3.5" />
-        </ComboboxPrimitive.ChipRemove>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ComboboxPrimitive.ChipRemove
+                data-slot="combobox-chip-remove"
+                aria-label={removeLabel}
+                className="flex size-6 cursor-pointer items-center justify-center rounded text-muted outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+            }
+          >
+            <XIcon className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent>{removeLabel}</TooltipContent>
+        </Tooltip>
       ) : null}
     </ComboboxPrimitive.Chip>
   );
