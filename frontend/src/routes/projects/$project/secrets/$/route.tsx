@@ -483,8 +483,8 @@ function SecretsPage() {
               <Table id={detailsId} aria-label={m.secrets_expand_key({ key: row.key })}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead size="min">{m.secrets_column_environment()}</TableHead>
-                    <TableHead>{m.secrets_column_value()}</TableHead>
+                    <TableHead className='w-[30%]'>{m.secrets_column_environment()}</TableHead>
+                    <TableHead className='w-[70%]'>{m.secrets_column_value()}</TableHead>
                     <TableHead variant="action">
                       <span className="sr-only">{m.secrets_column_actions()}</span>
                     </TableHead>
