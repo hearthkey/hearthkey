@@ -12,9 +12,9 @@ import (
 )
 
 // group makes a group and returns it.
-func (s *dbServer) group(token string, body map[string]any) GroupResponse {
+func (s *dbServer) group(token string, body map[string]any) api.GroupResponse {
 	s.t.Helper()
-	var g GroupResponse
+	var g api.GroupResponse
 	res := s.call(http.MethodPost, "/api/v1/groups", token, body, &g)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("create group %v: %d", body, res.StatusCode)
@@ -24,9 +24,9 @@ func (s *dbServer) group(token string, body map[string]any) GroupResponse {
 
 // addToGroup puts a principal in a group and returns the member row the
 // route answered with.
-func (s *dbServer) addToGroup(token, groupID, kind, subjectID string) GroupMemberResponse {
+func (s *dbServer) addToGroup(token, groupID, kind, subjectID string) api.GroupMemberResponse {
 	s.t.Helper()
-	var m GroupMemberResponse
+	var m api.GroupMemberResponse
 	res := s.call(http.MethodPost, "/api/v1/groups/"+groupID+"/members", token,
 		map[string]any{"subject": map[string]any{"type": kind, "id": subjectID}}, &m)
 	if res.StatusCode != http.StatusCreated {
@@ -96,7 +96,7 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 
 	// GET /groups/{id} says where the group reaches, so an administrator can
 	// see what being in it is worth.
-	var detail GroupDetailResponse
+	var detail api.GroupDetailResponse
 	if res := s.call(http.MethodGet, "/api/v1/groups/"+platform.ID, admin, nil, &detail); res.StatusCode != http.StatusOK {
 		t.Fatalf("group detail: %d", res.StatusCode)
 	}
@@ -261,7 +261,7 @@ func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
 		t.Fatalf("canCreateProjects: %d %+v", res.StatusCode, me)
 	}
 	// The group's own shape says so too, so no client evaluates the document.
-	var named GroupResponse
+	var named api.GroupResponse
 	if res := s.call(http.MethodGet, "/api/v1/groups/"+platform.ID, admin, nil, &named); res.StatusCode != http.StatusOK || !named.CanCreateProjects {
 		t.Fatalf("the group's answer: %d %+v", res.StatusCode, named)
 	}
@@ -325,14 +325,14 @@ func TestGroupRoutes(t *testing.T) {
 	// gives it, and one naming none takes it away.
 	res = s.call(http.MethodPatch, "/api/v1/groups/"+platform.ID, admin, map[string]any{}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-	var patched GroupResponse
+	var patched api.GroupResponse
 	res = s.call(http.MethodPatch, "/api/v1/groups/"+platform.ID, admin,
 		map[string]any{"slug": "platform", "instanceRole": "admin"}, &patched)
 	if res.StatusCode != http.StatusOK || patched.Slug != "platform" || patched.InstanceRole == nil ||
 		*patched.InstanceRole != "admin" || !patched.CanCreateProjects {
 		t.Fatalf("patched: %d %+v", res.StatusCode, patched)
 	}
-	patched = GroupResponse{}
+	patched = api.GroupResponse{}
 	res = s.call(http.MethodPatch, "/api/v1/groups/"+platform.ID, admin, map[string]any{"instanceRole": ""}, &patched)
 	if res.StatusCode != http.StatusOK || patched.InstanceRole != nil || patched.CanCreateProjects {
 		t.Fatalf("role cleared: %d %+v", res.StatusCode, patched)
@@ -352,11 +352,11 @@ func TestGroupRoutes(t *testing.T) {
 		map[string]any{"subject": map[string]any{"type": "user", "id": danaID}}, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "group_member_exists")
 
-	var members GroupMemberListResponse
+	var members api.GroupMemberListResponse
 	if res := s.call(http.MethodGet, "/api/v1/groups/"+platform.ID+"/members", admin, nil, &members); res.StatusCode != http.StatusOK || len(members.Members) != 2 {
 		t.Fatalf("members: %d %+v", res.StatusCode, members)
 	}
-	var list GroupListResponse
+	var list api.GroupListResponse
 	if res := s.call(http.MethodGet, "/api/v1/groups", admin, nil, &list); res.StatusCode != http.StatusOK || len(list.Groups) != 1 {
 		t.Fatalf("listing: %d %+v", res.StatusCode, list)
 	}

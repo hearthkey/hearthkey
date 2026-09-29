@@ -119,9 +119,9 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case IdentityListResponse:
 		return p.PageInfo
-	case GroupListResponse:
+	case api.GroupListResponse:
 		return p.PageInfo
-	case GroupMemberListResponse:
+	case api.GroupMemberListResponse:
 		return p.PageInfo
 	case RoleListResponse:
 		return p.PageInfo
@@ -221,7 +221,7 @@ func TestIdentityListPages(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "cursor_invalid")
 }
 
-func listedGroupSlugs(p GroupListResponse) []string {
+func listedGroupSlugs(p api.GroupListResponse) []string {
 	out := []string{}
 	for _, x := range p.Groups {
 		out = append(out, x.Slug)
@@ -229,7 +229,7 @@ func listedGroupSlugs(p GroupListResponse) []string {
 	return out
 }
 
-func memberNames(p GroupMemberListResponse) []string {
+func memberNames(p api.GroupMemberListResponse) []string {
 	out := []string{}
 	for _, m := range p.Members {
 		switch {
@@ -638,7 +638,7 @@ func TestStartCursorAndThePageAfterTheEnd(t *testing.T) {
 		}
 	}
 
-	var groups GroupListResponse
+	var groups api.GroupListResponse
 	s.call(http.MethodGet, "/api/v1/groups?limit=3&cursor="+cursorOf("zzz"), admin, nil, &groups)
 	if len(groups.Groups) != 0 || groups.Offset != 4 || groups.TotalCount != 4 || groups.NextCursor != nil || groups.PrevCursor == nil {
 		t.Fatalf("groups past the end: %+v", groups)
