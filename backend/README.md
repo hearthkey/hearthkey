@@ -12,6 +12,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
+internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
 internal/config/        HEARTHKEY_* environment loading and validation
@@ -25,7 +26,7 @@ internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, serv
 internal/model/         domain types mirroring the schema, key, slug, name and glob validation
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
 internal/secrets/       secrets service: one environment's secrets, scope, seal and open values, one audit event per write
-internal/server/        router, middleware, handlers
+internal/server/        router, middleware, handlers and route authorisation
 internal/store/         all SQL; the environment check and the caller's rules are part of the queries
 internal/telemetry/     telemetry reporter: no-op by default, or log the payload; one start-up version ping
 internal/testdb/        throwaway database for tests (imported by test files only)
