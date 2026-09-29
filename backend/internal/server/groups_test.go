@@ -238,7 +238,7 @@ func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
 	res := s.call(http.MethodPost, "/api/v1/projects", dana, map[string]any{"name": "hers"}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
 
-	var grant InstancePrivilegeResponse
+	var grant api.InstancePrivilegeResponse
 	res = s.call(http.MethodPost, "/api/v1/instance/privileges", admin, map[string]any{
 		"subject": map[string]any{"type": "group", "id": platform.ID}, "permissions": createProjects,
 	}, &grant)
@@ -266,11 +266,11 @@ func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
 		t.Fatalf("the group's answer: %d %+v", res.StatusCode, named)
 	}
 	// A listing narrowed to groups finds it; one narrowed to users does not.
-	var grants InstancePrivilegeListResponse
+	var grants api.InstancePrivilegeListResponse
 	if res := s.call(http.MethodGet, "/api/v1/instance/privileges?type=group", admin, nil, &grants); res.StatusCode != http.StatusOK || len(grants.Privileges) != 1 {
 		t.Fatalf("group grants: %d %+v", res.StatusCode, grants)
 	}
-	grants = InstancePrivilegeListResponse{}
+	grants = api.InstancePrivilegeListResponse{}
 	if res := s.call(http.MethodGet, "/api/v1/instance/privileges?type=user", admin, nil, &grants); res.StatusCode != http.StatusOK || len(grants.Privileges) != 0 {
 		t.Fatalf("user grants: %d %+v", res.StatusCode, grants)
 	}

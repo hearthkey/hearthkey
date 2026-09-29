@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -15,71 +14,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// InstancePrivilegeResponse is one grant of an instance permission: who holds
-// it, what it grants, how long for, and who gave it.
-type InstancePrivilegeResponse struct {
-	ID      string      `json:"id"`
-	Subject api.Subject `json:"subject"`
-	// User is the holder and Group the group that is; exactly one is set.
-	User  *api.PersonRef    `json:"user"`
-	Group *api.GroupSubject `json:"group"`
-	// Permissions is the document, as it is stored.
-	Permissions authz.Document `json:"permissions"`
-	// The five temporary fields. They are empty on a grant that does not
-	// expire, and Expired says the window has closed on one that does: the row
-	// is kept and listed, marked, until someone removes it.
-	IsTemporary              bool           `json:"isTemporary"`
-	TemporaryMode            string         `json:"temporaryMode"`
-	TemporaryRange           string         `json:"temporaryRange"`
-	TemporaryAccessStartTime *httpx.Time    `json:"temporaryAccessStartTime"`
-	TemporaryAccessEndTime   *httpx.Time    `json:"temporaryAccessEndTime"`
-	Expired                  bool           `json:"expired"`
-	CreatedBy                *api.PersonRef `json:"createdBy"`
-	CreatedAt                httpx.Time     `json:"createdAt"`
-}
-
-// InstancePrivilegeListResponse is returned by GET /instance/privileges.
-type InstancePrivilegeListResponse struct {
-	Privileges []InstancePrivilegeResponse `json:"privileges"`
-	httpx.PageInfo
-}
-
-func newInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeResponse {
-	res := InstancePrivilegeResponse{
-		ID: p.ID.String(), Permissions: p.Permissions,
-		IsTemporary: p.IsTemporary, TemporaryMode: p.TemporaryMode, TemporaryRange: p.TemporaryRange,
-		TemporaryAccessStartTime: httpx.NewTimePtr(p.TemporaryAccessStartTime),
-		TemporaryAccessEndTime:   httpx.NewTimePtr(p.TemporaryAccessEndTime),
-		Expired:                  p.Expired,
-		CreatedAt:                httpx.NewTime(p.CreatedAt),
-	}
-	if p.Holder != nil {
-		ref := api.NewPersonRef(*p.Holder)
-		res.Subject = api.Subject{Type: string(model.PrincipalUser), ID: ref.ID}
-		res.User = &ref
-	}
-	if p.Group != nil {
-		ref := api.NewGroupSubject(*p.Group, p.GroupMembers)
-		res.Subject = api.Subject{Type: auth.HolderGroup, ID: ref.ID}
-		res.Group = &ref
-	}
-	if p.CreatedBy != nil {
-		ref := api.NewPersonRef(*p.CreatedBy)
-		res.CreatedBy = &ref
-	}
-	return res
-}
-
-type grantInstancePrivilegeRequest struct {
-	Subject api.Subject `json:"subject"`
-	// Permissions is kept raw so that a rule this server will not accept
-	// answers permissions_invalid naming the rule, rather than a malformed
-	// body: the decoder cannot say which rule was at fault.
-	Permissions json.RawMessage `json:"permissions"`
-	// TemporaryRange limits the grant to that long from now; empty is forever.
-	TemporaryRange string `json:"temporaryRange"`
-}
-
 func (s *Server) listInstancePrivileges(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
@@ -92,17 +26,11 @@ func (s *Server) listInstancePrivileges(w http.ResponseWriter, r *http.Request) 
 	if s.privilegeError(w, r, err) {
 		return
 	}
-	res := InstancePrivilegeListResponse{
-		Privileges: make([]InstancePrivilegeResponse, 0, len(list.Rows)), PageInfo: list.Info(),
-	}
-	for _, p := range list.Rows {
-		res.Privileges = append(res.Privileges, newInstancePrivilegeResponse(p))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewInstancePrivilegeListResponse(list))
 }
 
 func (s *Server) grantInstancePrivilege(w http.ResponseWriter, r *http.Request) {
-	var req grantInstancePrivilegeRequest
+	var req api.InstancePrivilegeRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -115,7 +43,7 @@ func (s *Server) grantInstancePrivilege(w http.ResponseWriter, r *http.Request) 
 	if s.privilegeError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, newInstancePrivilegeResponse(granted))
+	httpx.JSON(w, http.StatusCreated, api.NewInstancePrivilegeResponse(granted))
 }
 
 func (s *Server) revokeInstancePrivilege(w http.ResponseWriter, r *http.Request) {

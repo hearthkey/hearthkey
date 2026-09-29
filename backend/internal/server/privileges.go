@@ -1,11 +1,11 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
@@ -16,53 +16,6 @@ import (
 // membership carries and a client shows the two together; writing one is
 // grant-privileges there, like changing a role, because it changes what
 // somebody else may do.
-
-// PrivilegeResponse is one additional privilege as the routes serve it.
-type PrivilegeResponse struct {
-	ID          string         `json:"id"`
-	Slug        string         `json:"slug"`
-	Permissions authz.Document `json:"permissions"`
-	// The five temporary fields, empty on a grant that does not expire.
-	IsTemporary              bool        `json:"isTemporary"`
-	TemporaryMode            string      `json:"temporaryMode"`
-	TemporaryRange           string      `json:"temporaryRange"`
-	TemporaryAccessStartTime *httpx.Time `json:"temporaryAccessStartTime"`
-	TemporaryAccessEndTime   *httpx.Time `json:"temporaryAccessEndTime"`
-	// Expired says the window has closed. The row stays, marked, until
-	// somebody removes it.
-	Expired   bool       `json:"expired"`
-	CreatedAt httpx.Time `json:"createdAt"`
-	UpdatedAt httpx.Time `json:"updatedAt"`
-}
-
-// PrivilegeListResponse is returned by GET …/memberships/{id}/privileges.
-type PrivilegeListResponse struct {
-	Privileges []PrivilegeResponse `json:"privileges"`
-	httpx.PageInfo
-}
-
-type privilegeRequest struct {
-	Slug           *string         `json:"slug"`
-	Permissions    json.RawMessage `json:"permissions"`
-	IsTemporary    *bool           `json:"isTemporary"`
-	TemporaryMode  *string         `json:"temporaryMode"`
-	TemporaryRange *string         `json:"temporaryRange"`
-}
-
-func newPrivilegeResponse(p projects.Privilege) PrivilegeResponse {
-	res := PrivilegeResponse{
-		ID: p.ID.String(), Slug: p.Slug, Permissions: p.Permissions,
-		IsTemporary: p.IsTemporary, TemporaryMode: p.TemporaryMode, TemporaryRange: p.TemporaryRange,
-		TemporaryAccessStartTime: httpx.NewTimePtr(p.TemporaryAccessStartTime),
-		TemporaryAccessEndTime:   httpx.NewTimePtr(p.TemporaryAccessEndTime),
-		Expired:                  p.Expired,
-		CreatedAt:                httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
-	}
-	if res.Permissions == nil {
-		res.Permissions = authz.Document{}
-	}
-	return res
-}
 
 // listPrivileges answers with the privileges one membership carries, expired
 // ones included and marked.
@@ -81,16 +34,12 @@ func (s *Server) listPrivileges(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	res := PrivilegeListResponse{Privileges: make([]PrivilegeResponse, 0, len(list.Rows)), PageInfo: list.Info()}
-	for _, p := range list.Rows {
-		res.Privileges = append(res.Privileges, newPrivilegeResponse(p))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewPrivilegeListResponse(list))
 }
 
 // addPrivilege attaches a rule list to one membership.
 func (s *Server) addPrivilege(w http.ResponseWriter, r *http.Request) {
-	var req privilegeRequest
+	var req api.PrivilegeRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -101,20 +50,20 @@ func (s *Server) addPrivilege(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.projects.GrantPrivilege(r.Context(), perm.caller, perm.project.ID, m, projects.PrivilegeInput{
 		Slug: deref(req.Slug), Permissions: req.Permissions,
-		IsTemporary:   req.IsTemporary != nil && *req.IsTemporary,
+		IsTemporary:   deref(req.IsTemporary),
 		TemporaryMode: deref(req.TemporaryMode), TemporaryRange: deref(req.TemporaryRange),
 	})
 	if err != nil {
 		s.roleError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, newPrivilegeResponse(p))
+	httpx.JSON(w, http.StatusCreated, api.NewPrivilegeResponse(p))
 }
 
 // patchPrivilege changes one. A range that is unchanged keeps the window it is
 // already running, as an unchanged role assignment does.
 func (s *Server) patchPrivilege(w http.ResponseWriter, r *http.Request) {
-	var req privilegeRequest
+	var req api.PrivilegeRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -137,7 +86,7 @@ func (s *Server) patchPrivilege(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newPrivilegeResponse(p))
+	httpx.JSON(w, http.StatusOK, api.NewPrivilegeResponse(p))
 }
 
 // deletePrivilege takes one away. The holder loses it on their next request.

@@ -188,7 +188,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// One privilege, and the membership says it carries one.
-	var granted PrivilegeResponse
+	var granted api.PrivilegeResponse
 	if res := s.call(http.MethodPost, privileges, admin, map[string]any{
 		"slug": "shared-tz",
 		"permissions": []map[string]any{{"subject": "secrets", "action": []string{"describeSecret", "readValue"},
@@ -206,7 +206,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 	}
 	// The holder may read the list of what they hold; a second privilege with
 	// the same slug is a conflict.
-	var list PrivilegeListResponse
+	var list api.PrivilegeListResponse
 	if res := s.call(http.MethodGet, privileges, admin, nil, &list); res.StatusCode != http.StatusOK || len(list.Privileges) != 1 {
 		t.Fatalf("listing: %d %+v", res.StatusCode, list)
 	}
@@ -219,7 +219,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 	res = s.call(http.MethodPost, privileges, admin, map[string]any{
 		"slug": "whenever", "permissions": []any{}, "temporaryRange": "soon"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "temporary_range_invalid")
-	var temporary PrivilegeResponse
+	var temporary api.PrivilegeResponse
 	if res := s.call(http.MethodPost, privileges, admin, map[string]any{
 		"slug": "for-now", "permissions": []any{}, "temporaryRange": "4h"}, &temporary); res.StatusCode != http.StatusCreated ||
 		!temporary.IsTemporary || temporary.TemporaryMode != "relative" || temporary.TemporaryRange != "4h" ||

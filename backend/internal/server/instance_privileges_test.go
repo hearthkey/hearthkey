@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -12,13 +13,13 @@ import (
 var createProjects = []map[string]any{{"subject": "project", "action": []string{"create"}}}
 
 // grant gives a user the permission to create projects and returns the grant.
-func (s *dbServer) grant(token, userID string, body map[string]any) InstancePrivilegeResponse {
+func (s *dbServer) grant(token, userID string, body map[string]any) api.InstancePrivilegeResponse {
 	s.t.Helper()
 	req := map[string]any{"subject": map[string]any{"type": "user", "id": userID}, "permissions": createProjects}
 	for k, v := range body {
 		req[k] = v
 	}
-	var res InstancePrivilegeResponse
+	var res api.InstancePrivilegeResponse
 	got := s.call(http.MethodPost, "/api/v1/instance/privileges", token, req, &res)
 	if got.StatusCode != http.StatusCreated {
 		s.t.Fatalf("grant: status %d", got.StatusCode)
@@ -102,7 +103,7 @@ func TestListInstancePrivilegesOverHTTP(t *testing.T) {
 		t.Fatalf("temporary %+v", second)
 	}
 
-	var list InstancePrivilegeListResponse
+	var list api.InstancePrivilegeListResponse
 	res := s.call(http.MethodGet, "/api/v1/instance/privileges", admin, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Privileges) != 2 || list.NextCursor != nil {
 		t.Fatalf("listing: %d %+v", res.StatusCode, list)
@@ -255,7 +256,7 @@ func TestDeletingAUserRemovesTheirPrivileges(t *testing.T) {
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete: %d", res.StatusCode)
 	}
-	var list InstancePrivilegeListResponse
+	var list api.InstancePrivilegeListResponse
 	s.call(http.MethodGet, "/api/v1/instance/privileges", admin, nil, &list)
 	if len(list.Privileges) != 0 {
 		t.Fatalf("grants of a deleted person %+v", list)

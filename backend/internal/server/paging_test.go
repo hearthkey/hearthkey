@@ -135,9 +135,9 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case ExportResponse:
 		return p.PageInfo
-	case PrivilegeListResponse:
+	case api.PrivilegeListResponse:
 		return p.PageInfo
-	case InstancePrivilegeListResponse:
+	case api.InstancePrivilegeListResponse:
 		return p.PageInfo
 	case OverviewResponse:
 		return p.PageInfo
@@ -487,7 +487,7 @@ func TestPrivilegeListsCount(t *testing.T) {
 	erikID, _ := s.invited(admin, "erik@example.com", "Erik", "Steinke")
 	s.grant(admin, danaID, nil)
 	s.grant(admin, erikID, nil)
-	var list InstancePrivilegeListResponse
+	var list api.InstancePrivilegeListResponse
 	res := s.call(http.MethodGet, "/api/v1/instance/privileges?limit=1", admin, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Privileges) != 1 || list.TotalCount != 2 || list.NextCursor == nil {
 		t.Fatalf("instance privileges: %d %+v", res.StatusCode, list)
@@ -510,7 +510,7 @@ func TestPrivilegeListsCount(t *testing.T) {
 			t.Fatalf("membership privileges at %d: %v", limit, got)
 		}
 	}
-	var privileges PrivilegeListResponse
+	var privileges api.PrivilegeListResponse
 	res = s.call(http.MethodGet, homelab+"/memberships/"+m.ID+"/privileges?limit=2", admin, nil, &privileges)
 	if res.StatusCode != http.StatusOK || len(privileges.Privileges) != 2 || privileges.TotalCount != 4 || privileges.NextCursor == nil {
 		t.Fatalf("membership privileges: %d %+v", res.StatusCode, privileges)
@@ -525,7 +525,7 @@ func exportKeys(p ExportResponse) []string {
 	return out
 }
 
-func instancePrivilegeHolders(p InstancePrivilegeListResponse) []string {
+func instancePrivilegeHolders(p api.InstancePrivilegeListResponse) []string {
 	out := []string{}
 	for _, x := range p.Privileges {
 		out = append(out, x.ID)
@@ -533,7 +533,7 @@ func instancePrivilegeHolders(p InstancePrivilegeListResponse) []string {
 	return out
 }
 
-func privilegeSlugs(p PrivilegeListResponse) []string {
+func privilegeSlugs(p api.PrivilegeListResponse) []string {
 	out := []string{}
 	for _, x := range p.Privileges {
 		out = append(out, x.Slug)
