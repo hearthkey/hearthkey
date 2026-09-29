@@ -81,7 +81,7 @@ func TestFolderCRUD(t *testing.T) {
 		t.Fatalf("move: %d %+v", res.StatusCode, folder)
 	}
 	// The secret moved with the folder and still reads.
-	var value SecretValueResponse
+	var value api.SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/media/db/PASSWORD", tok, nil, &value)
 	if res.StatusCode != http.StatusOK || plain(value) != "x" || value.Path != "/media/db" {
 		t.Fatalf("the secret under it: %d %+v", res.StatusCode, value)

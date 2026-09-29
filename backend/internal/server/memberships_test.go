@@ -40,11 +40,11 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 
 	// A viewer lists and reads.
 	membership := s.addMember(admin, "homelab", danaID, "viewer")
-	var list SecretListResponse
+	var list api.SecretListResponse
 	if res := s.call(http.MethodGet, dev+"/secrets?recursive=true", dana, nil, &list); res.StatusCode != http.StatusOK || len(list.Secrets) != 1 {
 		t.Fatalf("viewer list: %d %+v", res.StatusCode, list)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", dana, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "hunter2" {
 		t.Fatalf("viewer get: %d %+v", res.StatusCode, val)
 	}

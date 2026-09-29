@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -60,7 +61,7 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 
 	// No access is a member who may do nothing: the project is there and
 	// holds nothing they can see.
-	var exp ExportResponse
+	var exp api.ExportSecretsResponse
 	if res := s.call(http.MethodPost, prod+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 0 {
 		t.Fatalf("no-access export: %d %+v", res.StatusCode, exp)
 	}
@@ -136,7 +137,7 @@ func TestAPrivilegeLetsAnIdentityWrite(t *testing.T) {
 	// With create it writes, and the version says the write happened.
 	s.grantPrivilege(m.ID, "jellyfin-write", `[{"subject": "secrets", "action": ["create", "edit"],
 		"conditions": {"environment": "prod", "secretPath": {"$glob": "/jellyfin/**"}}}]`, nil)
-	var put PutSecretResponse
+	var put api.PutSecretResponse
 	if res := s.call(http.MethodPut, prod+"/secrets/jellyfin/NEW", itok, map[string]any{"value": "x"}, &put); res.StatusCode != http.StatusCreated || put.Version != 1 {
 		t.Fatalf("identity write: %d %+v", res.StatusCode, put)
 	}
@@ -174,7 +175,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	var bad httpx.ErrorResponse
 	res := s.call(http.MethodGet, prod+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
-	var exp ExportResponse
+	var exp api.ExportSecretsResponse
 	if res := s.call(http.MethodPost, prod+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 0 {
 		t.Fatalf("export: %d %+v", res.StatusCode, exp)
 	}
@@ -189,7 +190,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	// window and nothing else that made the difference.
 	s.grantPrivilege(m.ID, "current", readProd("/jellyfin/**"), &store.TemporaryWindow{
 		Mode: model.TemporaryModeRelative, Range: "4h", Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)})
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, prod+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "hunter2" {
 		t.Fatalf("inside the window: %d %+v", res.StatusCode, val)
 	}
@@ -215,14 +216,14 @@ func TestPutDoesNotTellAWriterWhetherTheyGuessedTheValue(t *testing.T) {
 		"conditions": {"environment": "prod", "secretPath": {"$glob": "/jellyfin/**"}}}]`, nil)
 
 	// It may describe the key and not have its value.
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, prod+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK ||
 		val.Value != nil || !val.SecretValueHidden {
 		t.Fatalf("hidden value: %d %+v", res.StatusCode, val)
 	}
 
 	// A wrong guess and the right one are the same answer: both write.
-	var put PutSecretResponse
+	var put api.PutSecretResponse
 	if res := s.call(http.MethodPut, prod+"/secrets/jellyfin/DB_PASSWORD", itok, map[string]any{"value": "wrong"}, &put); res.StatusCode != http.StatusOK || put.Version != 2 {
 		t.Fatalf("a wrong guess: %d %+v", res.StatusCode, put)
 	}

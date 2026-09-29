@@ -183,7 +183,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 	if res := s.call(http.MethodPut, dev+"/secrets/shared/TZ", admin, write("Europe/Berlin"), nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("seed: %d", res.StatusCode)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	res := s.call(http.MethodGet, dev+"/secrets/shared/TZ", dana, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
@@ -424,7 +424,7 @@ func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
 
 	// Both keys are listed — describing them is not forbidden — and the root
 	// one carries no value.
-	var list SecretListResponse
+	var list api.SecretListResponse
 	if res := s.call(http.MethodGet, dev+"/secrets?recursive=true", dana, nil, &list); res.StatusCode != http.StatusOK || len(list.Secrets) != 2 {
 		t.Fatalf("listing: %d %+v", res.StatusCode, list)
 	}
@@ -433,7 +433,7 @@ func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
 			t.Errorf("%s secretValueHidden=%v", sec.Key, sec.SecretValueHidden)
 		}
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_ROOT_PASSWORD", dana, nil, &val); res.StatusCode != http.StatusOK ||
 		!val.SecretValueHidden || val.Value != nil {
 		t.Fatalf("the forbidden value: %d %+v", res.StatusCode, val)
@@ -443,7 +443,7 @@ func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
 		t.Fatalf("the value beside it: %d %+v", res.StatusCode, val)
 	}
 	// An export leaves the forbidden key out entirely.
-	var export ExportResponse
+	var export api.ExportSecretsResponse
 	if res := s.call(http.MethodPost, dev+"/secrets:export", dana, map[string]any{"recursive": true}, &export); res.StatusCode != http.StatusOK ||
 		len(export.Secrets) != 1 || export.Secrets[0].Key != "DB_PASSWORD" {
 		t.Fatalf("export: %d %+v", res.StatusCode, export)

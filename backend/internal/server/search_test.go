@@ -45,7 +45,7 @@ func TestSearchNarrowsFolderAndSecretListings(t *testing.T) {
 		t.Fatalf("empty search: %d %+v", res.StatusCode, folders)
 	}
 
-	var secrets SecretListResponse
+	var secrets api.SecretListResponse
 	res = s.call(http.MethodGet, dev+"/secrets?search=db", tok, nil, &secrets)
 	if res.StatusCode != http.StatusOK || len(secrets.Secrets) != 1 || secrets.Secrets[0].Key != "DB_PASSWORD" {
 		t.Fatalf("search=db: %d %+v", res.StatusCode, secrets)

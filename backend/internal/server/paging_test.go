@@ -131,15 +131,15 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case api.FolderListResponse:
 		return p.PageInfo
-	case SecretListResponse:
+	case api.SecretListResponse:
 		return p.PageInfo
-	case ExportResponse:
+	case api.ExportSecretsResponse:
 		return p.PageInfo
 	case api.PrivilegeListResponse:
 		return p.PageInfo
 	case api.InstancePrivilegeListResponse:
 		return p.PageInfo
-	case OverviewResponse:
+	case api.OverviewResponse:
 		return p.PageInfo
 	}
 	panic("pageInfo: not a list response")
@@ -425,7 +425,7 @@ func folderNames(p api.FolderListResponse) []string {
 	return out
 }
 
-func secretKeys(p SecretListResponse) []string {
+func secretKeys(p api.SecretListResponse) []string {
 	out := []string{}
 	for _, x := range p.Secrets {
 		out = append(out, x.Key)
@@ -461,18 +461,18 @@ func TestFolderAndSecretListsCount(t *testing.T) {
 	if got, _ := pageOf(s, dev+"/secrets?path=/&recursive=true&search=db_", admin, 1, secretKeys); joined(got) != "DB_PASSWORD DB_USER" {
 		t.Fatalf("secret search: %v", got)
 	}
-	if got, pages := walk(s, http.MethodPost, dev+"/secrets:export", admin, ExportRequest{Paths: []string{"/jellyfin"}}, 1, exportKeys); len(got) != 4 || pages != 4 {
+	if got, pages := walk(s, http.MethodPost, dev+"/secrets:export", admin, api.ExportSecretsRequest{Paths: []string{"/jellyfin"}}, 1, exportKeys); len(got) != 4 || pages != 4 {
 		t.Fatalf("export walk: %v in %d pages", got, pages)
 	}
 	if got, _ := pageOf(s, homelabFolders+"?path=/&recursive=true", admin, 1, folderNames); len(got) != 3 {
 		t.Fatalf("recursive folders: %v", got)
 	}
-	var exp ExportResponse
-	res := s.call(http.MethodPost, dev+"/secrets:export?limit=3", admin, ExportRequest{Paths: []string{"/jellyfin"}}, &exp)
+	var exp api.ExportSecretsResponse
+	res := s.call(http.MethodPost, dev+"/secrets:export?limit=3", admin, api.ExportSecretsRequest{Paths: []string{"/jellyfin"}}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 || exp.TotalCount != 4 || exp.NextCursor == nil {
 		t.Fatalf("export: %d %+v", res.StatusCode, exp)
 	}
-	res = s.call(http.MethodPost, dev+"/secrets:export?limit=3&cursor="+url.QueryEscape(*exp.NextCursor), admin, ExportRequest{Paths: []string{"/jellyfin"}}, &exp)
+	res = s.call(http.MethodPost, dev+"/secrets:export?limit=3&cursor="+url.QueryEscape(*exp.NextCursor), admin, api.ExportSecretsRequest{Paths: []string{"/jellyfin"}}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 1 || exp.TotalCount != 4 || exp.NextCursor != nil {
 		t.Fatalf("export page two: %d %+v", res.StatusCode, exp)
 	}
@@ -517,7 +517,7 @@ func TestPrivilegeListsCount(t *testing.T) {
 	}
 }
 
-func exportKeys(p ExportResponse) []string {
+func exportKeys(p api.ExportSecretsResponse) []string {
 	out := []string{}
 	for _, x := range p.Secrets {
 		out = append(out, x.Key)
@@ -541,7 +541,7 @@ func privilegeSlugs(p api.PrivilegeListResponse) []string {
 	return out
 }
 
-func overviewRows(p OverviewResponse) []string {
+func overviewRows(p api.OverviewResponse) []string {
 	out := []string{}
 	for _, f := range p.Folders {
 		out = append(out, "folder:"+f.Name)
@@ -594,7 +594,7 @@ func TestSecretsOverviewWalksBack(t *testing.T) {
 
 	// Past the last key: an empty page at the end, whose previous page is the
 	// last rows, folders included when the page size reaches back that far.
-	var ov OverviewResponse
+	var ov api.OverviewResponse
 	s.call(http.MethodGet, overview+"&limit=6&cursor="+cursorOf("k\x1fZZZ"), tok, nil, &ov)
 	if len(ov.Folders)+len(ov.Keys) != 0 || ov.Offset != 8 || ov.TotalCount != 8 || ov.NextCursor != nil || ov.PrevCursor == nil {
 		t.Fatalf("past the end: %+v", ov)

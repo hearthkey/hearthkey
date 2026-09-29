@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -25,7 +26,7 @@ func TestSecretsOverview(t *testing.T) {
 	// too, at zero in every environment.
 	s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/api", "name": "empty"}, nil)
 
-	var ov OverviewResponse
+	var ov api.OverviewResponse
 	res := s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", tok, nil, &ov)
 	if res.StatusCode != http.StatusOK || ov.Path != "/api" {
 		t.Fatalf("status %d: %+v", res.StatusCode, ov)
@@ -87,7 +88,7 @@ func TestSecretsOverview(t *testing.T) {
 			{"subject": "secrets", "action": []string{"describeSecret"}, "conditions": map[string]any{"environment": "dev"}},
 		}})
 	s.addMember(tok, "homelab", memberID, "dev-webhooks")
-	ov = OverviewResponse{}
+	ov = api.OverviewResponse{}
 	res = s.call(http.MethodGet, "/api/v1/projects/homelab/secrets:overview?path=/api", member, nil, &ov)
 	if res.StatusCode != http.StatusOK || len(ov.Folders) != 1 || ov.Folders[0].Name != "webhooks" {
 		t.Fatalf("member's folders: %d %+v", res.StatusCode, ov.Folders)
@@ -110,7 +111,7 @@ func TestSecretsOverviewPages(t *testing.T) {
 	s.call(http.MethodPut, dev+"/secrets/api/API_KEY", tok, write("v"), nil)
 	s.call(http.MethodPut, "/api/v1/projects/homelab/environments/prod/secrets/api/PROD_ONLY", tok, write("v"), nil)
 
-	var ov OverviewResponse
+	var ov api.OverviewResponse
 	res := s.call(http.MethodGet, overview+"&limit=2", tok, nil, &ov)
 	if res.StatusCode != http.StatusOK || len(ov.Folders) != 1 || len(ov.Keys) != 1 || ov.Keys[0].Key != "API_KEY" ||
 		ov.FolderCount != 1 || ov.KeyCount != 3 || ov.TotalCount != 4 || ov.NextCursor == nil {
@@ -120,7 +121,7 @@ func TestSecretsOverviewPages(t *testing.T) {
 		t.Fatalf("folder row: %+v", f)
 	}
 	next := *ov.NextCursor
-	ov = OverviewResponse{}
+	ov = api.OverviewResponse{}
 	res = s.call(http.MethodGet, overview+"&limit=2&cursor="+next, tok, nil, &ov)
 	if res.StatusCode != http.StatusOK || len(ov.Folders) != 0 || len(ov.Keys) != 2 || ov.Keys[0].Key != "DATABASE_URL" ||
 		ov.Keys[1].Key != "PROD_ONLY" || ov.TotalCount != 4 || ov.NextCursor != nil {
@@ -128,12 +129,12 @@ func TestSecretsOverviewPages(t *testing.T) {
 	}
 
 	// ?env= repeats; the folder stays a row whatever it names.
-	ov = OverviewResponse{}
+	ov = api.OverviewResponse{}
 	s.call(http.MethodGet, overview+"&env=dev&env=staging", tok, nil, &ov)
 	if len(ov.Folders) != 1 || len(ov.Keys) != 2 || ov.KeyCount != 2 || ov.TotalCount != 3 || len(ov.Keys[0].Present) != 3 {
 		t.Fatalf("env=dev&env=staging: %+v", ov)
 	}
-	ov = OverviewResponse{}
+	ov = api.OverviewResponse{}
 	s.call(http.MethodGet, overview+"&env=prod&search=only", tok, nil, &ov)
 	if len(ov.Folders) != 0 || len(ov.Keys) != 1 || ov.Keys[0].Key != "PROD_ONLY" || ov.FolderCount != 0 || ov.TotalCount != 1 {
 		t.Fatalf("env=prod&search=only: %+v", ov)

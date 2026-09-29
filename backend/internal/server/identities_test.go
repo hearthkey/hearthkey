@@ -148,7 +148,7 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 
 	// As a viewer it reads everything in the project.
 	s.addMemberOfKind(tok, "homelab", "identity", created.ID, "viewer")
-	var list SecretListResponse
+	var list api.SecretListResponse
 	s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
 	keys := make([]string, 0, len(list.Secrets))
 	for _, sec := range list.Secrets {
@@ -157,12 +157,12 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 	if strings.Join(keys, ",") != "homeassistant/TOKEN,jellyfin/API_KEY,jellyfin/DB_PASSWORD,shared/TZ" {
 		t.Fatalf("list as a viewer: %v", keys)
 	}
-	var exp ExportResponse
+	var exp api.ExportSecretsResponse
 	s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp)
 	if len(exp.Secrets) != 4 || exp.Secrets[0].Value != "ha-token" {
 		t.Fatalf("export as a viewer: %+v", exp)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "jf-db" {
 		t.Fatalf("get: %d %+v", res.StatusCode, val)
 	}

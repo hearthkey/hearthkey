@@ -28,7 +28,7 @@ func write(value string) map[string]any {
 // plain is the value a response carried. The field is absent exactly when the
 // caller may describe the secret and not read it, which is what
 // secretValueHidden says beside it.
-func plain(v SecretValueResponse) string {
+func plain(v api.SecretValueResponse) string {
 	if v.Value == nil {
 		return ""
 	}
@@ -76,7 +76,7 @@ func TestSecretsCRUD(t *testing.T) {
 	s.project(tok, "homelab")
 
 	// Empty list.
-	var list SecretListResponse
+	var list api.SecretListResponse
 	res := s.call(http.MethodGet, dev+"/secrets", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Secrets) != 0 || list.NextCursor != nil {
 		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
@@ -84,7 +84,7 @@ func TestSecretsCRUD(t *testing.T) {
 
 	// Create, then update, then no-op. The address is the folder path and
 	// the key, and the response says where it landed and who wrote it.
-	var sec PutSecretResponse
+	var sec api.PutSecretResponse
 	res = s.call(http.MethodPut, dev+"/secrets/jellyfin/DB_PASSWORD", tok, map[string]any{"value": "hunter2", "comment": "db", "createFolders": true}, &sec)
 	if res.StatusCode != http.StatusCreated || sec.Key != "DB_PASSWORD" || sec.Path != "/jellyfin" || sec.Version != 1 || sec.Comment != "db" {
 		t.Fatalf("create: %d %+v", res.StatusCode, sec)
@@ -148,7 +148,7 @@ func TestSecretsCRUD(t *testing.T) {
 	}
 
 	// Read current and historical values.
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", tok, nil, &val)
 	if res.StatusCode != http.StatusOK || plain(val) != "hunter3" || val.Version != 2 || val.CurrentVersion != 2 ||
 		val.Path != "/jellyfin" || val.Key != "DB_PASSWORD" || val.CreatedBy.ID.String() != sess.User.ID || val.Comment != "db" {
@@ -169,7 +169,7 @@ func TestSecretsCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// History.
-	var hist SecretVersionsResponse
+	var hist api.SecretVersionsResponse
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD/versions", tok, nil, &hist)
 	if res.StatusCode != http.StatusOK || hist.Key != "DB_PASSWORD" || hist.Path != "/jellyfin" || hist.CurrentVersion != 2 ||
 		len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].CreatedByName != "Ada Lovelace" {
@@ -204,13 +204,13 @@ func TestSecretsCRUD(t *testing.T) {
 	}
 
 	// Export, by folder and below it.
-	var exp ExportResponse
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/jellyfin", "/shared"}}, &exp)
+	var exp api.ExportSecretsResponse
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, api.ExportSecretsRequest{Paths: []string{"/jellyfin", "/shared"}}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 || exp.Secrets[0].Value != "hunter3" ||
 		exp.Secrets[0].Path != "/jellyfin" || exp.Secrets[1].Key != "TZ" {
 		t.Fatalf("export: %d %+v", res.StatusCode, exp)
 	}
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/new"}, Recursive: true}, &exp)
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, api.ExportSecretsRequest{Paths: []string{"/new"}, Recursive: true}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 1 || exp.Secrets[0].Path != "/new/deep" {
 		t.Fatalf("export recursive: %d %+v", res.StatusCode, exp)
 	}
@@ -220,13 +220,13 @@ func TestSecretsCRUD(t *testing.T) {
 	}
 	// The path list is bounded before it reaches the database.
 	var body httpx.ErrorResponse
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: make([]string, MaxExportPaths+1)}, &body)
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, api.ExportSecretsRequest{Paths: make([]string, MaxExportPaths+1)}, &body)
 	errorCode(t, res, &body, http.StatusBadRequest, "too_many_paths")
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: []string{"/" + strings.Repeat("a", model.MaxKeyLength+1)}}, &body)
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, api.ExportSecretsRequest{Paths: []string{"/" + strings.Repeat("a", model.MaxKeyLength+1)}}, &body)
 	errorCode(t, res, &body, http.StatusBadRequest, "key_too_long")
 	// An empty path is the root folder, not "everything": only no paths at
 	// all is everything.
-	res = s.call(http.MethodPost, dev+"/secrets:export", tok, ExportRequest{Paths: make([]string, MaxExportPaths)}, &exp)
+	res = s.call(http.MethodPost, dev+"/secrets:export", tok, api.ExportSecretsRequest{Paths: make([]string, MaxExportPaths)}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 0 {
 		t.Fatalf("export with empty paths: %d %+v", res.StatusCode, exp)
 	}
@@ -258,7 +258,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 	tok := s.setup().Token
 	s.project(tok, "homelab")
 	for _, tc := range []struct{ address, value string }{{"a", "value-a"}, {"x/b", "value-b"}, {"x/y/c", "value-c"}} {
-		var put PutSecretResponse
+		var put api.PutSecretResponse
 		if res := s.call(http.MethodPut, dev+"/secrets/"+tc.address, tok, write(tc.value), &put); res.StatusCode != http.StatusCreated {
 			t.Fatalf("put %s: %d", tc.address, res.StatusCode)
 		}
@@ -277,14 +277,14 @@ func TestWritingBuildsTheTree(t *testing.T) {
 		{"x/b", "value-b", "/x", "b"},
 		{"x/y/c", "value-c", "/x/y", "c"},
 	} {
-		var val SecretValueResponse
+		var val api.SecretValueResponse
 		res := s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
 		if res.StatusCode != http.StatusOK || plain(val) != tc.value || val.Path != tc.path || val.Key != tc.key {
 			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
 		}
 	}
 	// Listing /x is b alone; recursive it is b and c.
-	var list SecretListResponse
+	var list api.SecretListResponse
 	s.call(http.MethodGet, dev+"/secrets?path=/x", tok, nil, &list)
 	if len(list.Secrets) != 1 || list.Secrets[0].Key != "b" {
 		t.Fatalf("list /x: %+v", list.Secrets)
@@ -310,7 +310,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 	}
 	var bad httpx.ErrorResponse
 	for _, path := range []string{other, prod} {
-		var list SecretListResponse
+		var list api.SecretListResponse
 		if res := s.call(http.MethodGet, path+"/secrets", tok, nil, &list); res.StatusCode != http.StatusOK || len(list.Secrets) != 0 {
 			t.Fatalf("%s list: %d %+v", path, res.StatusCode, list)
 		}
@@ -320,7 +320,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 		errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 		res = s.call(http.MethodDelete, path+"/secrets/DB_PASSWORD", tok, nil, &bad)
 		errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
-		var exp ExportResponse
+		var exp api.ExportSecretsResponse
 		if res := s.call(http.MethodPost, path+"/secrets:export", tok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 0 {
 			t.Fatalf("%s export: %d %+v", path, res.StatusCode, exp)
 		}
@@ -329,7 +329,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 	if res := s.call(http.MethodPut, other+"/secrets/DB_PASSWORD", tok, map[string]string{"value": "billing"}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("put in the other project: %d", res.StatusCode)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, dev+"/secrets/DB_PASSWORD", tok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "homelab" {
 		t.Fatalf("first project: %d %+v", res.StatusCode, val)
 	}
@@ -368,12 +368,12 @@ func TestMoveSecrets(t *testing.T) {
 		}
 	}
 
-	var moved MoveSecretsResponse
-	res := s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"DB_PASSWORD"}}, &moved)
+	var moved api.MoveSecretsResponse
+	res := s.call(http.MethodPost, dev+"/secrets:move", tok, api.MoveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"DB_PASSWORD"}}, &moved)
 	if res.StatusCode != http.StatusOK || moved.Moved != 1 {
 		t.Fatalf("move: %d %+v", res.StatusCode, moved)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/media/DB_PASSWORD", tok, nil, &val)
 	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/DB_PASSWORD" || val.Path != "/media" {
 		t.Fatalf("after the move: %d %+v", res.StatusCode, val)
@@ -383,15 +383,15 @@ func TestMoveSecrets(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 
 	// A name already taken at the destination fails the whole call.
-	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, api.MoveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "secret_exists")
 	if bad.Error.Params["key"] != "TZ" || bad.Error.Params["path"] != "/media" {
 		t.Fatalf("params: %+v", bad.Error.Params)
 	}
-	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"GONE"}}, &bad)
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, api.MoveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"GONE"}}, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	// It creates no folder: the destination must be there already.
-	res = s.call(http.MethodPost, dev+"/secrets:move", tok, moveSecretsRequest{From: "/jellyfin", To: "/new", Keys: []string{"TZ"}}, &bad)
+	res = s.call(http.MethodPost, dev+"/secrets:move", tok, api.MoveSecretsRequest{From: "/jellyfin", To: "/new", Keys: []string{"TZ"}}, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
 	if bad.Error.Params["path"] != "/new" {
 		t.Fatalf("params: %+v", bad.Error.Params)
@@ -409,7 +409,7 @@ func TestMoveSecrets(t *testing.T) {
 	// is one environment's: prod holds no TZ of its own to move, and dev's
 	// stays where it is.
 	res = s.call(http.MethodPost, "/api/v1/projects/homelab/environments/prod/secrets:move", tok,
-		moveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
+		api.MoveSecretsRequest{From: "/jellyfin", To: "/media", Keys: []string{"TZ"}}, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "secret_not_found")
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/TZ", tok, nil, &val)
 	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/TZ" {
@@ -427,7 +427,7 @@ func TestSecretListPages(t *testing.T) {
 			t.Fatalf("put %s: %d", k, res.StatusCode)
 		}
 	}
-	var list SecretListResponse
+	var list api.SecretListResponse
 	res := s.call(http.MethodGet, dev+"/secrets?limit=2", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 || list.Secrets[0].Key != "A" || list.NextCursor == nil {
 		t.Fatalf("first page: %d %+v", res.StatusCode, list)
@@ -436,7 +436,7 @@ func TestSecretListPages(t *testing.T) {
 	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Key != "C" || list.NextCursor != nil {
 		t.Fatalf("second page: %d %+v", res.StatusCode, list)
 	}
-	var exp ExportResponse
+	var exp api.ExportSecretsResponse
 	res = s.call(http.MethodPost, dev+"/secrets:export?limit=2", tok, nil, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 || exp.NextCursor == nil {
 		t.Fatalf("export page: %d %+v", res.StatusCode, exp)
@@ -459,17 +459,17 @@ func TestSecretKeyNamedVersions(t *testing.T) {
 		{"app%2Fversions", "/app"},
 		{"%2Fversions", "/"},
 	} {
-		var sec PutSecretResponse
+		var sec api.PutSecretResponse
 		res := s.call(http.MethodPut, dev+"/secrets/"+tc.address, tok, write("1.2.3"), &sec)
 		if res.StatusCode != http.StatusCreated || sec.Key != "versions" || sec.Path != tc.path {
 			t.Fatalf("create %s: %d %+v", tc.address, res.StatusCode, sec)
 		}
-		var val SecretValueResponse
+		var val api.SecretValueResponse
 		res = s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
 		if res.StatusCode != http.StatusOK || plain(val) != "1.2.3" || val.Path != tc.path {
 			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
 		}
-		var hist SecretVersionsResponse
+		var hist api.SecretVersionsResponse
 		res = s.call(http.MethodGet, dev+"/secrets/"+tc.address+"/versions", tok, nil, &hist)
 		if res.StatusCode != http.StatusOK || hist.Key != "versions" || hist.Path != tc.path || len(hist.Versions) != 1 {
 			t.Fatalf("versions %s: %d %+v", tc.address, res.StatusCode, hist)
@@ -509,16 +509,16 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 
 	s.addMemberOfKind(tok, "homelab", "identity", id, "member")
-	var list SecretListResponse
+	var list api.SecretListResponse
 	res = s.call(http.MethodGet, dev+"/secrets?recursive=true", itok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Secrets) != 3 {
 		t.Fatalf("identity list: %d %+v", res.StatusCode, list)
 	}
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/DB_PASSWORD" {
 		t.Fatalf("identity get: %d %+v", res.StatusCode, val)
 	}
-	var exp ExportResponse
+	var exp api.ExportSecretsResponse
 	if res := s.call(http.MethodPost, dev+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 {
 		t.Fatalf("identity export: %d %+v", res.StatusCode, exp)
 	}
@@ -531,7 +531,7 @@ func TestIdentitySecretsAccess(t *testing.T) {
 		t.Fatalf("identity folders: %d", res.StatusCode)
 	}
 	if res := s.call(http.MethodPost, dev+"/secrets:move", itok,
-		moveSecretsRequest{From: "/jellyfin", To: "/shared", Keys: []string{"NEW"}}, nil); res.StatusCode != http.StatusOK {
+		api.MoveSecretsRequest{From: "/jellyfin", To: "/shared", Keys: []string{"NEW"}}, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("identity move: %d", res.StatusCode)
 	}
 	if res := s.call(http.MethodDelete, dev+"/secrets/shared/NEW", itok, nil, nil); res.StatusCode != http.StatusNoContent {
@@ -581,7 +581,7 @@ func TestSecretsKeyPolicy(t *testing.T) {
 	}
 
 	// Acknowledged, it is written and the warnings come back with it.
-	var put PutSecretResponse
+	var put api.PutSecretResponse
 	res = s.call(http.MethodPut, dev+"/secrets/db:h%C3%B6st", tok, map[string]any{"value": "x", "acknowledgeWarnings": true}, &put)
 	if res.StatusCode != http.StatusCreated || put.Key != "db:höst" {
 		t.Fatalf("relaxed create: %d %+v", res.StatusCode, put)
@@ -619,7 +619,7 @@ func TestSecretsKeyPolicy(t *testing.T) {
 
 	// Reads and deletes apply only the rules no policy can turn off, so the
 	// relaxed key stays reachable.
-	var val SecretValueResponse
+	var val api.SecretValueResponse
 	res = s.call(http.MethodGet, dev+"/secrets/db:h%C3%B6st", tok, nil, &val)
 	if res.StatusCode != http.StatusOK || plain(val) != "x" {
 		t.Fatalf("read relaxed key: %d %+v", res.StatusCode, val)
