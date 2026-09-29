@@ -59,19 +59,24 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
 
 type TableColumnVariant = 'default' | 'action' | 'numeric';
 
+type TableColumnSize = 'default' | 'min';
+
 function TableHead({
   className,
   variant = 'default',
+  size = 'default',
   ...props
-}: React.ComponentProps<'th'> & { variant?: TableColumnVariant }) {
+}: React.ComponentProps<'th'> & { variant?: TableColumnVariant; size?: TableColumnSize }) {
   return (
     <th
       data-slot="table-head"
       data-variant={variant}
+      data-size={size}
       className={cn(
         'h-9 border-b border-border px-4 text-start align-middle text-xs font-medium tracking-wide whitespace-nowrap text-accent select-none',
         variant === 'action' && 'text-end',
         variant === 'numeric' && 'text-end',
+        (size === 'min' || variant == 'action') && 'w-0',
         className,
       )}
       {...props}
@@ -125,4 +130,4 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
 }
 
 export { Table, TableBody, TableCaption, TableCell, TableEmpty, TableHead, TableHeader, TableRow };
-export type { TableColumnVariant };
+export type { TableColumnSize, TableColumnVariant };
