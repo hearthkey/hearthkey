@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
@@ -183,8 +184,8 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 
 	// As a Developer it writes, which is what an identity in a deployment
 	// pipeline needs.
-	var membership MembershipResponse
-	var listed MembershipListResponse
+	var membership api.MembershipResponse
+	var listed api.MembershipListResponse
 	s.call(http.MethodGet, "/api/v1/projects/homelab/memberships?type=identity", tok, nil, &listed)
 	if len(listed.Memberships) != 1 {
 		t.Fatalf("memberships: %+v", listed)

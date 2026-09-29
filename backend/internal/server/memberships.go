@@ -22,111 +22,6 @@ import (
 // one changes what somebody else may do, so it asks for grant-privileges as
 // well, which only an administrator holds by default.
 
-// MembershipResponse is one membership as the routes serve it.
-type MembershipResponse struct {
-	ID      string      `json:"id"`
-	Subject api.Subject `json:"subject"`
-	// User, Identity and Group name the subject; exactly one is set.
-	User     *api.PersonRef           `json:"user"`
-	Identity *api.IdentityRef         `json:"identity"`
-	Group    *api.GroupSubject        `json:"group"`
-	Roles    []RoleAssignmentResponse `json:"roles"`
-	// PrivilegeCount is how many additional privileges the membership carries,
-	// expired ones included.
-	PrivilegeCount int `json:"privilegeCount"`
-	// ViaGroups is what this principal also holds through a group they are in.
-	// It is empty on a group's own row: a group reaches a project directly or
-	// not at all.
-	ViaGroups []ViaGroupResponse `json:"viaGroups"`
-	CreatedAt httpx.Time         `json:"createdAt"`
-}
-
-// ViaGroupResponse is a group a principal's access also comes through.
-type ViaGroupResponse struct {
-	Slug  string   `json:"slug"`
-	Roles []string `json:"roles"`
-}
-
-// RoleAssignmentResponse is one role a membership carries, with the five
-// temporary fields and whether the window has closed.
-type RoleAssignmentResponse struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
-	// CustomRoleID and CustomRoleSlug name the custom role this assignment
-	// points at; both are null when Role is a built-in slug.
-	CustomRoleID             *string     `json:"customRoleId"`
-	CustomRoleSlug           *string     `json:"customRoleSlug"`
-	IsTemporary              bool        `json:"isTemporary"`
-	TemporaryMode            string      `json:"temporaryMode"`
-	TemporaryRange           string      `json:"temporaryRange"`
-	TemporaryAccessStartTime *httpx.Time `json:"temporaryAccessStartTime"`
-	TemporaryAccessEndTime   *httpx.Time `json:"temporaryAccessEndTime"`
-	Expired                  bool        `json:"expired"`
-}
-
-// MembershipListResponse is returned by GET …/memberships.
-type MembershipListResponse struct {
-	Memberships []MembershipResponse `json:"memberships"`
-	httpx.PageInfo
-}
-
-type membershipRequest struct {
-	Subject api.Subject `json:"subject"`
-	Roles   []roleBody  `json:"roles"`
-}
-
-type roleBody struct {
-	Role           string `json:"role"`
-	CustomRoleID   string `json:"customRoleId"`
-	IsTemporary    bool   `json:"isTemporary"`
-	TemporaryMode  string `json:"temporaryMode"`
-	TemporaryRange string `json:"temporaryRange"`
-}
-
-type patchMembershipRequest struct {
-	Roles []roleBody `json:"roles"`
-}
-
-func newMembershipResponse(m projects.Membership) MembershipResponse {
-	res := MembershipResponse{
-		ID: m.ID.String(), Subject: api.Subject{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
-		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), PrivilegeCount: m.Privileges,
-		ViaGroups: []ViaGroupResponse{},
-		CreatedAt: httpx.NewTime(m.CreatedAt),
-	}
-	if m.User != nil {
-		person := api.NewPersonRef(*m.User)
-		res.User = &person
-	}
-	if m.Identity != nil {
-		identity := api.NewIdentityRef(*m.Identity)
-		res.Identity = &identity
-	}
-	if m.Group != nil {
-		group := api.NewGroupSubject(*m.Group, m.GroupMembers)
-		res.Group = &group
-	}
-	for _, g := range m.ViaGroups {
-		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: g.Roles})
-	}
-	for _, role := range m.Roles {
-		assignment := RoleAssignmentResponse{
-			ID: role.ID.String(), Role: role.Role,
-			IsTemporary: role.IsTemporary, TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
-			TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
-			TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
-			Expired:                  role.Expired,
-		}
-		if role.CustomRoleID != nil {
-			id := role.CustomRoleID.String()
-			assignment.CustomRoleID = &id
-		}
-		assignment.CustomRoleSlug = role.CustomRoleSlug
-		res.Roles = append(res.Roles, assignment)
-	}
-	return res
-}
-
 // membershipSubject is the subject of a membership route: which kind of
 // principal it is about, and therefore which permission it asks for.
 type membershipSubject struct {
@@ -209,11 +104,7 @@ func (s *Server) listMemberships(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := MembershipListResponse{Memberships: make([]MembershipResponse, 0, len(list.Rows)), PageInfo: list.Info()}
-	for _, m := range list.Rows {
-		res.Memberships = append(res.Memberships, newMembershipResponse(m))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewMembershipListResponse(list))
 }
 
 // getMembership answers with one membership. Reading it is the permission of
@@ -224,7 +115,7 @@ func (s *Server) getMembership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newMembershipResponse(m))
+	httpx.JSON(w, http.StatusOK, api.NewMembershipResponse(m))
 }
 
 // addMembership gives a principal access to the project. It needs create on
@@ -232,7 +123,7 @@ func (s *Server) getMembership(w http.ResponseWriter, r *http.Request) {
 // names the roles they arrive with, and handing out a role is what
 // grant-privileges is.
 func (s *Server) addMembership(w http.ResponseWriter, r *http.Request) {
-	var req membershipRequest
+	var req api.MembershipRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -267,13 +158,13 @@ func (s *Server) addMembership(w http.ResponseWriter, r *http.Request) {
 		s.membershipError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, newMembershipResponse(m))
+	httpx.JSON(w, http.StatusCreated, api.NewMembershipResponse(m))
 }
 
 // patchMembership replaces the roles a membership carries. It is a grant,
 // whichever way the set moves, so it asks for grant-privileges.
 func (s *Server) patchMembership(w http.ResponseWriter, r *http.Request) {
-	var req patchMembershipRequest
+	var req api.PatchMembershipRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -291,7 +182,7 @@ func (s *Server) patchMembership(w http.ResponseWriter, r *http.Request) {
 		s.membershipError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newMembershipResponse(updated))
+	httpx.JSON(w, http.StatusOK, api.NewMembershipResponse(updated))
 }
 
 // deleteMembership takes a principal's access away. It takes effect on their
@@ -344,12 +235,12 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 }
 
 // roleInputs turns the roles a request asks for into what the service reads.
-func roleInputs(roles []roleBody) []projects.RoleInput {
+func roleInputs(roles []api.RoleAssignmentRequest) []projects.RoleInput {
 	out := make([]projects.RoleInput, 0, len(roles))
 	for _, r := range roles {
 		out = append(out, projects.RoleInput{
 			Role: r.Role, CustomRoleID: r.CustomRoleID,
-			IsTemporary: r.IsTemporary, TemporaryMode: r.TemporaryMode, TemporaryRange: r.TemporaryRange,
+			IsTemporary: deref(r.IsTemporary), TemporaryMode: deref(r.TemporaryMode), TemporaryRange: deref(r.TemporaryRange),
 		})
 	}
 	return out

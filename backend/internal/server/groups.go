@@ -50,10 +50,10 @@ type GroupDetailResponse struct {
 // GroupProjectResponse is one project a group is attached to, with the roles
 // its membership carries there.
 type GroupProjectResponse struct {
-	ID    string                   `json:"id"`
-	Slug  string                   `json:"slug"`
-	Name  string                   `json:"name"`
-	Roles []RoleAssignmentResponse `json:"roles"`
+	ID    string                       `json:"id"`
+	Slug  string                       `json:"slug"`
+	Name  string                       `json:"name"`
+	Roles []api.RoleAssignmentResponse `json:"roles"`
 }
 
 // GroupMemberResponse is one principal in a group. Exactly one of user and
@@ -169,15 +169,17 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request) {
 	for _, p := range reached {
 		entry := GroupProjectResponse{
 			ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
-			Roles: make([]RoleAssignmentResponse, 0, len(p.Roles)),
+			Roles: make([]api.RoleAssignmentResponse, 0, len(p.Roles)),
 		}
 		for _, role := range p.Roles {
-			entry.Roles = append(entry.Roles, RoleAssignmentResponse{
-				ID: role.ID.String(), Role: role.Role, IsTemporary: role.IsTemporary,
-				TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
-				TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
-				TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
-				Expired:                  role.Expired,
+			entry.Roles = append(entry.Roles, api.RoleAssignmentResponse{
+				ID: role.ID.String(), Role: role.Role,
+				TemporaryWindowResponse: api.TemporaryWindowResponse{
+					IsTemporary: role.IsTemporary, TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
+					TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
+					TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
+					Expired:                  role.Expired,
+				},
 			})
 		}
 		res.Projects = append(res.Projects, entry)

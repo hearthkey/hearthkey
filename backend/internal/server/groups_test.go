@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -130,7 +131,7 @@ func TestAProjectAdminUsesAGroupAndCannotChangeIt(t *testing.T) {
 	var bad httpx.ErrorResponse
 
 	// Attaching and detaching: hers to do.
-	var m MembershipResponse
+	var m api.MembershipResponse
 	res := s.call(http.MethodPost, homelab+"/memberships", dana, map[string]any{
 		"subject": map[string]any{"type": "group", "id": platform.ID},
 		"roles":   []map[string]any{{"role": "viewer"}},
@@ -138,7 +139,7 @@ func TestAProjectAdminUsesAGroupAndCannotChangeIt(t *testing.T) {
 	if res.StatusCode != http.StatusCreated || m.Group == nil {
 		t.Fatalf("attach: %d %+v", res.StatusCode, m)
 	}
-	var listed MembershipListResponse
+	var listed api.MembershipListResponse
 	if res := s.call(http.MethodGet, homelab+"/memberships?type=group", dana, nil, &listed); res.StatusCode != http.StatusOK || len(listed.Memberships) != 1 {
 		t.Fatalf("the group memberships: %d %+v", res.StatusCode, listed)
 	}
@@ -199,7 +200,7 @@ func TestRulesAreTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	}
 
 	// Her own row says what she holds and where the rest comes from.
-	var one MembershipResponse
+	var one api.MembershipResponse
 	if res := s.call(http.MethodGet, homelab+"/memberships/"+own.ID, admin, nil, &one); res.StatusCode != http.StatusOK {
 		t.Fatalf("her membership: %d", res.StatusCode)
 	}
@@ -211,7 +212,7 @@ func TestRulesAreTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	}
 	// A group's own row carries no viaGroups: a group reaches a project
 	// directly or not at all.
-	var all MembershipListResponse
+	var all api.MembershipListResponse
 	if res := s.call(http.MethodGet, homelab+"/memberships", admin, nil, &all); res.StatusCode != http.StatusOK {
 		t.Fatalf("listing: %d", res.StatusCode)
 	}

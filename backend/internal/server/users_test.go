@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
@@ -235,7 +236,7 @@ func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
 			{"project": "billing", "roles": []string{"viewer"}},
 		},
 	}, http.StatusConflict, "role_hidden")
-	var members MembershipListResponse
+	var members api.MembershipListResponse
 	s.call(http.MethodGet, homelab+"/memberships?type=user", admin, nil, &members)
 	if len(members.Memberships) != 1 {
 		t.Fatalf("the first project was written after the second was refused: %+v", members)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -21,15 +22,15 @@ func (s *dbServer) project(token, slug string) ProjectResponse {
 }
 
 // addMember gives a principal a membership of a project with one role.
-func (s *dbServer) addMember(token, project, subjectID, role string) MembershipResponse {
+func (s *dbServer) addMember(token, project, subjectID, role string) api.MembershipResponse {
 	s.t.Helper()
 	return s.addMemberOfKind(token, project, "user", subjectID, role)
 }
 
 // addMemberOfKind is addMember for a principal of any kind.
-func (s *dbServer) addMemberOfKind(token, project, kind, subjectID, role string) MembershipResponse {
+func (s *dbServer) addMemberOfKind(token, project, kind, subjectID, role string) api.MembershipResponse {
 	s.t.Helper()
-	var m MembershipResponse
+	var m api.MembershipResponse
 	res := s.call(http.MethodPost, "/api/v1/projects/"+project+"/memberships", token, map[string]any{
 		"subject": map[string]any{"type": kind, "id": subjectID},
 		"roles":   []map[string]any{{"role": role}},

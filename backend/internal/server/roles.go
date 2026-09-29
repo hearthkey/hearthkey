@@ -239,11 +239,12 @@ func (s *Server) roleError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// deref is the empty string for an absent field, for the bodies where a
+// deref is the zero value for an absent field, for the bodies where a
 // pointer says whether the field was there at all.
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
+	return *p
 }

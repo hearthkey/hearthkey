@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -198,7 +199,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 	if res := s.call(http.MethodGet, dev+"/secrets/shared/TZ", dana, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "Europe/Berlin" {
 		t.Fatalf("read through the privilege: %d %+v", res.StatusCode, val)
 	}
-	var one MembershipResponse
+	var one api.MembershipResponse
 	s.call(http.MethodGet, homelab+"/memberships/"+m.ID, admin, nil, &one)
 	if one.PrivilegeCount != 1 {
 		t.Fatalf("privilegeCount %+v", one)
@@ -272,7 +273,7 @@ func TestGrantingNeedsGrantPrivileges(t *testing.T) {
 		errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
 	}
 	// Their roles are unchanged, which is the point.
-	var one MembershipResponse
+	var one api.MembershipResponse
 	s.call(http.MethodGet, homelab+"/memberships/"+m.ID, admin, nil, &one)
 	if len(one.Roles) != 1 || one.Roles[0].Role != "member" {
 		t.Fatalf("roles after the refusals: %+v", one.Roles)

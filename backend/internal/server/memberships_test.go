@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -90,7 +91,7 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 	}
 	// A Developer may still see who is in the project: member: read is part
 	// of the role.
-	var members MembershipListResponse
+	var members api.MembershipListResponse
 	if res := s.call(http.MethodGet, homelab+"/memberships", dana, nil, &members); res.StatusCode != http.StatusOK || len(members.Memberships) != 2 {
 		t.Fatalf("developer membership list: %d %+v", res.StatusCode, members)
 	}
@@ -154,7 +155,7 @@ func TestTheLastAdministratorStays(t *testing.T) {
 	danaID, dana := s.member(admin)
 	var bad httpx.ErrorResponse
 
-	var mine MembershipListResponse
+	var mine api.MembershipListResponse
 	s.call(http.MethodGet, homelab+"/memberships?type=user", admin, nil, &mine)
 	if len(mine.Memberships) != 1 || len(mine.Memberships[0].Roles) != 1 || mine.Memberships[0].Roles[0].Role != "admin" {
 		t.Fatalf("the creator's membership: %+v", mine)
@@ -232,7 +233,7 @@ func TestAnInstanceAdministratorJoinsRatherThanReads(t *testing.T) {
 		t.Errorf("the join was not audited: %s", s.logs.String())
 	}
 	// The membership is an ordinary one, and the project's own members see it.
-	var members MembershipListResponse
+	var members api.MembershipListResponse
 	s.call(http.MethodGet, homelab+"/memberships?type=user", dana, nil, &members)
 	if len(members.Memberships) != 2 {
 		t.Fatalf("memberships after the join: %+v", members)
@@ -277,7 +278,7 @@ func TestMembershipRoutes(t *testing.T) {
 		query string
 		want  int
 	}{{"", 3}, {"?type=user", 2}, {"?type=identity", 1}, {"?type=group", 0}} {
-		var list MembershipListResponse
+		var list api.MembershipListResponse
 		if res := s.call(http.MethodGet, homelab+"/memberships"+tc.query, admin, nil, &list); res.StatusCode != http.StatusOK || len(list.Memberships) != tc.want {
 			t.Fatalf("list %q: %d %d rows", tc.query, res.StatusCode, len(list.Memberships))
 		}
@@ -325,7 +326,7 @@ func TestMembershipRoutes(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 
 	// A PATCH replaces the set of roles rather than adding to it.
-	var updated MembershipResponse
+	var updated api.MembershipResponse
 	if res := s.call(http.MethodPatch, homelab+"/memberships/"+m.ID, admin,
 		map[string]any{"roles": []map[string]any{{"role": "member"}, {"role": "viewer"}}}, &updated); res.StatusCode != http.StatusOK || len(updated.Roles) != 2 {
 		t.Fatalf("patch: %d %+v", res.StatusCode, updated)
@@ -345,7 +346,7 @@ func TestMembershipRoutes(t *testing.T) {
 
 	// One membership by id, and an id from another project is not this
 	// project's membership.
-	var one MembershipResponse
+	var one api.MembershipResponse
 	if res := s.call(http.MethodGet, homelab+"/memberships/"+m.ID, admin, nil, &one); res.StatusCode != http.StatusOK || one.ID != m.ID {
 		t.Fatalf("get one: %d %+v", res.StatusCode, one)
 	}
@@ -373,7 +374,7 @@ func TestInvitingSomebodyIntoProjects(t *testing.T) {
 		"email":    "dana@example.com",
 		"projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}},
 	})
-	var members MembershipListResponse
+	var members api.MembershipListResponse
 	s.call(http.MethodGet, homelab+"/memberships?type=user", admin, nil, &members)
 	if len(members.Memberships) != 2 {
 		t.Fatalf("memberships after the invitation: %+v", members)

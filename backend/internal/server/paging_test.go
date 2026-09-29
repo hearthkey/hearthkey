@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -124,7 +125,7 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case RoleListResponse:
 		return p.PageInfo
-	case MembershipListResponse:
+	case api.MembershipListResponse:
 		return p.PageInfo
 	case UserListResponse:
 		return p.PageInfo
@@ -358,7 +359,7 @@ func TestRoleListIsOneSequence(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "limit_invalid")
 }
 
-func membershipNames(p MembershipListResponse) []string {
+func membershipNames(p api.MembershipListResponse) []string {
 	out := []string{}
 	for _, m := range p.Memberships {
 		switch {
