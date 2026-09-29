@@ -364,7 +364,7 @@ func TestGroupRoutes(t *testing.T) {
 		t.Fatalf("the listed group: %+v", list.Groups[0])
 	}
 	// A person's record names the groups they are in.
-	var person AdminUserResponse
+	var person api.AdminUserResponse
 	if res := s.call(http.MethodGet, "/api/v1/users/"+danaID, admin, nil, &person); res.StatusCode != http.StatusOK {
 		t.Fatalf("user: %d", res.StatusCode)
 	}
@@ -378,7 +378,7 @@ func TestGroupRoutes(t *testing.T) {
 	}
 	res = s.call(http.MethodDelete, "/api/v1/groups/"+platform.ID, admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "group_not_found")
-	person = AdminUserResponse{}
+	person = api.AdminUserResponse{}
 	if res := s.call(http.MethodGet, "/api/v1/users/"+danaID, admin, nil, &person); res.StatusCode != http.StatusOK || len(person.Groups) != 0 {
 		t.Fatalf("after the delete: %d %+v", res.StatusCode, person.Groups)
 	}

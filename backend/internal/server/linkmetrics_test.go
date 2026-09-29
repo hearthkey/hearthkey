@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 )
@@ -31,21 +32,21 @@ func TestInvitationAndResetLinksAreCounted(t *testing.T) {
 	if res := s.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("describe: %d", res.StatusCode)
 	}
-	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &LinkResponse{}); res.StatusCode != http.StatusOK {
+	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &api.LinkResponse{}); res.StatusCode != http.StatusOK {
 		t.Fatalf("resend: %d", res.StatusCode)
 	}
 	// The first link is superseded, so it is now one that will not resolve.
 	if res := s.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, nil); res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("superseded: %d", res.StatusCode)
 	}
-	var resent LinkResponse
+	var resent api.LinkResponse
 	s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &resent)
 	if res := s.call(http.MethodPost, "/api/v1/invitations/"+tokenFrom(resent.Link)+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": memberPassword}, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("accept: %d", res.StatusCode)
 	}
 
-	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &LinkResponse{}); res.StatusCode != http.StatusOK {
+	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &api.LinkResponse{}); res.StatusCode != http.StatusOK {
 		t.Fatalf("reset link: %d", res.StatusCode)
 	}
 	if res := s.call(http.MethodPost, "/api/v1/auth/password/forgot", "", map[string]any{"email": "nobody@example.com"}, nil); res.StatusCode != http.StatusAccepted {

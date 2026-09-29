@@ -19,8 +19,8 @@ import (
 // record, the language they chose, the address they are waiting to confirm,
 // and what they can reach.
 type AccountResponse struct {
-	User   AdminUserResponse `json:"user"`
-	Locale *string           `json:"locale"`
+	User   api.AdminUserResponse `json:"user"`
+	Locale *string               `json:"locale"`
 	// PendingEmail is null unless a change is waiting to be confirmed; until
 	// it is, the address in User is still theirs.
 	PendingEmail      *PendingEmailResponse `json:"pendingEmail"`
@@ -57,7 +57,7 @@ type AccountRoleResponse struct {
 
 func newAccountResponse(a auth.Account) AccountResponse {
 	res := AccountResponse{
-		User:              newAdminUserResponse(a.UserDetails),
+		User:              api.NewAdminUserResponse(a.UserDetails),
 		Locale:            a.Locale,
 		PasswordChangedAt: httpx.NewTimePtr(a.PasswordChangedAt),
 		Groups:            api.NewGroupRefs(a.Groups),

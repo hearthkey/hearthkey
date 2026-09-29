@@ -185,7 +185,7 @@ func TestAccountMFARoutes(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusConflict, "totp_already_enabled")
 
 	// An administrator's own view of a person carries what they have set up.
-	var user AdminUserResponse
+	var user api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+admin.User.ID, admin.Token, nil, &user)
 	if !user.MFA.TOTP || user.MFA.Passkeys != 0 {
 		t.Fatalf("admin view %+v", user.MFA)

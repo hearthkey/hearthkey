@@ -127,7 +127,7 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case api.MembershipListResponse:
 		return p.PageInfo
-	case UserListResponse:
+	case api.UserListResponse:
 		return p.PageInfo
 	case FolderListResponse:
 		return p.PageInfo
@@ -283,7 +283,7 @@ func TestGroupListsCountAndSearch(t *testing.T) {
 	}
 }
 
-func userEmails(p UserListResponse) []string {
+func userEmails(p api.UserListResponse) []string {
 	out := []string{}
 	for _, x := range p.Users {
 		out = append(out, x.Email)

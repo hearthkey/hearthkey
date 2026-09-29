@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/crypto"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -189,17 +190,17 @@ func TestAccountPhoto(t *testing.T) {
 	if me.PhotoURL == nil || *me.PhotoURL != res.PhotoURL {
 		t.Errorf("me: %v", me.PhotoURL)
 	}
-	var user AdminUserResponse
+	var user api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+adminID, admin, nil, &user)
 	if user.PhotoURL == nil || *user.PhotoURL != res.PhotoURL {
 		t.Errorf("admin shape: %v", user.PhotoURL)
 	}
-	var list UserListResponse
+	var list api.UserListResponse
 	s.call(http.MethodGet, "/api/v1/users", admin, nil, &list)
 	if len(list.Users) != 1 || list.Users[0].PhotoURL == nil || *list.Users[0].PhotoURL != res.PhotoURL {
 		t.Errorf("listing: %+v", list.Users)
 	}
-	var dir DirectoryListResponse
+	var dir api.DirectoryListResponse
 	s.call(http.MethodGet, "/api/v1/directory/users?query=admin@example.com", admin, nil, &dir)
 	if len(dir.Users) != 1 || dir.Users[0].PhotoURL == nil || *dir.Users[0].PhotoURL != res.PhotoURL {
 		t.Errorf("directory: %+v", dir.Users)
@@ -419,7 +420,7 @@ func TestDeletingAUserRemovesTheirPhoto(t *testing.T) {
 	var bad httpx.ErrorResponse
 	got := s.upload(http.MethodGet, res.PhotoURL, admin, "", nil, nil, &bad)
 	errorCode(t, got, &bad, http.StatusNotFound, "photo_not_found")
-	var user AdminUserResponse
+	var user api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+memberID, admin, nil, &user)
 	if user.PhotoURL != nil {
 		t.Errorf("photoUrl after the delete: %v", *user.PhotoURL)

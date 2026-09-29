@@ -25,9 +25,9 @@ import (
 )
 
 // invite asks for an invitation as the administrator and returns the answer.
-func (s *dbServer) invite(token string, body map[string]any) InviteResponse {
+func (s *dbServer) invite(token string, body map[string]any) api.InviteResponse {
 	s.t.Helper()
-	var res InviteResponse
+	var res api.InviteResponse
 	got := s.call(http.MethodPost, "/api/v1/users", token, body, &res)
 	if got.StatusCode != http.StatusCreated {
 		s.t.Fatalf("invite %v: status %d", body, got.StatusCode)
@@ -109,12 +109,12 @@ func TestInviteAcceptAndSignIn(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("login: %d", res.StatusCode)
 	}
-	var list UserListResponse
+	var list api.UserListResponse
 	res = s.call(http.MethodGet, "/api/v1/users?status=active", admin, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Users) != 2 || list.NextCursor != nil {
 		t.Fatalf("list: %d %+v", res.StatusCode, list)
 	}
-	var found AdminUserResponse
+	var found api.AdminUserResponse
 	res = s.call(http.MethodGet, "/api/v1/users/"+inv.User.ID, admin, nil, &found)
 	if res.StatusCode != http.StatusOK || found.Status != "active" || found.LastLoginAt == nil || found.InviteExpiresAt != nil {
 		t.Fatalf("get: %d %+v", res.StatusCode, found)
@@ -148,7 +148,7 @@ func TestInviteValidation(t *testing.T) {
 	}
 	// A refused attachment leaves no account behind: the groups are resolved
 	// before the row is written.
-	res := s.call(http.MethodGet, "/api/v1/users?search=a@example.com", admin, nil, &UserListResponse{})
+	res := s.call(http.MethodGet, "/api/v1/users?search=a@example.com", admin, nil, &api.UserListResponse{})
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("listing after the refusals: %d", res.StatusCode)
 	}
@@ -194,7 +194,7 @@ func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
 		if strings.Contains(s.logs.String(), "action="+audit.UserInvited) {
 			t.Fatalf("%s: an audit event says somebody was invited", name)
 		}
-		var users UserListResponse
+		var users api.UserListResponse
 		s.call(http.MethodGet, "/api/v1/users?search="+email, admin, nil, &users)
 		if len(users.Users) != 0 {
 			t.Fatalf("%s: the account was made anyway: %+v", name, users.Users)
@@ -299,7 +299,7 @@ func TestActionTokensAreNotSessions(t *testing.T) {
 	// Accept so a reset link can be issued, then issue one.
 	s.call(http.MethodPost, "/api/v1/invitations/"+invite+":accept", "",
 		map[string]any{"firstName": "Dana", "lastName": "Okafor", "password": "password2"}, nil)
-	var reset LinkResponse
+	var reset api.LinkResponse
 	if res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":reset-password", admin, nil, &reset); res.StatusCode != http.StatusOK {
 		t.Fatalf("reset-password: %d", res.StatusCode)
 	}
@@ -340,7 +340,7 @@ func TestDisableAndEnableOverHTTP(t *testing.T) {
 	if res := s.call(http.MethodGet, "/api/v1/auth/me", member, nil, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("before: %d", res.StatusCode)
 	}
-	var patched AdminUserResponse
+	var patched api.AdminUserResponse
 	res := s.call(http.MethodPatch, "/api/v1/users/"+id, admin, map[string]any{"status": "disabled"}, &patched)
 	if res.StatusCode != http.StatusOK || patched.Status != "disabled" {
 		t.Fatalf("disable: %d %+v", res.StatusCode, patched)
@@ -366,7 +366,7 @@ func TestDisableAndEnableOverHTTP(t *testing.T) {
 	}
 
 	// Nothing about them was lost: names, address and role are as they were.
-	var got AdminUserResponse
+	var got api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &got)
 	if got.Name != "Dana Okafor" || got.Email != "dana@example.com" || got.InstanceRole != "member" {
 		t.Fatalf("after enabling %+v", got)
@@ -393,7 +393,7 @@ func TestDeleteUserOverHTTP(t *testing.T) {
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete: %d", res.StatusCode)
 	}
-	var gone AdminUserResponse
+	var gone api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &gone)
 	if gone.Email != "deleted-"+id+"@users.invalid" || gone.Name != "" || gone.InstanceRole != "" {
 		t.Fatalf("anonymised %+v", gone)
@@ -467,7 +467,7 @@ func TestDirectory(t *testing.T) {
 	p := s.project(admin, "homelab")
 	s.addMember(admin, p.Slug, memberID, "admin")
 
-	var res DirectoryListResponse
+	var res api.DirectoryListResponse
 	got = s.call(http.MethodGet, "/api/v1/directory/users?query=Dan", member, nil, &res)
 	if got.StatusCode != http.StatusOK || len(res.Users) != 1 || res.Users[0].Email != "dana@example.com" {
 		t.Fatalf("directory: %d %+v", got.StatusCode, res)
@@ -497,7 +497,7 @@ func TestTheDirectoryOpensForAPrivilegeToo(t *testing.T) {
 
 	// One privilege on that membership is enough, with no role behind it.
 	s.grantPrivilege(own.ID, "add-people", create, nil)
-	var res DirectoryListResponse
+	var res api.DirectoryListResponse
 	if got := s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", dana, nil, &res); got.StatusCode != http.StatusOK || len(res.Users) != 1 {
 		t.Fatalf("through a privilege of their own: %d %+v", got.StatusCode, res)
 	}
@@ -534,7 +534,7 @@ func TestPasswordResetOverHTTP(t *testing.T) {
 	admin := s.setup().Token
 	id, member := s.member(admin)
 
-	var link LinkResponse
+	var link api.LinkResponse
 	res := s.call(http.MethodPost, "/api/v1/users/"+id+":reset-password", admin, map[string]any{"sendMail": false}, &link)
 	if res.StatusCode != http.StatusOK || !strings.HasPrefix(link.Link, "/reset-password/hkr_") || link.MailSent {
 		t.Fatalf("reset link: %d %+v", res.StatusCode, link)
@@ -580,7 +580,7 @@ func TestPasswordChangeRevokesResetLinks(t *testing.T) {
 
 	issue := func() string {
 		t.Helper()
-		var link LinkResponse
+		var link api.LinkResponse
 		res := s.call(http.MethodPost, "/api/v1/users/"+id+":reset-password", admin, map[string]any{"sendMail": false}, &link)
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("reset link: %d %+v", res.StatusCode, link)
@@ -631,7 +631,7 @@ func TestResendInviteOverHTTP(t *testing.T) {
 	admin := s.setup().Token
 	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
 
-	var again LinkResponse
+	var again api.LinkResponse
 	res := s.call(http.MethodPost, "/api/v1/users/"+inv.User.ID+":resend-invite", admin, nil, &again)
 	if res.StatusCode != http.StatusOK || again.Link == inv.Link {
 		t.Fatalf("resend: %d %+v", res.StatusCode, again)

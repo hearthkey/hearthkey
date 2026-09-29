@@ -67,7 +67,7 @@ func TestInstancePrivilegeOverHTTP(t *testing.T) {
 	if !me.CanCreateProjects {
 		t.Fatalf("me %+v", me)
 	}
-	var user AdminUserResponse
+	var user api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &user)
 	if !user.CanCreateProjects || user.InstanceRole != "member" {
 		t.Fatalf("user %+v", user)

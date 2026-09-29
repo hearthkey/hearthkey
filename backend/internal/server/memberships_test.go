@@ -401,7 +401,7 @@ func TestInvitingSomebodyIntoProjects(t *testing.T) {
 		"projects": []map[string]any{{"project": "homelab", "roles": []string{"admin"}}},
 	}, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
-	var users UserListResponse
+	var users api.UserListResponse
 	s.call(http.MethodGet, "/api/v1/users?search=nobody", admin, nil, &users)
 	if len(users.Users) != 0 {
 		t.Fatalf("a refused invitation created an account: %+v", users)

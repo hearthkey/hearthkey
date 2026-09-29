@@ -16,118 +16,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
-// AdminUserResponse is a person as the administrative routes return them:
-// the whole record, which only an instance administrator sees. Everyone else
-// sees api.PersonRef.
-type AdminUserResponse struct {
-	ID          string `json:"id"`
-	Email       string `json:"email"`
-	FirstName   string `json:"firstName"`
-	LastName    string `json:"lastName"`
-	DisplayName string `json:"displayName"`
-	// Name is what to show, by the one rule model.User.Name holds.
-	Name string `json:"name"`
-	// PhotoURL is the versioned address of their photo, null when they have
-	// none and a client draws initials instead.
-	PhotoURL     *string `json:"photoUrl"`
-	Status       string  `json:"status"`
-	InstanceRole string  `json:"instanceRole"`
-	// CanCreateProjects is the resolved answer, so no client evaluates the
-	// rule: today that is exactly the administrators.
-	CanCreateProjects bool `json:"canCreateProjects"`
-	// MFA is what they have set up for two-step verification: whether there
-	// is an authenticator and how many passkeys, never anything about either.
-	MFA MFASummaryResponse `json:"mfa"`
-	// Groups are the groups they are in, in slug order.
-	Groups          []api.GroupRef `json:"groups"`
-	InviteExpiresAt *httpx.Time    `json:"inviteExpiresAt"`
-	LastLoginAt     *httpx.Time    `json:"lastLoginAt"`
-	CreatedAt       httpx.Time     `json:"createdAt"`
-	UpdatedAt       httpx.Time     `json:"updatedAt"`
-}
-
-// MFASummaryResponse is what a user has set up for two-step verification.
-type MFASummaryResponse struct {
-	TOTP     bool `json:"totp"`
-	Passkeys int  `json:"passkeys"`
-}
-
-// UserListResponse is returned by GET /users.
-type UserListResponse struct {
-	Users []AdminUserResponse `json:"users"`
-	httpx.PageInfo
-}
-
-// DirectoryListResponse is returned by GET /directory/users.
-type DirectoryListResponse struct {
-	Users []api.PersonRef `json:"users"`
-}
-
-// InviteResponse is returned by POST /users: the person, and the link to
-// give them. The link is returned whether or not a message went out, because
-// on an install with no relay it is the only path.
-type InviteResponse struct {
-	User          AdminUserResponse `json:"user"`
-	Link          string            `json:"link"`
-	LinkExpiresAt httpx.Time        `json:"linkExpiresAt"`
-	MailSent      bool              `json:"mailSent"`
-}
-
-// LinkResponse is returned by the two routes that reissue a link.
-type LinkResponse struct {
-	Link          string     `json:"link"`
-	LinkExpiresAt httpx.Time `json:"linkExpiresAt"`
-	MailSent      bool       `json:"mailSent"`
-}
-
-func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
-	return AdminUserResponse{
-		ID: d.ID.String(), Email: d.Email,
-		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
-		Name:              d.Name(),
-		PhotoURL:          api.PhotoURL(d.ID, d.PhotoVersion),
-		Status:            string(d.Status),
-		InstanceRole:      string(d.InstanceRole),
-		CanCreateProjects: d.CanCreateProjects,
-		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
-		Groups:            api.NewGroupRefs(d.Groups),
-		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
-		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
-		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
-	}
-}
-
-func newLinkResponse(l auth.Link) LinkResponse {
-	return LinkResponse{Link: l.URL, LinkExpiresAt: httpx.NewTime(l.ExpiresAt), MailSent: l.MailSent}
-}
-
-type inviteUserRequest struct {
-	Email        string `json:"email"`
-	InstanceRole string `json:"instanceRole"`
-	// Groups are the groups to put them in at once, by id; projects are
-	// memberships, each naming a project and the roles to give in it.
-	Groups   []string                `json:"groups"`
-	Projects []projectAssignmentBody `json:"projects"`
-	SendMail *bool                   `json:"sendMail"`
-}
-
-type projectAssignmentBody struct {
-	Project string   `json:"project"`
-	Roles   []string `json:"roles"`
-}
-
-type sendMailRequest struct {
-	SendMail *bool `json:"sendMail"`
-}
-
-type patchUserRequest struct {
-	InstanceRole *string `json:"instanceRole"`
-	Status       *string `json:"status"`
-	FirstName    *string `json:"firstName"`
-	LastName     *string `json:"lastName"`
-	Email        *string `json:"email"`
-}
-
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
@@ -151,11 +39,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := UserListResponse{Users: make([]AdminUserResponse, 0, len(list.Rows)), PageInfo: list.Info()}
-	for _, d := range list.Rows {
-		res.Users = append(res.Users, newAdminUserResponse(d))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewUserListResponse(list))
 }
 
 // inviteUser creates an invited person and, where the request asks for them,
@@ -165,7 +49,7 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 // behind: no row, no link, no message and nothing counted. A project the
 // inviter is not a member of is project_not_found, as it is everywhere else.
 func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
-	var req inviteUserRequest
+	var req api.InviteUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -193,10 +77,7 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.JSON(w, http.StatusCreated, InviteResponse{
-		User: newAdminUserResponse(user), Link: link.URL,
-		LinkExpiresAt: httpx.NewTime(link.ExpiresAt), MailSent: link.MailSent,
-	})
+	httpx.JSON(w, http.StatusCreated, api.NewInviteResponse(user, link))
 }
 
 // invitedProject is one membership an invitation asks for, resolved and
@@ -214,7 +95,7 @@ type invitedProject struct {
 // decides with, so that nothing it would refuse is discovered after the
 // account exists; the same project twice is the one refusal left that is about
 // the membership rather than the roles.
-func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []projectAssignmentBody) ([]invitedProject, bool) {
+func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []api.ProjectAssignmentRequest) ([]invitedProject, bool) {
 	out := make([]invitedProject, 0, len(asked))
 	seen := make(map[uuid.UUID]bool, len(asked))
 	for _, a := range asked {
@@ -268,11 +149,11 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newAdminUserResponse(user))
+	httpx.JSON(w, http.StatusOK, api.NewAdminUserResponse(user))
 }
 
 func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) {
-	var req patchUserRequest
+	var req api.PatchUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -293,7 +174,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newAdminUserResponse(user))
+	httpx.JSON(w, http.StatusOK, api.NewAdminUserResponse(user))
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +207,7 @@ func (s *Server) resendInvite(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newLinkResponse(link))
+	httpx.JSON(w, http.StatusOK, api.NewLinkResponse(link))
 }
 
 func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
@@ -346,7 +227,7 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newLinkResponse(link))
+	httpx.JSON(w, http.StatusOK, api.NewLinkResponse(link))
 }
 
 // directoryUsers answers "who is this person" for somebody who has to find a
@@ -378,17 +259,13 @@ func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := DirectoryListResponse{Users: make([]api.PersonRef, 0, len(list))}
-	for _, d := range list {
-		res.Users = append(res.Users, api.NewPersonRef(d.User))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewDirectoryListResponse(list))
 }
 
 // sendMailBody reads the optional {"sendMail": false} body the two reissue
 // routes take; no body at all means send.
-func (s *Server) sendMailBody(w http.ResponseWriter, r *http.Request) (sendMailRequest, bool) {
-	var req sendMailRequest
+func (s *Server) sendMailBody(w http.ResponseWriter, r *http.Request) (api.SendMailRequest, bool) {
+	var req api.SendMailRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
 			httpx.Fail(w, http.StatusBadRequest, err)
