@@ -50,7 +50,7 @@ type loginResult struct {
 // the recovery codes it was issued.
 func (s *dbServer) enrolTOTP(token string) ([]byte, []string) {
 	s.t.Helper()
-	var setup TOTPSetupResponse
+	var setup api.TOTPSetupResponse
 	if res := s.call(http.MethodPost, "/api/v1/account/mfa/totp", token, nil, &setup); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("begin totp: %d", res.StatusCode)
 	}
@@ -58,7 +58,7 @@ func (s *dbServer) enrolTOTP(token string) ([]byte, []string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	var codes RecoveryCodesResponse
+	var codes api.RecoveryCodesResponse
 	res := s.call(http.MethodPost, "/api/v1/account/mfa/totp:confirm", token,
 		map[string]any{"code": totpCodeAt(secret, time.Now())}, &codes)
 	if res.StatusCode != http.StatusOK || len(codes.RecoveryCodes) != auth.RecoveryCodeCount {
@@ -77,7 +77,7 @@ func (s *dbServer) stepUp(token, password string, secret []byte) {
 		// is accepted once inside its own thirty seconds.
 		body["code"] = totpCodeAt(secret, time.Now().Add(auth.TOTPPeriod))
 	}
-	var out SteppedUpResponse
+	var out api.SteppedUpResponse
 	if res := s.call(http.MethodPost, "/api/v1/auth/step-up", token, body, &out); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("step up: %d", res.StatusCode)
 	}
@@ -118,7 +118,7 @@ func TestTwoStepLoginOverTheAPI(t *testing.T) {
 		t.Fatalf("attemptsLeft %v", bad.Error.Params)
 	}
 
-	var second SecondStepResponse
+	var second api.SecondStepResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/totp", "",
 		map[string]any{"mfaToken": first.MFAToken, "code": totpCodeAt(secret, time.Now().Add(auth.TOTPPeriod))}, &second)
 	if res.StatusCode != http.StatusOK || second.Token == "" || second.RecoveryCodesRemaining != nil {
@@ -134,7 +134,7 @@ func TestTwoStepLoginOverTheAPI(t *testing.T) {
 	// A recovery code works once and says how many are left.
 	var third loginResult
 	s.call(http.MethodPost, "/api/v1/auth/login", "", map[string]any{"email": "admin@example.com", "password": "password1"}, &third)
-	var recovered SecondStepResponse
+	var recovered api.SecondStepResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/recovery", "",
 		map[string]any{"mfaToken": third.MFAToken, "code": codes[0]}, &recovered)
 	if res.StatusCode != http.StatusOK || recovered.Token == "" {
@@ -156,7 +156,7 @@ func TestAccountMFARoutes(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()
 
-	var status MFAStatusResponse
+	var status api.MFAStatusResponse
 	res := s.call(http.MethodGet, "/api/v1/account/mfa", admin.Token, nil, &status)
 	if res.StatusCode != http.StatusOK || status.Enabled || status.TOTP != nil || status.RecoveryCodesRemaining != 0 {
 		t.Fatalf("before: %d %+v", res.StatusCode, status)
@@ -192,7 +192,7 @@ func TestAccountMFARoutes(t *testing.T) {
 	}
 
 	// Regenerating replaces all ten.
-	var codes RecoveryCodesResponse
+	var codes api.RecoveryCodesResponse
 	res = s.call(http.MethodPost, "/api/v1/account/mfa/recovery-codes:regenerate", admin.Token, nil, &codes)
 	if res.StatusCode != http.StatusOK || len(codes.RecoveryCodes) != auth.RecoveryCodeCount {
 		t.Fatalf("regenerate: %d %+v", res.StatusCode, codes)
@@ -251,7 +251,7 @@ func TestStepUpGuardsSensitiveChanges(t *testing.T) {
 		map[string]any{"password": "wrong", "code": totpCodeAt(secret, time.Now())}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "current_password_incorrect")
 
-	var stepped SteppedUpResponse
+	var stepped api.SteppedUpResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/step-up", admin.Token,
 		map[string]any{"password": "password2", "code": totpCodeAt(secret, time.Now().Add(auth.TOTPPeriod))}, &stepped)
 	if res.StatusCode != http.StatusOK || stepped.SteppedUpUntil.Time().Before(time.Now()) {
@@ -278,7 +278,7 @@ func (s *dbServer) signInWithTOTP(password string, secret []byte) string {
 	if res.StatusCode != http.StatusOK || !first.MFARequired || first.MFAToken == "" {
 		s.t.Fatalf("password step: %d %+v", res.StatusCode, first)
 	}
-	var second SecondStepResponse
+	var second api.SecondStepResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/totp", "",
 		map[string]any{"mfaToken": first.MFAToken, "code": totpCodeAt(secret, time.Now().Add(auth.TOTPPeriod))}, &second)
 	if res.StatusCode != http.StatusOK || second.Token == "" {

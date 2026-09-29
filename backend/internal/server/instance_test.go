@@ -156,13 +156,13 @@ func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {
 	res = s.call(http.MethodGet, "/api/v1/auth/me", first.MFAToken, nil, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 
-	var setup TOTPSetupResponse
+	var setup api.TOTPSetupResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/enroll/totp", "", map[string]any{"mfaToken": first.MFAToken}, &setup)
 	if res.StatusCode != http.StatusOK || setup.Secret == "" {
 		t.Fatalf("enrol: %d %+v", res.StatusCode, setup)
 	}
 	secret := decodeTOTPSecret(t, setup.Secret)
-	var out EnrolledResponse
+	var out api.EnrolledResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/enroll/totp:confirm", "",
 		map[string]any{"mfaToken": first.MFAToken, "code": totpCodeAt(secret, time.Now())}, &out)
 	if res.StatusCode != http.StatusOK || out.Token == "" || len(out.RecoveryCodes) != auth.RecoveryCodeCount {
@@ -172,7 +172,7 @@ func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {
 		t.Fatalf("the session the enrolment issued: %d", res.StatusCode)
 	}
 	// The account page now says the factor is there and that it must stay.
-	var status MFAStatusResponse
+	var status api.MFAStatusResponse
 	s.call(http.MethodGet, "/api/v1/account/mfa", out.Token, nil, &status)
 	if !status.Enabled || !status.RequiredByPolicy {
 		t.Fatalf("account/mfa %+v", status)
@@ -228,7 +228,7 @@ func TestEnrolmentRoutesTakeOnlyTheirOwnToken(t *testing.T) {
 	if !enrol.MFAEnrollmentRequired {
 		t.Fatalf("login: %+v", enrol)
 	}
-	var setup TOTPSetupResponse
+	var setup api.TOTPSetupResponse
 	s.call(http.MethodPost, "/api/v1/auth/mfa/enroll/totp", "", map[string]any{"mfaToken": enrol.MFAToken}, &setup)
 	secret := decodeTOTPSecret(t, setup.Secret)
 	code := totpCodeAt(secret, time.Now())
@@ -247,7 +247,7 @@ func TestEnrolmentRoutesTakeOnlyTheirOwnToken(t *testing.T) {
 
 	// Finish, then try the enrolment routes with the second-step token the
 	// next sign-in hands out.
-	var out EnrolledResponse
+	var out api.EnrolledResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/enroll/totp:confirm", "",
 		map[string]any{"mfaToken": enrol.MFAToken, "code": code}, &out)
 	if res.StatusCode != http.StatusOK || out.Token == "" {
@@ -296,7 +296,7 @@ func TestEnrolPasskeyInsideLoginOverTheAPI(t *testing.T) {
 		t.Fatalf("options: %d", res.StatusCode)
 	}
 	_, response := a.Register(t, options.creation(), webauthntest.Ceremony{})
-	var out EnrolledResponse
+	var out api.EnrolledResponse
 	res = s.call(http.MethodPost, "/api/v1/auth/mfa/enroll/passkey", "",
 		map[string]any{"mfaToken": enrol.MFAToken, "credential": json.RawMessage(response), "name": "ThinkPad"}, &out)
 	if res.StatusCode != http.StatusOK || out.Token == "" || len(out.RecoveryCodes) != auth.RecoveryCodeCount {
@@ -307,7 +307,7 @@ func TestEnrolPasskeyInsideLoginOverTheAPI(t *testing.T) {
 	if !slices.Equal(me.AuthMethods, []string{"pwd", "passkey"}) {
 		t.Fatalf("authMethods %v", me.AuthMethods)
 	}
-	var list PasskeyListResponse
+	var list api.PasskeyListResponse
 	s.call(http.MethodGet, "/api/v1/account/passkeys", out.Token, nil, &list)
 	if len(list.Passkeys) != 1 || list.Passkeys[0].Name != "ThinkPad" {
 		t.Fatalf("passkeys %+v", list.Passkeys)

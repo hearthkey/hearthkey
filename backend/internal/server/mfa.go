@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // The second step of a sign-in, and what a person sets up to have one. The
@@ -50,63 +48,15 @@ func attemptOutcome(err error) string {
 	return httpx.ErrInternal.Code
 }
 
-// MFAChallengeResponse is the answer to a password step that left a second
-// one to do: no cookie, no token, and nothing the bearer middleware resolves.
-type MFAChallengeResponse struct {
-	MFARequired bool     `json:"mfaRequired"`
-	MFAToken    string   `json:"mfaToken"`
-	Methods     []string `json:"methods"`
-	ExpiresIn   int      `json:"expiresIn"`
-}
-
-// MFAEnrollmentResponse is the answer to a password step by somebody the
-// instance policy applies to who has no factor: the same shape, with the token
-// that only the four enrolment routes accept. There is no session until they
-// have set one up.
-type MFAEnrollmentResponse struct {
-	MFAEnrollmentRequired bool     `json:"mfaEnrollmentRequired"`
-	MFAToken              string   `json:"mfaToken"`
-	Methods               []string `json:"methods"`
-	ExpiresIn             int      `json:"expiresIn"`
-}
-
-// EnrolledResponse is a session issued by finishing enrolment, with the ten
-// recovery codes the first factor earns, shown once.
-type EnrolledResponse struct {
-	api.SessionResponse
-	RecoveryCodes []string `json:"recoveryCodes"`
-}
-
-// SecondStepResponse is a session issued by the second step. RecoveryCodes
-// Remaining is set only by the recovery route, so a client can warn.
-type SecondStepResponse struct {
-	api.SessionResponse
-	RecoveryCodesRemaining *int `json:"recoveryCodesRemaining,omitempty"`
-}
-
-type secondStepRequest struct {
-	MFAToken string `json:"mfaToken"`
-	Code     string `json:"code"`
-	// Credential is the WebAuthn assertion, for the passkey second step. It
-	// is passed through untouched: the library parses it, not this package.
-	Credential json.RawMessage `json:"credential"`
-	// Cookie asks for the session as an http-only cookie instead of a token.
-	Cookie bool `json:"cookie"`
-}
-
 // respondLogin answers a login result: a session, the challenge the second
 // step needs, or the one enrolment needs. It is the one place the three shapes
 // of P2 §6 are written.
 func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, res auth.LoginResult, cookie bool) {
 	switch {
 	case res.MFARequired:
-		httpx.JSON(w, http.StatusOK, MFAChallengeResponse{
-			MFARequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
-		})
+		httpx.JSON(w, http.StatusOK, api.NewMFAChallengeResponse(res))
 	case res.MFAEnrollmentRequired:
-		httpx.JSON(w, http.StatusOK, MFAEnrollmentResponse{
-			MFAEnrollmentRequired: true, MFAToken: res.MFAToken, Methods: res.Methods, ExpiresIn: res.ExpiresIn,
-		})
+		httpx.JSON(w, http.StatusOK, api.NewMFAEnrollmentResponse(res))
 	default:
 		s.respondSession(w, r, http.StatusOK, res.User, res.Session, cookie)
 	}
@@ -114,7 +64,7 @@ func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, res auth.L
 
 // completeTOTP finishes a sign-in with an authenticator code.
 func (s *Server) completeTOTP(w http.ResponseWriter, r *http.Request) {
-	s.secondStep(w, r, "otp", func(req secondStepRequest) (auth.LoginResult, error) {
+	s.secondStep(w, r, "otp", func(req api.SecondStepRequest) (auth.LoginResult, error) {
 		return s.auth.CompleteTOTP(r.Context(), req.MFAToken, req.Code, s.origin(r))
 	})
 }
@@ -122,15 +72,15 @@ func (s *Server) completeTOTP(w http.ResponseWriter, r *http.Request) {
 // completeRecovery finishes a sign-in with one of the recovery codes and says
 // how many are left.
 func (s *Server) completeRecovery(w http.ResponseWriter, r *http.Request) {
-	s.secondStep(w, r, "recovery", func(req secondStepRequest) (auth.LoginResult, error) {
+	s.secondStep(w, r, "recovery", func(req api.SecondStepRequest) (auth.LoginResult, error) {
 		return s.auth.CompleteRecovery(r.Context(), req.MFAToken, req.Code, s.origin(r))
 	})
 }
 
 // secondStep is the body both second-step routes share: decode, run, count
 // the attempt, and answer with the session the first step withheld.
-func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method string, run func(secondStepRequest) (auth.LoginResult, error)) {
-	var req secondStepRequest
+func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method string, run func(api.SecondStepRequest) (auth.LoginResult, error)) {
+	var req api.SecondStepRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -140,7 +90,7 @@ func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method strin
 	if s.mfaError(w, r, err) {
 		return
 	}
-	out := SecondStepResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session)}
+	out := api.NewSecondStepResponse(res)
 	if method == "recovery" {
 		left := res.RecoveryCodesRemaining
 		out.RecoveryCodesRemaining = &left
@@ -164,7 +114,7 @@ func (s *Server) secondStep(w http.ResponseWriter, r *http.Request, method strin
 // beginEnrolTOTP returns the secret somebody sets an authenticator up with
 // inside the login flow.
 func (s *Server) beginEnrolTOTP(w http.ResponseWriter, r *http.Request) {
-	var req secondStepRequest
+	var req api.SecondStepRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -173,13 +123,13 @@ func (s *Server) beginEnrolTOTP(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, TOTPSetupResponse{Secret: setup.Secret, OtpauthURI: setup.OtpauthURI})
+	httpx.JSON(w, http.StatusOK, api.NewTOTPSetupResponse(setup))
 }
 
 // confirmEnrolTOTP turns that authenticator on and answers with the session
 // the password step withheld, and the recovery codes.
 func (s *Server) confirmEnrolTOTP(w http.ResponseWriter, r *http.Request) {
-	s.enrolment(w, r, "otp", func(req secondStepRequest) (auth.LoginResult, []string, error) {
+	s.enrolment(w, r, "otp", func(req api.SecondStepRequest) (auth.LoginResult, []string, error) {
 		return s.auth.CompleteEnrolTOTP(r.Context(), req.MFAToken, req.Code, s.origin(r))
 	})
 }
@@ -187,7 +137,7 @@ func (s *Server) confirmEnrolTOTP(w http.ResponseWriter, r *http.Request) {
 // beginEnrolPasskey returns the creation options for registering a passkey
 // inside the login flow.
 func (s *Server) beginEnrolPasskey(w http.ResponseWriter, r *http.Request) {
-	var req passkeyCredentialRequest
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -203,7 +153,7 @@ func (s *Server) beginEnrolPasskey(w http.ResponseWriter, r *http.Request) {
 // completeEnrolPasskey stores that credential and answers with the session
 // and the recovery codes.
 func (s *Server) completeEnrolPasskey(w http.ResponseWriter, r *http.Request) {
-	var req passkeyCredentialRequest
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -218,8 +168,8 @@ func (s *Server) completeEnrolPasskey(w http.ResponseWriter, r *http.Request) {
 
 // enrolment is the body the two finishing routes share: decode, run, count the
 // attempt, and answer with the session and the codes.
-func (s *Server) enrolment(w http.ResponseWriter, r *http.Request, method string, run func(secondStepRequest) (auth.LoginResult, []string, error)) {
-	var req secondStepRequest
+func (s *Server) enrolment(w http.ResponseWriter, r *http.Request, method string, run func(api.SecondStepRequest) (auth.LoginResult, []string, error)) {
+	var req api.SecondStepRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -235,7 +185,7 @@ func (s *Server) enrolment(w http.ResponseWriter, r *http.Request, method string
 // respondEnrolled answers a finished enrolment: the session, as a cookie where
 // the client asked for one, and the codes shown exactly once.
 func (s *Server) respondEnrolled(w http.ResponseWriter, r *http.Request, res auth.LoginResult, codes []string, cookie bool) {
-	out := EnrolledResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session), RecoveryCodes: codes}
+	out := api.NewEnrolledResponse(res, codes)
 	if cookie {
 		setSessionCookie(w, r, res.Session.Token)
 		out.Token = ""
@@ -246,75 +196,6 @@ func (s *Server) respondEnrolled(w http.ResponseWriter, r *http.Request, res aut
 	httpx.JSON(w, http.StatusOK, out)
 }
 
-// MFAStatusResponse is returned by GET /account/mfa.
-type MFAStatusResponse struct {
-	Enabled bool `json:"enabled"`
-	// RequiredByPolicy says the instance requires a second step of this
-	// person, so the last factor cannot be removed. PasskeysAvailable says
-	// whether this server can register and verify one at all.
-	RequiredByPolicy  bool              `json:"requiredByPolicy"`
-	PasskeysAvailable bool              `json:"passkeysAvailable"`
-	TOTP              *TOTPInfoResponse `json:"totp"`
-	// Passkeys is what the caller registered; the field is always present.
-	// It is listed even where passkeys are unavailable, so somebody looking
-	// at a moved install sees which credentials were orphaned.
-	Passkeys               []PasskeyResponse `json:"passkeys"`
-	RecoveryCodesRemaining int               `json:"recoveryCodesRemaining"`
-}
-
-// TOTPInfoResponse describes a confirmed authenticator. It is null while
-// there is none, and an unfinished set-up is not one.
-type TOTPInfoResponse struct {
-	ConfirmedAt *httpx.Time `json:"confirmedAt"`
-	LastUsedAt  *httpx.Time `json:"lastUsedAt"`
-}
-
-// PasskeyResponse is one registered credential as a person sees it. Nothing
-// here is the credential: the id is this server's row id, and "synced" is the
-// backup state the authenticator reported, which is what lets the UI say
-// "synced" against "this device only".
-type PasskeyResponse struct {
-	ID         string      `json:"id"`
-	Name       string      `json:"name"`
-	Synced     bool        `json:"synced"`
-	CreatedAt  httpx.Time  `json:"createdAt"`
-	LastUsedAt *httpx.Time `json:"lastUsedAt"`
-}
-
-// newPasskeyResponse describes one stored credential.
-func newPasskeyResponse(p model.UserPasskey) PasskeyResponse {
-	return PasskeyResponse{
-		ID: p.ID.String(), Name: p.Name, Synced: p.Synced(),
-		CreatedAt: httpx.NewTime(p.CreatedAt), LastUsedAt: httpx.NewTimePtr(p.LastUsedAt),
-	}
-}
-
-// newPasskeyResponses describes a whole list, never null.
-func newPasskeyResponses(rows []model.UserPasskey) []PasskeyResponse {
-	out := make([]PasskeyResponse, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, newPasskeyResponse(row))
-	}
-	return out
-}
-
-// TOTPSetupResponse is the secret an authenticator is enrolled with, returned
-// exactly once. The browser draws the QR code from the URI itself.
-type TOTPSetupResponse struct {
-	Secret     string `json:"secret"`
-	OtpauthURI string `json:"otpauthUri"`
-}
-
-// RecoveryCodesResponse carries the ten codes, shown once. It is null on a
-// confirmation that issued none, because the person already holds a set.
-type RecoveryCodesResponse struct {
-	RecoveryCodes []string `json:"recoveryCodes"`
-}
-
-type confirmTOTPRequest struct {
-	Code string `json:"code"`
-}
-
 // getMFA answers with what the caller has set up.
 func (s *Server) getMFA(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
@@ -322,20 +203,7 @@ func (s *Server) getMFA(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	res := MFAStatusResponse{
-		Enabled:                status.Enabled,
-		RequiredByPolicy:       status.RequiredByPolicy,
-		PasskeysAvailable:      status.PasskeysAvailable,
-		Passkeys:               newPasskeyResponses(status.Passkeys),
-		RecoveryCodesRemaining: status.RecoveryCodesRemaining,
-	}
-	if status.TOTP != nil {
-		res.TOTP = &TOTPInfoResponse{
-			ConfirmedAt: httpx.NewTimePtr(status.TOTP.ConfirmedAt),
-			LastUsedAt:  httpx.NewTimePtr(status.TOTP.LastUsedAt),
-		}
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewMFAStatusResponse(status))
 }
 
 // beginTOTP creates an unconfirmed secret and returns it once.
@@ -345,13 +213,13 @@ func (s *Server) beginTOTP(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, TOTPSetupResponse{Secret: setup.Secret, OtpauthURI: setup.OtpauthURI})
+	httpx.JSON(w, http.StatusOK, api.NewTOTPSetupResponse(setup))
 }
 
 // confirmTOTP turns a pending authenticator on. When it is the person's first
 // factor the ten recovery codes come back with it, shown once.
 func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request) {
-	var req confirmTOTPRequest
+	var req api.ConfirmTOTPRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -361,7 +229,7 @@ func (s *Server) confirmTOTP(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, RecoveryCodesResponse{RecoveryCodes: codes})
+	httpx.JSON(w, http.StatusOK, api.RecoveryCodesResponse{RecoveryCodes: codes})
 }
 
 // deleteTOTP removes the authenticator, and with it the recovery codes, which
@@ -382,23 +250,12 @@ func (s *Server) regenerateRecoveryCodes(w http.ResponseWriter, r *http.Request)
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, RecoveryCodesResponse{RecoveryCodes: codes})
-}
-
-// SteppedUpResponse is returned by POST /auth/step-up.
-type SteppedUpResponse struct {
-	SteppedUpUntil httpx.Time `json:"steppedUpUntil"`
-}
-
-type stepUpRequest struct {
-	Password string `json:"password"`
-	// Code is an authenticator code, required when one is enrolled.
-	Code string `json:"code"`
+	httpx.JSON(w, http.StatusOK, api.RecoveryCodesResponse{RecoveryCodes: codes})
 }
 
 // stepUp re-proves the session for the next ten minutes.
 func (s *Server) stepUp(w http.ResponseWriter, r *http.Request) {
-	var req stepUpRequest
+	var req api.StepUpRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -411,7 +268,7 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.mfaError(w, r, err)
 	default:
-		httpx.JSON(w, http.StatusOK, SteppedUpResponse{SteppedUpUntil: httpx.NewTime(until)})
+		httpx.JSON(w, http.StatusOK, api.NewSteppedUpResponse(until))
 	}
 }
 

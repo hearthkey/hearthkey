@@ -48,14 +48,14 @@ func (o assertionOptions) assertion() *protocol.CredentialAssertion {
 }
 
 // registerPasskey runs both halves of a registration over the API.
-func (s *dbServer) registerPasskey(a *webauthntest.Authenticator, token, name string) ([]byte, PasskeyRegisteredResponse) {
+func (s *dbServer) registerPasskey(a *webauthntest.Authenticator, token, name string) ([]byte, api.PasskeyRegisteredResponse) {
 	s.t.Helper()
 	var options creationOptions
 	if res := s.call(http.MethodPost, "/api/v1/account/passkeys/options", token, nil, &options); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("begin registration: %d", res.StatusCode)
 	}
 	credID, response := a.Register(s.t, options.creation(), webauthntest.Ceremony{})
-	var out PasskeyRegisteredResponse
+	var out api.PasskeyRegisteredResponse
 	res := s.call(http.MethodPost, "/api/v1/account/passkeys", token,
 		map[string]any{"credential": json.RawMessage(response), "name": name}, &out)
 	if res.StatusCode != http.StatusOK {
@@ -72,7 +72,7 @@ func (s *dbServer) stepUpWithPasskey(a *webauthntest.Authenticator, token string
 	if res := s.call(http.MethodPost, "/api/v1/auth/step-up/passkey/options", token, nil, &options); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("step-up options: %d", res.StatusCode)
 	}
-	var out SteppedUpResponse
+	var out api.SteppedUpResponse
 	res := s.call(http.MethodPost, "/api/v1/auth/step-up/passkey", token,
 		map[string]any{"credential": json.RawMessage(a.Assert(s.t, options.assertion(), credID, webauthntest.Ceremony{}))}, &out)
 	if res.StatusCode != http.StatusOK {
@@ -88,7 +88,7 @@ func TestPasskeyRoutesOverTheAPI(t *testing.T) {
 	admin := s.setup()
 	a := webauthntest.New(webauthnOrigin)
 
-	var status MFAStatusResponse
+	var status api.MFAStatusResponse
 	s.call(http.MethodGet, "/api/v1/account/mfa", admin.Token, nil, &status)
 	if !status.PasskeysAvailable || status.Enabled || len(status.Passkeys) != 0 {
 		t.Fatalf("before: %+v", status)
@@ -103,12 +103,12 @@ func TestPasskeyRoutesOverTheAPI(t *testing.T) {
 		t.Fatalf("%d recovery codes", len(registered.RecoveryCodes))
 	}
 
-	var list PasskeyListResponse
+	var list api.PasskeyListResponse
 	if res := s.call(http.MethodGet, "/api/v1/account/passkeys", admin.Token, nil, &list); res.StatusCode != http.StatusOK || len(list.Passkeys) != 1 {
 		t.Fatalf("list: %d %+v", res.StatusCode, list)
 	}
 	// Renaming is cosmetic, so it takes no step-up.
-	var renamed PasskeyResponse
+	var renamed api.PasskeyResponse
 	res := s.call(http.MethodPatch, "/api/v1/account/passkeys/"+registered.Passkey.ID, admin.Token,
 		map[string]any{"name": "Work laptop"}, &renamed)
 	if res.StatusCode != http.StatusOK || renamed.Name != "Work laptop" {
@@ -238,7 +238,7 @@ func TestPasskeyRoutesWithoutAPublicURL(t *testing.T) {
 	if st.PasskeysAvailable {
 		t.Fatal("passkeysAvailable with no public URL")
 	}
-	var mfa MFAStatusResponse
+	var mfa api.MFAStatusResponse
 	s.call(http.MethodGet, "/api/v1/account/mfa", admin.Token, nil, &mfa)
 	if mfa.PasskeysAvailable || mfa.Passkeys == nil {
 		t.Fatalf("account mfa %+v", mfa)
@@ -308,7 +308,7 @@ func TestPasskeyRegistrationNeedsStepUp(t *testing.T) {
 	if res = s.call(http.MethodDelete, "/api/v1/account/passkeys/"+registered.Passkey.ID, admin.Token, nil, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete: %d", res.StatusCode)
 	}
-	var status MFAStatusResponse
+	var status api.MFAStatusResponse
 	s.call(http.MethodGet, "/api/v1/account/mfa", admin.Token, nil, &status)
 	if !status.Enabled || status.RecoveryCodesRemaining != auth.RecoveryCodeCount {
 		t.Fatalf("after removing one of two factors: %+v", status)

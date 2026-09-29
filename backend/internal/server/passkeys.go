@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -29,43 +28,6 @@ import (
 // server with no public HTTPS origin, because a credential bound to an origin
 // a browser will not treat as secure could never be used.
 
-// passkeyCredentialRequest is what a browser sends back from either ceremony:
-// the WebAuthn JSON, passed through untouched because the library parses it,
-// not this package.
-type passkeyCredentialRequest struct {
-	Credential json.RawMessage `json:"credential"`
-	// Name is what to call the credential; registration only.
-	Name string `json:"name"`
-	// ChallengeID names the ceremony of a passkey-first sign-in, which has no
-	// person to key on.
-	ChallengeID string `json:"challengeId"`
-	// MFAToken carries the half-finished sign-in of a second step.
-	MFAToken string `json:"mfaToken"`
-	// Cookie asks for the session as an http-only cookie instead of a token.
-	Cookie bool `json:"cookie"`
-}
-
-// PasskeyLoginOptionsResponse starts a sign-in with no password and no email.
-// The id is how the finishing request names this ceremony; it is not a
-// credential and grants nothing.
-type PasskeyLoginOptionsResponse struct {
-	ChallengeID string `json:"challengeId"`
-	PublicKey   any    `json:"publicKey"`
-}
-
-// PasskeyRegisteredResponse is the answer to a finished registration. The ten
-// recovery codes come with it exactly once, when this was the person's first
-// factor of any kind; otherwise the field is null.
-type PasskeyRegisteredResponse struct {
-	Passkey       PasskeyResponse `json:"passkey"`
-	RecoveryCodes []string        `json:"recoveryCodes"`
-}
-
-// PasskeyListResponse lists what the caller registered.
-type PasskeyListResponse struct {
-	Passkeys []PasskeyResponse `json:"passkeys"`
-}
-
 // listPasskeys answers with the caller's own credentials.
 func (s *Server) listPasskeys(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
@@ -73,7 +35,7 @@ func (s *Server) listPasskeys(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, PasskeyListResponse{Passkeys: newPasskeyResponses(rows)})
+	httpx.JSON(w, http.StatusOK, api.NewPasskeyListResponse(rows))
 }
 
 // beginPasskeyRegistration returns the creation options a browser hands to an
@@ -91,7 +53,7 @@ func (s *Server) beginPasskeyRegistration(w http.ResponseWriter, r *http.Request
 
 // finishPasskeyRegistration verifies the attestation and stores it.
 func (s *Server) finishPasskeyRegistration(w http.ResponseWriter, r *http.Request) {
-	var req passkeyCredentialRequest
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -101,14 +63,12 @@ func (s *Server) finishPasskeyRegistration(w http.ResponseWriter, r *http.Reques
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, PasskeyRegisteredResponse{Passkey: newPasskeyResponse(row), RecoveryCodes: codes})
+	httpx.JSON(w, http.StatusOK, api.NewPasskeyRegisteredResponse(row, codes))
 }
 
 // renamePasskey changes what one of the caller's own passkeys is called.
 func (s *Server) renamePasskey(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name string `json:"name"`
-	}
+	var req api.RenamePasskeyRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -122,7 +82,7 @@ func (s *Server) renamePasskey(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newPasskeyResponse(row))
+	httpx.JSON(w, http.StatusOK, api.NewPasskeyResponse(row))
 }
 
 // deletePasskey removes one. Losing the last factor turns two-step
@@ -153,7 +113,7 @@ func passkeyID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 // beginPasskeyMFA returns the assertion options for the second step of a
 // sign-in that is already half done.
 func (s *Server) beginPasskeyMFA(w http.ResponseWriter, r *http.Request) {
-	var req passkeyCredentialRequest
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -167,7 +127,7 @@ func (s *Server) beginPasskeyMFA(w http.ResponseWriter, r *http.Request) {
 
 // completePasskeyMFA finishes that sign-in.
 func (s *Server) completePasskeyMFA(w http.ResponseWriter, r *http.Request) {
-	s.passkeySignIn(w, r, func(req passkeyCredentialRequest) (auth.LoginResult, error) {
+	s.passkeySignIn(w, r, func(req api.PasskeyCredentialRequest) (auth.LoginResult, error) {
 		return s.auth.CompletePasskeyMFA(r.Context(), req.MFAToken, req.Credential, s.origin(r))
 	})
 }
@@ -180,13 +140,13 @@ func (s *Server) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, PasskeyLoginOptionsResponse{ChallengeID: id.String(), PublicKey: assertion.Response})
+	httpx.JSON(w, http.StatusOK, api.NewPasskeyLoginOptionsResponse(id, assertion))
 }
 
 // completePasskeyLogin finishes it: the assertion names the person, and the
 // session it mints records that a passkey was the whole of it.
 func (s *Server) completePasskeyLogin(w http.ResponseWriter, r *http.Request) {
-	s.passkeySignIn(w, r, func(req passkeyCredentialRequest) (auth.LoginResult, error) {
+	s.passkeySignIn(w, r, func(req api.PasskeyCredentialRequest) (auth.LoginResult, error) {
 		// An id that is not a UUID names no challenge, which is the same
 		// answer as one that has expired or was never issued. It is left to
 		// the service to say so, rather than answered here, so that a server
@@ -201,8 +161,8 @@ func (s *Server) completePasskeyLogin(w http.ResponseWriter, r *http.Request) {
 
 // passkeySignIn is the body the two passkey sign-in routes share: decode, run,
 // count the attempt, and answer with a session.
-func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request, run func(passkeyCredentialRequest) (auth.LoginResult, error)) {
-	var req passkeyCredentialRequest
+func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request, run func(api.PasskeyCredentialRequest) (auth.LoginResult, error)) {
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -212,7 +172,7 @@ func (s *Server) passkeySignIn(w http.ResponseWriter, r *http.Request, run func(
 	if s.mfaError(w, r, err) {
 		return
 	}
-	out := SecondStepResponse{SessionResponse: api.NewSessionResponse(res.User, res.Session)}
+	out := api.NewSecondStepResponse(res)
 	if req.Cookie {
 		setSessionCookie(w, r, res.Session.Token)
 		out.Token = ""
@@ -236,7 +196,7 @@ func (s *Server) beginPasskeyStepUp(w http.ResponseWriter, r *http.Request) {
 
 // completePasskeyStepUp re-proves the session for the next ten minutes.
 func (s *Server) completePasskeyStepUp(w http.ResponseWriter, r *http.Request) {
-	var req passkeyCredentialRequest
+	var req api.PasskeyCredentialRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -246,5 +206,5 @@ func (s *Server) completePasskeyStepUp(w http.ResponseWriter, r *http.Request) {
 	if s.mfaError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, SteppedUpResponse{SteppedUpUntil: httpx.NewTime(until)})
+	httpx.JSON(w, http.StatusOK, api.NewSteppedUpResponse(until))
 }
