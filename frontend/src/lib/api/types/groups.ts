@@ -1,6 +1,6 @@
 import type { GroupSource, InstanceRole } from './enums';
 import type { RoleAssignment } from './access';
-import type { IdentityRef, PersonRef, Principal } from './refs';
+import type { IdentityRef, UserRef, Principal } from './refs';
 
 // Groups: instance-level sets of users and identities that join projects as
 // one (D10).
@@ -34,7 +34,7 @@ export interface GroupDetail extends Group {
 
 export interface GroupMember {
   id: string;
-  user: PersonRef | null;
+  user: UserRef | null;
   identity: IdentityRef | null;
   createdAt: string;
 }

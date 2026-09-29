@@ -14,7 +14,7 @@ export interface Subject<K extends MemberKind = MemberKind> {
 export type Principal = Subject<PrincipalType>;
 
 /** How a user appears to anyone who is not an instance admin. */
-export interface PersonRef {
+export interface UserRef {
   id: string;
   email: string;
   name: string;

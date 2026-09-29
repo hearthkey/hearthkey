@@ -14,7 +14,7 @@ import {
   Input,
 } from '@/components/primitive';
 import { describeError } from '@/lib/api';
-import type { IdentityRef, PersonRef } from '@/lib/api';
+import type { IdentityRef, UserRef } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 
 export interface AddGroupMemberDialogProps {
@@ -22,7 +22,7 @@ export interface AddGroupMemberDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Identities not already a member, offered alongside the directory search. */
   identities: IdentityRef[];
-  onSearchUsers: (query: string) => Promise<PersonRef[]>;
+  onSearchUsers: (query: string) => Promise<UserRef[]>;
   onAddUser: (id: string) => Promise<unknown>;
   onAddIdentity: (id: string) => Promise<unknown>;
 }
@@ -44,7 +44,7 @@ function AddGroupMemberDialog({
   onAddIdentity,
 }: AddGroupMemberDialogProps) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<PersonRef[]>([]);
+  const [results, setResults] = useState<UserRef[]>([]);
   const [searching, setSearching] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -73,7 +73,7 @@ function AddGroupMemberDialog({
     }, 150);
   }
 
-  async function addUser(user: PersonRef) {
+  async function addUser(user: UserRef) {
     setPending(`user:${user.id}`);
     setError(null);
     try {

@@ -1,6 +1,6 @@
 import type { MfaSummary } from './account';
 import type { InstanceRole, UserStatus } from './enums';
-import type { GroupRef, PersonRef } from './refs';
+import type { GroupRef, UserRef } from './refs';
 
 // Administration: users, invitations and password resets (D04), as only an
 // instance admin sees them.
@@ -63,5 +63,5 @@ export interface IssuedInvite extends IssuedLink {
 
 /** `GET /directory/users`: at most ten people, by name or email. */
 export interface DirectoryUserList {
-  users: PersonRef[];
+  users: UserRef[];
 }

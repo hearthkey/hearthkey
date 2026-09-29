@@ -45,7 +45,7 @@ import type {
   Membership,
   Overview,
   Passkey,
-  PersonRef,
+  UserRef,
   Principal,
   Privilege,
   Project,
@@ -1244,7 +1244,7 @@ function groupMemberRow(state: FakeApi, member: Principal): GroupMember {
     const u = state.access.people.find((x) => x.id === member.id);
     return {
       id: groupMemberId(member),
-      user: u ? personRefRow(u) : null,
+      user: u ? userRefRow(u) : null,
       identity: null,
       createdAt: now,
     };
@@ -1457,7 +1457,7 @@ const privilegeRow = (p: FakePrivilege, membershipId: string): Privilege => ({
 });
 
 /** A person as anyone but an instance admin sees them. */
-const personRefRow = (p: FakePerson): PersonRef => ({
+const userRefRow = (p: FakePerson): UserRef => ({
   id: p.id,
   email: p.email,
   name: p.name,
@@ -1489,7 +1489,7 @@ function membershipRow(state: FakeApi, m: FakeMembership): Membership {
   return {
     id: m.id,
     subject: { type: m.type, id: m.subjectId },
-    user: m.type === 'user' && person ? personRefRow(person) : null,
+    user: m.type === 'user' && person ? userRefRow(person) : null,
     identity: m.type === 'identity' && identity ? { id: identity.id, name: identity.name } : null,
     group: m.type === 'group' && group ? groupSubjectRow(group) : null,
     roles: m.roles.map((a, i) => roleAssignmentRow(a, m.id, i)),
@@ -2871,7 +2871,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         (person.name.toLowerCase().includes(query) || person.email.toLowerCase().includes(query)),
     );
     return json(200, {
-      users: hits.slice(0, 10).map(personRefRow),
+      users: hits.slice(0, 10).map(userRefRow),
     });
   }
   if (p === '/groups' && method === 'GET') {
@@ -3137,7 +3137,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     return {
       id: fp.id,
       subject: fp.subject,
-      user: fp.subject.type === 'user' && directoryUser ? personRefRow(directoryUser) : null,
+      user: fp.subject.type === 'user' && directoryUser ? userRefRow(directoryUser) : null,
       group: fp.subject.type === 'group' && group ? groupSubjectRow(group) : null,
       permissions: [{ subject: 'project', action: ['create'] }],
       isTemporary,

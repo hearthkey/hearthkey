@@ -30,7 +30,7 @@ function initialsOf(name: string): string {
 type AvatarProps = Omit<React.ComponentProps<'span'>, 'ref'> &
   VariantProps<typeof avatarVariants> & {
     name: string;
-    /** `photoUrl` from a `User` or `PersonRef`; initials draw when it is null or absent. */
+    /** `photoUrl` from a `User` or `UserRef`; initials draw when it is null or absent. */
     photoUrl?: string | null;
   };
 

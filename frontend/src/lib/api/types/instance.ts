@@ -1,6 +1,6 @@
 import type { HideableRole, InstancePrivilegeKind, RequireMfa } from './enums';
 import type { Project } from './projects';
-import type { GroupSubject, PersonRef, Subject, TemporaryGrant } from './refs';
+import type { GroupSubject, UserRef, Subject, TemporaryGrant } from './refs';
 import type { Rule } from './rules';
 
 // Instance-wide administration (P2 §6, §8): the two-step verification
@@ -25,11 +25,11 @@ export type UpdateInstanceSettingsRequest = Partial<
 export interface InstancePrivilege extends TemporaryGrant {
   id: string;
   subject: Subject<InstancePrivilegeKind>;
-  user: PersonRef | null;
+  user: UserRef | null;
   group: GroupSubject | null;
   permissions: Rule[];
   /** Who granted it, when the server knows. */
-  createdBy: PersonRef | null;
+  createdBy: UserRef | null;
   createdAt: string;
 }
 
@@ -44,5 +44,5 @@ export interface CreateInstancePrivilegeRequest {
  * `admin` here, which only the `?all=true` listing carries.
  */
 export interface AdminProject extends Project {
-  admins: PersonRef[];
+  admins: UserRef[];
 }

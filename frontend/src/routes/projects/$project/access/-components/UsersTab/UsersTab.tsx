@@ -30,7 +30,7 @@ import {
   permissionsQueryOptions,
   rolesQueryOptions,
 } from '@/lib/api';
-import type { PersonRef } from '@/lib/api';
+import type { UserRef } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
@@ -175,7 +175,7 @@ function DirectoryPicker({
   // Who is in already, to leave out: every one of them, not the page on screen.
   const members = useQuery(membershipsQueryOptions(project, 'user')).data ?? [];
   const [search, setSearch] = useState('');
-  const [person, setPerson] = useState<PersonRef | null>(null);
+  const [person, setPerson] = useState<UserRef | null>(null);
   const query = search.trim();
   const directory = useQuery({ ...directoryUsersQueryOptions(query), enabled: query.length > 1 });
   const found = (directory.data ?? []).filter(
@@ -190,7 +190,7 @@ function DirectoryPicker({
       <FieldLabel htmlFor="add-search" hint={m.access_add_search_hint()}>
         {m.access_add_search_label()}
       </FieldLabel>
-      <Combobox<PersonRef>
+      <Combobox<UserRef>
         items={items}
         filter={null}
         value={chosen?.id === person?.id ? person : null}
@@ -215,7 +215,7 @@ function DirectoryPicker({
             )}
           </ComboboxEmpty>
           <ComboboxList>
-            {(item: PersonRef) => (
+            {(item: UserRef) => (
               <ComboboxItem key={item.id} value={item}>
                 <bdi className="truncate">{item.name}</bdi>
                 <bdi dir="ltr" className="truncate text-xs text-muted">

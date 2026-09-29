@@ -35,7 +35,7 @@ import {
   searchDirectoryUsers,
   updateGroup,
 } from '@/lib/api';
-import type { PersonRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
+import type { UserRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import {
@@ -373,7 +373,7 @@ function MemberRow({
   );
 }
 
-function UserPrincipal({ person }: { person: PersonRef }) {
+function UserPrincipal({ person }: { person: UserRef }) {
   return (
     <span className="inline-flex items-center gap-2">
       <Avatar name={person.name} photoUrl={person.photoUrl} size="sm" />

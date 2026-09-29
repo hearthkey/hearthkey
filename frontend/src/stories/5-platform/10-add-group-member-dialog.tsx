@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/primitive';
 import { AddGroupMemberDialog } from '@/components/platform';
-import type { PersonRef } from '@/lib/api';
+import type { UserRef } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
 export const story = {
@@ -10,7 +10,7 @@ export const story = {
     'Two sources at once: the directory, searched by name or email, and the identities not already a member. Each row adds itself; the search and both mutations are faked here with a short timer.',
 };
 
-const directory: PersonRef[] = [
+const directory: UserRef[] = [
   { id: 'u1', name: 'Dana Okafor', email: 'dana@example.com', photoUrl: null, status: 'active' },
   { id: 'u2', name: 'Priya Raman', email: 'priya@example.com', photoUrl: null, status: 'active' },
 ];

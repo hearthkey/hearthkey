@@ -1,4 +1,4 @@
-import type { GroupSubject, IdentityRef, PersonRef, Subject, TemporaryGrant } from './refs';
+import type { GroupSubject, IdentityRef, UserRef, Subject, TemporaryGrant } from './refs';
 import type { Rule } from './rules';
 
 // Who reaches a project, and as what: memberships of users, identities and
@@ -23,7 +23,7 @@ export interface ViaGroup {
 export interface Membership {
   id: string;
   subject: Subject;
-  user: PersonRef | null;
+  user: UserRef | null;
   identity: IdentityRef | null;
   group: GroupSubject | null;
   roles: RoleAssignment[];
