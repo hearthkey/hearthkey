@@ -491,8 +491,8 @@ function SecretsPage() {
               >
                 <TableHeader>
                   <TableRow>
-                    <TableHead className='w-[30%]'>{m.secrets_column_environment()}</TableHead>
-                    <TableHead className='w-[70%]'>{m.secrets_column_value()}</TableHead>
+                    <TableHead className="w-[30%]">{m.secrets_column_environment()}</TableHead>
+                    <TableHead className="w-[70%]">{m.secrets_column_value()}</TableHead>
                     <TableHead variant="action">
                       <span className="sr-only">{m.secrets_column_actions()}</span>
                     </TableHead>
