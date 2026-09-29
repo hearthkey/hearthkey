@@ -513,7 +513,7 @@ function SecretsPage() {
           <TableRow>
             <TableHead>{m.secrets_column_name()}</TableHead>
             {shown.map((e) => (
-              <TableHead key={e.slug} size='min' className="text-center">
+              <TableHead key={e.slug} size="min" className="text-center">
                 <EnvironmentHeading env={e} />
               </TableHead>
             ))}
