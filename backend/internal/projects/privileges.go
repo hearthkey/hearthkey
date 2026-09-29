@@ -33,25 +33,14 @@ var (
 	ErrPrivilegeExists = apierr.New("privilege_exists", "that membership already has a privilege with that slug")
 )
 
-// Privilege is one additional privilege as the routes serve it.
+// Privilege is one additional privilege as the routes serve it: the stored
+// privilege, marked where its window has closed, with its document read back
+// through internal/authz so that what is served is what that package
+// understands.
 type Privilege struct {
-	ID   uuid.UUID
-	Slug string
-	// Permissions is the document, read back through internal/authz so that
-	// what is served is what that package understands.
-	Permissions authz.Document
-	// IsTemporary and the four fields under it are the design's five, and are
-	// empty on a grant that does not expire.
-	IsTemporary              bool
-	TemporaryMode            string
-	TemporaryRange           string
-	TemporaryAccessStartTime *time.Time
-	TemporaryAccessEndTime   *time.Time
-	// Expired says the window has closed. The row is kept and listed, marked,
-	// because "who could do this last Tuesday" is a question it answers.
-	Expired   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	model.AdditionalPrivilege
+	// Document is Permissions, parsed.
+	Document authz.Document
 }
 
 // PrivilegeInput is a request to grant one. Permissions is the raw document
@@ -165,11 +154,14 @@ func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID u
 		patch.Permissions = document
 	}
 	if in.IsTemporary != nil || in.TemporaryRange != nil || in.TemporaryMode != nil {
-		temporary := current.IsTemporary
+		temporary := current.Temporary != nil
 		if in.IsTemporary != nil {
 			temporary = *in.IsTemporary
 		}
-		rng, mode := deref(current.TemporaryRange), ""
+		rng, mode := "", ""
+		if current.Temporary != nil {
+			rng = current.Temporary.Range
+		}
 		if in.TemporaryRange != nil {
 			rng = *in.TemporaryRange
 		}
@@ -215,7 +207,7 @@ func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, projectID 
 // privilegeWindow derives the window a privilege runs for. It is never taken
 // from the request, so nobody grants themselves a start in the past or an end
 // in the far future; an unchanged range keeps the window already running.
-func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *store.AdditionalPrivilege) (*model.TemporaryWindow, error) {
+func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *model.AdditionalPrivilege) (*model.TemporaryWindow, error) {
 	if !temporary && rng == "" && mode == "" {
 		return nil, nil
 	}
@@ -226,11 +218,10 @@ func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *sto
 	if err != nil {
 		return nil, err
 	}
-	if current != nil && current.IsTemporary && deref(current.TemporaryRange) == rng &&
-		current.TemporaryAccessStartTime != nil && current.TemporaryAccessEndTime != nil {
+	if current != nil && current.Temporary != nil && current.Temporary.Range == rng {
 		return &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: rng,
-			Start: *current.TemporaryAccessStartTime, End: *current.TemporaryAccessEndTime,
+			Start: current.Temporary.Start, End: current.Temporary.End,
 		}, nil
 	}
 	now := s.now()
@@ -242,22 +233,13 @@ func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *sto
 // privilege turns one stored row into what the routes serve, marking a window
 // that has closed against the service clock, the same moment the resolution
 // query was asked about.
-func privilege(r store.AdditionalPrivilege, at time.Time) (Privilege, error) {
+func privilege(r model.AdditionalPrivilege, at time.Time) (Privilege, error) {
 	var document authz.Document
 	if err := json.Unmarshal(r.Permissions, &document); err != nil {
 		return Privilege{}, fmt.Errorf("read privilege permissions: %w", err)
 	}
-	p := Privilege{
-		ID: r.ID, Slug: r.Slug, Permissions: document, IsTemporary: r.IsTemporary,
-		TemporaryMode:            deref(r.TemporaryMode),
-		TemporaryRange:           deref(r.TemporaryRange),
-		TemporaryAccessStartTime: r.TemporaryAccessStartTime,
-		TemporaryAccessEndTime:   r.TemporaryAccessEndTime,
-		Expired:                  r.IsTemporary && r.TemporaryAccessEndTime != nil && !r.TemporaryAccessEndTime.After(at),
-		CreatedAt:                r.CreatedAt,
-		UpdatedAt:                r.UpdatedAt,
-	}
-	return p, nil
+	r.Expired = r.Temporary.Expired(at)
+	return Privilege{AdditionalPrivilege: r, Document: document}, nil
 }
 
 // recordPrivilege reports a grant or a revocation: who did it, whose access

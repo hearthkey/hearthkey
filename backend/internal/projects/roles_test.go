@@ -445,7 +445,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 		t.Fatalf("the role still names the old slug: %s", raw)
 	}
 	privileges, _, err := unpage(svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10}))
-	if err != nil || len(privileges) != 1 || !authz.NamesEnvironment(privileges[0].Permissions, "live") {
+	if err != nil || len(privileges) != 1 || !authz.NamesEnvironment(privileges[0].Document, "live") {
 		t.Fatalf("the privilege was not rewritten: %+v %v", privileges, err)
 	}
 	// And what the holder may read follows the rename rather than being lost.
@@ -480,7 +480,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !granted.IsTemporary || granted.TemporaryRange != "1h" || granted.Expired {
+	if granted.Temporary == nil || granted.Temporary.Range != "1h" || granted.Expired {
 		t.Fatalf("granted %+v", granted)
 	}
 	if !slices.Contains(actions(sink), audit.PrivilegeGranted) {
@@ -500,7 +500,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	now = now.Add(30 * time.Minute)
 	same, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatchInput{
 		TemporaryRange: ptr("1h"), IsTemporary: ptr(true)})
-	if err != nil || !same.TemporaryAccessEndTime.Equal(*granted.TemporaryAccessEndTime) {
+	if err != nil || same.Temporary == nil || !same.Temporary.End.Equal(granted.Temporary.End) {
 		t.Fatalf("the window restarted: %+v %v", same, err)
 	}
 	listed, err := svc.Membership(ctx, p.ID, m.ID)
@@ -520,7 +520,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	}
 	// Clearing the range makes it permanent again.
 	permanent, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatchInput{TemporaryRange: ptr("")})
-	if err != nil || permanent.IsTemporary || permanent.Expired || permanent.TemporaryAccessEndTime != nil {
+	if err != nil || permanent.Temporary != nil || permanent.Expired {
 		t.Fatalf("made permanent: %+v %v", permanent, err)
 	}
 	if err := svc.RevokePrivilege(ctx, admin, p.ID, m, "prod-tz"); err != nil {

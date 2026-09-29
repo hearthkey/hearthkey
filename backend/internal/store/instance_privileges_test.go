@@ -51,10 +51,10 @@ func TestInstancePrivileges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if granted.ID == uuid.Nil || granted.UserID == nil || *granted.UserID != dana.ID ||
-		granted.IsTemporary || granted.TemporaryMode != nil || granted.CreatedAt.IsZero() {
+		granted.Temporary != nil || granted.CreatedAt.IsZero() {
 		t.Fatalf("granted %+v", granted)
 	}
-	if string(granted.Permissions) == "" || granted.CreatedBy == nil || *granted.CreatedBy != admin.ID {
+	if string(granted.Permissions) == "" || granted.CreatedByID == nil || *granted.CreatedByID != admin.ID {
 		t.Fatalf("granted %+v", granted)
 	}
 
@@ -87,8 +87,7 @@ func TestInstancePrivileges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !temporary.IsTemporary || temporary.TemporaryRange == nil || *temporary.TemporaryRange != "1m" ||
-		temporary.TemporaryAccessEndTime == nil {
+	if temporary.Temporary == nil || temporary.Temporary.Range != "1m" {
 		t.Fatalf("temporary %+v", temporary)
 	}
 	for _, tc := range []struct {

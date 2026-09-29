@@ -611,15 +611,6 @@ func rows(list []assignment) []store.NewRole {
 	return out
 }
 
-// deref is the empty string for a nil pointer, for the stored fields that are
-// null on an assignment that does not expire.
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
 // subject resolves the subject of a membership: which kind, and who. A subject
 // this server cannot attach is named rather than ignored.
 func (s *Service) subject(ctx context.Context, kind, id string) (model.Subject, error) {

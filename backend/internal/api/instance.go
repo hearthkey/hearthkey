@@ -37,14 +37,9 @@ type InstancePrivilegeListResponse struct {
 // and who gave it.
 func NewInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeResponse {
 	res := InstancePrivilegeResponse{
-		ID: p.ID.String(), Permissions: p.Permissions,
-		TemporaryWindowResponse: TemporaryWindowResponse{
-			IsTemporary: p.IsTemporary, TemporaryMode: p.TemporaryMode, TemporaryRange: p.TemporaryRange,
-			TemporaryAccessStartTime: httpx.NewTimePtr(p.TemporaryAccessStartTime),
-			TemporaryAccessEndTime:   httpx.NewTimePtr(p.TemporaryAccessEndTime),
-			Expired:                  p.Expired,
-		},
-		CreatedAt: httpx.NewTime(p.CreatedAt),
+		ID: p.ID.String(), Permissions: p.Document,
+		TemporaryWindowResponse: NewTemporaryWindowResponse(p.Temporary, p.Expired),
+		CreatedAt:               httpx.NewTime(p.CreatedAt),
 	}
 	if p.Holder != nil {
 		ref := NewPersonRef(*p.Holder)

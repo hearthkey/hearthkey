@@ -34,9 +34,8 @@ func liveInstancePrivilege(at string) string {
 		" AND ip.temporary_access_end_time > " + at + "))"
 }
 
-// InstancePrivilege is one grant as it is stored. Permissions is the raw
-// document; exactly one of UserID and GroupID is the holder.
-type InstancePrivilege struct {
+// instancePrivilegeRow is the flat shape pgx scans a grant into.
+type instancePrivilegeRow struct {
 	ID                       uuid.UUID
 	UserID                   *uuid.UUID
 	GroupID                  *uuid.UUID
@@ -48,6 +47,15 @@ type InstancePrivilege struct {
 	TemporaryAccessEndTime   *time.Time
 	CreatedBy                *uuid.UUID
 	CreatedAt                time.Time
+}
+
+func (r instancePrivilegeRow) privilege() model.InstancePrivilege {
+	return model.InstancePrivilege{
+		ID: r.ID, UserID: r.UserID, GroupID: r.GroupID, Permissions: r.Permissions,
+		Temporary: temporaryWindow(r.IsTemporary, r.TemporaryMode, r.TemporaryRange,
+			r.TemporaryAccessStartTime, r.TemporaryAccessEndTime),
+		CreatedByID: r.CreatedBy, CreatedAt: r.CreatedAt,
+	}
 }
 
 // NewInstancePrivilege is a grant to write. Holder is the user or the group it
@@ -73,19 +81,14 @@ type InstancePrivilegeFilter struct {
 // InstancePrivilegeCursorKey is the sort key a privilege listing pages on.
 // Grants made in the same instant are common enough — a script hands out
 // several — that the id settles the tie and the listing always advances.
-func InstancePrivilegeCursorKey(p InstancePrivilege) string { return timeCursorKey(p.CreatedAt, p.ID) }
+func InstancePrivilegeCursorKey(p model.InstancePrivilege) string {
+	return timeCursorKey(p.CreatedAt, p.ID)
+}
 
 // CreateInstancePrivilege writes one grant.
-func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivilege) (InstancePrivilege, error) {
-	var (
-		mode, rng   *string
-		start, end  *time.Time
-		user, group *uuid.UUID
-	)
-	if in.Temporary != nil {
-		mode, rng = &in.Temporary.Mode, &in.Temporary.Range
-		start, end = &in.Temporary.Start, &in.Temporary.End
-	}
+func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivilege) (model.InstancePrivilege, error) {
+	var user, group *uuid.UUID
+	mode, rng, start, end := windowColumns(in.Temporary)
 	switch in.Holder.Kind {
 	case model.SubjectGroup:
 		group = &in.Holder.ID
@@ -98,28 +101,28 @@ func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivi
 			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+instancePrivilegeColumns,
 		user, group, in.Permissions, in.Temporary != nil, mode, rng, start, end, in.CreatedBy)
 	if err != nil {
-		return InstancePrivilege{}, wrapErr(err)
+		return model.InstancePrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[InstancePrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(instancePrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 
 // DeleteInstancePrivilege removes one grant and returns what it removed, so
 // the caller can record whose it was. ErrNotFound when there is no such row.
-func (s *Store) DeleteInstancePrivilege(ctx context.Context, id uuid.UUID) (InstancePrivilege, error) {
+func (s *Store) DeleteInstancePrivilege(ctx context.Context, id uuid.UUID) (model.InstancePrivilege, error) {
 	rows, err := s.pool.Query(ctx,
 		"DELETE FROM instance_privileges AS ip WHERE ip.id = $1 RETURNING "+instancePrivilegeColumns, id)
 	if err != nil {
-		return InstancePrivilege{}, wrapErr(err)
+		return model.InstancePrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[InstancePrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(instancePrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 
 // ListInstancePrivileges returns one page of grants oldest first, and how many grants the filter selects across
 // every page. Expired grants are included: they are what answers "who had
 // this last Tuesday" until someone removes them.
-func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, page PageQuery) (Paged[InstancePrivilege], error) {
+func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeFilter, page PageQuery) (Paged[model.InstancePrivilege], error) {
 	l := newListing("instance_privileges ip")
 	if f.UsersOnly {
 		l.where("ip.user_id IS NOT NULL")
@@ -133,7 +136,7 @@ func (s *Store) ListInstancePrivileges(ctx context.Context, f InstancePrivilegeF
 	}
 	at, id := splitTimeCursor(page.After)
 	return listPage(ctx, s, l, columns(instancePrivilegeColumns), "ip.created_at, ip.id", afterPair("ip.created_at", "ip.id", at, id), page,
-		pgx.RowToStructByName[InstancePrivilege])
+		scanAs(instancePrivilegeRow.privilege))
 }
 
 // instanceStandingRow is the instance role a user holds beside one of their

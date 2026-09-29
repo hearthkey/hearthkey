@@ -40,14 +40,9 @@ type PrivilegeRequest struct {
 // document answers an empty one, never null.
 func NewPrivilegeResponse(p projects.Privilege) PrivilegeResponse {
 	res := PrivilegeResponse{
-		ID: p.ID.String(), Slug: p.Slug, Permissions: p.Permissions,
-		TemporaryWindowResponse: TemporaryWindowResponse{
-			IsTemporary: p.IsTemporary, TemporaryMode: p.TemporaryMode, TemporaryRange: p.TemporaryRange,
-			TemporaryAccessStartTime: httpx.NewTimePtr(p.TemporaryAccessStartTime),
-			TemporaryAccessEndTime:   httpx.NewTimePtr(p.TemporaryAccessEndTime),
-			Expired:                  p.Expired,
-		},
-		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
+		ID: p.ID.String(), Slug: p.Slug, Permissions: p.Document,
+		TemporaryWindowResponse: NewTemporaryWindowResponse(p.Temporary, p.Expired),
+		CreatedAt:               httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
 	}
 	if res.Permissions == nil {
 		res.Permissions = authz.Document{}

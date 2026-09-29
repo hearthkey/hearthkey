@@ -183,7 +183,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	// The row is still stored, expired, for whoever comes to look at it.
 	stored, err := store.New(s.pool).ListAdditionalPrivileges(context.Background(), uuid.MustParse(m.ID), store.PageQuery{Limit: 100})
 	list := stored.Rows
-	if err != nil || len(list) != 1 || list[0].Slug != "lapsed" || !list[0].IsTemporary {
+	if err != nil || len(list) != 1 || list[0].Slug != "lapsed" || list[0].Temporary == nil {
 		t.Fatalf("stored: %+v %v", list, err)
 	}
 	// And a privilege whose window is open grants what it names, so it is the

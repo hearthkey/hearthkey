@@ -756,14 +756,7 @@ func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID
 // insertMembershipRoles writes the assignments of one membership.
 func insertMembershipRoles(ctx context.Context, tx pgx.Tx, membershipID uuid.UUID, roles []NewRole) error {
 	for _, r := range roles {
-		var (
-			mode, rng  *string
-			start, end *time.Time
-		)
-		if r.Temporary != nil {
-			mode, rng = &r.Temporary.Mode, &r.Temporary.Range
-			start, end = &r.Temporary.Start, &r.Temporary.End
-		}
+		mode, rng, start, end := windowColumns(r.Temporary)
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO membership_roles (membership_id, role, custom_role_id, is_temporary, temporary_mode, temporary_range, "+
 				"temporary_access_start_time, temporary_access_end_time) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",

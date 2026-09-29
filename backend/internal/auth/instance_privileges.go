@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -31,10 +30,12 @@ const HolderGroup = model.SubjectGroup
 // instance, including one that has just been revoked.
 var ErrInstancePrivilegeNotFound = apierr.New("instance_privilege_not_found", "no such instance privilege")
 
-// InstancePrivilege is one grant as the routes serve it: who holds it, what it
-// grants, how long for, and who gave it.
+// InstancePrivilege is one grant as the routes serve it: the stored grant,
+// marked where its window has closed, with the people and the group it points
+// at named and its document read back through internal/authz, so that what is
+// served is what that package understands.
 type InstancePrivilege struct {
-	ID uuid.UUID
+	model.InstancePrivilege
 	// Holder is the user who holds it and Group the group that does; exactly
 	// one of the two is set.
 	Holder *model.User
@@ -42,23 +43,11 @@ type InstancePrivilege struct {
 	// GroupMembers is how many principals that group holds, for the shape a
 	// group is named by; zero for a grant a person holds.
 	GroupMembers int
-	// Permissions is the document, read back through internal/authz so that
-	// what is served is what that package understands.
-	Permissions authz.Document
-	// IsTemporary and the four fields under it are the design's five, and are
-	// empty on a grant that does not expire.
-	IsTemporary              bool
-	TemporaryMode            string
-	TemporaryRange           string
-	TemporaryAccessStartTime *time.Time
-	TemporaryAccessEndTime   *time.Time
-	// Expired says the window has closed. The row is kept and listed, marked,
-	// because "who could do this last Tuesday" is a question it answers.
-	Expired bool
+	// Document is Permissions, parsed.
+	Document authz.Document
 	// CreatedBy is the administrator who granted it, nil once their row is
-	// gone. CreatedAt is when.
+	// gone.
 	CreatedBy *model.User
-	CreatedAt time.Time
 }
 
 // GrantInput is a request to grant one. Permissions is the raw document from
@@ -253,8 +242,8 @@ func deleted(u model.User) bool {
 }
 
 // privilege turns one stored row into what the routes serve.
-func (u *Users) privilege(ctx context.Context, row store.InstancePrivilege) (InstancePrivilege, error) {
-	list, err := u.privileges(ctx, []store.InstancePrivilege{row})
+func (u *Users) privilege(ctx context.Context, row model.InstancePrivilege) (InstancePrivilege, error) {
+	list, err := u.privileges(ctx, []model.InstancePrivilege{row})
 	if err != nil {
 		return InstancePrivilege{}, err
 	}
@@ -263,7 +252,7 @@ func (u *Users) privilege(ctx context.Context, row store.InstancePrivilege) (Ins
 
 // privileges turns stored rows into what the routes serve, naming the people
 // they point at in one query rather than one per row.
-func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) ([]InstancePrivilege, error) {
+func (u *Users) privileges(ctx context.Context, rows []model.InstancePrivilege) ([]InstancePrivilege, error) {
 	ids := make([]uuid.UUID, 0, 2*len(rows))
 	groupIDs := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
@@ -273,8 +262,8 @@ func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) 
 		if r.GroupID != nil {
 			groupIDs = append(groupIDs, *r.GroupID)
 		}
-		if r.CreatedBy != nil {
-			ids = append(ids, *r.CreatedBy)
+		if r.CreatedByID != nil {
+			ids = append(ids, *r.CreatedByID)
 		}
 	}
 	people, err := u.st.GetUsersByID(ctx, ids)
@@ -304,19 +293,8 @@ func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) 
 		if err := json.Unmarshal(r.Permissions, &doc); err != nil {
 			return nil, fmt.Errorf("read permissions: %w", err)
 		}
-		p := InstancePrivilege{
-			ID: r.ID, Permissions: doc, IsTemporary: r.IsTemporary,
-			TemporaryAccessStartTime: r.TemporaryAccessStartTime,
-			TemporaryAccessEndTime:   r.TemporaryAccessEndTime,
-			Expired:                  r.IsTemporary && r.TemporaryAccessEndTime != nil && !r.TemporaryAccessEndTime.After(at),
-			CreatedAt:                r.CreatedAt,
-		}
-		if r.TemporaryMode != nil {
-			p.TemporaryMode = *r.TemporaryMode
-		}
-		if r.TemporaryRange != nil {
-			p.TemporaryRange = *r.TemporaryRange
-		}
+		r.Expired = r.Temporary.Expired(at)
+		p := InstancePrivilege{InstancePrivilege: r, Document: doc}
 		if r.UserID != nil {
 			if holder, ok := byID[*r.UserID]; ok {
 				p.Holder = &holder
@@ -328,8 +306,8 @@ func (u *Users) privileges(ctx context.Context, rows []store.InstancePrivilege) 
 			}
 			p.GroupMembers = counts[*r.GroupID]
 		}
-		if r.CreatedBy != nil {
-			if granter, ok := byID[*r.CreatedBy]; ok {
+		if r.CreatedByID != nil {
+			if granter, ok := byID[*r.CreatedByID]; ok {
 				p.CreatedBy = &granter
 			}
 		}

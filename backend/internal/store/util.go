@@ -60,6 +60,21 @@ func windowColumns(w *model.TemporaryWindow) (mode, rng *string, start, end *tim
 	return &w.Mode, &w.Range, &w.Start, &w.End
 }
 
+// scanAs reads a row into the store's own flat shape R and hands back the
+// domain type conv makes of it, for the tables whose columns are not the
+// domain type's fields one for one: a grant's five temporary columns are one
+// window.
+func scanAs[R, T any](conv func(R) T) pgx.RowToFunc[T] {
+	return func(row pgx.CollectableRow) (T, error) {
+		r, err := pgx.RowToStructByName[R](row)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		return conv(r), nil
+	}
+}
+
 // timeCursorKey is the sort key of a listing ordered by when a row was made:
 // the moment and the id, because rows made in the same instant are ordinary
 // and the id is what makes the listing advance past them.

@@ -34,12 +34,11 @@ func livePrivilege(at string) string {
 		" AND ap.temporary_access_end_time > " + at + "))"
 }
 
-// AdditionalPrivilege is one privilege as it is stored.
-type AdditionalPrivilege struct {
-	ID           uuid.UUID
-	MembershipID uuid.UUID
-	Slug         string
-	// Permissions is the raw document, exactly as it was written.
+// additionalPrivilegeRow is the flat shape pgx scans a privilege into.
+type additionalPrivilegeRow struct {
+	ID                       uuid.UUID
+	MembershipID             uuid.UUID
+	Slug                     string
 	Permissions              []byte
 	IsTemporary              bool
 	TemporaryMode            *string
@@ -48,6 +47,15 @@ type AdditionalPrivilege struct {
 	TemporaryAccessEndTime   *time.Time
 	CreatedAt                time.Time
 	UpdatedAt                time.Time
+}
+
+func (r additionalPrivilegeRow) privilege() model.AdditionalPrivilege {
+	return model.AdditionalPrivilege{
+		ID: r.ID, MembershipID: r.MembershipID, Slug: r.Slug, Permissions: r.Permissions,
+		Temporary: temporaryWindow(r.IsTemporary, r.TemporaryMode, r.TemporaryRange,
+			r.TemporaryAccessStartTime, r.TemporaryAccessEndTime),
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
 }
 
 // NewAdditionalPrivilege is a privilege to write. Temporary is nil for one
@@ -63,54 +71,47 @@ type NewAdditionalPrivilege struct {
 // CreateAdditionalPrivilege writes one privilege. ErrConflict when the
 // membership already carries that slug, which is what the unique index
 // settles; ErrNotFound when the membership is gone.
-func (s *Store) CreateAdditionalPrivilege(ctx context.Context, in NewAdditionalPrivilege) (AdditionalPrivilege, error) {
-	var (
-		mode, rng  *string
-		start, end *time.Time
-	)
-	if in.Temporary != nil {
-		mode, rng = &in.Temporary.Mode, &in.Temporary.Range
-		start, end = &in.Temporary.Start, &in.Temporary.End
-	}
+func (s *Store) CreateAdditionalPrivilege(ctx context.Context, in NewAdditionalPrivilege) (model.AdditionalPrivilege, error) {
+	mode, rng, start, end := windowColumns(in.Temporary)
 	rows, err := s.pool.Query(ctx,
 		"INSERT INTO additional_privileges AS ap (membership_id, slug, permissions, is_temporary, temporary_mode, "+
 			"temporary_range, temporary_access_start_time, temporary_access_end_time) "+
 			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING "+additionalPrivilegeColumns,
 		in.MembershipID, in.Slug, in.Permissions, in.Temporary != nil, mode, rng, start, end)
 	if err != nil {
-		return AdditionalPrivilege{}, wrapErr(err)
+		return model.AdditionalPrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(additionalPrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 
 // AdditionalPrivilegeCursorKey is the sort key a privilege listing pages on:
 // the moment it was granted and the id, because a script hands out several in
 // one instant and the id is what makes the listing advance past them.
-func AdditionalPrivilegeCursorKey(p AdditionalPrivilege) string {
+func AdditionalPrivilegeCursorKey(p model.AdditionalPrivilege) string {
 	return timeCursorKey(p.CreatedAt, p.ID)
 }
 
 // ListAdditionalPrivileges returns the privileges one membership carries,
 // one page oldest first, and how many it carries. Expired ones are included: they are what answers "who could
 // do this last Tuesday" until somebody removes them.
-func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, page PageQuery) (Paged[AdditionalPrivilege], error) {
+func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, page PageQuery) (Paged[model.AdditionalPrivilege], error) {
 	l := newListing("additional_privileges ap", membershipID).where("ap.membership_id = $1")
 	at, id := splitTimeCursor(page.After)
 	return listPage(ctx, s, l, columns(additionalPrivilegeColumns), "ap.created_at, ap.id", afterPair("ap.created_at", "ap.id", at, id), page,
-		pgx.RowToStructByName[AdditionalPrivilege])
+		scanAs(additionalPrivilegeRow.privilege))
 }
 
 // GetAdditionalPrivilege reads one privilege of one membership by slug.
 // ErrNotFound when that membership carries no such slug.
-func (s *Store) GetAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (AdditionalPrivilege, error) {
+func (s *Store) GetAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (model.AdditionalPrivilege, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+additionalPrivilegeColumns+" FROM additional_privileges ap "+
 			"WHERE ap.membership_id = $1 AND ap.slug = $2", membershipID, slug)
 	if err != nil {
-		return AdditionalPrivilege{}, wrapErr(err)
+		return model.AdditionalPrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(additionalPrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 
@@ -129,15 +130,8 @@ type PrivilegePatch struct {
 // UpdateAdditionalPrivilege changes one privilege of one membership.
 // ErrNotFound when there is no such slug, ErrConflict when the new slug is one
 // the membership already carries.
-func (s *Store) UpdateAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string, in PrivilegePatch) (AdditionalPrivilege, error) {
-	var (
-		mode, rng  *string
-		start, end *time.Time
-	)
-	if in.Window != nil {
-		mode, rng = &in.Window.Mode, &in.Window.Range
-		start, end = &in.Window.Start, &in.Window.End
-	}
+func (s *Store) UpdateAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string, in PrivilegePatch) (model.AdditionalPrivilege, error) {
+	mode, rng, start, end := windowColumns(in.Window)
 	// A window that is not being touched leaves all five fields where they are;
 	// one that is arrives whole or empty, which is what the CHECK constraint
 	// requires of the row either way.
@@ -153,22 +147,22 @@ func (s *Store) UpdateAdditionalPrivilege(ctx context.Context, membershipID uuid
 			"WHERE ap.membership_id = $1 AND ap.slug = $2 RETURNING "+additionalPrivilegeColumns,
 		membershipID, slug, in.Slug, in.Permissions, window, in.Window != nil, mode, rng, start, end)
 	if err != nil {
-		return AdditionalPrivilege{}, wrapErr(err)
+		return model.AdditionalPrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(additionalPrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 
 // DeleteAdditionalPrivilege removes one and returns what it removed, so the
 // caller can record whose access ended. ErrNotFound when there is no such slug.
-func (s *Store) DeleteAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (AdditionalPrivilege, error) {
+func (s *Store) DeleteAdditionalPrivilege(ctx context.Context, membershipID uuid.UUID, slug string) (model.AdditionalPrivilege, error) {
 	rows, err := s.pool.Query(ctx,
 		"DELETE FROM additional_privileges AS ap WHERE ap.membership_id = $1 AND ap.slug = $2 "+
 			"RETURNING "+additionalPrivilegeColumns, membershipID, slug)
 	if err != nil {
-		return AdditionalPrivilege{}, wrapErr(err)
+		return model.AdditionalPrivilege{}, wrapErr(err)
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[AdditionalPrivilege])
+	p, err := pgx.CollectExactlyOneRow(rows, scanAs(additionalPrivilegeRow.privilege))
 	return p, wrapErr(err)
 }
 

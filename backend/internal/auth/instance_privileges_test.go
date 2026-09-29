@@ -45,11 +45,11 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 		t.Fatal(err)
 	}
 	if granted.ID == uuid.Nil || granted.Holder == nil || granted.Holder.ID != dana.ID || granted.Expired ||
-		granted.IsTemporary || granted.CreatedBy == nil || granted.CreatedBy.ID != f.admin.User.ID {
+		granted.Temporary != nil || granted.CreatedBy == nil || granted.CreatedBy.ID != f.admin.User.ID {
 		t.Fatalf("granted %+v", granted)
 	}
-	if len(granted.Permissions) != 1 || granted.Permissions[0].Subject != authz.SubjectProject {
-		t.Fatalf("permissions %+v", granted.Permissions)
+	if len(granted.Document) != 1 || granted.Document[0].Subject != authz.SubjectProject {
+		t.Fatalf("permissions %+v", granted.Document)
 	}
 	if ok, err := f.users.CanCreateProjects(ctx, principal(dana.ID)); err != nil || !ok {
 		t.Fatalf("after the grant: %v %v", ok, err)
@@ -114,16 +114,16 @@ func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !granted.IsTemporary || granted.TemporaryMode != model.TemporaryModeRelative || granted.TemporaryRange != "1m" ||
-		granted.TemporaryAccessStartTime == nil || granted.TemporaryAccessEndTime == nil || granted.Expired {
+	if granted.Temporary == nil || granted.Temporary.Mode != model.TemporaryModeRelative || granted.Temporary.Range != "1m" ||
+		granted.Expired {
 		t.Fatalf("granted %+v", granted)
 	}
 	// The window is the range long, and starts when the grant was made. The
 	// times come back from the database rounded to microseconds, so the length
 	// is what is compared.
-	if granted.TemporaryAccessEndTime.Sub(*granted.TemporaryAccessStartTime) != time.Minute ||
-		granted.TemporaryAccessStartTime.Sub(now).Abs() > time.Millisecond {
-		t.Fatalf("window %s to %s", granted.TemporaryAccessStartTime, granted.TemporaryAccessEndTime)
+	if granted.Temporary.End.Sub(granted.Temporary.Start) != time.Minute ||
+		granted.Temporary.Start.Sub(now).Abs() > time.Millisecond {
+		t.Fatalf("window %s to %s", granted.Temporary.Start, granted.Temporary.End)
 	}
 	if ok, err := f.users.CanCreateProjects(ctx, principal(dana.ID)); err != nil || !ok {
 		t.Fatalf("inside the window: %v %v", ok, err)

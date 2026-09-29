@@ -38,8 +38,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if granted.Slug != "shared-tz" || granted.MembershipID != m.ID || granted.IsTemporary ||
-		granted.TemporaryAccessEndTime != nil {
+	if granted.Slug != "shared-tz" || granted.MembershipID != m.ID || granted.Temporary != nil {
 		t.Fatalf("granted %+v", granted)
 	}
 	// The document comes back whole: jsonb keeps what was written, so the
@@ -72,8 +71,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !lapsed.IsTemporary || lapsed.TemporaryRange == nil || *lapsed.TemporaryRange != "1h" ||
-		lapsed.TemporaryAccessEndTime == nil || !lapsed.TemporaryAccessEndTime.Equal(window.End) {
+	if lapsed.Temporary == nil || lapsed.Temporary.Range != "1h" || !lapsed.Temporary.End.Equal(window.End) {
 		t.Fatalf("temporary %+v", lapsed)
 	}
 
