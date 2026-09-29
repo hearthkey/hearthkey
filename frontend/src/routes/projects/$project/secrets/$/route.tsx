@@ -481,7 +481,7 @@ function SecretsPage() {
           <TableRow className="hover:bg-transparent">
             <TableCell
               colSpan={shown.length + 2}
-              className="border-s-2 border-s-primary bg-page py-1.5 ps-12"
+              className="border-s border-s-primary bg-page py-1.5 ps-12"
             >
               <Table
                 id={detailsId}
