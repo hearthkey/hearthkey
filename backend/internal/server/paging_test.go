@@ -117,7 +117,7 @@ func pageInfo(page any) httpx.PageInfo {
 	switch p := page.(type) {
 	case api.ProjectListResponse:
 		return p.PageInfo
-	case IdentityListResponse:
+	case api.IdentityListResponse:
 		return p.PageInfo
 	case api.GroupListResponse:
 		return p.PageInfo
@@ -188,7 +188,7 @@ func TestProjectListCountsAndSearches(t *testing.T) {
 	}
 }
 
-func identityNames(p IdentityListResponse) []string {
+func identityNames(p api.IdentityListResponse) []string {
 	out := []string{}
 	for _, x := range p.Identities {
 		out = append(out, x.Name)

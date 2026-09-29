@@ -344,12 +344,12 @@ func TestPhotoRouteAccess(t *testing.T) {
 
 	// An identity has no account, so it cannot upload; it may still see a
 	// photo, because one is drawn beside a name wherever a name appears.
-	var created IdentityCreatedResponse
+	var created api.IdentityCreatedResponse
 	s.call(http.MethodPost, "/api/v1/identities", admin.Token,
-		createIdentityRequest{Name: "jellyfin"}, &created)
-	var login IdentityLoginResponse
+		api.IdentityRequest{Name: "jellyfin"}, &created)
+	var login api.IdentityLoginResponse
 	s.call(http.MethodPost, "/api/v1/auth/identity/login", "",
-		identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
+		api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
 	if got := s.upload(http.MethodGet, res.PhotoURL, login.AccessToken, "", nil, nil, nil); got.StatusCode != http.StatusOK {
 		t.Errorf("identity fetching a photo: %d", got.StatusCode)
 	}

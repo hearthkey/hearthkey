@@ -20,24 +20,24 @@ func TestIdentitiesCRUD(t *testing.T) {
 	tok := s.setup().Token
 	var bad httpx.ErrorResponse
 
-	var list IdentityListResponse
+	var list api.IdentityListResponse
 	res := s.call(http.MethodGet, "/api/v1/identities", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Identities) != 0 {
 		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
 	}
 
 	// Create returns the secret once; nothing else ever does.
-	var created IdentityCreatedResponse
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &created)
+	var created api.IdentityCreatedResponse
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, api.IdentityRequest{Name: "jellyfin"}, &created)
 	if res.StatusCode != http.StatusCreated || created.Name != "jellyfin" || created.ClientSecret == "" || created.LastLoginAt != nil {
 		t.Fatalf("create: %d %+v", res.StatusCode, created)
 	}
 	if _, err := uuid.Parse(created.ClientID); err != nil {
 		t.Fatalf("client id %q is not a UUID", created.ClientID)
 	}
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, api.IdentityRequest{Name: "jellyfin"}, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "identity_name_taken")
-	res = s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: " "}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/identities", tok, api.IdentityRequest{Name: " "}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "identity_name_empty")
 
 	// An identity's record carries no access of its own: it is a name, a
@@ -53,7 +53,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 	if strings.Join(fields, ",") != "clientId,createdAt,id,lastLoginAt,name,updatedAt" {
 		t.Fatalf("identity fields: %v", fields)
 	}
-	var one IdentityResponse
+	var one api.IdentityResponse
 	res = s.call(http.MethodGet, "/api/v1/identities/"+created.ID, tok, nil, &one)
 	if res.StatusCode != http.StatusOK || one.ID != created.ID || one.ClientID != created.ClientID {
 		t.Fatalf("get: %d %+v", res.StatusCode, one)
@@ -64,12 +64,12 @@ func TestIdentitiesCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
 
 	// Login with the secret; universal-auth-shaped response.
-	var login IdentityLoginResponse
-	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
+	var login api.IdentityLoginResponse
+	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
 	if res.StatusCode != http.StatusOK || login.AccessToken == "" || login.ExpiresIn != 3600 || login.AccessTokenMaxTTL != 3600 || login.TokenType != "Bearer" {
 		t.Fatalf("identity login: %d %+v", res.StatusCode, login)
 	}
-	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: "wrong"}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: "wrong"}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
 	var me api.MeResponse
 	res = s.call(http.MethodGet, "/api/v1/auth/me", login.AccessToken, nil, &me)
@@ -83,7 +83,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 
 	// Patch: the name is the only field there is; a token issued earlier sees it.
 	name := "Jellyfin"
-	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, patchIdentityRequest{Name: &name}, &one)
+	res = s.call(http.MethodPatch, "/api/v1/identities/"+created.ID, tok, api.PatchIdentityRequest{Name: &name}, &one)
 	if res.StatusCode != http.StatusOK || one.Name != "Jellyfin" || one.ClientID != created.ClientID {
 		t.Fatalf("rename: %d %+v", res.StatusCode, one)
 	}
@@ -95,21 +95,21 @@ func TestIdentitiesCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
 
 	// Rotate: old secret fails, new one works, the earlier token still lives.
-	var rotated IdentityCreatedResponse
+	var rotated api.IdentityCreatedResponse
 	res = s.call(http.MethodPost, "/api/v1/identities/"+created.ID+"/rotate", tok, nil, &rotated)
 	if res.StatusCode != http.StatusOK || rotated.ClientSecret == "" || rotated.ClientSecret == created.ClientSecret || rotated.ClientID != created.ClientID {
 		t.Fatalf("rotate: %d %+v", res.StatusCode, rotated)
 	}
-	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/auth/identity/login", "", api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &bad)
 	errorCode(t, res, &bad, http.StatusUnauthorized, "invalid_credentials")
-	if res := s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: rotated.ClientSecret}, &login); res.StatusCode != http.StatusOK {
+	if res := s.call(http.MethodPost, "/api/v1/auth/identity/login", "", api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: rotated.ClientSecret}, &login); res.StatusCode != http.StatusOK {
 		t.Fatalf("login after rotate: %d", res.StatusCode)
 	}
 
 	// Identities may not manage identities.
 	res = s.call(http.MethodGet, "/api/v1/identities", login.AccessToken, nil, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
-	res = s.call(http.MethodPost, "/api/v1/identities", login.AccessToken, createIdentityRequest{Name: "evil"}, &bad)
+	res = s.call(http.MethodPost, "/api/v1/identities", login.AccessToken, api.IdentityRequest{Name: "evil"}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 
 	// Delete revokes the identity's tokens.
@@ -133,10 +133,10 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 			t.Fatalf("seed %s: %d", kv[0], res.StatusCode)
 		}
 	}
-	var created IdentityCreatedResponse
-	s.call(http.MethodPost, "/api/v1/identities", tok, createIdentityRequest{Name: "jellyfin"}, &created)
-	var login IdentityLoginResponse
-	s.call(http.MethodPost, "/api/v1/auth/identity/login", "", identityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
+	var created api.IdentityCreatedResponse
+	s.call(http.MethodPost, "/api/v1/identities", tok, api.IdentityRequest{Name: "jellyfin"}, &created)
+	var login api.IdentityLoginResponse
+	s.call(http.MethodPost, "/api/v1/auth/identity/login", "", api.IdentityLoginRequest{ClientID: created.ClientID, ClientSecret: created.ClientSecret}, &login)
 	itok := login.AccessToken
 	var bad httpx.ErrorResponse
 

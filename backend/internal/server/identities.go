@@ -3,78 +3,19 @@ package server
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// IdentityResponse is a machine identity as the API returns it. The client
-// secret is never part of it; see IdentityCreatedResponse.
-type IdentityResponse struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	ClientID    string      `json:"clientId"`
-	LastLoginAt *httpx.Time `json:"lastLoginAt"`
-	CreatedAt   httpx.Time  `json:"createdAt"`
-	UpdatedAt   httpx.Time  `json:"updatedAt"`
-}
-
-func newIdentityResponse(i model.Identity) IdentityResponse {
-	return IdentityResponse{
-		ID:          i.ID.String(),
-		Name:        i.Name,
-		ClientID:    i.ClientID.String(),
-		LastLoginAt: httpx.NewTimePtr(i.LastLoginAt),
-		CreatedAt:   httpx.NewTime(i.CreatedAt),
-		UpdatedAt:   httpx.NewTime(i.UpdatedAt),
-	}
-}
-
-// IdentityCreatedResponse is returned by create and rotate: the identity plus
-// its client secret, the only time the secret is available in clear.
-type IdentityCreatedResponse struct {
-	IdentityResponse
-	ClientSecret string `json:"clientSecret"`
-}
-
-// IdentityListResponse is returned by GET /identities.
-type IdentityListResponse struct {
-	Identities []IdentityResponse `json:"identities"`
-	httpx.PageInfo
-}
-
-// IdentityLoginResponse carries the fields Infisical's universal auth returns
-// so a client written for one works against the other. ExpiresIn and
-// AccessTokenMaxTTL are seconds; identity tokens are not extended, so they
-// are equal.
-type IdentityLoginResponse struct {
-	AccessToken       string `json:"accessToken"`
-	ExpiresIn         int    `json:"expiresIn"`
-	AccessTokenMaxTTL int    `json:"accessTokenMaxTTL"`
-	TokenType         string `json:"tokenType"`
-}
-
-type identityLoginRequest struct {
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-}
-
-type createIdentityRequest struct {
-	Name string `json:"name"`
-}
-
-type patchIdentityRequest struct {
-	Name *string `json:"name"`
-}
-
 // identityLogin exchanges a client id and secret for a one-hour token.
 func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
-	var req identityLoginRequest
+	var req api.IdentityLoginRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -89,8 +30,7 @@ func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		ttl := int(auth.IdentityTokenTTL / time.Second)
-		httpx.JSON(w, http.StatusOK, IdentityLoginResponse{AccessToken: sess.Token, ExpiresIn: ttl, AccessTokenMaxTTL: ttl, TokenType: "Bearer"})
+		httpx.JSON(w, http.StatusOK, api.NewIdentityLoginResponse(sess))
 	}
 }
 
@@ -107,15 +47,11 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	res := IdentityListResponse{Identities: make([]IdentityResponse, 0, len(list.Rows)), PageInfo: list.Info()}
-	for _, i := range list.Rows {
-		res.Identities = append(res.Identities, newIdentityResponse(i))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewIdentityListResponse(list))
 }
 
 func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
-	var req createIdentityRequest
+	var req api.IdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -125,7 +61,7 @@ func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
 	if s.identityError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, IdentityCreatedResponse{IdentityResponse: newIdentityResponse(i), ClientSecret: secret})
+	httpx.JSON(w, http.StatusCreated, api.NewIdentityCreatedResponse(i, secret))
 }
 
 // identityID parses the {id} route parameter. A malformed id is a 404 like
@@ -148,7 +84,7 @@ func (s *Server) getIdentity(w http.ResponseWriter, r *http.Request) {
 	if s.identityError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newIdentityResponse(i))
+	httpx.JSON(w, http.StatusOK, api.NewIdentityResponse(i))
 }
 
 func (s *Server) patchIdentity(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +92,7 @@ func (s *Server) patchIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req patchIdentityRequest
+	var req api.PatchIdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -170,7 +106,7 @@ func (s *Server) patchIdentity(w http.ResponseWriter, r *http.Request) {
 	if s.identityError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newIdentityResponse(i))
+	httpx.JSON(w, http.StatusOK, api.NewIdentityResponse(i))
 }
 
 func (s *Server) rotateIdentity(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +119,7 @@ func (s *Server) rotateIdentity(w http.ResponseWriter, r *http.Request) {
 	if s.identityError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, IdentityCreatedResponse{IdentityResponse: newIdentityResponse(i), ClientSecret: secret})
+	httpx.JSON(w, http.StatusOK, api.NewIdentityCreatedResponse(i, secret))
 }
 
 func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) {
