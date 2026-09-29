@@ -32,16 +32,16 @@ func (s GroupSource) Local() bool { return s == GroupLocal }
 // it has everywhere it reaches. A group holds users and machine identities
 // alike, and groups do not nest.
 type Group struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID   uuid.UUID
+	Name string
 	// Slug is what a person names the group by, in the grammar a project slug
 	// follows (ValidateSlug); it is unique across the instance.
-	Slug        string      `json:"slug"`
-	Description string      `json:"description"`
-	Source      GroupSource `json:"source"`
+	Slug        string
+	Description string
+	Source      GroupSource
 	// ExternalID is the directory's own identifier for a synced group, nil
 	// for a local one.
-	ExternalID *string   `json:"externalId"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ExternalID *string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }

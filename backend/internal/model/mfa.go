@@ -64,12 +64,12 @@ type UserTOTP struct {
 	KMSKeyVersion int       `json:"-"`
 	// ConfirmedAt is nil until the first correct code; an unconfirmed row is
 	// ignored at login.
-	ConfirmedAt *time.Time `json:"confirmedAt"`
+	ConfirmedAt *time.Time
 	// LastUsedStep is the RFC 6238 time step the last accepted code belonged
 	// to, so a code cannot be replayed inside its own window.
-	LastUsedStep *int64     `json:"-"`
-	LastUsedAt   *time.Time `json:"lastUsedAt"`
-	CreatedAt    time.Time  `json:"-"`
+	LastUsedStep *int64 `json:"-"`
+	LastUsedAt   *time.Time
+	CreatedAt    time.Time `json:"-"`
 }
 
 // Confirmed reports whether this authenticator counts as a factor.
@@ -95,11 +95,11 @@ type UserPasskey struct {
 	// BackupEligible says the credential may be copied off the device;
 	// BackupState says it currently is, which is what "synced" means to a
 	// person reading their own list.
-	BackupEligible bool       `json:"-"`
-	BackupState    bool       `json:"-"`
-	Name           string     `json:"name"`
-	LastUsedAt     *time.Time `json:"lastUsedAt"`
-	CreatedAt      time.Time  `json:"createdAt"`
+	BackupEligible bool `json:"-"`
+	BackupState    bool `json:"-"`
+	Name           string
+	LastUsedAt     *time.Time
+	CreatedAt      time.Time
 }
 
 // Synced reports whether this credential is backed up somewhere beyond the

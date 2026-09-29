@@ -36,19 +36,19 @@ var (
 // project shares. A secret row names its folder and its environment; the
 // project is reached through the folder.
 type Folder struct {
-	ID        uuid.UUID `json:"id"`
-	ProjectID uuid.UUID `json:"projectId"`
+	ID        uuid.UUID
+	ProjectID uuid.UUID
 	// ParentID is nil only for the root.
-	ParentID *uuid.UUID `json:"parentId"`
+	ParentID *uuid.UUID
 	// Name is one segment, empty only for the root.
-	Name string `json:"name"`
+	Name string
 	// Path is the materialised absolute path: "/", "/jellyfin", "/jellyfin/db".
-	Path        string `json:"path"`
-	Description string `json:"description"`
+	Path        string
+	Description string
 	// DeletedAt is set by a soft delete, which frees the path.
-	DeletedAt *time.Time `json:"deletedAt,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	DeletedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // IsRoot reports whether f is a project's root folder.

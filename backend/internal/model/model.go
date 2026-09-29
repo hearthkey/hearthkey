@@ -1,11 +1,17 @@
 // Package model holds the domain types that mirror the database schema in
 // internal/db/migrations, plus the validation rules the schema cannot express
-// on its own (key names, allow patterns, value size).
+// on its own (key names, allow patterns, value size). Each concept has one
+// type here, used by the store that reads and writes it, the services that
+// work with it and the internal/api builders that render it; a service that
+// serves more than the stored row embeds it rather than copying its fields.
 //
-// JSON tags follow Infisical's camelCase convention so these types can be
-// returned from the API directly where that is safe. Fields that must never
-// leave the server (password and secret hashes, token hashes, wrapped keys,
-// ciphertext) are excluded from JSON.
+// Nothing here is written to a client as it is: every response is a type in
+// internal/api, so these types carry no JSON names. Two kinds of tag remain.
+// Principal keeps its names, because a response names who wrote a secret with
+// it whole and they are that part of the wire format. And the fields that must
+// never leave the server (password and secret hashes, token hashes, wrapped
+// keys, ciphertext and the rest of what a credential is made of) are tagged
+// json:"-", so that a type marshalled by mistake still leaks none of them.
 package model
 
 import (
@@ -36,6 +42,7 @@ func (t PrincipalType) Valid() bool {
 }
 
 // Principal identifies an actor: who holds a token, or who wrote a version.
+// Its tags are the shape internal/api writes it in (updatedBy, createdBy).
 type Principal struct {
 	Type PrincipalType `json:"type"`
 	ID   uuid.UUID     `json:"id"`
@@ -70,24 +77,24 @@ func (s UserStatus) Valid() bool {
 // moment an invitation is accepted; DisplayName is empty unless something (a
 // directory, later) set one, and Name is what to show.
 type User struct {
-	ID          uuid.UUID `json:"id"`
-	Email       string    `json:"email"`
-	FirstName   string    `json:"firstName"`
-	LastName    string    `json:"lastName"`
-	DisplayName string    `json:"displayName"`
+	ID          uuid.UUID
+	Email       string
+	FirstName   string
+	LastName    string
+	DisplayName string
 	// PasswordHash is an Argon2id encoded string with its parameters inline,
 	// or nil for a user who has none: one still invited, or one anonymised by
 	// a delete. Neither can sign in.
-	PasswordHash *string    `json:"-"`
-	Status       UserStatus `json:"status"`
+	PasswordHash *string `json:"-"`
+	Status       UserStatus
 	// Locale is the language the web UI shows this person, applied at login
 	// on any browser; nil means they have chosen none and the browser
 	// decides. See ValidateLocale.
-	Locale *string `json:"locale"`
+	Locale *string
 	// PasswordChangedAt is when the password was last set, nil for a row that
 	// has none: one still invited, or one anonymised by a delete.
 	PasswordChangedAt *time.Time `json:"-"`
-	LastLoginAt       *time.Time `json:"lastLoginAt"`
+	LastLoginAt       *time.Time
 	// InvitedBy is the administrator who invited them, nil for the first user
 	// and for anyone whose inviter has since been deleted.
 	InvitedBy  *uuid.UUID `json:"-"`
@@ -96,9 +103,9 @@ type User struct {
 	// the version string in this person's photoUrl, or nil when they have no
 	// photo. Every user shape carries a photoUrl, so every query that reads a
 	// user reads it (store.photoVersionExpr).
-	PhotoVersion *string   `json:"-"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	PhotoVersion *string `json:"-"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // CanSignIn reports whether this row could authenticate at all: active, with
@@ -147,15 +154,15 @@ type UserActionToken struct {
 
 // Identity is a machine identity that logs in with a client id and secret.
 type Identity struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID   uuid.UUID
+	Name string
 	// ClientID is a UUID because Infisical validates it as one.
-	ClientID uuid.UUID `json:"clientId"`
+	ClientID uuid.UUID
 	// ClientSecretHash is the Argon2id hash of the current client secret.
-	ClientSecretHash string     `json:"-"`
-	LastLoginAt      *time.Time `json:"lastLoginAt"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	UpdatedAt        time.Time  `json:"updatedAt"`
+	ClientSecretHash string `json:"-"`
+	LastLoginAt      *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // TokenKind says how a token came about, which is what the account page
@@ -238,27 +245,27 @@ func (a AuthMethods) Strings() []string {
 // UserAgent and CreatedFrom describe the session to the person who owns it,
 // so that a session list never has to show anything derived from the token.
 type AccessToken struct {
-	ID        uuid.UUID `json:"id"`
-	TokenHash []byte    `json:"-"`
-	Principal Principal `json:"principal"`
-	Kind      TokenKind `json:"kind"`
+	ID        uuid.UUID
+	TokenHash []byte `json:"-"`
+	Principal Principal
+	Kind      TokenKind
 	// Label is what a CLI login called itself, empty for anything else.
-	Label string `json:"label"`
+	Label string
 	// UserAgent is what the login request presented, truncated to
 	// MaxUserAgentLength; CreatedFrom is the address the server saw it from.
-	UserAgent   string `json:"userAgent"`
-	CreatedFrom string `json:"createdFrom"`
+	UserAgent   string
+	CreatedFrom string
 	// AuthMethods is what the login that made this session proved; MFAAt is
 	// when the second step of it happened, nil when there was none.
-	AuthMethods AuthMethods `json:"authMethods"`
-	MFAAt       *time.Time  `json:"mfaAt"`
+	AuthMethods AuthMethods
+	MFAAt       *time.Time
 	// SteppedUpAt is when the session last re-proved itself for a sensitive
 	// change, nil when it never has.
-	SteppedUpAt *time.Time `json:"steppedUpAt"`
-	ExpiresAt   time.Time  `json:"expiresAt"`
-	LastUsedAt  *time.Time `json:"lastUsedAt"`
-	RevokedAt   *time.Time `json:"revokedAt"`
-	CreatedAt   time.Time  `json:"createdAt"`
+	SteppedUpAt *time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  *time.Time
+	RevokedAt   *time.Time
+	CreatedAt   time.Time
 }
 
 // Usable reports whether the token can authenticate a request at now.
@@ -268,41 +275,41 @@ func (t AccessToken) Usable(now time.Time) bool {
 
 // KMSKey is a data key wrapped under the root key. Exactly one row is active.
 type KMSKey struct {
-	ID         uuid.UUID `json:"id"`
-	Version    int       `json:"version"`
-	WrappedKey []byte    `json:"-"`
-	Active     bool      `json:"active"`
-	CreatedAt  time.Time `json:"createdAt"`
+	ID         uuid.UUID
+	Version    int
+	WrappedKey []byte `json:"-"`
+	Active     bool
+	CreatedAt  time.Time
 }
 
 // Secret is one key of one folder. Values live in SecretVersion; the project
 // and the environment are reached through the folder.
 type Secret struct {
-	ID uuid.UUID `json:"id"`
+	ID uuid.UUID
 	// FolderID is the folder the secret lives in.
-	FolderID uuid.UUID `json:"folderId"`
+	FolderID uuid.UUID
 	// Key is the last segment of the address and never contains "/".
-	Key     string `json:"key"`
-	Comment string `json:"comment"`
+	Key     string
+	Comment string
 	// CurrentVersion is 0 until the first value is written.
-	CurrentVersion int        `json:"version"`
-	DeletedAt      *time.Time `json:"deletedAt,omitempty"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	CurrentVersion int
+	DeletedAt      *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // SecretVersion is one append-only value of a secret.
 type SecretVersion struct {
-	ID       uuid.UUID `json:"id"`
-	SecretID uuid.UUID `json:"secretId"`
-	Version  int       `json:"version"`
+	ID       uuid.UUID
+	SecretID uuid.UUID
+	Version  int
 	// Ciphertext is nonce ‖ ciphertext ‖ tag under the data key named by
 	// KMSKeyVersion, bound to SecretID and Version as associated data, so
 	// the blob belongs to this row and to no other.
-	Ciphertext    []byte    `json:"-"`
-	KMSKeyVersion int       `json:"kmsKeyVersion"`
-	CreatedBy     Principal `json:"createdBy"`
-	CreatedAt     time.Time `json:"createdAt"`
+	Ciphertext    []byte `json:"-"`
+	KMSKeyVersion int
+	CreatedBy     Principal
+	CreatedAt     time.Time
 }
 
 // CLILoginStatus is the state of a browser login started by the CLI.
@@ -325,18 +332,18 @@ const (
 // the approval page to show. Once approved, SealedToken holds the CLI's
 // session token under the data key until the CLI claims it.
 type CLILogin struct {
-	ID            uuid.UUID      `json:"id"`
-	SecretHash    []byte         `json:"-"`
-	UserCode      string         `json:"-"`
-	Label         string         `json:"label"`
-	StartedFrom   string         `json:"startedFrom"`
-	Status        CLILoginStatus `json:"status"`
-	SealedToken   []byte         `json:"-"`
-	KMSKeyVersion *int           `json:"-"`
-	AccessTokenID *uuid.UUID     `json:"-"`
-	ApprovedBy    *uuid.UUID     `json:"-"`
-	CreatedAt     time.Time      `json:"createdAt"`
-	ExpiresAt     time.Time      `json:"expiresAt"`
+	ID            uuid.UUID
+	SecretHash    []byte `json:"-"`
+	UserCode      string `json:"-"`
+	Label         string
+	StartedFrom   string
+	Status        CLILoginStatus
+	SealedToken   []byte     `json:"-"`
+	KMSKeyVersion *int       `json:"-"`
+	AccessTokenID *uuid.UUID `json:"-"`
+	ApprovedBy    *uuid.UUID `json:"-"`
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
 }
 
 // Expired reports whether the login can no longer be acted on at now.

@@ -41,35 +41,35 @@ var (
 // Project is the unit of sharing: it owns environments, and through them
 // every secret. Nothing in one project is visible from another.
 type Project struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID   uuid.UUID
+	Name string
 	// Slug is what a path segment names the project by; see ValidateSlug.
-	Slug        string    `json:"slug"`
-	Description string    `json:"description"`
-	CreatedBy   uuid.UUID `json:"createdBy"`
+	Slug        string
+	Description string
+	CreatedBy   uuid.UUID
 	// EnforceMFA requires the people who open this project to have signed in
 	// with a second step. It is compared against the session's mfa_at once the
 	// caller's membership is settled, and machine identities are exempt.
-	EnforceMFA bool `json:"enforceMfa"`
+	EnforceMFA bool
 	// DeletedAt is set by a soft delete, which frees the slug.
-	DeletedAt *time.Time `json:"deletedAt"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	DeletedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Environment is a named partition of a project: the same keys, different
 // values. Access rules are written against its slug.
 type Environment struct {
-	ID        uuid.UUID `json:"id"`
-	ProjectID uuid.UUID `json:"projectId"`
-	Name      string    `json:"name"`
-	Slug      string    `json:"slug"`
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Name      string
+	Slug      string
 	// Position orders the environment in the UI, 1-based and unique per
 	// project among live rows.
-	Position  int        `json:"position"`
-	DeletedAt *time.Time `json:"deletedAt"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	Position  int
+	DeletedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // ValidateSlug checks a project or environment slug: 1 to MaxSlugLength
