@@ -87,27 +87,6 @@ type GroupPatch struct {
 	InstanceRole *string
 }
 
-// GroupProject is one project a group reaches, with the roles its membership
-// carries there.
-type GroupProject struct {
-	model.Project
-	Roles []GroupRoleAssignment
-}
-
-// GroupRoleAssignment is one role a group's membership of a project carries,
-// with the five temporary fields and whether the window has closed. Expiry is
-// decided against this service's clock, never against SQL's now.
-type GroupRoleAssignment struct {
-	ID                       uuid.UUID
-	Role                     string
-	IsTemporary              bool
-	TemporaryMode            string
-	TemporaryRange           string
-	TemporaryAccessStartTime *time.Time
-	TemporaryAccessEndTime   *time.Time
-	Expired                  bool
-}
-
 // Groups returns one page of groups in slug order whose name or slug
 // contains search, and how many groups that is across every page.
 func (u *Users) Groups(ctx context.Context, search string, page httpx.Page) (httpx.Listing[GroupDetails], error) {
@@ -139,34 +118,19 @@ func (u *Users) Group(ctx context.Context, id uuid.UUID) (GroupDetails, error) {
 // GroupProjects returns the live projects a group is attached to, with the
 // roles each membership carries. It is what "where does this group reach"
 // asks, and what GET /groups/{id} answers beside the group itself.
-func (u *Users) GroupProjects(ctx context.Context, id uuid.UUID) ([]GroupProject, error) {
+func (u *Users) GroupProjects(ctx context.Context, id uuid.UUID) ([]model.GroupProject, error) {
 	rows, err := u.st.GroupProjects(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("group projects: %w", err)
 	}
+	// Expiry is decided against this service's clock, never against SQL's now.
 	at := u.now()
-	list := make([]GroupProject, 0, len(rows))
 	for _, r := range rows {
-		roles := make([]GroupRoleAssignment, 0, len(r.Roles))
-		for _, role := range r.Roles {
-			a := GroupRoleAssignment{
-				ID: role.ID, Role: role.Role, IsTemporary: role.IsTemporary,
-				TemporaryAccessStartTime: role.TemporaryAccessStartTime,
-				TemporaryAccessEndTime:   role.TemporaryAccessEndTime,
-				Expired: role.IsTemporary && role.TemporaryAccessEndTime != nil &&
-					!role.TemporaryAccessEndTime.After(at),
-			}
-			if role.TemporaryMode != nil {
-				a.TemporaryMode = *role.TemporaryMode
-			}
-			if role.TemporaryRange != nil {
-				a.TemporaryRange = *role.TemporaryRange
-			}
-			roles = append(roles, a)
+		for i := range r.Roles {
+			r.Roles[i].Expired = r.Roles[i].Temporary.Expired(at)
 		}
-		list = append(list, GroupProject{Project: r.Project, Roles: roles})
 	}
-	return list, nil
+	return rows, nil
 }
 
 // GroupsOf returns the groups one principal is in, in slug order. It is what

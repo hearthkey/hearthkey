@@ -181,12 +181,11 @@ func TestATemporaryRoleAssignmentExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := m.Roles[0]
-	if !a.IsTemporary || a.TemporaryMode != model.TemporaryModeRelative || a.TemporaryRange != "1m" ||
-		a.TemporaryAccessStartTime == nil || a.TemporaryAccessEndTime == nil || a.Expired {
+	if a.Temporary == nil || a.Temporary.Mode != model.TemporaryModeRelative || a.Temporary.Range != "1m" || a.Expired {
 		t.Fatalf("granted %+v", a)
 	}
-	if a.TemporaryAccessEndTime.Sub(*a.TemporaryAccessStartTime) != time.Minute {
-		t.Fatalf("window %s to %s", a.TemporaryAccessStartTime, a.TemporaryAccessEndTime)
+	if a.Temporary.End.Sub(a.Temporary.Start) != time.Minute {
+		t.Fatalf("window %s to %s", a.Temporary.Start, a.Temporary.End)
 	}
 	rules, err := svc.Rules(ctx, p.ID, danaPrincipal(dana))
 	if err != nil || !rules.Member || !rules.Allowed(authz.SubjectSecrets, authz.ActionReadValue, authz.SecretResource("prod", "/", "TZ")) {
@@ -224,7 +223,7 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ends := *m.Roles[0].TemporaryAccessEndTime
+	ends := m.Roles[0].Temporary.End
 
 	// Three hours later the page adds another role and resends the live one,
 	// exactly as it was.
@@ -236,17 +235,17 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kept *RoleAssignment
+	var kept *model.RoleAssignment
 	for i, a := range updated.Roles {
 		if a.Role == string(authz.RoleViewer) {
 			kept = &updated.Roles[i]
 		}
 	}
-	if kept == nil || kept.TemporaryAccessEndTime == nil {
+	if kept == nil || kept.Temporary == nil {
 		t.Fatalf("the temporary role was dropped: %+v", updated.Roles)
 	}
-	if !kept.TemporaryAccessEndTime.Equal(ends) {
-		t.Fatalf("the window restarted: ends at %s, was %s", kept.TemporaryAccessEndTime, ends)
+	if !kept.Temporary.End.Equal(ends) {
+		t.Fatalf("the window restarted: ends at %s, was %s", kept.Temporary.End, ends)
 	}
 	// An hour after that it runs out, as it would have without the edit.
 	now = now.Add(2 * time.Hour)
@@ -263,9 +262,9 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 	}
 	// The times come back from the database rounded to microseconds, so the
 	// window is compared by its length and its distance from now.
-	if again.Roles[0].TemporaryAccessEndTime.Equal(ends) ||
-		again.Roles[0].TemporaryAccessStartTime.Sub(now).Abs() > time.Millisecond ||
-		again.Roles[0].TemporaryAccessEndTime.Sub(*again.Roles[0].TemporaryAccessStartTime) != 8*time.Hour {
+	if again.Roles[0].Temporary.End.Equal(ends) ||
+		again.Roles[0].Temporary.Start.Sub(now).Abs() > time.Millisecond ||
+		again.Roles[0].Temporary.End.Sub(again.Roles[0].Temporary.Start) != 8*time.Hour {
 		t.Fatalf("a changed range kept the old window: %+v", again.Roles[0])
 	}
 }

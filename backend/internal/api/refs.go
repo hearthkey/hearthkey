@@ -112,6 +112,21 @@ type TemporaryWindowResponse struct {
 	Expired                  bool        `json:"expired"`
 }
 
+// NewTemporaryWindowResponse renders a grant's window, nil for one that does
+// not expire, and whether it has closed, which the service decided against
+// its own clock.
+func NewTemporaryWindowResponse(w *model.TemporaryWindow, expired bool) TemporaryWindowResponse {
+	if w == nil {
+		return TemporaryWindowResponse{Expired: expired}
+	}
+	return TemporaryWindowResponse{
+		IsTemporary: true, TemporaryMode: w.Mode, TemporaryRange: w.Range,
+		TemporaryAccessStartTime: httpx.NewTimePtr(&w.Start),
+		TemporaryAccessEndTime:   httpx.NewTimePtr(&w.End),
+		Expired:                  expired,
+	}
+}
+
 // TemporaryWindowRequest is the temporary fields a request may set on a role
 // assignment or an additional privilege. Each is a pointer because a patch
 // tells a field it leaves alone from one it clears; a create reads an absent

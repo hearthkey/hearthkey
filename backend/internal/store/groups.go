@@ -296,18 +296,10 @@ func (s *Store) GroupsOfUsers(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 	return out, nil
 }
 
-// GroupProject is one project a group reaches, with the roles its membership
-// carries. Expired assignments are included and marked by the caller, as they
-// are on a person's membership.
-type GroupProject struct {
-	model.Project
-	Roles []MembershipRole
-}
-
 // GroupProjects returns the live projects a group is attached to, in slug
 // order, with the roles each membership carries. It is what "what would this
 // group lose" and "where does this group reach" both ask.
-func (s *Store) GroupProjects(ctx context.Context, groupID uuid.UUID) ([]GroupProject, error) {
+func (s *Store) GroupProjects(ctx context.Context, groupID uuid.UUID) ([]model.GroupProject, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT m.id AS membership_id, "+projectColumns+" FROM memberships m "+
 			"JOIN projects p ON p.id = m.project_id AND p.deleted_at IS NULL "+
@@ -331,9 +323,9 @@ func (s *Store) GroupProjects(ctx context.Context, groupID uuid.UUID) ([]GroupPr
 	if err != nil {
 		return nil, err
 	}
-	out := make([]GroupProject, 0, len(list))
+	out := make([]model.GroupProject, 0, len(list))
 	for _, r := range list {
-		out = append(out, GroupProject{Project: r.Project, Roles: roles[r.MembershipID]})
+		out = append(out, model.GroupProject{Project: r.Project, Roles: roles[r.MembershipID]})
 	}
 	return out, nil
 }

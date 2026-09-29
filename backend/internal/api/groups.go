@@ -3,6 +3,7 @@ package api
 import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // GroupResponse is a group as the instance routes serve it.
@@ -132,7 +133,7 @@ func NewGroupListResponse(list httpx.Listing[auth.GroupDetails]) GroupListRespon
 
 // NewGroupDetailResponse renders one group with the projects it reaches and
 // the roles each membership carries.
-func NewGroupDetailResponse(group auth.GroupDetails, reached []auth.GroupProject) GroupDetailResponse {
+func NewGroupDetailResponse(group auth.GroupDetails, reached []model.GroupProject) GroupDetailResponse {
 	res := GroupDetailResponse{
 		GroupResponse: NewGroupResponse(group),
 		Projects:      make([]GroupProjectResponse, 0, len(reached)),
@@ -146,7 +147,7 @@ func NewGroupDetailResponse(group auth.GroupDetails, reached []auth.GroupProject
 // NewGroupProjectResponse renders one project a group reaches. A group's
 // assignment names its role by slug alone, so the custom-role fields stay
 // null.
-func NewGroupProjectResponse(p auth.GroupProject) GroupProjectResponse {
+func NewGroupProjectResponse(p model.GroupProject) GroupProjectResponse {
 	res := GroupProjectResponse{
 		ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
 		Roles: make([]RoleAssignmentResponse, 0, len(p.Roles)),
@@ -154,12 +155,7 @@ func NewGroupProjectResponse(p auth.GroupProject) GroupProjectResponse {
 	for _, role := range p.Roles {
 		res.Roles = append(res.Roles, RoleAssignmentResponse{
 			ID: role.ID.String(), Role: role.Role,
-			TemporaryWindowResponse: TemporaryWindowResponse{
-				IsTemporary: role.IsTemporary, TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
-				TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
-				TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
-				Expired:                  role.Expired,
-			},
+			TemporaryWindowResponse: NewTemporaryWindowResponse(role.Temporary, role.Expired),
 		})
 	}
 	return res

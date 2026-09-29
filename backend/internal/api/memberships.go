@@ -2,6 +2,7 @@ package api
 
 import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 )
 
@@ -73,7 +74,7 @@ type PatchMembershipRequest struct {
 // NewMembershipResponse renders one membership.
 func NewMembershipResponse(m projects.Membership) MembershipResponse {
 	res := MembershipResponse{
-		ID: m.ID.String(), Subject: Subject{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
+		ID: m.ID.String(), Subject: Subject{Type: m.Subject().Kind, ID: m.Subject().ID.String()},
 		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), PrivilegeCount: m.Privileges,
 		ViaGroups: []ViaGroupResponse{},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
@@ -100,15 +101,10 @@ func NewMembershipResponse(m projects.Membership) MembershipResponse {
 }
 
 // NewRoleAssignmentResponse renders one role a membership carries.
-func NewRoleAssignmentResponse(role projects.RoleAssignment) RoleAssignmentResponse {
+func NewRoleAssignmentResponse(role model.RoleAssignment) RoleAssignmentResponse {
 	res := RoleAssignmentResponse{
 		ID: role.ID.String(), Role: role.Role, CustomRoleSlug: role.CustomRoleSlug,
-		TemporaryWindowResponse: TemporaryWindowResponse{
-			IsTemporary: role.IsTemporary, TemporaryMode: role.TemporaryMode, TemporaryRange: role.TemporaryRange,
-			TemporaryAccessStartTime: httpx.NewTimePtr(role.TemporaryAccessStartTime),
-			TemporaryAccessEndTime:   httpx.NewTimePtr(role.TemporaryAccessEndTime),
-			Expired:                  role.Expired,
-		},
+		TemporaryWindowResponse: NewTemporaryWindowResponse(role.Temporary, role.Expired),
 	}
 	if role.CustomRoleID != nil {
 		id := role.CustomRoleID.String()

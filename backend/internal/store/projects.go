@@ -104,7 +104,7 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project
 		envs = append(envs, env)
 	}
 	if in.CreatorRole != "" {
-		creator := PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: in.CreatedBy})
+		creator := model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: in.CreatedBy})
 		if _, err := insertProjectMembership(ctx, tx, project.ID, creator, []NewRole{{Role: in.CreatorRole}}); err != nil {
 			return model.Project{}, nil, err
 		}

@@ -268,7 +268,7 @@ func (s *Service) recordPrivilege(ctx context.Context, c auth.Caller, action str
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
 		ProjectID: projectID, PrivilegeID: id, Role: slug, At: s.now(),
 	}
-	if target := m.Subject; target.Kind == store.SubjectGroup {
+	if target := m.Subject(); target.Kind == model.SubjectGroup {
 		e.GroupID = target.ID
 	} else {
 		principal := model.Principal{Type: model.PrincipalType(target.Kind), ID: target.ID}

@@ -218,7 +218,7 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 		s.membershipError(w, r, err)
 		return permission{}, projects.Membership{}, false
 	}
-	subject, known := subjectFor(m.Subject.Kind)
+	subject, known := subjectFor(m.Subject().Kind)
 	if !known {
 		s.internalError(w, r, errors.New("membership of an unknown kind of principal"))
 		return permission{}, projects.Membership{}, false

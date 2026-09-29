@@ -38,19 +38,18 @@ var (
 )
 
 // Membership is one attachment of a subject to a project as the routes serve
-// it: who, the roles they carry, and enough of the person, the identity or the
-// group to show them. A user is named as they are shown to a non-administrator,
-// without an address.
+// it: the stored membership, with its assignments marked where their window
+// has closed, and enough of the person, the identity or the group to show
+// them. A user is named as they are shown to a non-administrator, without an
+// address.
 type Membership struct {
-	ID       uuid.UUID
-	Subject  store.Subject
+	model.Membership
 	User     *model.User
 	Identity *model.Identity
 	// Group and GroupMembers name the group a membership attaches, nil and
 	// zero when it attaches one principal.
 	Group        *model.Group
 	GroupMembers int
-	Roles        []RoleAssignment
 	// Privileges is how many additional privileges the membership carries,
 	// expired ones included, which is what a listing shows beside the roles.
 	Privileges int
@@ -58,26 +57,6 @@ type Membership struct {
 	// group they are in, in slug order. It is empty on a group's own row: a
 	// group reaches a project directly or not at all.
 	ViaGroups []authz.GroupRoles
-	CreatedAt time.Time
-}
-
-// RoleAssignment is one role a membership carries, with the five temporary
-// fields and whether the window has closed. An expired assignment is listed,
-// marked, until somebody removes it: "who had prod access last Tuesday" is
-// the question it answers.
-type RoleAssignment struct {
-	ID   uuid.UUID
-	Role string
-	// CustomRoleID and CustomRoleSlug are the custom role this assignment
-	// names, both nil when Role is a built-in slug.
-	CustomRoleID             *uuid.UUID
-	CustomRoleSlug           *string
-	IsTemporary              bool
-	TemporaryMode            string
-	TemporaryRange           string
-	TemporaryAccessStartTime *time.Time
-	TemporaryAccessEndTime   *time.Time
-	Expired                  bool
 }
 
 // MembershipInput names a principal and the roles to give them.
@@ -286,7 +265,7 @@ func (s *Service) Membership(ctx context.Context, projectID, id uuid.UUID) (Memb
 	case err != nil:
 		return Membership{}, fmt.Errorf("get membership: %w", err)
 	}
-	list, err := s.named(ctx, projectID, []store.Membership{row})
+	list, err := s.named(ctx, projectID, []model.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -314,7 +293,7 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 		return Membership{}, fmt.Errorf("create membership: %w", err)
 	}
 	s.recordMembership(ctx, c, audit.MembershipCreated, projectID, subject, slugs(roles))
-	list, err := s.named(ctx, projectID, []store.Membership{row})
+	list, err := s.named(ctx, projectID, []model.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -359,7 +338,7 @@ func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, project
 		return Membership{}, fmt.Errorf("replace roles: %w", err)
 	}
 	s.recordMembership(ctx, c, audit.MembershipRolesUpdated, projectID, row.Subject(), slugs(roles))
-	list, err := s.named(ctx, projectID, []store.Membership{row})
+	list, err := s.named(ctx, projectID, []model.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
@@ -396,7 +375,7 @@ func (s *Service) RemoveMembership(ctx context.Context, c auth.Caller, projectID
 // everything — so it is made visible instead.
 func (s *Service) Join(ctx context.Context, c auth.Caller, projectID uuid.UUID) error {
 	_, err := s.st.CreateProjectMembership(ctx, projectID,
-		store.PrincipalSubject(c.Principal), []store.NewRole{{Role: string(authz.RoleAdmin)}})
+		model.PrincipalSubject(c.Principal), []store.NewRole{{Role: string(authz.RoleAdmin)}})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return ErrMembershipExists
@@ -426,7 +405,7 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, projectID uuid.UUID)
 	if _, err := s.st.DeleteProjectMembership(ctx, projectID, current.ID); err != nil {
 		return fmt.Errorf("delete membership: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, store.PrincipalSubject(c.Principal), nil)
+	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, model.PrincipalSubject(c.Principal), nil)
 	return nil
 }
 
@@ -438,7 +417,7 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, projectID uuid.UUID)
 // can sign in is in it: an empty group, or one of machine identities, is
 // nobody to leave the project to, so detaching one is not what takes the last
 // administrator away.
-func (s *Service) keepsAnAdministrator(ctx context.Context, projectID uuid.UUID, m store.Membership) error {
+func (s *Service) keepsAnAdministrator(ctx context.Context, projectID uuid.UUID, m model.Membership) error {
 	if !holdsPermanentAdminRoles(m.Roles) {
 		return nil
 	}
@@ -474,9 +453,9 @@ func holdsPermanentAdmin(roles []store.NewRole) bool {
 }
 
 // holdsPermanentAdminRoles is the same question about what is stored.
-func holdsPermanentAdminRoles(roles []store.MembershipRole) bool {
-	return slices.ContainsFunc(roles, func(r store.MembershipRole) bool {
-		return r.Role == string(authz.RoleAdmin) && !r.IsTemporary
+func holdsPermanentAdminRoles(roles []model.RoleAssignment) bool {
+	return slices.ContainsFunc(roles, func(r model.RoleAssignment) bool {
+		return r.Role == string(authz.RoleAdmin) && r.Temporary == nil
 	})
 }
 
@@ -509,7 +488,7 @@ type assignment struct {
 // An assignment that is unchanged — the same role for the same range — keeps
 // the window it already has: restarting the clock on every PATCH would extend a
 // running grant whenever somebody edited another role.
-func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleInput, current []store.MembershipRole) ([]assignment, error) {
+func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleInput, current []model.RoleAssignment) ([]assignment, error) {
 	hid, err := s.hiddenRoles(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -522,7 +501,7 @@ func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleIn
 		if err != nil {
 			return nil, err
 		}
-		held := slices.ContainsFunc(current, func(c store.MembershipRole) bool { return sameRole(c, row) })
+		held := slices.ContainsFunc(current, func(c model.RoleAssignment) bool { return sameRole(c, row) })
 		if blocked, _ := hid.by(authz.RoleSlug(slug)); blocked && !held {
 			return nil, ErrRoleHidden.With(map[string]any{"role": slug})
 		}
@@ -578,7 +557,7 @@ func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleIn
 // already had, or a fresh one from the range the request named. The window is
 // always derived from the service clock and never taken from the request, so
 // nobody grants themselves a start in the past or an end in the far future.
-func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewRole, now time.Time) (*model.TemporaryWindow, error) {
+func temporaryWindow(r RoleInput, current []model.RoleAssignment, row store.NewRole, now time.Time) (*model.TemporaryWindow, error) {
 	if !r.IsTemporary && r.TemporaryRange == "" && r.TemporaryMode == "" {
 		return nil, nil
 	}
@@ -592,18 +571,15 @@ func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewR
 		return nil, err
 	}
 	for _, c := range current {
-		if !sameRole(c, row) || !c.IsTemporary || deref(c.TemporaryRange) != r.TemporaryRange {
+		if !sameRole(c, row) || c.Temporary == nil || c.Temporary.Range != r.TemporaryRange {
 			continue
-		}
-		if c.TemporaryAccessStartTime == nil || c.TemporaryAccessEndTime == nil {
-			break
 		}
 		// Unchanged: the same role for the same length. It keeps the window it
 		// is already running, so an edit elsewhere on the membership does not
 		// silently extend it.
 		return &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: r.TemporaryRange,
-			Start: *c.TemporaryAccessStartTime, End: *c.TemporaryAccessEndTime,
+			Start: c.Temporary.Start, End: c.Temporary.End,
 		}, nil
 	}
 	return &model.TemporaryWindow{
@@ -613,7 +589,7 @@ func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewR
 
 // sameRole reports whether a stored assignment and one being written name the
 // same role: the same slug, and the same custom role where they name one.
-func sameRole(c store.MembershipRole, row store.NewRole) bool {
+func sameRole(c model.RoleAssignment, row store.NewRole) bool {
 	if c.Role != row.Role {
 		return false
 	}
@@ -646,56 +622,56 @@ func deref(s *string) string {
 
 // subject resolves the subject of a membership: which kind, and who. A subject
 // this server cannot attach is named rather than ignored.
-func (s *Service) subject(ctx context.Context, kind, id string) (store.Subject, error) {
+func (s *Service) subject(ctx context.Context, kind, id string) (model.Subject, error) {
 	parsed, err := uuid.Parse(id)
 	switch kind {
 	case string(model.PrincipalUser), "":
 		if err != nil {
-			return store.Subject{}, auth.ErrUserNotFound
+			return model.Subject{}, auth.ErrUserNotFound
 		}
 		if _, err := s.st.GetUser(ctx, parsed); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return store.Subject{}, auth.ErrUserNotFound
+				return model.Subject{}, auth.ErrUserNotFound
 			}
-			return store.Subject{}, fmt.Errorf("get user: %w", err)
+			return model.Subject{}, fmt.Errorf("get user: %w", err)
 		}
-		return store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: parsed}), nil
+		return model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: parsed}), nil
 	case string(model.PrincipalIdentity):
 		if err != nil {
-			return store.Subject{}, ErrIdentityNotFound
+			return model.Subject{}, ErrIdentityNotFound
 		}
 		if _, err := s.st.GetIdentity(ctx, parsed); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return store.Subject{}, ErrIdentityNotFound
+				return model.Subject{}, ErrIdentityNotFound
 			}
-			return store.Subject{}, fmt.Errorf("get identity: %w", err)
+			return model.Subject{}, fmt.Errorf("get identity: %w", err)
 		}
-		return store.PrincipalSubject(model.Principal{Type: model.PrincipalIdentity, ID: parsed}), nil
+		return model.PrincipalSubject(model.Principal{Type: model.PrincipalIdentity, ID: parsed}), nil
 	case SubjectGroup:
 		if err != nil {
-			return store.Subject{}, auth.ErrGroupNotFound
+			return model.Subject{}, auth.ErrGroupNotFound
 		}
 		if _, err := s.st.GetGroup(ctx, parsed); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return store.Subject{}, auth.ErrGroupNotFound
+				return model.Subject{}, auth.ErrGroupNotFound
 			}
-			return store.Subject{}, fmt.Errorf("get group: %w", err)
+			return model.Subject{}, fmt.Errorf("get group: %w", err)
 		}
-		return store.GroupSubject(parsed), nil
+		return model.GroupSubject(parsed), nil
 	default:
-		return store.Subject{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "subject"})
+		return model.Subject{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "subject"})
 	}
 }
 
 // SubjectGroup is the subject type of a membership a group holds. Groups are
 // not principals — a group is a set of them — so it is not a
 // model.PrincipalType.
-const SubjectGroup = store.SubjectGroup
+const SubjectGroup = model.SubjectGroup
 
 // named fills in the people, identities and groups a page of memberships
 // points at, and what each principal also holds through a group, in one query
 // per kind rather than one per row.
-func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []store.Membership) ([]Membership, error) {
+func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []model.Membership) ([]Membership, error) {
 	users, identities := make([]uuid.UUID, 0, len(rows)), make([]uuid.UUID, 0, len(rows))
 	groups := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
@@ -754,11 +730,8 @@ func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []store.M
 
 	list := make([]Membership, 0, len(rows))
 	for _, r := range rows {
-		m := Membership{
-			ID: r.ID, Subject: r.Subject(), CreatedAt: r.CreatedAt,
-			Roles: assignments(r.Roles, at), ViaGroups: []authz.GroupRoles{},
-			Privileges: privileges[r.ID],
-		}
+		m := Membership{Membership: r, ViaGroups: []authz.GroupRoles{}, Privileges: privileges[r.ID]}
+		m.Roles = assignments(r.Roles, at)
 		switch {
 		case r.UserID != nil:
 			if u, ok := byUser[*r.UserID]; ok {
@@ -781,26 +754,14 @@ func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []store.M
 	return list, nil
 }
 
-// assignments turns stored role rows into what the routes serve, marking the
-// ones whose window has closed. Expiry is decided against the service clock,
-// the same moment the resolution query was asked about.
-func assignments(roles []store.MembershipRole, at time.Time) []RoleAssignment {
-	out := make([]RoleAssignment, 0, len(roles))
+// assignments marks the stored assignments whose window has closed. Expiry is
+// decided against the service clock, the same moment the resolution query was
+// asked about.
+func assignments(roles []model.RoleAssignment, at time.Time) []model.RoleAssignment {
+	out := make([]model.RoleAssignment, 0, len(roles))
 	for _, r := range roles {
-		a := RoleAssignment{
-			ID: r.ID, Role: r.Role, CustomRoleID: r.CustomRoleID, CustomRoleSlug: r.CustomRoleSlug,
-			IsTemporary:              r.IsTemporary,
-			TemporaryAccessStartTime: r.TemporaryAccessStartTime,
-			TemporaryAccessEndTime:   r.TemporaryAccessEndTime,
-			Expired:                  r.IsTemporary && r.TemporaryAccessEndTime != nil && !r.TemporaryAccessEndTime.After(at),
-		}
-		if r.TemporaryMode != nil {
-			a.TemporaryMode = *r.TemporaryMode
-		}
-		if r.TemporaryRange != nil {
-			a.TemporaryRange = *r.TemporaryRange
-		}
-		out = append(out, a)
+		r.Expired = r.Temporary.Expired(at)
+		out = append(out, r)
 	}
 	return out
 }
@@ -809,12 +770,12 @@ func assignments(roles []store.MembershipRole, at time.Time) []RoleAssignment {
 // whose access changed, and which roles are on the membership now. A group is
 // not a principal, so it is named as the group the change was about rather
 // than as the target.
-func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, target store.Subject, roles []string) {
+func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, target model.Subject, roles []string) {
 	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
 		ProjectID: projectID, Role: strings.Join(roles, ","), At: s.now(),
 	}
-	if target.Kind == store.SubjectGroup {
+	if target.Kind == model.SubjectGroup {
 		e.GroupID = target.ID
 	} else {
 		principal := model.Principal{Type: model.PrincipalType(target.Kind), ID: target.ID}

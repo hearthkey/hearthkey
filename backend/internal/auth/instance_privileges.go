@@ -25,7 +25,7 @@ import (
 
 // HolderGroup is the subject type of a grant a group holds. Groups are not
 // principals, so it is not a model.PrincipalType.
-const HolderGroup = store.SubjectGroup
+const HolderGroup = model.SubjectGroup
 
 // ErrInstancePrivilegeNotFound answers an id that is no grant of this
 // instance, including one that has just been revoked.
@@ -206,12 +206,12 @@ func (u *Users) RevokeInstancePrivilege(ctx context.Context, c Caller, id uuid.U
 	case err != nil:
 		return fmt.Errorf("revoke instance privilege: %w", err)
 	}
-	holder := store.Subject{}
+	holder := model.Subject{}
 	switch {
 	case row.UserID != nil:
-		holder = store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: *row.UserID})
+		holder = model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: *row.UserID})
 	case row.GroupID != nil:
-		holder = store.GroupSubject(*row.GroupID)
+		holder = model.GroupSubject(*row.GroupID)
 	}
 	u.recordPrivilege(ctx, c, audit.InstancePrivilegeRevoked, row.ID, holder)
 	u.log.Info("instance privilege revoked", "privilege", row.ID,
@@ -221,29 +221,29 @@ func (u *Users) RevokeInstancePrivilege(ctx context.Context, c Caller, id uuid.U
 
 // grantee loads the holder a grant is for. Someone who was deleted is nobody:
 // the row is kept for the history that points at it, not to be given access.
-func (u *Users) grantee(ctx context.Context, kind, id string) (store.Subject, error) {
+func (u *Users) grantee(ctx context.Context, kind, id string) (model.Subject, error) {
 	parsed, err := uuid.Parse(id)
 	if kind == HolderGroup {
 		if err != nil {
-			return store.Subject{}, ErrGroupNotFound
+			return model.Subject{}, ErrGroupNotFound
 		}
 		group, err := u.group(ctx, parsed)
 		if err != nil {
-			return store.Subject{}, err
+			return model.Subject{}, err
 		}
-		return store.GroupSubject(group.ID), nil
+		return model.GroupSubject(group.ID), nil
 	}
 	if err != nil {
-		return store.Subject{}, ErrUserNotFound
+		return model.Subject{}, ErrUserNotFound
 	}
 	user, err := u.user(ctx, parsed)
 	if err != nil {
-		return store.Subject{}, err
+		return model.Subject{}, err
 	}
 	if deleted(user) {
-		return store.Subject{}, ErrUserNotFound
+		return model.Subject{}, ErrUserNotFound
 	}
-	return store.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: user.ID}), nil
+	return model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: user.ID}), nil
 }
 
 // deleted reports whether this row is an anonymised person: the placeholder
@@ -354,12 +354,12 @@ func documents(raw [][]byte) ([]authz.Document, error) {
 // recordPrivilege reports a grant or a revocation: who did it, whose access
 // changed, and which grant. A group is not a principal, so it is named as the
 // group the change was about rather than as the target. Never an address.
-func (u *Users) recordPrivilege(ctx context.Context, c Caller, action string, privilege uuid.UUID, holder store.Subject) {
+func (u *Users) recordPrivilege(ctx context.Context, c Caller, action string, privilege uuid.UUID, holder model.Subject) {
 	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
 		PrivilegeID: privilege, At: u.now(),
 	}
-	if holder.Kind == store.SubjectGroup {
+	if holder.Kind == model.SubjectGroup {
 		e.GroupID = holder.ID
 	} else {
 		e.Target = &model.Principal{Type: model.PrincipalUser, ID: holder.ID}

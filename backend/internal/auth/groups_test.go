@@ -12,7 +12,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // page is the page size these tests read with.
@@ -322,7 +321,7 @@ func TestAGroupIDThatIsNotOneIsNotFound(t *testing.T) {
 		t.Errorf("an invitation: %v", err)
 	}
 	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
-		SubjectType: store.SubjectGroup, SubjectID: "platform",
+		SubjectType: model.SubjectGroup, SubjectID: "platform",
 		Permissions: []byte(`[{"subject":"project","action":["create"]}]`),
 	}); !errors.Is(err, ErrGroupNotFound) {
 		t.Errorf("a grant: %v", err)

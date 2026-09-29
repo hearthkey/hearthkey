@@ -171,22 +171,31 @@ const membershipRoleColumns = "mr.id, mr.membership_id, mr.role, mr.custom_role_
 	"mr.is_temporary, mr.temporary_mode, " +
 	"mr.temporary_range, mr.temporary_access_start_time, mr.temporary_access_end_time, mr.created_at"
 
-// Membership is one attachment of a principal to a project, with the roles it
-// carries. Roles holds every assignment on the row, expired ones included: a
-// listing shows an expired grant, marked, until somebody removes it, while the
-// queries that decide access filter by the window in SQL.
-type Membership struct {
-	ID uuid.UUID
-	// ProjectID is nil for the instance membership, which carries the
-	// instance role rather than a project one.
-	ProjectID  *uuid.UUID
-	UserID     *uuid.UUID
-	IdentityID *uuid.UUID
-	// GroupID is set when the membership attaches a group rather than one
-	// principal; everybody in it holds what the row carries.
-	GroupID   *uuid.UUID
-	CreatedAt time.Time
-	Roles     []MembershipRole
+// membershipRoleRow is the flat shape pgx scans a role assignment into: the
+// five temporary columns as they are stored, which assignment folds into one
+// window.
+type membershipRoleRow struct {
+	ID                       uuid.UUID
+	MembershipID             uuid.UUID
+	Role                     string
+	CustomRoleID             *uuid.UUID
+	CustomRoleSlug           *string
+	IsTemporary              bool
+	TemporaryMode            *string
+	TemporaryRange           *string
+	TemporaryAccessStartTime *time.Time
+	TemporaryAccessEndTime   *time.Time
+	CreatedAt                time.Time
+}
+
+func (r membershipRoleRow) assignment() model.RoleAssignment {
+	return model.RoleAssignment{
+		ID: r.ID, MembershipID: r.MembershipID, Role: r.Role,
+		CustomRoleID: r.CustomRoleID, CustomRoleSlug: r.CustomRoleSlug,
+		Temporary: temporaryWindow(r.IsTemporary, r.TemporaryMode, r.TemporaryRange,
+			r.TemporaryAccessStartTime, r.TemporaryAccessEndTime),
+		CreatedAt: r.CreatedAt,
+	}
 }
 
 // membershipRow is the flat shape pgx scans a membership into; the roles are
@@ -200,68 +209,11 @@ type membershipRow struct {
 	CreatedAt  time.Time
 }
 
-func (r membershipRow) membership() Membership {
-	return Membership{
+func (r membershipRow) membership() model.Membership {
+	return model.Membership{
 		ID: r.ID, ProjectID: r.ProjectID, UserID: r.UserID, IdentityID: r.IdentityID,
 		GroupID: r.GroupID, CreatedAt: r.CreatedAt,
 	}
-}
-
-// Principal is who the membership is for, or the zero principal when it
-// attaches a group, which is a set of principals rather than one.
-func (m Membership) Principal() model.Principal {
-	switch {
-	case m.UserID != nil:
-		return model.Principal{Type: model.PrincipalUser, ID: *m.UserID}
-	case m.IdentityID != nil:
-		return model.Principal{Type: model.PrincipalIdentity, ID: *m.IdentityID}
-	}
-	return model.Principal{}
-}
-
-// SubjectGroup is the kind of a membership subject that is a group. A group is
-// not a principal — it is a set of them — so it is not a model.PrincipalType.
-const SubjectGroup = "group"
-
-// Subject is who a membership is for: one of the three principal columns. It
-// is not a model.Principal, because a group can be one.
-type Subject struct {
-	// Kind is "user", "identity" or SubjectGroup.
-	Kind string
-	ID   uuid.UUID
-}
-
-// PrincipalSubject is a principal as a membership subject.
-func PrincipalSubject(p model.Principal) Subject { return Subject{Kind: string(p.Type), ID: p.ID} }
-
-// GroupSubject is a group as a membership subject.
-func GroupSubject(id uuid.UUID) Subject { return Subject{Kind: SubjectGroup, ID: id} }
-
-// Subject is who this membership attaches.
-func (m Membership) Subject() Subject {
-	if m.GroupID != nil {
-		return GroupSubject(*m.GroupID)
-	}
-	return PrincipalSubject(m.Principal())
-}
-
-// MembershipRole is one role assignment, with the five temporary fields the
-// design names. They are empty on an assignment that does not expire.
-type MembershipRole struct {
-	ID           uuid.UUID
-	MembershipID uuid.UUID
-	Role         string
-	// CustomRoleID and CustomRoleSlug are the custom role the assignment names,
-	// both nil when Role is a built-in slug. The slug is read back beside the
-	// id because that is what a client shows and what a rule would name.
-	CustomRoleID             *uuid.UUID
-	CustomRoleSlug           *string
-	IsTemporary              bool
-	TemporaryMode            *string
-	TemporaryRange           *string
-	TemporaryAccessStartTime *time.Time
-	TemporaryAccessEndTime   *time.Time
-	CreatedAt                time.Time
 }
 
 // NewRole is one role assignment to write. Temporary is nil for one that does
@@ -413,7 +365,7 @@ func joinCustomRole(project string) string {
 // MembershipCursorKey is the sort key a membership listing pages on. Two
 // memberships made in the same instant are ordinary — one request attaches a
 // person to several projects — so the id settles the tie.
-func MembershipCursorKey(m Membership) string { return timeCursorKey(m.CreatedAt, m.ID) }
+func MembershipCursorKey(m model.Membership) string { return timeCursorKey(m.CreatedAt, m.ID) }
 
 // projectStandingRow is one thing a membership the caller holds carries: a
 // role assignment, or one additional privilege, or neither for a membership
@@ -601,9 +553,9 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 // ListProjectMemberships returns the memberships of one project, oldest first,
 // one page of them narrowed by the filter, and how many memberships the filter selects across every page. The
 // roles of the page are read in a second query rather than one per row.
-func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, page PageQuery) (Paged[Membership], error) {
+func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, page PageQuery) (Paged[model.Membership], error) {
 	if !f.Users && !f.Identities && !f.Groups {
-		return Paged[Membership]{Rows: []Membership{}}, nil
+		return Paged[model.Membership]{Rows: []model.Membership{}}, nil
 	}
 	kinds := make([]string, 0, 3)
 	if f.Users {
@@ -634,7 +586,7 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 	raw, err := listPage(ctx, s, l, columns(membershipColumns), "m.created_at, m.id",
 		afterPair("m.created_at", "m.id", at, id), page, pgx.RowToStructByName[membershipRow])
 	if err != nil {
-		return Paged[Membership]{}, err
+		return Paged[model.Membership]{}, err
 	}
 	// Before is only ever a sort key, so it goes without its roles.
 	list := mapPaged(raw, membershipRow.membership)
@@ -643,7 +595,7 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 }
 
 // withRoles fills in the role assignments of a page of memberships.
-func (s *Store) withRoles(ctx context.Context, list []Membership) ([]Membership, error) {
+func (s *Store) withRoles(ctx context.Context, list []model.Membership) ([]model.Membership, error) {
 	if len(list) == 0 {
 		return list, nil
 	}
@@ -664,8 +616,8 @@ func (s *Store) withRoles(ctx context.Context, list []Membership) ([]Membership,
 // membershipRoles reads the assignments of a page of memberships in one query
 // rather than one per row, expired ones included: a listing shows a grant that
 // has run out, marked, until somebody removes it.
-func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]MembershipRole, error) {
-	byMembership := make(map[uuid.UUID][]MembershipRole, len(ids))
+func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]model.RoleAssignment, error) {
+	byMembership := make(map[uuid.UUID][]model.RoleAssignment, len(ids))
 	if len(ids) == 0 {
 		return byMembership, nil
 	}
@@ -676,12 +628,12 @@ func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	roles, err := pgx.CollectRows(rows, pgx.RowToStructByName[MembershipRole])
+	roles, err := pgx.CollectRows(rows, pgx.RowToStructByName[membershipRoleRow])
 	if err != nil {
 		return nil, wrapErr(err)
 	}
 	for _, r := range roles {
-		byMembership[r.MembershipID] = append(byMembership[r.MembershipID], r)
+		byMembership[r.MembershipID] = append(byMembership[r.MembershipID], r.assignment())
 	}
 	return byMembership, nil
 }
@@ -735,19 +687,19 @@ func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, ident
 
 // GetProjectMembership reads one membership of a project by id, with its
 // roles. An id from another project is ErrNotFound, as an unknown one is.
-func (s *Store) GetProjectMembership(ctx context.Context, projectID, id uuid.UUID) (Membership, error) {
+func (s *Store) GetProjectMembership(ctx context.Context, projectID, id uuid.UUID) (model.Membership, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+membershipColumns+" FROM memberships m WHERE m.id = $1 AND m.project_id = $2", id, projectID)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	raw, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[membershipRow])
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
-	list, err := s.withRoles(ctx, []Membership{raw.membership()})
+	list, err := s.withRoles(ctx, []model.Membership{raw.membership()})
 	if err != nil {
-		return Membership{}, err
+		return model.Membership{}, err
 	}
 	return list[0], nil
 }
@@ -755,19 +707,19 @@ func (s *Store) GetProjectMembership(ctx context.Context, projectID, id uuid.UUI
 // CreateProjectMembership attaches a principal to a project with the roles
 // given, in one transaction. ErrConflict when they already hold one, which is
 // what the unique index per scope and principal settles.
-func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID, subject Subject, roles []NewRole) (Membership, error) {
+func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID, subject model.Subject, roles []NewRole) (model.Membership, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	id, err := insertProjectMembership(ctx, tx, projectID, subject, roles)
 	if err != nil {
-		return Membership{}, err
+		return model.Membership{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	return s.GetProjectMembership(ctx, projectID, id)
 }
@@ -775,7 +727,7 @@ func (s *Store) CreateProjectMembership(ctx context.Context, projectID uuid.UUID
 // insertProjectMembership writes one membership and its roles inside the
 // caller's transaction, so that a project and its first administrator are one
 // write.
-func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, subject Subject, roles []NewRole) (uuid.UUID, error) {
+func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, subject model.Subject, roles []NewRole) (uuid.UUID, error) {
 	var (
 		user, identity, group *uuid.UUID
 		id                    uuid.UUID
@@ -785,7 +737,7 @@ func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID
 		user = &subject.ID
 	case string(model.PrincipalIdentity):
 		identity = &subject.ID
-	case SubjectGroup:
+	case model.SubjectGroup:
 		group = &subject.ID
 	default:
 		return uuid.Nil, ErrNotFound
@@ -825,31 +777,31 @@ func insertMembershipRoles(ctx context.Context, tx pgx.Tx, membershipID uuid.UUI
 // ReplaceMembershipRoles makes the membership carry exactly these roles, in
 // one transaction: what a PATCH means, since the request sends the set rather
 // than a change to it.
-func (s *Store) ReplaceMembershipRoles(ctx context.Context, projectID, id uuid.UUID, roles []NewRole) (Membership, error) {
+func (s *Store) ReplaceMembershipRoles(ctx context.Context, projectID, id uuid.UUID, roles []NewRole) (model.Membership, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var found uuid.UUID
 	err = tx.QueryRow(ctx, "SELECT m.id FROM memberships m WHERE m.id = $1 AND m.project_id = $2 FOR UPDATE", id, projectID).Scan(&found)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1", id); err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	if err := insertMembershipRoles(ctx, tx, id, roles); err != nil {
-		return Membership{}, err
+		return model.Membership{}, err
 	}
 	// The membership itself is touched so that its updated_at moves with the
 	// access it carries, which is what a cache key would key on one day.
 	if _, err := tx.Exec(ctx, "UPDATE memberships SET updated_at = now() WHERE id = $1", id); err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	return s.GetProjectMembership(ctx, projectID, id)
 }
@@ -857,40 +809,40 @@ func (s *Store) ReplaceMembershipRoles(ctx context.Context, projectID, id uuid.U
 // DeleteProjectMembership removes one membership of a project and returns what
 // it removed, so the caller can record whose access ended. The roles go with it
 // by cascade.
-func (s *Store) DeleteProjectMembership(ctx context.Context, projectID, id uuid.UUID) (Membership, error) {
+func (s *Store) DeleteProjectMembership(ctx context.Context, projectID, id uuid.UUID) (model.Membership, error) {
 	before, err := s.GetProjectMembership(ctx, projectID, id)
 	if err != nil {
-		return Membership{}, err
+		return model.Membership{}, err
 	}
 	tag, err := s.pool.Exec(ctx, "DELETE FROM memberships WHERE id = $1 AND project_id = $2", id, projectID)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return Membership{}, ErrNotFound
+		return model.Membership{}, ErrNotFound
 	}
 	return before, nil
 }
 
 // FindProjectMembership reads the membership a principal holds of a project,
 // which is what leaving and joining need: the id is not in the request.
-func (s *Store) FindProjectMembership(ctx context.Context, projectID uuid.UUID, p model.Principal) (Membership, error) {
+func (s *Store) FindProjectMembership(ctx context.Context, projectID uuid.UUID, p model.Principal) (model.Membership, error) {
 	column, ok := principalColumn(p)
 	if !ok {
-		return Membership{}, ErrNotFound
+		return model.Membership{}, ErrNotFound
 	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+membershipColumns+" FROM memberships m WHERE m.project_id = $1 AND "+column+" = $2", projectID, p.ID)
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
 	raw, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[membershipRow])
 	if err != nil {
-		return Membership{}, wrapErr(err)
+		return model.Membership{}, wrapErr(err)
 	}
-	list, err := s.withRoles(ctx, []Membership{raw.membership()})
+	list, err := s.withRoles(ctx, []model.Membership{raw.membership()})
 	if err != nil {
-		return Membership{}, err
+		return model.Membership{}, err
 	}
 	return list[0], nil
 }

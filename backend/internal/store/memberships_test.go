@@ -29,9 +29,9 @@ func user(id uuid.UUID) model.Principal {
 	return model.Principal{Type: model.PrincipalUser, ID: id}
 }
 
-func userSubject(id uuid.UUID) Subject { return PrincipalSubject(user(id)) }
+func userSubject(id uuid.UUID) model.Subject { return model.PrincipalSubject(user(id)) }
 
-func identitySubject(id uuid.UUID) Subject { return PrincipalSubject(identity(id)) }
+func identitySubject(id uuid.UUID) model.Subject { return model.PrincipalSubject(identity(id)) }
 
 func identity(id uuid.UUID) model.Principal {
 	return model.Principal{Type: model.PrincipalIdentity, ID: id}
@@ -103,7 +103,7 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Roles) != 1 || !m.Roles[0].IsTemporary || m.Roles[0].TemporaryAccessEndTime == nil {
+	if len(m.Roles) != 1 || m.Roles[0].Temporary == nil || m.Roles[0].Temporary.End.IsZero() {
 		t.Fatalf("stored assignment: %+v", m.Roles)
 	}
 	if in, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(in.Roles, []authz.RoleSlug{"viewer"}) {
@@ -409,7 +409,7 @@ func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
 	if _, err := st.DisableUser(ctx, mo, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, GroupSubject(platform.ID), []NewRole{{Role: "admin"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, model.GroupSubject(platform.ID), []NewRole{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana), []NewRole{{Role: "admin"}}); err != nil {

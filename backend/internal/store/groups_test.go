@@ -112,10 +112,10 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, GroupSubject(platform.ID), []NewRole{{Role: "viewer"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, model.GroupSubject(platform.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateProjectMembership(ctx, p.ID, GroupSubject(oncall.ID), []NewRole{{Role: "member"}}); err != nil {
+	if _, err := st.CreateProjectMembership(ctx, p.ID, model.GroupSubject(oncall.ID), []NewRole{{Role: "member"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -233,7 +233,7 @@ func TestAGroupsInstanceStandingReachesItsPeople(t *testing.T) {
 	// standing is what canCreateProjects on a group is resolved from.
 	createProjects := []byte(`[{"subject":"project","action":["create"]}]`)
 	if _, err := st.CreateInstancePrivilege(ctx, NewInstancePrivilege{
-		Holder: GroupSubject(ops.ID), Permissions: createProjects, CreatedBy: by,
+		Holder: model.GroupSubject(ops.ID), Permissions: createProjects, CreatedBy: by,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestAGroupCountsAsAnAdministratorOnlyWithAnActiveUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := st.CreateProjectMembership(ctx, p.ID, GroupSubject(admins.ID), []NewRole{{Role: "admin"}})
+	m, err := st.CreateProjectMembership(ctx, p.ID, model.GroupSubject(admins.ID), []NewRole{{Role: "admin"}})
 	if err != nil {
 		t.Fatal(err)
 	}

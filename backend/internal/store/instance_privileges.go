@@ -53,7 +53,7 @@ type InstancePrivilege struct {
 // NewInstancePrivilege is a grant to write. Holder is the user or the group it
 // is for; Temporary is nil for one that does not expire.
 type NewInstancePrivilege struct {
-	Holder      Subject
+	Holder      model.Subject
 	Permissions []byte
 	Temporary   *model.TemporaryWindow
 	CreatedBy   uuid.UUID
@@ -87,7 +87,7 @@ func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivi
 		start, end = &in.Temporary.Start, &in.Temporary.End
 	}
 	switch in.Holder.Kind {
-	case SubjectGroup:
+	case model.SubjectGroup:
 		group = &in.Holder.ID
 	default:
 		user = &in.Holder.ID

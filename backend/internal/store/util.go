@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // sortedKeys is the keys of a map in order, so that a row built from one comes
@@ -29,6 +31,33 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// temporaryWindow folds the five temporary columns a grant is stored with into
+// one window, nil for a grant that does not expire. The schema's CHECK keeps
+// the four fields set on every temporary row, and every write clears them on
+// one that is not, so the flag alone says whether there is a window.
+func temporaryWindow(temporary bool, mode, rng *string, start, end *time.Time) *model.TemporaryWindow {
+	if !temporary {
+		return nil
+	}
+	w := &model.TemporaryWindow{Mode: deref(mode), Range: deref(rng)}
+	if start != nil {
+		w.Start = *start
+	}
+	if end != nil {
+		w.End = *end
+	}
+	return w
+}
+
+// windowColumns is the other direction: the four columns a write stores for a
+// window, all nil for none.
+func windowColumns(w *model.TemporaryWindow) (mode, rng *string, start, end *time.Time) {
+	if w == nil {
+		return nil, nil, nil, nil
+	}
+	return &w.Mode, &w.Range, &w.Start, &w.End
 }
 
 // timeCursorKey is the sort key of a listing ordered by when a row was made:
