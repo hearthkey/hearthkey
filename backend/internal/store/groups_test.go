@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -138,13 +139,13 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	}
 	roles := slices.Clone(standing.Roles)
 	slices.Sort(roles)
-	if !slices.Equal(roles, []string{"member", "no-access", "viewer"}) {
+	if !slices.Equal(roles, []authz.RoleSlug{"member", "no-access", "viewer"}) {
 		t.Fatalf("the union: %v", roles)
 	}
 	if len(standing.Groups) != 2 || standing.Groups[0].Slug != "oncall" || standing.Groups[1].Slug != "platform" {
 		t.Fatalf("via groups: %+v", standing.Groups)
 	}
-	if !slices.Equal(standing.Groups[1].Roles, []string{"viewer"}) {
+	if !slices.Equal(standing.Groups[1].Roles, []authz.RoleSlug{"viewer"}) {
 		t.Fatalf("what platform brings: %+v", standing.Groups[1])
 	}
 
@@ -184,7 +185,7 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), time.Now())
-	if err != nil || !slices.Equal(gone.Roles, []string{"no-access"}) || len(gone.Groups) != 0 {
+	if err != nil || !slices.Equal(gone.Roles, []authz.RoleSlug{"no-access"}) || len(gone.Groups) != 0 {
 		t.Fatalf("after the group went: %+v %v", gone, err)
 	}
 }

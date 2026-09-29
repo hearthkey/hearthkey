@@ -91,7 +91,7 @@ func NewMembershipResponse(m projects.Membership) MembershipResponse {
 		res.Group = &group
 	}
 	for _, g := range m.ViaGroups {
-		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: g.Roles})
+		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: roleSlugs(g.Roles)})
 	}
 	for _, role := range m.Roles {
 		res.Roles = append(res.Roles, NewRoleAssignmentResponse(role))

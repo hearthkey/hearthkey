@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -58,7 +57,7 @@ type Membership struct {
 	// ViaGroups is what this principal also holds in the project through a
 	// group they are in, in slug order. It is empty on a group's own row: a
 	// group reaches a project directly or not at all.
-	ViaGroups []store.GroupRoles
+	ViaGroups []authz.GroupRoles
 	CreatedAt time.Time
 }
 
@@ -116,55 +115,7 @@ func (s *Service) ProjectStanding(ctx context.Context, project uuid.UUID, p mode
 	if err != nil {
 		return authz.Standing{}, fmt.Errorf("project standing: %w", err)
 	}
-	return resolvedStanding(standing)
-}
-
-// resolvedStanding turns what the store read into what internal/authz reads.
-// The group rows come back with it because the query that finds a caller's
-// memberships is the one that joins group_members.
-func resolvedStanding(in store.Standing) (authz.Standing, error) {
-	out := authz.Standing{Member: in.Member, Roles: roleSlugs(in.Roles)}
-	for _, g := range in.Groups {
-		out.Groups = append(out.Groups, authz.GroupRoles{Slug: g.Slug, Roles: roleSlugs(g.Roles)})
-	}
-	for _, g := range in.RoleGrants {
-		grant, err := resolvedGrant(g)
-		if err != nil {
-			return authz.Standing{}, err
-		}
-		out.RoleGrants = append(out.RoleGrants, grant)
-	}
-	for _, g := range in.Privileges {
-		grant, err := resolvedGrant(g)
-		if err != nil {
-			return authz.Standing{}, err
-		}
-		out.Privileges = append(out.Privileges, grant)
-	}
-	return out, nil
-}
-
-// resolvedGrant reads one stored grant. A document is stored whole and read
-// whole; it was validated on the way in, so anything unreadable here is a
-// broken row rather than a refusal to report to the caller.
-func resolvedGrant(in store.Grant) (authz.Grant, error) {
-	out := authz.Grant{Slug: authz.RoleSlug(in.Slug), Group: in.GroupSlug, EndsAt: in.EndsAt}
-	if in.Permissions == nil {
-		return out, nil
-	}
-	if err := json.Unmarshal(in.Permissions, &out.Permissions); err != nil {
-		return authz.Grant{}, fmt.Errorf("read permissions: %w", err)
-	}
-	return out, nil
-}
-
-// roleSlugs is a list of stored role names as internal/authz names them.
-func roleSlugs(roles []string) []authz.RoleSlug {
-	out := make([]authz.RoleSlug, 0, len(roles))
-	for _, role := range roles {
-		out = append(out, authz.RoleSlug(role))
-	}
-	return out
+	return standing, nil
 }
 
 // Rules resolves what a caller may do in one project. It is asked once per
@@ -232,17 +183,9 @@ func (s *Service) Check(ctx context.Context, projectID uuid.UUID, in CheckInput)
 // map with no roles, which is what isMember and an empty roles list mean, and
 // a project they reach only through a group is in it like any other.
 func (s *Service) RolesOf(ctx context.Context, p model.Principal, ids []uuid.UUID) (map[uuid.UUID]authz.Standing, error) {
-	rows, err := s.st.ProjectRolesOf(ctx, p, ids, s.now())
+	out, err := s.st.ProjectRolesOf(ctx, p, ids, s.now())
 	if err != nil {
 		return nil, fmt.Errorf("project roles: %w", err)
-	}
-	out := make(map[uuid.UUID]authz.Standing, len(rows))
-	for id, standing := range rows {
-		resolved, err := resolvedStanding(standing)
-		if err != nil {
-			return nil, err
-		}
-		out[id] = resolved
 	}
 	return out, nil
 }
@@ -298,11 +241,7 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 	if err != nil {
 		return false, fmt.Errorf("project grants: %w", err)
 	}
-	for _, held := range roles {
-		grant, err := resolvedGrant(held)
-		if err != nil {
-			return false, err
-		}
+	for _, grant := range roles {
 		document := grant.Permissions
 		if role, ok := authz.BuiltInProjectRole(grant.Slug); ok {
 			document = role.Permissions
@@ -311,11 +250,7 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 			return true, nil
 		}
 	}
-	for _, held := range privileges {
-		grant, err := resolvedGrant(held)
-		if err != nil {
-			return false, err
-		}
+	for _, grant := range privileges {
 		if authz.Allowed(grant.Permissions, subject, action, nil) {
 			return true, nil
 		}
@@ -821,7 +756,7 @@ func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []store.M
 	for _, r := range rows {
 		m := Membership{
 			ID: r.ID, Subject: r.Subject(), CreatedAt: r.CreatedAt,
-			Roles: assignments(r.Roles, at), ViaGroups: []store.GroupRoles{},
+			Roles: assignments(r.Roles, at), ViaGroups: []authz.GroupRoles{},
 			Privileges: privileges[r.ID],
 		}
 		switch {

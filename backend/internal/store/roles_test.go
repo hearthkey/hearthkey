@@ -2,22 +2,35 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 )
 
 // grantSlugs names the roles a list of grants carries, which is what the
 // tests that do not care about the documents compare.
-func grantSlugs(grants []Grant) []string {
+func grantSlugs(grants []authz.Grant) []string {
 	out := make([]string, 0, len(grants))
 	for _, g := range grants {
-		out = append(out, g.Slug)
+		out = append(out, string(g.Slug))
 	}
 	return out
+}
+
+// documentText is a grant's document written back as JSON, for the tests
+// that look for one word in it.
+func documentText(d authz.Document) string {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
 }
 
 const operatorDocument = `[{"subject": "secrets", "action": ["describeSecret", "readValue"], "conditions": {"environment": "prod"}}]`
@@ -144,7 +157,7 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 	}
 	roles := slices.Clone(standing.Roles)
 	slices.Sort(roles)
-	if !slices.Equal(roles, []string{"deployer", "no-access", "operator"}) {
+	if !slices.Equal(roles, []authz.RoleSlug{"deployer", "no-access", "operator"}) {
 		t.Fatalf("resolved roles: %v", roles)
 	}
 	var documents int
@@ -152,7 +165,7 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 		if g.Slug == "operator" && len(g.Permissions) > 0 {
 			documents++
 		}
-		if g.GroupSlug != "" {
+		if g.Group != "" {
 			t.Errorf("a direct assignment came back through a group: %+v", g)
 		}
 	}

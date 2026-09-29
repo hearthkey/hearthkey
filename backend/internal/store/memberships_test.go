@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
@@ -48,7 +49,7 @@ func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	standing, err := st.ProjectStanding(ctx, p.ID, user(by), time.Now())
-	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []string{"admin"}) {
+	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []authz.RoleSlug{"admin"}) {
 		t.Fatalf("standing: %+v %v", standing, err)
 	}
 	// The instance membership is a different row and is not confused with it.
@@ -105,7 +106,7 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 	if len(m.Roles) != 1 || !m.Roles[0].IsTemporary || m.Roles[0].TemporaryAccessEndTime == nil {
 		t.Fatalf("stored assignment: %+v", m.Roles)
 	}
-	if in, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(in.Roles, []string{"viewer"}) {
+	if in, _ := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(time.Hour)); !slices.Equal(in.Roles, []authz.RoleSlug{"viewer"}) {
 		t.Errorf("inside the window: %+v", in)
 	}
 	// Outside it the membership is still there and grants nothing.
@@ -313,7 +314,7 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(roles[homelab.ID].Roles, []string{"admin"}) || !slices.Equal(roles[billing.ID].Roles, []string{}) {
+	if !slices.Equal(roles[homelab.ID].Roles, []authz.RoleSlug{"admin"}) || !slices.Equal(roles[billing.ID].Roles, []authz.RoleSlug{}) {
 		t.Fatalf("roles by project: %v", roles)
 	}
 	if _, ok := roles[all[2].ID]; ok {

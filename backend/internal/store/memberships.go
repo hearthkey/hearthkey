@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -319,52 +322,12 @@ func heldBy(p model.Principal, param string) (string, bool) {
 		" OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE " + member + " = " + param + "))", true
 }
 
-// Standing is where one principal stands in one project: whether they hold a
-// membership at all — their own or through a group — the role slugs in force,
-// what each group brings, which is what viaGroups reports, and the grants
-// behind them.
-type Standing struct {
-	// Member is true when there is a membership at all, whatever it carries.
-	Member bool
-	// Roles are the slugs in force, the union of the direct membership's and
-	// every group's, each named once. A custom role is named by its own slug
-	// rather than by the marker the assignment stores.
-	Roles []string
-	// Groups are the groups the access also comes through, in slug order.
-	Groups []GroupRoles
-	// RoleGrants is one entry per assignment in force, which is where a slug
-	// came from and, for a custom role, the document it stands for. The same
-	// slug appears twice when it is held both directly and through a group.
-	RoleGrants []Grant
-	// Privileges are the additional privileges in force on those memberships,
-	// the caller's own and their groups' alike, with their documents as the
-	// bytes they were stored as. An expired one is not here, because the query
-	// that read it filtered by its window.
-	Privileges []Grant
-}
-
-// Grant is one thing a membership carries in force: a role assignment or an
-// additional privilege. No permission vocabulary lives here — a slug is a
-// string and a document is bytes.
-type Grant struct {
-	// Slug is the role's slug, built-in or custom, or the privilege's.
-	Slug string
-	// GroupSlug is the group whose membership carries it, empty when the
-	// principal's own does.
-	GroupSlug string
-	// Permissions is a custom role's or a privilege's document; nil for a
-	// built-in role, which has no row.
-	Permissions []byte
-	// EndsAt is when a temporary grant runs out, nil when it does not expire.
-	EndsAt *time.Time
-}
-
-// GroupRoles is one group a principal's access comes through and the roles
-// that group's membership carries.
-type GroupRoles struct {
-	Slug  string
-	Roles []string
-}
+// Where one principal stands in one project is answered in the permission
+// engine's own shape, authz.Standing: this package reads the rows and folds
+// them into it once, so no second copy of the shape lives here or in the
+// service between. The engine imports none of this, so the dependency runs
+// one way. What a rule means stays internal/authz's; the fold only decodes
+// each document it hands over, which is the one thing a stored grant is.
 
 // standingRow is one row of the resolution query: a role of a membership the
 // caller holds, the group it came through when it was not their own, the
@@ -376,15 +339,18 @@ type standingRow struct {
 	EndsAt      *time.Time
 }
 
-// standing folds the rows of one project into a Standing.
-func standing(rows []standingRow) Standing {
-	out := Standing{Member: len(rows) > 0, Roles: []string{}}
+// standing folds the rows of one project into an authz.Standing. A document
+// is stored whole and read whole; it was validated on the way in, so one that
+// will not decode is a broken row rather than a refusal to report to the
+// caller.
+func standing(rows []standingRow) (authz.Standing, error) {
+	out := authz.Standing{Member: len(rows) > 0, Roles: []authz.RoleSlug{}}
 	seen := map[string]bool{}
-	byGroup := map[string][]string{}
+	byGroup := map[string][]authz.RoleSlug{}
 	for _, r := range rows {
 		if r.GroupSlug != nil {
 			if _, ok := byGroup[*r.GroupSlug]; !ok {
-				byGroup[*r.GroupSlug] = []string{}
+				byGroup[*r.GroupSlug] = []authz.RoleSlug{}
 			}
 		}
 		if r.Role == nil {
@@ -392,19 +358,34 @@ func standing(rows []standingRow) Standing {
 		}
 		if !seen[*r.Role] {
 			seen[*r.Role] = true
-			out.Roles = append(out.Roles, *r.Role)
+			out.Roles = append(out.Roles, authz.RoleSlug(*r.Role))
 		}
-		out.RoleGrants = append(out.RoleGrants, Grant{
-			Slug: *r.Role, GroupSlug: deref(r.GroupSlug), Permissions: r.Permissions, EndsAt: r.EndsAt,
-		})
+		g, err := grant(*r.Role, deref(r.GroupSlug), r.Permissions, r.EndsAt)
+		if err != nil {
+			return authz.Standing{}, err
+		}
+		out.RoleGrants = append(out.RoleGrants, g)
 		if r.GroupSlug != nil {
-			byGroup[*r.GroupSlug] = append(byGroup[*r.GroupSlug], *r.Role)
+			byGroup[*r.GroupSlug] = append(byGroup[*r.GroupSlug], authz.RoleSlug(*r.Role))
 		}
 	}
 	for _, slug := range sortedKeys(byGroup) {
-		out.Groups = append(out.Groups, GroupRoles{Slug: slug, Roles: byGroup[slug]})
+		out.Groups = append(out.Groups, authz.GroupRoles{Slug: slug, Roles: byGroup[slug]})
 	}
-	return out
+	return out, nil
+}
+
+// grant is one stored role assignment or privilege as the permission engine
+// reads it, its document decoded. A built-in role has no document.
+func grant(slug, group string, permissions []byte, endsAt *time.Time) (authz.Grant, error) {
+	out := authz.Grant{Slug: authz.RoleSlug(slug), Group: group, EndsAt: endsAt}
+	if permissions == nil {
+		return out, nil
+	}
+	if err := json.Unmarshal(permissions, &out.Permissions); err != nil {
+		return authz.Grant{}, fmt.Errorf("read permissions: %w", err)
+	}
+	return out, nil
 }
 
 // liveRoleColumns is what every query that reads the roles in force selects:
@@ -445,27 +426,31 @@ type projectStandingRow struct {
 	Privilege *string
 }
 
-// projectStanding folds the rows of the resolution query into a Standing. The
-// privileges are taken aside and the rest is the same fold a listing uses: the
-// first half of the union emits a row for every membership the caller holds,
-// so membership and the groups it came through are answered there, and a
-// privilege row only ever adds a grant.
-func projectStanding(rows []projectStandingRow) Standing {
+// projectStanding folds the rows of the resolution query into an
+// authz.Standing. The privileges are taken aside and the rest is the same fold
+// a listing uses: the first half of the union emits a row for every membership
+// the caller holds, so membership and the groups it came through are answered
+// there, and a privilege row only ever adds a grant.
+func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 	roles := make([]standingRow, 0, len(rows))
-	privileges := make([]Grant, 0, len(rows))
+	var privileges []authz.Grant
 	for _, r := range rows {
 		if r.Privilege != nil {
-			privileges = append(privileges, Grant{
-				Slug: *r.Privilege, GroupSlug: deref(r.GroupSlug),
-				Permissions: r.Permissions, EndsAt: r.EndsAt,
-			})
+			g, err := grant(*r.Privilege, deref(r.GroupSlug), r.Permissions, r.EndsAt)
+			if err != nil {
+				return authz.Standing{}, err
+			}
+			privileges = append(privileges, g)
 			continue
 		}
 		roles = append(roles, r.standingRow)
 	}
-	out := standing(roles)
+	out, err := standing(roles)
+	if err != nil {
+		return authz.Standing{}, err
+	}
 	out.Privileges = privileges
-	return out
+	return out, nil
 }
 
 // ProjectStanding reports whether a principal holds a membership of one
@@ -483,10 +468,10 @@ func projectStanding(rows []projectStandingRow) Standing {
 // A temporary assignment and a temporary privilege are filtered by their
 // windows here, never by a job: the planned cleanup is housekeeping for
 // long-expired rows and these filters stay as the enforcement.
-func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (Standing, error) {
+func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p model.Principal, at time.Time) (authz.Standing, error) {
 	held, ok := heldBy(p, "$2")
 	if !ok {
-		return Standing{}, nil
+		return authz.Standing{}, nil
 	}
 	// held is the memberships of this project the principal holds: their own
 	// and the ones held by the groups they are in, which is the only part of
@@ -505,13 +490,13 @@ func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p mode
 			"JOIN additional_privileges ap ON ap.membership_id = held.id AND "+livePrivilege("$3"),
 		projectID, p.ID, at)
 	if err != nil {
-		return Standing{}, wrapErr(err)
+		return authz.Standing{}, wrapErr(err)
 	}
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByName[projectStandingRow])
 	if err != nil {
-		return Standing{}, wrapErr(err)
+		return authz.Standing{}, wrapErr(err)
 	}
-	return projectStanding(found), nil
+	return projectStanding(found)
 }
 
 // ProjectRolesOf returns where a principal stands at at in each of the
@@ -519,8 +504,8 @@ func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p mode
 // A project they are a member of with no live role is in the map with no
 // roles, so the map's keys are exactly the projects they belong to, through a
 // group or directly.
-func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectIDs []uuid.UUID, at time.Time) (map[uuid.UUID]Standing, error) {
-	out := map[uuid.UUID]Standing{}
+func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectIDs []uuid.UUID, at time.Time) (map[uuid.UUID]authz.Standing, error) {
+	out := map[uuid.UUID]authz.Standing{}
 	held, ok := heldBy(p, "$2")
 	if !ok || len(projectIDs) == 0 {
 		return out, nil
@@ -547,7 +532,9 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 		byProject[r.ProjectID] = append(byProject[r.ProjectID], r.standingRow)
 	}
 	for id, rows := range byProject {
-		out[id] = standing(rows)
+		if out[id], err = standing(rows); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -567,7 +554,7 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 // A temporary assignment and a temporary privilege are filtered by their
 // windows here, never by a job: the planned cleanup is housekeeping for
 // long-expired rows and these filters stay as the enforcement.
-func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal, at time.Time) (roles, privileges []Grant, err error) {
+func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal, at time.Time) (roles, privileges []authz.Grant, err error) {
 	held, ok := heldBy(p, "$1")
 	if !ok {
 		return nil, nil, nil
@@ -596,9 +583,12 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 	if err != nil {
 		return nil, nil, wrapErr(err)
 	}
-	roles, privileges = make([]Grant, 0, len(list)), make([]Grant, 0, len(list))
+	roles, privileges = make([]authz.Grant, 0, len(list)), make([]authz.Grant, 0, len(list))
 	for _, r := range list {
-		g := Grant{Slug: r.Slug, Permissions: r.Permissions}
+		g, err := grant(r.Slug, "", r.Permissions, nil)
+		if err != nil {
+			return nil, nil, err
+		}
 		if r.Privilege {
 			privileges = append(privileges, g)
 			continue
@@ -704,8 +694,8 @@ func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.
 // A temporary assignment is filtered by its window here, never by a job: the
 // planned cleanup is housekeeping for long-expired rows and this filter stays
 // as the enforcement.
-func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, identities []uuid.UUID, at time.Time) (map[uuid.UUID][]GroupRoles, error) {
-	out := map[uuid.UUID][]GroupRoles{}
+func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, identities []uuid.UUID, at time.Time) (map[uuid.UUID][]authz.GroupRoles, error) {
+	out := map[uuid.UUID][]authz.GroupRoles{}
 	if len(users) == 0 && len(identities) == 0 {
 		return out, nil
 	}
@@ -734,7 +724,11 @@ func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, ident
 		byPrincipal[r.PrincipalID] = append(byPrincipal[r.PrincipalID], r.standingRow)
 	}
 	for id, rows := range byPrincipal {
-		out[id] = standing(rows).Groups
+		folded, err := standing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = folded.Groups
 	}
 	return out, nil
 }

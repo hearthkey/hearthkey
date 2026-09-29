@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
@@ -130,22 +131,22 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	}
 
 	standing, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now)
-	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []string{"no-access"}) {
+	if err != nil || !standing.Member || !slices.Equal(standing.Roles, []authz.RoleSlug{"no-access"}) {
 		t.Fatalf("standing: %+v %v", standing, err)
 	}
 	docs := standing.Privileges
 	// The two in force, whole; the lapsed one grants nothing.
 	if len(docs) != 2 {
-		t.Fatalf("documents: %d %s", len(docs), docs)
+		t.Fatalf("documents: %d %+v", len(docs), docs)
 	}
 	got := make([]string, 0, len(docs))
 	for _, d := range docs {
-		got = append(got, string(d.Permissions))
+		got = append(got, documentText(d.Permissions))
 		if d.Slug == "" {
 			t.Errorf("a privilege resolved without its slug: %+v", d)
 		}
-		if strings.Contains(string(d.Permissions), "delete") {
-			t.Errorf("an expired privilege resolved: %s", d.Permissions)
+		if strings.Contains(documentText(d.Permissions), "delete") {
+			t.Errorf("an expired privilege resolved: %+v", d.Permissions)
 		}
 	}
 	slices.Sort(got)
@@ -162,8 +163,8 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	if err != nil || len(then) != 2 {
 		t.Fatalf("earlier: %d %v", len(then), err)
 	}
-	if !slices.ContainsFunc(then, func(d Grant) bool { return strings.Contains(string(d.Permissions), "delete") }) {
-		t.Errorf("the window that was open then did not resolve: %s", then)
+	if !slices.ContainsFunc(then, func(d authz.Grant) bool { return strings.Contains(documentText(d.Permissions), "delete") }) {
+		t.Errorf("the window that was open then did not resolve: %+v", then)
 	}
 	// Once every window has closed the permanent one is all that is left.
 	if later, err := st.ProjectStanding(ctx, p.ID, user(dana.ID), now.Add(4*time.Hour)); err != nil || len(later.Privileges) != 1 {
