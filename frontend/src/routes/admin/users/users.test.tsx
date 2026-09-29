@@ -2,7 +2,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, renderApp } from '@/test/harness';
+import {
+  addressParams,
+  expectBadCursorDropped,
+  expectPagingByAddress,
+  expectSearchReplaces,
+  fakeApi,
+  pagesControl,
+  renderApp,
+  renderAppInBrowser,
+} from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 
 function seeded(opts: Parameters<typeof fakeApi>[0] = {}) {
@@ -421,12 +430,85 @@ describe('admin users', () => {
     expect(searched.query.get('search')).toBe('person0');
     expect(searched.query.has('cursor')).toBe(false);
 
-    // Previous comes back through the cursors already visited.
+    // Previous comes back to the page before.
     await user.clear(screen.getByPlaceholderText('Name or email'));
     await waitFor(() => expect(pages).toHaveTextContent('1–25 of 31'));
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(pages).toHaveTextContent('26–31 of 31'));
     await user.click(within(pages).getByRole('button', { name: 'Previous page' }));
     await waitFor(() => expect(pages).toHaveTextContent('1–25 of 31'));
+  });
+
+  describe('in the address', () => {
+    const people = (count: number, status: (i: number) => 'active' | 'disabled' = () => 'active') =>
+      fakeApi({
+        signedIn: true,
+        users: Array.from({ length: count }, (_, i) => ({
+          id: `u-page-${i}`,
+          email: `person${String(i).padStart(2, '0')}@example.com`,
+          firstName: 'Person',
+          lastName: String(i).padStart(2, '0'),
+          status: status(i),
+          instanceRole: 'member' as const,
+        })),
+      });
+
+    it('names the page, so a reload lands on it and Previous and Back work', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      // Twenty-four people and the signed-in admin.
+      await expectPagingByAddress(people(24), '/admin/users', [
+        '1–10 of 25',
+        '11–20 of 25',
+        '21–25 of 25',
+      ]);
+    });
+
+    it('keeps the search text, replacing the entry and dropping the page', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectSearchReplaces(
+        people(24),
+        '/admin/users',
+        () => screen.getByPlaceholderText('Name or email'),
+        'person1',
+        { first: '1–10 of 25', second: '11–20 of 25', found: '1–10 of 10' },
+      );
+    });
+
+    it('keeps the status, replacing the entry and dropping the page', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      const api = people(24, (i) => (i < 4 ? 'disabled' : 'active'));
+      renderAppInBrowser(api, '/admin/users');
+      const user = userEvent.setup();
+      const pages = await pagesControl();
+      await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+      await waitFor(() => expect(pages).toHaveTextContent('11–20 of 25'));
+      const entries = window.history.length;
+
+      const menu = await openMenu(user, screen.getByRole('button', { name: 'All statuses' }));
+      await user.click(within(menu).getByRole('menuitemradio', { name: 'Disabled' }));
+      await waitFor(() => expect(pages).toHaveTextContent('1–4 of 4'));
+      expect(addressParams().get('status')).toBe('disabled');
+      expect(addressParams().has('cursor')).toBe(false);
+      expect(window.history.length).toBe(entries);
+      expect(api.find('GET', '/api/v1/users').at(-1)!.query.has('cursor')).toBe(false);
+    });
+
+    it('opens on the status the address names, and ignores one it does not know', async () => {
+      const api = people(6, (i) => (i < 2 ? 'disabled' : 'active'));
+      const app = renderApp(api, '/admin/users?status=disabled');
+      const pages = await pagesControl();
+      await waitFor(() => expect(pages).toHaveTextContent('1–2 of 2'));
+      expect(screen.getByRole('button', { name: 'Disabled' })).toBeInTheDocument();
+      app.unmount();
+
+      renderApp(api, '/admin/users?status=sleeping');
+      await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–7 of 7'));
+      expect(screen.getByRole('button', { name: 'All statuses' })).toBeInTheDocument();
+    });
+
+    it('shows the first page for a cursor the server refuses', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectBadCursorDropped(people(24), '/admin/users', '1–10 of 25');
+    });
   });
 });

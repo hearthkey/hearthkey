@@ -2,7 +2,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { choosePageSize, fakeApi, renderApp } from '@/test/harness';
+import {
+  choosePageSize,
+  expectBadCursorDropped,
+  expectPagingByAddress,
+  expectSearchReplaces,
+  fakeApi,
+  renderApp,
+} from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 
 function seeded() {
@@ -194,5 +201,53 @@ describe('identities', () => {
     // Not an empty second page: the first, where the rows still are.
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('service-00')).toBeInTheDocument();
+  });
+
+  describe('in the address', () => {
+    const many = (count: number, name = (i: number) => `service-${String(i).padStart(2, '0')}`) =>
+      fakeApi({
+        signedIn: true,
+        identities: Array.from({ length: count }, (_, i) => ({
+          id: `i-page-${i}`,
+          name: name(i),
+          clientId: `c-${i}`,
+          lastLoginAt: null,
+        })),
+      });
+    const box = () => screen.getByRole('searchbox', { name: 'Search identities' });
+
+    it('names the page, so a reload lands on it and Previous and Back work', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectPagingByAddress(many(25), '/identities', [
+        '1–10 of 25',
+        '11–20 of 25',
+        '21–25 of 25',
+      ]);
+      expect(screen.getByText('service-10')).toBeInTheDocument();
+    });
+
+    it('keeps the search text, replacing the entry and dropping the page', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      const api = many(15, (i) => `${i % 2 ? 'batch' : 'service'}-${String(i).padStart(2, '0')}`);
+      await expectSearchReplaces(api, '/identities', box, 'service', {
+        first: '1–10 of 15',
+        second: '11–15 of 15',
+        found: '1–8 of 8',
+      });
+    });
+
+    it('opens on the search the address names', async () => {
+      const api = many(15, (i) => `${i % 2 ? 'batch' : 'service'}-${String(i).padStart(2, '0')}`);
+      renderApp(api, '/identities?search=batch');
+      const pages = await screen.findByRole('navigation', { name: 'Pages' });
+      await waitFor(() => expect(pages).toHaveTextContent('1–7 of 7'));
+      expect(box()).toHaveValue('batch');
+      expect(api.find('GET', '/api/v1/identities').at(-1)!.query.get('search')).toBe('batch');
+    });
+
+    it('shows the first page for a cursor the server refuses', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectBadCursorDropped(many(25), '/identities', '1–10 of 25');
+    });
   });
 });

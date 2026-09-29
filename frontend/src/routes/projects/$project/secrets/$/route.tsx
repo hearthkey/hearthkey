@@ -108,12 +108,23 @@ import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
-import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
+import {
+  ensurePage,
+  pagedSearch,
+  storedPageSize,
+  usePagination,
+  useSearchBox,
+} from '@/lib/pagination';
+import type { PagedSearch } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
-/** What the address says about the page beyond the folder. */
-interface SecretsSearch {
+/**
+ * What the address says about the page beyond the folder: the table's page
+ * and search text (`cursor`, `search`, P2 §9), the environments shown and the
+ * key whose panel is open.
+ */
+interface SecretsSearch extends PagedSearch {
   /**
    * The environments shown, by slug; absent means every one. Written only
    * when narrowed, so a plain link here (the nav, `projectHome`) needs none.
@@ -146,21 +157,34 @@ function envList(raw: unknown): string[] | undefined {
 const chosenEnvironments = (environments: Environment[], raw: string[] | undefined) =>
   environments.map((e) => e.slug).filter((slug) => (raw ?? []).includes(slug));
 
-/** The first page of one folder, unfiltered but for the environments shown. */
-const firstOverviewPage = (project: string, path: string, env: string[]) =>
-  overviewQueryOptions(project, { path, search: '', env, limit: storedPageSize(), cursor: null });
+/** The page of one folder the address names. */
+const overviewPage = (
+  project: string,
+  path: string,
+  env: string[],
+  at: { search?: string; cursor?: string },
+) =>
+  overviewQueryOptions(project, {
+    path,
+    search: at.search ?? '',
+    env,
+    limit: storedPageSize(),
+    cursor: at.cursor ?? null,
+  });
 
 export const Route = createFileRoute('/projects/$project/secrets/$')({
   validateSearch: (search: Record<string, unknown>): SecretsSearch => {
     const key = text(search.key);
     return {
+      ...pagedSearch(search),
       env: envList(search.env),
       key,
       keyEnv: key ? text(search.keyEnv) : undefined,
     };
   },
   beforeLoad: ({ location }) => requireSession(location.href),
-  loaderDeps: ({ search }) => ({ env: search.env }),
+  // Not the panel: opening or closing one loads nothing new.
+  loaderDeps: ({ search }) => ({ env: search.env, search: search.search, cursor: search.cursor }),
   loader: async ({ context, params, deps, location }) => {
     const where = { project: params.project, path: splatPath(params._splat) };
     const project = await context.queryClient.ensureQueryData(projectQueryOptions(where.project));
@@ -172,10 +196,12 @@ export const Route = createFileRoute('/projects/$project/secrets/$')({
     // key is found wherever it falls. Not a dependency: opening a panel from
     // the table must not wait on this.
     const key = text((location.search as SecretsSearch).key);
-    const first = await context.queryClient.ensureQueryData(
-      firstOverviewPage(where.project, where.path, env),
+    const page = await ensurePage(
+      context.queryClient.ensureQueryData(overviewPage(where.project, where.path, env, deps)),
+      location,
+      deps.cursor,
     );
-    if (key && !first.keys.some((row) => row.key === key)) {
+    if (key && !page.keys.some((row) => row.key === key)) {
       await context.queryClient
         .ensureQueryData(overviewKeyQueryOptions(where.project, where.path, key))
         .catch(() => null);
@@ -242,16 +268,21 @@ function SecretsPage() {
     [project.environments, search.env],
   );
 
-  // The filter belongs to the folder it was typed in. The server narrows the
-  // folder by it, so a match on a page not fetched yet is never missed; what
-  // is typed reaches the query once it has settled, and clearing it at once.
-  const [filter, setFilter] = useState('');
-  const [filteredAt, setFilteredAt] = useState(where.path);
-  if (filteredAt !== where.path) {
-    setFilteredAt(where.path);
-    setFilter('');
-  }
-  const typed = useSearchText(filter);
+  // The filter belongs to the folder it was typed in (a folder link carries
+  // only `env`). The server narrows the folder by it, so a match on a page not
+  // fetched yet is never missed; what is typed reaches the address once it
+  // has settled, and clearing it at once, replacing the entry.
+  const navigate = Route.useNavigate();
+  const [filter, setFilter] = useSearchBox(
+    search.search,
+    (next) =>
+      navigate({
+        search: (prev) => ({ ...prev, search: next, cursor: undefined }),
+        replace: true,
+      }),
+    { scope: `${where.project}/${where.path}` },
+  );
+  const typed = search.search ?? '';
 
   // Folders then keys, one sequence the server cuts into pages: a folder never
   // sits on a later page than a key. A key is a row when an environment shown
@@ -263,7 +294,12 @@ function SecretsPage() {
     env: chosen,
   };
   const { data: overview, pagination } = usePagination(
-    filters,
+    {
+      filters,
+      cursor: search.cursor,
+      setCursor: (cursor, replace) =>
+        navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
+    },
     (params) =>
       overviewQueryOptions(params.project, {
         path: params.path,
@@ -312,8 +348,8 @@ function SecretsPage() {
   // showing and where, so a reload, a shared link or the Back button all land
   // on what is on screen, and closing the panel takes them back out rather
   // than leaving a key that reopens itself. Every change goes through the
-  // router (`replace`, so the panel and the filter do not fill the history).
-  const navigate = Route.useNavigate();
+  // router (`replace`, so the panel and the filter do not fill the history),
+  // and the panel keeps the table's page and search text as they are.
   const setOpenKey = useCallback(
     (key?: string, keyEnv?: string) =>
       void navigate({ search: (prev) => ({ ...prev, key, keyEnv }), replace: true }),
@@ -323,8 +359,9 @@ function SecretsPage() {
     (next: string[]) => {
       const order = project.environments.map((e) => e.slug);
       const env = order.filter((slug) => next.includes(slug));
+      // A filter: the cursor was issued without it, so paging starts again.
       void navigate({
-        search: (prev) => ({ ...prev, env: env.length > 0 ? env : undefined }),
+        search: (prev) => ({ ...prev, env: env.length > 0 ? env : undefined, cursor: undefined }),
         replace: true,
       });
     },

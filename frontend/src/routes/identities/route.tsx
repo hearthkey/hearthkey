@@ -42,16 +42,34 @@ import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
-import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
+import {
+  ensurePage,
+  pagedSearch,
+  storedPageSize,
+  usePagination,
+  useSearchBox,
+} from '@/lib/pagination';
+import type { PagedSearch } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/identities')({
+  // The table's page and search text are the address (P2 §9).
+  validateSearch: (search: Record<string, unknown>): PagedSearch => pagedSearch(search),
   beforeLoad: ({ location }) => requireSession(location.href),
-  // The first page, at the size this browser last chose, so it paints at once.
-  loader: ({ context }) =>
-    context.queryClient.ensureQueryData(
-      identityPageQueryOptions({ search: '', limit: storedPageSize(), cursor: null }),
+  loaderDeps: ({ search }) => ({ search: search.search, cursor: search.cursor }),
+  // The page the address names, at the size this browser last chose, so it paints at once.
+  loader: ({ context, deps, location }) =>
+    ensurePage(
+      context.queryClient.ensureQueryData(
+        identityPageQueryOptions({
+          search: deps.search ?? '',
+          limit: storedPageSize(),
+          cursor: deps.cursor ?? null,
+        }),
+      ),
+      location,
+      deps.cursor,
     ),
   pendingComponent: () => <Spinner className="text-accent" />,
   component: IdentitiesPage,
@@ -65,10 +83,19 @@ type PanelState =
   | { mode: 'credentials'; creds: IdentityCredentials; why: 'created' | 'rotated' };
 
 function IdentitiesPage() {
-  const [search, setSearch] = useState('');
-  const typed = useSearchText(search);
+  const address = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const typed = address.search ?? '';
+  const [search, setSearch] = useSearchBox(address.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, cursor: undefined }), replace: true }),
+  );
   const { data: page, pagination } = usePagination(
-    { search: typed },
+    {
+      filters: { search: typed },
+      cursor: address.cursor,
+      setCursor: (cursor, replace) =>
+        navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
+    },
     identityPageQueryOptions,
     (d) => d.items.length,
   );

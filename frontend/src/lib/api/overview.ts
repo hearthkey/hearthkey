@@ -79,7 +79,10 @@ const overviewQuery = (filters: OverviewFilters, at?: Partial<PageAt>) =>
 export const overviewQueryOptions = (project: string, params: OverviewFilters & PageAt) =>
   queryOptions({
     queryKey: projectKey(project, 'overview', params.path || rootPath, params),
-    queryFn: () => api<Overview>(`${overviewPath(project)}?${overviewQuery(params, params)}`),
+    queryFn: async (): Promise<Overview> => {
+      const r = await api<Overview>(`${overviewPath(project)}?${overviewQuery(params, params)}`);
+      return { ...r, offset: r.offset ?? 0, prevCursor: r.prevCursor ?? null };
+    },
   });
 
 /**

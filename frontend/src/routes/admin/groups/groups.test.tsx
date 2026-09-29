@@ -1,8 +1,19 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, fromNow, groupsPath, renderApp } from '@/test/harness';
+import {
+  addressParams,
+  expectBadCursorDropped,
+  expectPagingByAddress,
+  expectSearchReplaces,
+  fakeApi,
+  fromNow,
+  groupsPath,
+  pagesControl,
+  renderApp,
+  renderAppInBrowser,
+} from '@/test/harness';
 import type { FakeApi, FakeGroupRole } from '@/test/harness';
 
 const sixDaysFromNow = () => new Date(Date.now() + 6 * 86_400_000).toISOString();
@@ -295,5 +306,66 @@ describe('admin groups', () => {
     // The list beside it loaded fine and is still there.
     expect(screen.getByRole('navigation', { name: 'Groups' })).toBeInTheDocument();
     expect(screen.getByText('Platform')).toBeInTheDocument();
+  });
+
+  describe('the members, in the address', () => {
+    afterEach(() => localStorage.clear());
+
+    /** A group of `count` people, half of them Alpha and half Beta by name. */
+    function crowded(count: number) {
+      const api = seeded();
+      const people = Array.from({ length: count }, (_, i) => ({
+        id: `u-many-${i}`,
+        name: `${i % 2 ? 'Beta' : 'Alpha'} ${String(i).padStart(2, '0')}`,
+        email: `many${i}@example.com`,
+        status: 'active' as const,
+      }));
+      api.access.people.push(...people);
+      api.access.groups.push({
+        id: 'g3',
+        name: 'Crowd',
+        slug: 'crowd',
+        description: '',
+        source: 'local',
+        instanceRole: null,
+        members: people.map((p) => ({ type: 'user' as const, id: p.id })),
+      });
+      return api;
+    }
+    const box = () => screen.getByRole('searchbox', { name: 'Search members' });
+
+    it('names the page, so a reload lands on it and Previous and Back work', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectPagingByAddress(crowded(25), groupsPath('crowd'), [
+        '1–10 of 25',
+        '11–20 of 25',
+        '21–25 of 25',
+      ]);
+    });
+
+    it('keeps the search text, replacing the entry and dropping the page', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectSearchReplaces(crowded(25), groupsPath('crowd'), box, 'Beta', {
+        first: '1–10 of 25',
+        second: '11–20 of 25',
+        found: '1–10 of 12',
+      });
+    });
+
+    it('leaves the search behind in another group', async () => {
+      renderAppInBrowser(crowded(4), `${groupsPath('crowd')}?search=Beta`);
+      await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–2 of 2'));
+      expect(box()).toHaveValue('Beta');
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('link', { name: /Platform/ }));
+      await screen.findByText('terraform-runner');
+      expect(box()).toHaveValue('');
+      expect(addressParams().has('search')).toBe(false);
+    });
+
+    it('shows the first page for a cursor the server refuses', async () => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectBadCursorDropped(crowded(25), groupsPath('crowd'), '1–10 of 25');
+    });
   });
 });

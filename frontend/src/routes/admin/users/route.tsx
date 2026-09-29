@@ -82,6 +82,7 @@ import type {
   InstancePolicy,
   InviteInput,
   LinkResult,
+  UserStatus,
 } from '@/lib/api';
 import { can } from '@/lib/can';
 import { cn } from '@/lib/cn';
@@ -90,19 +91,51 @@ import { requireInstanceAdmin } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
-import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
+import {
+  ensurePage,
+  pagedSearch,
+  storedPageSize,
+  usePagination,
+  useSearchBox,
+} from '@/lib/pagination';
+import type { PagedSearch } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 
+/** What the address says about the table: its page, its search text and the status shown. */
+interface UsersSearch extends PagedSearch {
+  status?: UserStatus;
+}
+
+const userStatuses: UserStatus[] = ['active', 'invited', 'disabled'];
+
 export const Route = createFileRoute('/admin/users')({
+  validateSearch: (search: Record<string, unknown>): UsersSearch => ({
+    ...pagedSearch(search),
+    status: userStatuses.find((s) => s === search.status),
+  }),
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
-  loader: ({ context }) =>
+  loaderDeps: ({ search }) => ({
+    search: search.search,
+    status: search.status,
+    cursor: search.cursor,
+  }),
+  loader: ({ context, deps, location }) =>
     Promise.all([
-      // The first page, at the size this browser last chose, and the counts
-      // above the table, each one row asked for and `totalCount` read.
-      context.queryClient.ensureQueryData(
-        userPageQueryOptions({ status: '', search: '', limit: storedPageSize(), cursor: null }),
+      // The page the address names, at the size this browser last chose, and
+      // the counts above the table, each one row asked for and `totalCount` read.
+      ensurePage(
+        context.queryClient.ensureQueryData(
+          userPageQueryOptions({
+            status: deps.status ?? '',
+            search: deps.search ?? '',
+            limit: storedPageSize(),
+            cursor: deps.cursor ?? null,
+          }),
+        ),
+        location,
+        deps.cursor,
       ),
       ...countedStatuses.map((status) =>
         context.queryClient.ensureQueryData(userCountQueryOptions(status)),
@@ -161,8 +194,17 @@ function AdminUsersPage() {
   const queryClient = useQueryClient();
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['users'] });
 
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<StatusFilter>('all');
+  const address = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [search, setSearch] = useSearchBox(address.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, cursor: undefined }), replace: true }),
+  );
+  const status: StatusFilter = address.status ?? 'all';
+  const setStatus = (next: StatusFilter) =>
+    void navigate({
+      search: (prev) => ({ ...prev, status: next === 'all' ? undefined : next, cursor: undefined }),
+      replace: true,
+    });
   const [panel, setPanel] = useState<Panel>(null);
   const [detail, setDetail] = useState<AdminUser | null>(null);
 
@@ -187,9 +229,13 @@ function AdminUsersPage() {
   }).map((q) => q.data);
   const counts = { active, invited, disabled };
 
-  const typed = useSearchText(search);
   const { data: page, pagination } = usePagination(
-    { status: status === 'all' ? ('' as const) : status, search: typed },
+    {
+      filters: { status: address.status ?? ('' as const), search: address.search ?? '' },
+      cursor: address.cursor,
+      setCursor: (cursor, replace) =>
+        navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
+    },
     userPageQueryOptions,
     (d) => d.items.length,
   );

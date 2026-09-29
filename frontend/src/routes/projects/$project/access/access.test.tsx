@@ -3,7 +3,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
-import { fromNow, fakeApi, renderApp } from '@/test/harness';
+import {
+  addressParams,
+  currentAddress,
+  expectBadCursorDropped,
+  expectPagingByAddress,
+  expectSearchReplaces,
+  fromNow,
+  fakeApi,
+  historyGo,
+  pagesControl,
+  renderApp,
+  renderAppInBrowser,
+} from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 import type { Rule } from '@/lib/can';
 
@@ -624,6 +636,154 @@ describe('project access', () => {
     await user.type(screen.getByPlaceholderText('Search roles'), 'Custom 0');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('Custom 00')).toBeInTheDocument();
+  });
+});
+
+/**
+ * A project with `count` members of every kind and `count` custom roles, each
+ * named in two halves (Alpha and Beta) and holding viewer or member in turn.
+ */
+function crowded(count: number) {
+  const api = fakeApi({ signedIn: true });
+  for (let i = 0; i < count; i++) {
+    const n = String(i).padStart(2, '0');
+    const half = i % 2 ? 'Beta' : 'Alpha';
+    const roles = [{ role: i % 2 ? 'member' : 'viewer' }];
+    api.access.people.push({ id: `u-c${n}`, name: `${half} person ${n}`, email: `p${n}@x.io` });
+    api.access.memberships.push({ id: `mb-u${n}`, type: 'user', subjectId: `u-c${n}`, roles });
+    api.identities.push({
+      id: `i-c${n}`,
+      name: `${half}-robot-${n}`,
+      clientId: n,
+      lastLoginAt: null,
+    });
+    api.access.memberships.push({ id: `mb-i${n}`, type: 'identity', subjectId: `i-c${n}`, roles });
+    api.access.groups.push({
+      id: `g-c${n}`,
+      slug: `team-${n}`,
+      name: `${half} team ${n}`,
+      memberCount: 1,
+    });
+    api.access.memberships.push({ id: `mb-g${n}`, type: 'group', subjectId: `g-c${n}`, roles });
+    api.access.roles.push({ slug: `custom-${n}`, name: `${half} role ${n}`, permissions: [] });
+  }
+  return api;
+}
+
+describe('project access, in the address', () => {
+  it.each([
+    ['users', accessPath],
+    ['identities', `${accessPath}?tab=identities`],
+    ['groups', `${accessPath}?tab=groups`],
+  ])(
+    'names the page of %s, so a reload lands on it and Previous and Back work',
+    async (_, path) => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      await expectPagingByAddress(crowded(25), path, ['1–10 of 25', '11–20 of 25', '21–25 of 25']);
+      expect(addressParams().get('tab')).toBe(new URL(path, 'http://x').searchParams.get('tab'));
+    },
+  );
+
+  it('names the page of roles, built-in and custom alike', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    // The four built-ins and twenty-one custom roles.
+    await expectPagingByAddress(crowded(21), `${accessPath}?tab=roles`, [
+      '1–10 of 25',
+      '11–20 of 25',
+      '21–25 of 25',
+    ]);
+  });
+
+  it.each([
+    ['users', accessPath, 'Search users', 'Beta'],
+    ['roles', `${accessPath}?tab=roles`, 'Search roles', 'Beta'],
+  ])(
+    'keeps the %s search, replacing the entry and dropping the page',
+    async (_, path, label, text) => {
+      localStorage.setItem('hearthkey.pageSize', '10');
+      const api = crowded(25);
+      await expectSearchReplaces(
+        api,
+        path,
+        () => screen.getByRole('searchbox', { name: label }),
+        text,
+        // Roles: the four built-ins before the twenty-five custom ones.
+        path === accessPath
+          ? { first: '1–10 of 25', second: '11–20 of 25', found: '1–10 of 12' }
+          : { first: '1–10 of 29', second: '11–20 of 29', found: '1–10 of 12' },
+      );
+    },
+  );
+
+  it('keeps the role filter, replacing the entry and dropping the page', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const api = crowded(25);
+    renderAppInBrowser(api, accessPath);
+    const user = userEvent.setup();
+    const pages = await pagesControl();
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–20 of 25'));
+    const entries = window.history.length;
+
+    await user.click(screen.getByRole('button', { name: 'All roles' }));
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitemradio', { name: 'Viewer' }),
+    );
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 13'));
+    expect(addressParams().get('role')).toBe('viewer');
+    expect(addressParams().has('cursor')).toBe(false);
+    expect(window.history.length).toBe(entries);
+    const last = api.find('GET', membershipsPath).at(-1)!;
+    expect(last.query.get('role')).toBe('viewer');
+    expect(last.query.has('cursor')).toBe(false);
+  });
+
+  it('opens on the filters the address names, ignoring a role the project lacks', async () => {
+    const api = crowded(6);
+    const app = renderApp(api, `${accessPath}?search=Alpha&role=viewer`);
+    await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–3 of 3'));
+    expect(screen.getByRole('searchbox', { name: 'Search users' })).toHaveValue('Alpha');
+    expect(screen.getByRole('button', { name: 'Viewer' })).toBeInTheDocument();
+    app.unmount();
+
+    renderApp(api, `${accessPath}?role=nonesuch`);
+    await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–6 of 6'));
+    expect(screen.getByRole('button', { name: 'All roles' })).toBeInTheDocument();
+    const asked = api.find('GET', membershipsPath).map((c) => c.query.get('role'));
+    expect(asked).not.toContain('nonesuch');
+  });
+
+  it('drops the open tab’s search, filter and page on switching tab, as a new entry', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const api = crowded(25);
+    renderAppInBrowser(api, `${accessPath}?search=Beta&role=member`);
+    const user = userEvent.setup();
+    const pages = await pagesControl();
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 12'));
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–12 of 12'));
+    const before = currentAddress();
+    const entries = window.history.length;
+
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await screen.findByText('Alpha-robot-00');
+    expect(addressParams().get('tab')).toBe('identities');
+    for (const name of ['search', 'role', 'cursor']) expect(addressParams().has(name)).toBe(false);
+    expect(window.history.length).toBe(entries + 1);
+    expect(screen.getByRole('searchbox', { name: 'Search identities' })).toHaveValue('');
+    expect(await pagesControl()).toHaveTextContent('1–10 of 25');
+
+    // Back is the users tab, as it was.
+    await historyGo(-1);
+    await waitFor(() => expect(currentAddress()).toBe(before));
+    await waitFor(async () => expect(await pagesControl()).toHaveTextContent('11–12 of 12'));
+    expect(screen.getByRole('searchbox', { name: 'Search users' })).toHaveValue('Beta');
+  });
+
+  it('shows the first page for a cursor the server refuses', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await expectBadCursorDropped(crowded(25), `${accessPath}?tab=groups`, '1–10 of 25');
+    expect(addressParams().get('tab')).toBe('groups');
   });
 });
 

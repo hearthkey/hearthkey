@@ -4,7 +4,8 @@
  */
 import { Profiler } from 'react';
 import type { ReactElement } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { UserEvent } from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -14,7 +15,7 @@ import {
   createRouter,
 } from '@tanstack/react-router';
 import { DirectionProvider } from '@base-ui/react/direction-provider';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import { RouteError, RouteNotFound } from '@/components/platform';
 import { routeTree } from '@/routeTree.gen';
 import { directionFor } from '@/lib/direction';
@@ -864,10 +865,12 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
 /**
  * P2 §9's paging over rows a handler has already filtered and put in order:
  * `limit` (default 100, at most 1000, else 400 `limit_invalid`), a keyset
- * cursor that names the last row's sort key and the filters it was issued
- * under (400 `cursor_invalid` with any other filters, or when it is not one),
- * and `totalCount`, every row the query matches across all pages. `keyOf` is
- * the row's sort key, in the route's order; `extra` rides along in the answer.
+ * cursor that names a row's sort key and the filters it was issued under
+ * (400 `cursor_invalid` with any other filters, or when it is not one),
+ * `totalCount`, every row the query matches across all pages, `offset`, the
+ * rows before this page's first, and `prevCursor`, the page ending just before
+ * this one. `keyOf` is the row's sort key, in the route's order; `extra` rides
+ * along in the answer.
  */
 function paged<T>(
   state: FakeApi,
@@ -883,27 +886,69 @@ function paged<T>(
     ...extra,
     [plural]: page.rows,
     nextCursor: page.nextCursor,
+    prevCursor: page.prevCursor,
+    offset: page.offset,
     totalCount: page.totalCount,
   });
 }
 
-/** `paged` before it is an answer: one page of `rows`, or the refusal. */
+/** One page as `paged` answers it, before it is an answer. */
+interface FakePage<T> {
+  rows: T[];
+  nextCursor: string | null;
+  prevCursor: string | null;
+  offset: number;
+  totalCount: number;
+}
+
+/**
+ * `paged` before it is an answer: one page of `rows`, or the refusal. A
+ * cursor is one of three: `after` a key (Next), `before` a key (Previous: the
+ * `limit` rows just before it, fewer when they are the first rows), or the
+ * start ending before a key, which is what a previous page that holds the
+ * first rows is given, so it answers exactly the rows before and no more.
+ */
 function pageRows<T>(
   state: FakeApi,
   q: URLSearchParams,
   rows: T[],
   keyOf: (row: T, index: number) => string,
-): Response | { rows: T[]; nextCursor: string | null; totalCount: number } {
+): Response | FakePage<T> {
   const span = pageWindow(state, q);
   if (span instanceof Response) return span;
   const keyed = rows.map((row, i) => ({ row, key: keyOf(row, i) }));
   keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const after = span.after === null ? keyed : keyed.filter((r) => r.key > span.after!);
-  const page = after.slice(0, span.limit);
+  let from: number;
+  let to: number;
+  const at = span.at;
+  if (at === null) {
+    from = 0;
+    to = Math.min(keyed.length, span.limit);
+  } else if (at.after !== undefined) {
+    from = keyed.filter((r) => r.key <= at.after!).length;
+    to = Math.min(keyed.length, from + span.limit);
+  } else {
+    to = keyed.filter((r) => r.key < at.before!).length;
+    from = at.start ? 0 : Math.max(0, to - span.limit);
+    if (at.start) to = Math.min(to, span.limit);
+  }
+  const page = keyed.slice(from, to);
+  const first = page[0];
   const last = page[page.length - 1];
+  // Where this page starts: its first row, or, for a page a delete emptied,
+  // just past the key its cursor named (the smallest string after it).
+  const boundary = first ? first.key : at?.after !== undefined ? `${at.after}\u0000` : null;
+  let prevCursor: string | null = null;
+  if (from > 0 && boundary !== null) {
+    prevCursor = span.cursor(
+      from <= span.limit ? { start: true, before: boundary } : { before: boundary },
+    );
+  }
   return {
     rows: page.map((r) => r.row),
-    nextCursor: after.length > span.limit && last ? span.cursorAfter(last.key) : null,
+    nextCursor: to < keyed.length && last ? span.cursor({ after: last.key }) : null,
+    prevCursor,
+    offset: from,
     totalCount: rows.length,
   };
 }
@@ -911,11 +956,18 @@ function pageRows<T>(
 /** A row's place in a list the route keeps in the order it was made, as a sort key. */
 const inOrder = (_row: unknown, index: number) => String(index).padStart(8, '0');
 
+/** Where a fake cursor points: after a key, before one, or from the start up to one. */
+interface FakeCursorAt {
+  after?: string;
+  before?: string;
+  start?: boolean;
+}
+
 /** Where one page starts and how long it is, or the refusal §9 names. */
 function pageWindow(
   state: FakeApi,
   q: URLSearchParams,
-): Response | { limit: number; after: string | null; cursorAfter: (key: string) => string } {
+): Response | { limit: number; at: FakeCursorAt | null; cursor: (at: FakeCursorAt) => string } {
   const raw = q.get('limit');
   let limit = 100;
   if (raw !== null) {
@@ -931,18 +983,36 @@ function pageWindow(
     .map(([name, value]) => `${name}=${value}`)
     .sort()
     .join('&');
-  let after: string | null = null;
+  let at: FakeCursorAt | null = null;
   const cursor = q.get('cursor');
   if (cursor) {
     try {
-      const parsed = JSON.parse(atob(cursor)) as { k?: unknown; f?: unknown };
-      if (typeof parsed.k !== 'string' || parsed.f !== filters) throw new Error('mismatch');
-      after = parsed.k;
+      const parsed = JSON.parse(atob(cursor)) as {
+        k?: unknown;
+        b?: unknown;
+        s?: unknown;
+        f?: unknown;
+      };
+      if (parsed.f !== filters) throw new Error('mismatch');
+      if (typeof parsed.k === 'string') at = { after: parsed.k };
+      else if (typeof parsed.b === 'string') at = { before: parsed.b, start: parsed.s === 1 };
+      else throw new Error('not a cursor');
     } catch {
       return fail(400, 'cursor_invalid', 'that cursor is not valid for this query');
     }
   }
-  return { limit, after, cursorAfter: (key) => btoa(JSON.stringify({ k: key, f: filters })) };
+  return {
+    limit,
+    at,
+    cursor: (to) =>
+      btoa(
+        JSON.stringify(
+          to.after !== undefined
+            ? { k: to.after, f: filters }
+            : { b: to.before, ...(to.start ? { s: 1 } : {}), f: filters },
+        ),
+      ),
+  };
 }
 
 /** Whether `needle` (case-insensitive, empty for everything) is in any of `words`. */
@@ -1297,6 +1367,8 @@ function overviewPage(state: FakeApi, project: FakeProject, q: URLSearchParams):
     keyCount: keys.length,
     totalCount: page.totalCount,
     nextCursor: page.nextCursor,
+    prevCursor: page.prevCursor,
+    offset: page.offset,
   });
 }
 
@@ -3271,4 +3343,121 @@ export function secretsPath(project = 'homelab', folder = '') {
 /** The address of the groups admin page, or one group's by slug. */
 export function groupsPath(slug?: string) {
   return slug ? `/admin/groups/${slug}` : '/admin/groups';
+}
+
+/** The paging control under the table on screen. */
+export const pagesControl = () => screen.findByRole('navigation', { name: 'Pages' });
+
+/** The browser's address as the router last wrote it, for asserting on its parameters. */
+export const addressParams = () => new URLSearchParams(window.location.search);
+
+/** The browser's address, path and query, as a reload would open it. */
+export const currentAddress = () => window.location.pathname + window.location.search;
+
+/** The browser's Back (or, with `delta` 1, Forward) button, and a moment for the router to follow. */
+export async function historyGo(delta = -1) {
+  await act(async () => {
+    window.history.go(delta);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+/**
+ * A table's paging by its address (P2 §9), on a browser history, for a table
+ * of three pages whose ranges are `ranges`: Next pushes an entry naming the
+ * page with `cursor`; a reload onto the third page's address shows its rows,
+ * and Previous walks back from there without the cursors a visit collected,
+ * the first page's address with no cursor at all; Back returns to the page
+ * before. The page size must already be stored; returns the last render.
+ */
+export async function expectPagingByAddress(
+  api: FakeApi,
+  path: string,
+  ranges: [string, string, string],
+) {
+  const user = userEvent.setup();
+  let app = renderAppInBrowser(api, path);
+  let pages = await pagesControl();
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[0]));
+  const entries = window.history.length;
+
+  await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[1]));
+  expect(addressParams().get('cursor')).toBeTruthy();
+  expect(window.history.length).toBe(entries + 1);
+  await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[2]));
+  expect(window.history.length).toBe(entries + 2);
+  const third = currentAddress();
+  app.unmount();
+
+  // A reload onto the third page: its rows, and the way back without a visit.
+  app = renderAppInBrowser(api, third);
+  pages = await pagesControl();
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[2]));
+  await user.click(within(pages).getByRole('button', { name: 'Previous page' }));
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[1]));
+  expect(addressParams().get('cursor')).toBeTruthy();
+  await user.click(within(pages).getByRole('button', { name: 'Previous page' }));
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[0]));
+  // The first page's address is clean.
+  await waitFor(() => expect(addressParams().has('cursor')).toBe(false));
+  expect(within(pages).getByRole('button', { name: 'Previous page' })).toBeDisabled();
+
+  // Back is the page before.
+  await historyGo(-1);
+  await waitFor(() => expect(pages).toHaveTextContent(ranges[1]));
+  expect(addressParams().get('cursor')).toBeTruthy();
+  return app;
+}
+
+/**
+ * Typing in a table's search box on a browser history, from its second page:
+ * once it settles, the address holds the text and no cursor, in the entry
+ * that was showing rather than a new one; Back then shows the entry before,
+ * with the box following the address, and Forward the search again.
+ */
+export async function expectSearchReplaces(
+  api: FakeApi,
+  path: string,
+  box: () => HTMLElement,
+  text: string,
+  ranges: { first: string; second: string; found: string },
+) {
+  const user = userEvent.setup();
+  const app = renderAppInBrowser(api, path);
+  const pages = await pagesControl();
+  await waitFor(() => expect(pages).toHaveTextContent(ranges.first));
+  await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(pages).toHaveTextContent(ranges.second));
+  const entries = window.history.length;
+
+  await user.type(box(), text);
+  await waitFor(() => expect(pages).toHaveTextContent(ranges.found));
+  await waitFor(() => expect(addressParams().get('search')).toBe(text));
+  expect(addressParams().has('cursor')).toBe(false);
+  expect(window.history.length).toBe(entries);
+  expect(box()).toHaveValue(text);
+
+  await historyGo(-1);
+  await waitFor(() => expect(pages).toHaveTextContent(ranges.first));
+  expect(box()).toHaveValue('');
+  await historyGo(1);
+  await waitFor(() => expect(pages).toHaveTextContent(ranges.found));
+  expect(box()).toHaveValue(text);
+  return app;
+}
+
+/**
+ * An address whose cursor the server refuses: the table's first page, not the
+ * error screen, and the cursor gone from the address.
+ */
+export async function expectBadCursorDropped(api: FakeApi, path: string, firstRange: string) {
+  const joiner = path.includes('?') ? '&' : '?';
+  const app = renderAppInBrowser(api, `${path}${joiner}cursor=not-a-cursor`);
+  const pages = await pagesControl();
+  await waitFor(() => expect(pages).toHaveTextContent(firstRange));
+  expect(addressParams().has('cursor')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  return app;
 }

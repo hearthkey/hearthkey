@@ -32,7 +32,7 @@ import {
 } from '@/lib/api';
 import type { DirectoryUser } from '@/lib/api';
 import { can } from '@/lib/can';
-import { useSearchText, usePagination } from '@/lib/pagination';
+import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
@@ -41,14 +41,23 @@ import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
 import { memberName } from '../members';
+import type { TabAddress } from '../members';
 
 /** The users who are members of the project, and adding one from the directory. */
-export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: string | null }) {
+export function UsersTab({
+  project,
+  lastAdmin,
+  address,
+}: {
+  project: string;
+  lastAdmin: string | null;
+  address: TabAddress;
+}) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const { data: roles } = useSuspenseQuery(projectRolesQueryOptions(project));
-  const [search, setSearch] = useState('');
-  const [role, setRole] = useState('');
-  const typed = useSearchText(search);
+  const [search, setSearch] = useSearchBox(address.search, address.onSearch);
+  const typed = address.search ?? '';
+  const role = address.role ?? '';
   const [isAdding, setIsAdding] = useState(false);
   const [panel, setPanel] = useState<MemberPanel>(null);
 
@@ -59,7 +68,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
   // The server narrows by the search text and the role, a role held
   // through a group included, so a match on a later page is never missed.
   const { data: page, pagination } = usePagination(
-    { search: typed, role },
+    { filters: { search: typed, role }, cursor: address.cursor, setCursor: address.onCursor },
     (params) => membershipPageQueryOptions(project, 'user', params),
     (d) => d.items.length,
   );
@@ -72,7 +81,7 @@ export function UsersTab({ project, lastAdmin }: { project: string; lastAdmin: s
         onSearch={setSearch}
         roles={roles}
         role={role}
-        onRole={setRole}
+        onRole={address.onRole}
       >
         {mayAdd ? (
           <Button variant="primary" onClick={() => setIsAdding(true)}>

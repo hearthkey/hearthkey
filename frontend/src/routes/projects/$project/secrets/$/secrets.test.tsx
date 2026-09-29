@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  addressParams,
   adminPermissions,
   choosePageSize,
+  expectBadCursorDropped,
+  expectPagingByAddress,
+  expectSearchReplaces,
   fakeApi,
+  pagesControl,
   renderApp,
   renderAppInBrowser,
   secretsPath,
@@ -1163,5 +1168,106 @@ describe('secrets', () => {
 
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('KEY_10')).toBeInTheDocument();
+  });
+});
+
+describe('secrets, in the address', () => {
+  /**
+   * A root folder of five folders and twenty keys, in dev only: twenty-five
+   * rows, folders first. Every other key is an `ALPHA_` one.
+   */
+  function crowded() {
+    const api = fakeApi({ signedIn: true });
+    for (let i = 0; i < 5; i++) api.folders.push({ path: `/folder-${i}`, updatedAt: at });
+    for (let i = 10; i < 30; i++) {
+      const key = `${i % 2 ? 'BETA' : 'ALPHA'}_${i}`;
+      api.secrets.push({ key, comment: '', versions: ['v'], updatedAt: at });
+    }
+    return api;
+  }
+  const box = () => screen.getByPlaceholderText('Filter this folder');
+
+  it('names the page, so a reload lands on it and Previous and Back work', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await expectPagingByAddress(crowded(), secretsPath(), [
+      '1–10 of 25',
+      '11–20 of 25',
+      '21–25 of 25',
+    ]);
+  });
+
+  it('keeps the search text, replacing the entry and dropping the page', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await expectSearchReplaces(crowded(), secretsPath(), box, 'ALPHA', {
+      first: '1–10 of 25',
+      second: '11–20 of 25',
+      found: '1–10 of 10',
+    });
+  });
+
+  it('shows the first page for a cursor the server refuses', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    await expectBadCursorDropped(crowded(), secretsPath(), '1–10 of 25');
+  });
+
+  it('opens and closes the panel in place, keeping the page and the search', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    renderAppInBrowser(crowded(), `${secretsPath()}?search=A`);
+    const user = userEvent.setup();
+    const pages = await pagesControl();
+    // Every key has an A in it (ALPHA or BETA), and no folder does.
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 20'));
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–20 of 20'));
+    const cursor = addressParams().get('cursor');
+    expect(cursor).toBeTruthy();
+    const entries = window.history.length;
+
+    await user.click(screen.getByRole('button', { name: 'Open BETA_29 in Development' }));
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(addressParams().get('key')).toBe('BETA_29'));
+    expect(addressParams().get('cursor')).toBe(cursor);
+    expect(addressParams().get('search')).toBe('A');
+    expect(window.history.length).toBe(entries);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(addressParams().has('key')).toBe(false));
+    expect(addressParams().get('cursor')).toBe(cursor);
+    expect(addressParams().get('search')).toBe('A');
+    expect(window.history.length).toBe(entries);
+    expect(pages).toHaveTextContent('11–20 of 20');
+    expect(box()).toHaveValue('A');
+  });
+
+  it('starts again at the first page when the environments shown change', async () => {
+    localStorage.setItem('hearthkey.pageSize', '10');
+    const api = crowded();
+    renderAppInBrowser(api, secretsPath());
+    const user = userEvent.setup();
+    const pages = await pagesControl();
+    await user.click(within(pages).getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(pages).toHaveTextContent('11–20 of 25'));
+    const entries = window.history.length;
+
+    await chooseEnvironments(user, 'Development');
+    await waitFor(() => expect(addressParams().get('env')).toBe('["dev"]'));
+    await waitFor(() => expect(pages).toHaveTextContent('1–10 of 25'));
+    expect(addressParams().has('cursor')).toBe(false);
+    expect(window.history.length).toBe(entries);
+    expect(api.find('GET', overviewUrl).at(-1)!.query.has('cursor')).toBe(false);
+  });
+
+  it('leaves the search and the page behind in another folder', async () => {
+    const api = crowded();
+    api.folders.push({ path: '/folder-0/inner', updatedAt: at });
+    renderAppInBrowser(api, `${secretsPath()}?search=folder`);
+    await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–5 of 5'));
+    expect(box()).toHaveValue('folder');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: 'folder-0' }));
+    await screen.findByText('inner');
+    expect(addressParams().has('search')).toBe(false);
+    expect(box()).toHaveValue('');
   });
 });

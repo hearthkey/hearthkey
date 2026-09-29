@@ -7,14 +7,14 @@ import { IconButton } from '../IconButton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../Select';
 
 type PaginationProps = Omit<React.ComponentProps<'nav'>, 'children'> & {
-  /** One-based. */
-  page: number;
-  pageCount: number;
   total: number;
   /** One-based positions of the first and last row on this page. */
   first: number;
   last: number;
-  onPageChange: (page: number) => void;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
   /** Rows per page, and the choices offered for it. */
   pageSize: number;
   pageSizes: readonly number[];
@@ -30,12 +30,13 @@ type PaginationProps = Omit<React.ComponentProps<'nav'>, 'children'> & {
  * `mt-0`.
  */
 function Pagination({
-  page,
-  pageCount,
   total,
   first,
   last,
-  onPageChange,
+  hasPrevious,
+  hasNext,
+  onPrevious,
+  onNext,
   pageSize,
   pageSizes,
   onPageSizeChange,
@@ -80,8 +81,8 @@ function Pagination({
           variant="ghost-muted"
           size="sm"
           aria-label={m.pagination_previous()}
-          isDisabled={page <= 1}
-          onClick={() => onPageChange(page - 1)}
+          isDisabled={!hasPrevious}
+          onClick={onPrevious}
         >
           <Icon icon={ChevronLeftIcon} mirrors />
         </IconButton>
@@ -89,8 +90,8 @@ function Pagination({
           variant="ghost-muted"
           size="sm"
           aria-label={m.pagination_next()}
-          isDisabled={page >= pageCount}
-          onClick={() => onPageChange(page + 1)}
+          isDisabled={!hasNext}
+          onClick={onNext}
         >
           <Icon icon={ChevronRightIcon} mirrors />
         </IconButton>

@@ -38,12 +38,22 @@ import {
 import type { PersonRef, GroupMember, GroupReach, GroupSource } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
-import { storedPageSize, useSearchText, usePagination } from '@/lib/pagination';
+import {
+  ensurePage,
+  pagedSearch,
+  storedPageSize,
+  usePagination,
+  useSearchBox,
+} from '@/lib/pagination';
+import type { PagedSearch } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/groups/$slug')({
-  loader: async ({ context, params }) => {
+  // The members table's page and search text are the address (P2 §9).
+  validateSearch: (search: Record<string, unknown>): PagedSearch => pagedSearch(search),
+  loaderDeps: ({ search }) => ({ search: search.search, cursor: search.cursor }),
+  loader: async ({ context, params, deps, location }) => {
     const groups = await context.queryClient.ensureQueryData(groupsQueryOptions);
     const ref = groupBySlug(groups, params.slug);
     // Nothing here resolves the slug through the server: `GET /groups` already
@@ -52,8 +62,16 @@ export const Route = createFileRoute('/admin/groups/$slug')({
     if (!ref) throw redirect({ to: '/admin/groups' });
     await Promise.all([
       context.queryClient.ensureQueryData(groupQueryOptions(ref.id)),
-      context.queryClient.ensureQueryData(
-        groupMemberPageQueryOptions(ref.id, { search: '', limit: storedPageSize(), cursor: null }),
+      ensurePage(
+        context.queryClient.ensureQueryData(
+          groupMemberPageQueryOptions(ref.id, {
+            search: deps.search ?? '',
+            limit: storedPageSize(),
+            cursor: deps.cursor ?? null,
+          }),
+        ),
+        location,
+        deps.cursor,
       ),
     ]);
   },
@@ -80,15 +98,27 @@ function sourceLabel(source: GroupSource): string {
 
 function GroupDetail({ id }: { id: string }) {
   const { data: group } = useSuspenseQuery(groupQueryOptions(id));
-  const [search, setSearch] = useState('');
-  const typed = useSearchText(search);
+  const address = Route.useSearch();
+  const navigate = useNavigate();
+  const moveTo = Route.useNavigate();
+  // The search box belongs to the group it was typed in.
+  const [search, setSearch] = useSearchBox(
+    address.search,
+    (text) =>
+      moveTo({ search: (prev) => ({ ...prev, search: text, cursor: undefined }), replace: true }),
+    { scope: id },
+  );
+  const typed = address.search ?? '';
   const { data: page, pagination } = usePagination(
-    { search: typed },
+    {
+      filters: { search: typed },
+      cursor: address.cursor,
+      setCursor: (cursor, replace) => moveTo({ search: (prev) => ({ ...prev, cursor }), replace }),
+    },
     (params) => groupMemberPageQueryOptions(id, params),
     (d) => d.items.length,
   );
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [adding, setAdding] = useState(false);

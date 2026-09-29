@@ -43,7 +43,8 @@ import {
 } from '@/lib/api';
 import type { Role } from '@/lib/api';
 import { can } from '@/lib/can';
-import { useSearchText, usePagination } from '@/lib/pagination';
+import { usePagination, useSearchBox } from '@/lib/pagination';
+import type { TabAddress } from '../members';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
@@ -58,19 +59,19 @@ const onRow = (open: () => void) => (event: MouseEvent) => {
  * duplicates, hides or shows a built-in role in this project's pickers, and
  * deletes a custom one.
  */
-export function RolesTab({ project }: { project: string }) {
+export function RolesTab({ project, address }: { project: string; address: TabAddress }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const may = (action: string) => can(permissions.permissions, 'role', action);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   // Null when closed; a role when it is being duplicated; "new" for an empty one.
   const [creating, setCreating] = useState<'new' | Role | null>(null);
   const [deleting, setDeleting] = useState<Role | null>(null);
 
-  const typed = useSearchText(search);
+  const typed = address.search ?? '';
   const { data: page, pagination } = usePagination(
-    { search: typed },
+    { filters: { search: typed }, cursor: address.cursor, setCursor: address.onCursor },
     (params) => rolePageQueryOptions(project, params),
     (d) => d.items.length,
   );

@@ -1,13 +1,19 @@
-import { useDeferredValue, useEffect, useState, useSyncExternalStore } from 'react';
+import { useDeferredValue, useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react';
+import { redirect } from '@tanstack/react-router';
+import type { ParsedLocation } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import type { QueryKey, UseSuspenseQueryOptions } from '@tanstack/react-query';
+import { ApiError } from './api/client';
 import type { PageAt, PageInfo } from './api/paging';
 
 /**
  * Tables page on the server (P2 §9): each page is one request for `limit`
  * rows from a cursor, with the table's filters sent along, so a filter is
- * honest about rows on pages not fetched yet. The table holds the cursors of
- * the pages it has visited, so Previous goes back without a cursor of its own.
+ * honest about rows on pages not fetched yet. A table's state is its route's
+ * address (P2 §9, "The web UI's addresses"): `cursor` names the page (absent
+ * on the first), `search` the search text and each filter its query name, and
+ * the answer's `offset` and `prevCursor` give the range shown and the way
+ * back, so a reload or a link lands on the same rows.
  */
 export const pageSizes = [10, 25, 50] as const;
 export type PageSize = (typeof pageSizes)[number];
@@ -67,67 +73,97 @@ export function usePageSize(): PageSize {
 
 /** What the `Pagination` control under a table is drawn from. */
 export interface PaginationControl {
-  /** One-based. */
-  page: number;
-  pageCount: number;
   total: number;
   /** One-based positions of the first and last row on this page. */
   first: number;
   last: number;
-  onPageChange: (page: number) => void;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
   pageSize: number;
   pageSizes: readonly number[];
   onPageSizeChange: (size: number) => void;
 }
 
-/** Where a table is: the cursors of the pages visited so far, and which one is showing. */
-export interface PagingState {
-  /** What the pages were fetched under: the filters and the page size. */
-  key: string;
-  /** `cursors[i]` starts page `i + 1`; the first is always null. */
-  cursors: (string | null)[];
-  index: number;
-}
-
-export const firstPage = (key: string): PagingState => ({ key, cursors: [null], index: 0 });
-
 /**
- * The control's numbers for one page, from where it sits, the page size and
- * what the server said: the rows before it are the full pages visited, and
- * there is a next page exactly when the server gave a cursor for one.
+ * The control's numbers for one answer: the range is the server's `offset`
+ * and the rows it holds, there is a page before when it gave a `prevCursor`
+ * and one after when it gave a `nextCursor`.
  */
 export function pageControl(
-  state: PagingState,
   size: number,
   info: PageInfo,
   rows: number,
-): Omit<PaginationControl, 'onPageChange' | 'onPageSizeChange' | 'pageSizes'> {
-  const page = state.index + 1;
-  const before = state.index * size;
+): Pick<PaginationControl, 'total' | 'first' | 'last' | 'hasPrevious' | 'hasNext' | 'pageSize'> {
   return {
-    page,
-    pageCount: info.nextCursor ? page + 1 : page,
     total: info.totalCount,
-    first: rows === 0 ? 0 : before + 1,
-    last: before + rows,
+    first: rows === 0 ? 0 : info.offset + 1,
+    last: info.offset + rows,
+    hasPrevious: info.prevCursor !== null,
+    hasNext: info.nextCursor !== null,
     pageSize: size,
   };
 }
 
-/** The state after moving one page on, to the page `nextCursor` starts. */
-export function nextPage(state: PagingState, nextCursor: string): PagingState {
-  return {
-    ...state,
-    cursors: [...state.cursors.slice(0, state.index + 1), nextCursor],
-    index: state.index + 1,
-  };
+/**
+ * A text parameter of an address: a non-empty string, trimmed, or nothing.
+ * The router reads a value that looks like JSON as JSON, so a number or a
+ * boolean typed into the address is read back as the text it was.
+ */
+export function textParam(raw: unknown): string | undefined {
+  const value = typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
 }
 
-/** The state after moving one page back, which keeps the cursor it came from. */
-export const previousPage = (state: PagingState): PagingState => ({
-  ...state,
-  index: Math.max(0, state.index - 1),
+/** A cursor as the address carries it: opaque, so any non-empty string, untouched. */
+export const cursorParam = (raw: unknown): string | undefined =>
+  typeof raw === 'string' && raw !== '' ? raw : undefined;
+
+/** What every paged table keeps in its address: which page, and the search text. */
+export interface PagedSearch {
+  cursor?: string;
+  search?: string;
+}
+
+/** The `cursor` and `search` of an address, anything malformed dropped. */
+export const pagedSearch = (raw: Record<string, unknown>): PagedSearch => ({
+  cursor: cursorParam(raw.cursor),
+  search: textParam(raw.search),
 });
+
+/** Whether a failure is the server refusing a cursor (malformed, or from other filters). */
+export const isCursorInvalid = (error: unknown) =>
+  error instanceof ApiError && error.code === 'cursor_invalid';
+
+/** The address `location` names, without its `cursor`. */
+function withoutCursor(location: ParsedLocation): string {
+  const url = new URL(location.href, 'http://address.invalid');
+  url.searchParams.delete('cursor');
+  return url.pathname + url.search + url.hash;
+}
+
+/**
+ * A loader's read of the page the address names. A cursor the server refuses
+ * (from a stale link, other filters, or typed by hand) is not an error screen:
+ * the address drops it, replacing the entry, and the first page shows.
+ */
+export async function ensurePage<T>(
+  load: Promise<T>,
+  location: ParsedLocation,
+  cursor: string | undefined,
+): Promise<T> {
+  try {
+    return await load;
+  } catch (error) {
+    if (cursor && isCursorInvalid(error)) {
+      throw redirect({ href: withoutCursor(location), replace: true });
+    }
+    throw error;
+  }
+}
 
 /** A value that stays the same object while its JSON does, so it can be a dependency. */
 function useStable<T>(value: T): T {
@@ -140,75 +176,130 @@ function useStable<T>(value: T): T {
 }
 
 /**
- * What a search field sends: the text trimmed, once it has stopped changing
- * for `ms` (so every keystroke is not a request of its own), and nothing at
- * once when the field is cleared.
+ * A search box over an address's `search`. The box is the person's own text,
+ * seeded from the address; what the address holds drives the query. What is
+ * typed reaches the address once it has stopped changing for `ms` (so every
+ * keystroke is not a navigation of its own), trimmed, and at once when the
+ * box is cleared; `settle` makes that navigation. While the address catches
+ * up, the box keeps what is being typed; when the address changes on its own
+ * (Back, Forward, a link), the box follows it. `scope` is what the text
+ * belongs to (the folder, the group): in another one the box starts again
+ * from the address, and nothing typed in the last one follows it there.
  */
-export function useSearchText(raw: string, ms = 250): string {
-  const text = raw.trim();
-  const [settled, setSettled] = useState(text);
+export function useSearchBox(
+  value: string | undefined,
+  settle: (text: string | undefined) => void,
+  { scope = '', ms = 250 }: { scope?: string; ms?: number } = {},
+): [string, (text: string) => void] {
+  const current = value ?? '';
+  const [box, setBox] = useState(current);
+  const [seen, setSeen] = useState({ value: current, scope });
+  // What this box has sent and the address has not shown yet, oldest first:
+  // an address that arrives at one of them is the box's own doing.
+  const [sent, setSent] = useState<string[]>([]);
+  if (seen.scope !== scope) {
+    setSeen({ value: current, scope });
+    setSent([]);
+    setBox(current);
+  } else if (seen.value !== current) {
+    setSeen({ value: current, scope });
+    const ours = sent.indexOf(current);
+    if (ours >= 0) setSent(sent.slice(ours + 1));
+    else {
+      setSent([]);
+      setBox(current);
+    }
+  }
+  const text = box.trim();
+  // The last text sent, or the address when nothing is on its way.
+  const target = sent.length > 0 ? sent[sent.length - 1] : current;
+  const send = (next: string) => {
+    setSent((list) => [...list, next]);
+    settle(next === '' ? undefined : next);
+  };
+  const onSettle = useEffectEvent(send);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(text), ms);
+    if (text === target || text === '') return;
+    const timer = setTimeout(() => onSettle(text), ms);
     return () => clearTimeout(timer);
-  }, [text, ms]);
-  return text === '' ? '' : settled;
+  }, [text, target, ms]);
+  // Clearing the box clears the address at once.
+  const change = (next: string) => {
+    setBox(next);
+    if (next.trim() === '' && target !== '') send('');
+  };
+  return [box, change];
+}
+
+/** Where a table's address says it is, and how to move it to another page. */
+export interface TableAddress<F> {
+  /** What narrows the list, as the address holds it. */
+  filters: F;
+  /** The page, absent for the first. */
+  cursor: string | undefined;
+  /**
+   * Moves to the page `cursor` starts (none for the first), pushing a history
+   * entry, or replacing the one showing when `replace` is set.
+   */
+  setCursor: (cursor: string | undefined, replace: boolean) => void;
 }
 
 /**
- * One page of a table, fetched on the server. `filters` is whatever narrows
- * the list (the search text, a status, a role, the folder): when it or the
- * page size changes, paging starts again at the first page without a cursor,
- * since a cursor is only good with the filters it came from. `options` makes
- * the page's query from the filters and where the page starts; `rowsOf` says
- * how many rows an answer holds.
+ * One page of a table, fetched on the server, at the page its address names.
+ * `filters` is whatever narrows the list (the search text, a status, a role,
+ * the folder), read from the address; changing one is the route's own
+ * navigation, which replaces the entry and drops the cursor, since a cursor is
+ * only good with the filters it came from. `options` makes the page's query
+ * from the filters and where the page starts; `rowsOf` says how many rows an
+ * answer holds.
  *
- * Moving to another page, or narrowing the list, keeps the page on screen
- * until the next one has arrived (a deferred value, so the suspense fallback
- * never flashes); `isStale` says one is on its way. A page a delete has
- * emptied, past the first, steps back to the one before it. The page lives in
- * component state, not the URL, like the filters it follows.
+ * Next pushes an entry with the answer's `nextCursor`, Previous one with its
+ * `prevCursor`; an answer at `offset` 0 that came from a cursor drops it from
+ * the address (replacing), so a first page's address stays clean. Changing
+ * the page size drops the cursor the same way. A page a delete has emptied,
+ * past the first, replaces its entry with the page before it. Moving keeps the
+ * page on screen until the next one has arrived (a deferred value, so the
+ * suspense fallback never flashes); `isStale` says one is on its way.
  */
 export function usePagination<F extends object, T extends PageInfo, K extends QueryKey>(
-  filters: F,
+  address: TableAddress<F>,
   options: (params: F & PageAt) => UseSuspenseQueryOptions<T, Error, T, K>,
   rowsOf: (data: T) => number,
 ) {
   const size = usePageSize();
-  const key = JSON.stringify([filters, size]);
-  const [state, setState] = useState(() => firstPage(key));
-  // Reset while rendering rather than in an effect, so no frame asks for page 3
-  // of a list that has just been narrowed to one page.
-  let current = state;
-  if (state.key !== key) {
-    current = firstPage(key);
-    setState(current);
-  }
-  const wanted = useStable({ filters, size, state: current });
+  const { filters, cursor, setCursor } = address;
+  const wanted = useStable({ filters, size, cursor: cursor ?? null });
   const shown = useDeferredValue(wanted);
-  const params = {
-    ...shown.filters,
-    limit: shown.size,
-    cursor: shown.state.cursors[shown.state.index] ?? null,
-  };
+  const params = { ...shown.filters, limit: shown.size, cursor: shown.cursor };
   const { data } = useSuspenseQuery(options(params));
   const rows = rowsOf(data);
   const isStale = shown !== wanted;
 
+  const move = useEffectEvent(setCursor);
+  const settledCursor = isStale ? null : shown.cursor;
   // A delete took the last rows of a page past the first: show the one before.
-  if (!isStale && rows === 0 && current.index > 0) setState(previousPage(current));
+  const emptied = !isStale && rows === 0 && data.offset > 0;
+  const back = data.prevCursor;
+  const atStart = !isStale && data.offset === 0;
+  useEffect(() => {
+    if (settledCursor === null) return;
+    if (emptied) move(back ?? undefined, true);
+    else if (atStart) move(undefined, true);
+  }, [settledCursor, emptied, back, atStart]);
 
   const pagination: PaginationControl = {
-    ...pageControl(shown.state, shown.size, data, rows),
+    ...pageControl(shown.size, data, rows),
     pageSizes,
-    onPageChange: (page: number) => {
-      if (page === shown.state.index + 2 && data.nextCursor) {
-        setState(nextPage(shown.state, data.nextCursor));
-      } else if (page === shown.state.index) {
-        setState(previousPage(shown.state));
-      }
+    onNext: () => {
+      if (data.nextCursor) setCursor(data.nextCursor, false);
+    },
+    onPrevious: () => {
+      if (data.prevCursor) setCursor(data.prevCursor, false);
     },
     onPageSizeChange: (next: number) => {
-      if (isPageSize(next)) setStoredPageSize(next);
+      if (!isPageSize(next)) return;
+      setStoredPageSize(next);
+      if (cursor) setCursor(undefined, true);
     },
   };
   return { data, params, isStale, pagination };

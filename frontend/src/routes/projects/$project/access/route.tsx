@@ -18,18 +18,20 @@ import {
   projectRolesQueryOptions,
   rolePageQueryOptions,
 } from '@/lib/api';
-import type { MemberKind } from '@/lib/api';
+import type { MemberKind, ProjectRole } from '@/lib/api';
 import { can } from '@/lib/can';
 import type { Rule } from '@/lib/can';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
-import { storedPageSize, usePageSize } from '@/lib/pagination';
+import { ensurePage, pagedSearch, storedPageSize, textParam, usePageSize } from '@/lib/pagination';
+import type { PagedSearch } from '@/lib/pagination';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';
 import { GroupsTab } from './-components/GroupsTab';
 import { IdentitiesTab } from './-components/IdentitiesTab';
 import { RolesTab } from './-components/RolesTab';
 import { UsersTab } from './-components/UsersTab';
+import type { TabAddress } from './-components/members';
 
 /**
  * A tab of members: one kind, and the subject its permissions are keyed by.
@@ -41,7 +43,7 @@ interface Kind {
   tab: AccessTab;
   subject: string;
   label: () => string;
-  Tab: ComponentType<{ project: string; lastAdmin: string | null }>;
+  Tab: ComponentType<{ project: string; lastAdmin: string | null; address: TabAddress }>;
 }
 
 /** The tabs, as the address names them: the three kinds of member, and roles. */
@@ -83,12 +85,51 @@ const adminKinds = (tabs: Kind[]) => tabs.filter((k) => k.kind !== 'identity');
 const firstPage = (project: string, kind: MemberKind, limit: number) =>
   membershipPageQueryOptions(project, kind, { search: '', role: '', limit, cursor: null });
 
+/**
+ * What the address says: the open tab, and that tab's table (P2 §9): its page,
+ * its search text and, on a tab of members, its role filter. They belong to
+ * the open tab; switching tab drops them.
+ */
+interface AccessSearch extends PagedSearch {
+  tab?: AccessTab;
+  role?: string;
+}
+
+/** The tabs the caller sees, in order: each kind it may read, then roles. */
+const shownTabs = (permissions: Rule[]): AccessTab[] => [
+  ...readableKinds(permissions).map((k) => k.tab),
+  ...(can(permissions, 'role', 'read') ? ['roles' as const] : []),
+];
+
+/** The tab the address names when the caller sees it, else the first one shown. */
+const openTab = (shown: AccessTab[], tab: AccessTab | undefined) =>
+  tab && shown.includes(tab) ? tab : shown[0];
+
+/** The role filter the address names, when the project has that role; else every role. */
+const roleFilter = (roles: ProjectRole[], role: string | undefined) =>
+  role && roles.some((r) => r.slug === role) ? role : '';
+
+/** A tab that is not open: nothing narrowed, and nothing it could change. */
+const closedAddress: TabAddress = {
+  onSearch: () => {},
+  onRole: () => {},
+  onCursor: () => {},
+};
+
 export const Route = createFileRoute('/projects/$project/access')({
   // The tab is in the address, so the role editor's way back, a reload and a
   // shared link all land on the tab that was open. Absent means the first one
   // the caller may read.
-  validateSearch: (search: Record<string, unknown>): { tab?: AccessTab } => ({
+  validateSearch: (search: Record<string, unknown>): AccessSearch => ({
     tab: accessTabs.find((t) => t === search.tab),
+    ...pagedSearch(search),
+    role: textParam(search.role),
+  }),
+  loaderDeps: ({ search }) => ({
+    tab: search.tab,
+    search: search.search,
+    role: search.role,
+    cursor: search.cursor,
   }),
   beforeLoad: ({ context, params }) =>
     requireProjectAccess(
@@ -97,14 +138,32 @@ export const Route = createFileRoute('/projects/$project/access')({
       [...kinds.map((k) => k.subject), 'role'],
       'read',
     ),
-  loader: async ({ context, params }) => {
+  loader: async ({ context, params, deps, location }) => {
     const permissions = await context.queryClient.ensureQueryData(
       permissionsQueryOptions(params.project),
     );
     const tabs = readableKinds(permissions.permissions);
     const limit = storedPageSize();
+    const roles = await context.queryClient.ensureQueryData(
+      projectRolesQueryOptions(params.project),
+    );
+    // The open tab's page, as the address names it; the other tabs' first
+    // pages below are their counts.
+    const tab = openTab(shownTabs(permissions.permissions), deps.tab);
+    const at = { search: deps.search ?? '', limit, cursor: deps.cursor ?? null };
+    const kind = tabs.find((k) => k.tab === tab)?.kind;
+    const addressed: Promise<unknown> | null = kind
+      ? context.queryClient.ensureQueryData(
+          membershipPageQueryOptions(params.project, kind, {
+            ...at,
+            role: roleFilter(roles, deps.role),
+          }),
+        )
+      : tab === 'roles'
+        ? context.queryClient.ensureQueryData(rolePageQueryOptions(params.project, at))
+        : null;
     await Promise.all([
-      context.queryClient.ensureQueryData(projectRolesQueryOptions(params.project)),
+      addressed ? ensurePage(addressed, location, deps.cursor) : null,
       ...tabs.map((k) =>
         context.queryClient.ensureQueryData(firstPage(params.project, k.kind, limit)),
       ),
@@ -146,10 +205,33 @@ function AccessPage() {
   const admins = useSuspenseQueries({
     queries: adminKinds(tabs).map((k) => adminMembershipsQueryOptions(ref, k.kind)),
   });
-  const shown = [...tabs.map((k) => k.tab), ...(mayReadRoles ? ['roles' as const] : [])];
-  const tab = search.tab && shown.includes(search.tab) ? search.tab : shown[0];
+  const { data: projectRoles } = useSuspenseQuery(projectRolesQueryOptions(ref));
+  const shown = shownTabs(permissions.permissions);
+  const tab = openTab(shown, search.tab);
+  // Switching tab is a new entry, and the new tab starts with nothing of the
+  // last one's: no search, no role, the first page.
   const setTab = (next: AccessTab) =>
-    void navigate({ search: { tab: next === shown[0] ? undefined : next }, replace: true });
+    void navigate({ search: { tab: next === shown[0] ? undefined : next } });
+  // The open tab's table, as the address holds it. Filters replace the entry
+  // and start again at the first page; paging pushes one.
+  const address: TabAddress = {
+    search: search.search,
+    role: roleFilter(projectRoles, search.role) || undefined,
+    cursor: search.cursor,
+    onSearch: (text) =>
+      void navigate({
+        search: (prev) => ({ ...prev, search: text, cursor: undefined }),
+        replace: true,
+      }),
+    onRole: (role) =>
+      void navigate({
+        search: (prev) => ({ ...prev, role: role || undefined, cursor: undefined }),
+        replace: true,
+      }),
+    onCursor: (cursor, replace) =>
+      void navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
+  };
+  const addressOf = (value: AccessTab) => (value === tab ? address : closedAddress);
   const crumbs: Crumb[] = useMemo(() => [{ label: m.access_title() }], []);
   useHeader(crumbs);
 
@@ -193,12 +275,12 @@ function AccessPage() {
         </TabsList>
         {tabs.map(({ tab: value, Tab }) => (
           <TabsPanel key={value} value={value}>
-            <Tab project={ref} lastAdmin={lastAdmin} />
+            <Tab project={ref} lastAdmin={lastAdmin} address={addressOf(value)} />
           </TabsPanel>
         ))}
         {mayReadRoles ? (
           <TabsPanel value="roles">
-            <RolesTab project={ref} />
+            <RolesTab project={ref} address={addressOf('roles')} />
           </TabsPanel>
         ) : null}
       </Tabs>

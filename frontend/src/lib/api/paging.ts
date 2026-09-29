@@ -17,6 +17,10 @@ export interface PageAt {
 export interface PageInfo {
   nextCursor: string | null;
   totalCount: number;
+  /** How many matching rows come before this page's first: 0 on the first page. */
+  offset: number;
+  /** The page that ends just before this one, at the same limit; null on the first page. */
+  prevCursor: string | null;
 }
 
 /** One page of a list, whatever the route calls its rows. */
@@ -61,6 +65,8 @@ export async function fetchPage<T>(
     items: (r[plural] as T[] | undefined) ?? [],
     nextCursor: r.nextCursor ?? null,
     totalCount: r.totalCount ?? 0,
+    offset: r.offset ?? 0,
+    prevCursor: r.prevCursor ?? null,
   };
 }
 
