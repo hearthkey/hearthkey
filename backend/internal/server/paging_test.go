@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,45 +13,102 @@ import (
 )
 
 // pageOf follows a list route to its end, limit rows at a time, and returns
-// how many pages it took and the totalCount each page answered. Every page
-// must answer the same total, whatever the cursor.
+// the rows and how many pages it took, as walk checks them.
 func pageOf[T any](s *dbServer, path, token string, limit int, rows func(T) []string) ([]string, int) {
+	s.t.Helper()
+	return walk(s, http.MethodGet, path, token, nil, limit, rows)
+}
+
+// A walkedPage is one page walk fetched: its rows and its paging fields.
+type walkedPage struct {
+	rows []string
+	info httpx.PageInfo
+}
+
+// fetchPage asks for one page of a list route.
+func fetchPage[T any](s *dbServer, method, path, token string, body any, limit int, cursor string, rows func(T) []string) walkedPage {
 	s.t.Helper()
 	sep := "?"
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
+	q := path + sep + "limit=" + strconv.Itoa(limit)
+	if cursor != "" {
+		q += "&cursor=" + url.QueryEscape(cursor)
+	}
+	var page T
+	res := s.call(method, q, token, body, &page)
+	if res.StatusCode != http.StatusOK {
+		s.t.Fatalf("%s %s: %d", method, q, res.StatusCode)
+	}
+	return walkedPage{rows: rows(page), info: pageInfo(page)}
+}
+
+// walk follows a list route to its end, limit rows at a time, and then back
+// to its start through prevCursor. Going forward every page must answer the
+// same total and an offset that counts the rows of the pages before it, the
+// first page no prevCursor and the second the start cursor; going back, the
+// page each prevCursor answers must be the one served going forward, rows,
+// cursors, total and offset alike.
+func walk[T any](s *dbServer, method, path, token string, body any, limit int, rows func(T) []string) ([]string, int) {
+	s.t.Helper()
 	var all []string
-	total, pages, cursor := -1, 0, ""
+	var pages []walkedPage
+	cursor := ""
 	for {
-		q := path + sep + "limit=" + strconv.Itoa(limit)
-		if cursor != "" {
-			q += "&cursor=" + url.QueryEscape(cursor)
+		page := fetchPage(s, method, path, token, body, limit, cursor, rows)
+		if len(pages) > 0 && page.info.TotalCount != pages[0].info.TotalCount {
+			s.t.Fatalf("%s: totalCount %d, earlier pages said %d", path, page.info.TotalCount, pages[0].info.TotalCount)
 		}
-		var page T
-		res := s.call(http.MethodGet, q, token, nil, &page)
-		if res.StatusCode != http.StatusOK {
-			s.t.Fatalf("GET %s: %d", q, res.StatusCode)
+		if page.info.Offset != len(all) {
+			s.t.Fatalf("%s page %d: offset %d after %d rows", path, len(pages)+1, page.info.Offset, len(all))
 		}
-		pages++
-		all = append(all, rows(page)...)
-		info := pageInfo(page)
-		if total != -1 && info.TotalCount != total {
-			s.t.Fatalf("GET %s: totalCount %d, earlier pages said %d", q, info.TotalCount, total)
+		switch {
+		case len(pages) == 0 && page.info.PrevCursor != nil:
+			s.t.Fatalf("%s: the first page has a prevCursor %q", path, *page.info.PrevCursor)
+		case len(pages) == 1 && (page.info.PrevCursor == nil || *page.info.PrevCursor != httpx.StartCursor):
+			s.t.Fatalf("%s: the second page's prevCursor is %v, not the start", path, page.info.PrevCursor)
+		case len(pages) > 1 && page.info.PrevCursor == nil:
+			s.t.Fatalf("%s page %d: no prevCursor", path, len(pages)+1)
 		}
-		total = info.TotalCount
-		if info.NextCursor == nil {
+		pages = append(pages, page)
+		all = append(all, page.rows...)
+		if page.info.NextCursor == nil {
 			break
 		}
-		cursor = *info.NextCursor
-		if pages > 50 {
-			s.t.Fatalf("GET %s: no end in sight", path)
+		cursor = *page.info.NextCursor
+		if len(pages) > 50 {
+			s.t.Fatalf("%s: no end in sight", path)
 		}
 	}
-	if total != len(all) {
-		s.t.Fatalf("GET %s: totalCount %d, but the pages held %d rows: %v", path, total, len(all), all)
+	if total := pages[0].info.TotalCount; total != len(all) {
+		s.t.Fatalf("%s: totalCount %d, but the pages held %d rows: %v", path, total, len(all), all)
 	}
-	return all, pages
+	for i := len(pages) - 1; i > 0; i-- {
+		back := fetchPage(s, method, path, token, body, limit, *pages[i].info.PrevCursor, rows)
+		if want := pages[i-1]; joined(back.rows) != joined(want.rows) || !samePageInfo(back.info, want.info) {
+			s.t.Fatalf("%s: back from page %d answered %v %s, forward was %v %s",
+				path, i+1, back.rows, showInfo(back.info), want.rows, showInfo(want.info))
+		}
+	}
+	return all, len(pages)
+}
+
+func samePageInfo(a, b httpx.PageInfo) bool {
+	same := func(x, y *string) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return same(a.NextCursor, b.NextCursor) && same(a.PrevCursor, b.PrevCursor) &&
+		a.TotalCount == b.TotalCount && a.Offset == b.Offset
+}
+
+func showInfo(i httpx.PageInfo) string {
+	show := func(x *string) string {
+		if x == nil {
+			return "null"
+		}
+		return strconv.Quote(*x)
+	}
+	return "{next " + show(i.NextCursor) + " prev " + show(i.PrevCursor) +
+		" total " + strconv.Itoa(i.TotalCount) + " offset " + strconv.Itoa(i.Offset) + "}"
 }
 
 // pageInfo reads the shared fields of any list response.
@@ -72,6 +131,14 @@ func pageInfo(page any) httpx.PageInfo {
 	case FolderListResponse:
 		return p.PageInfo
 	case SecretListResponse:
+		return p.PageInfo
+	case ExportResponse:
+		return p.PageInfo
+	case PrivilegeListResponse:
+		return p.PageInfo
+	case InstancePrivilegeListResponse:
+		return p.PageInfo
+	case OverviewResponse:
 		return p.PageInfo
 	}
 	panic("pageInfo: not a list response")
@@ -271,6 +338,13 @@ func TestRoleListIsOneSequence(t *testing.T) {
 	if got, pages := pageOf(s, homelab+"/roles", admin, 2, listedRoleSlugs); joined(got) != joined(all) || pages != 4 {
 		t.Fatalf("pages of two: %v in %d", got, pages)
 	}
+	// At every page size, walking back crosses from the custom roles into the
+	// built-ins: the row a previous page follows can be either.
+	for limit := 1; limit <= 8; limit++ {
+		if got, _ := pageOf(s, homelab+"/roles", admin, limit, listedRoleSlugs); joined(got) != joined(all) {
+			t.Fatalf("limit %d: %v", limit, got)
+		}
+	}
 	// A search matches a built-in's name ("Developer" is member) or slug, and
 	// a custom role's.
 	if got, _ := pageOf(s, homelab+"/roles?search=DEV", admin, 1, listedRoleSlugs); joined(got) != "member" {
@@ -386,6 +460,12 @@ func TestFolderAndSecretListsCount(t *testing.T) {
 	if got, _ := pageOf(s, dev+"/secrets?path=/&recursive=true&search=db_", admin, 1, secretKeys); joined(got) != "DB_PASSWORD DB_USER" {
 		t.Fatalf("secret search: %v", got)
 	}
+	if got, pages := walk(s, http.MethodPost, dev+"/secrets:export", admin, ExportRequest{Paths: []string{"/jellyfin"}}, 1, exportKeys); len(got) != 4 || pages != 4 {
+		t.Fatalf("export walk: %v in %d pages", got, pages)
+	}
+	if got, _ := pageOf(s, homelabFolders+"?path=/&recursive=true", admin, 1, folderNames); len(got) != 3 {
+		t.Fatalf("recursive folders: %v", got)
+	}
 	var exp ExportResponse
 	res := s.call(http.MethodPost, dev+"/secrets:export?limit=3", admin, ExportRequest{Paths: []string{"/jellyfin"}}, &exp)
 	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 3 || exp.TotalCount != 4 || exp.NextCursor == nil {
@@ -411,6 +491,9 @@ func TestPrivilegeListsCount(t *testing.T) {
 	if res.StatusCode != http.StatusOK || len(list.Privileges) != 1 || list.TotalCount != 2 || list.NextCursor == nil {
 		t.Fatalf("instance privileges: %d %+v", res.StatusCode, list)
 	}
+	if got, pages := pageOf(s, "/api/v1/instance/privileges", admin, 1, instancePrivilegeHolders); len(got) != 2 || pages != 2 {
+		t.Fatalf("instance privileges walk: %v in %d pages", got, pages)
+	}
 	res = s.call(http.MethodGet, "/api/v1/instance/privileges?subjectId="+danaID, admin, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Privileges) != 1 || list.TotalCount != 1 {
 		t.Fatalf("one holder's: %d %+v", res.StatusCode, list)
@@ -420,9 +503,173 @@ func TestPrivilegeListsCount(t *testing.T) {
 	s.grantPrivilege(m.ID, "one", readProd("/**"), nil)
 	s.grantPrivilege(m.ID, "two", readProd("/**"), nil)
 	s.grantPrivilege(m.ID, "three", readProd("/**"), nil)
+	s.grantPrivilege(m.ID, "four", readProd("/**"), nil)
+	for limit := 1; limit <= 4; limit++ {
+		if got, _ := pageOf(s, homelab+"/memberships/"+m.ID+"/privileges", admin, limit, privilegeSlugs); len(got) != 4 {
+			t.Fatalf("membership privileges at %d: %v", limit, got)
+		}
+	}
 	var privileges PrivilegeListResponse
 	res = s.call(http.MethodGet, homelab+"/memberships/"+m.ID+"/privileges?limit=2", admin, nil, &privileges)
-	if res.StatusCode != http.StatusOK || len(privileges.Privileges) != 2 || privileges.TotalCount != 3 || privileges.NextCursor == nil {
+	if res.StatusCode != http.StatusOK || len(privileges.Privileges) != 2 || privileges.TotalCount != 4 || privileges.NextCursor == nil {
 		t.Fatalf("membership privileges: %d %+v", res.StatusCode, privileges)
 	}
+}
+
+func exportKeys(p ExportResponse) []string {
+	out := []string{}
+	for _, x := range p.Secrets {
+		out = append(out, x.Key)
+	}
+	return out
+}
+
+func instancePrivilegeHolders(p InstancePrivilegeListResponse) []string {
+	out := []string{}
+	for _, x := range p.Privileges {
+		out = append(out, x.ID)
+	}
+	return out
+}
+
+func privilegeSlugs(p PrivilegeListResponse) []string {
+	out := []string{}
+	for _, x := range p.Privileges {
+		out = append(out, x.Slug)
+	}
+	return out
+}
+
+func overviewRows(p OverviewResponse) []string {
+	out := []string{}
+	for _, f := range p.Folders {
+		out = append(out, "folder:"+f.Name)
+	}
+	for _, k := range p.Keys {
+		out = append(out, "key:"+k.Key)
+	}
+	return out
+}
+
+// cursorOf makes the cursor the server would have issued for a sort key, for
+// a test that needs one past the end of a listing.
+func cursorOf(key string) string { return base64.RawURLEncoding.EncodeToString([]byte(key)) }
+
+// The overview's rows are folders then keys, and at every page size walking
+// back through prevCursor crosses from the keys into the folders: the row a
+// previous page follows is a key, or a folder counted back from the last one.
+func TestSecretsOverviewWalksBack(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+	s.project(tok, "homelab")
+	const overview = "/api/v1/projects/homelab/secrets:overview?path=/api"
+	for _, name := range []string{"cache", "db", "hooks"} {
+		s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/api", "name": name}, nil)
+	}
+	for _, key := range []string{"API_KEY", "DB_HOST", "DB_PASS", "PORT"} {
+		s.call(http.MethodPut, dev+"/secrets/api/"+key, tok, write("v"), nil)
+	}
+	s.call(http.MethodPut, "/api/v1/projects/homelab/environments/prod/secrets/api/PROD_ONLY", tok, write("v"), nil)
+
+	all, _ := pageOf(s, overview, tok, 100, overviewRows)
+	want := "folder:cache folder:db folder:hooks key:API_KEY key:DB_HOST key:DB_PASS key:PORT key:PROD_ONLY"
+	if joined(all) != want {
+		t.Fatalf("rows: %v", all)
+	}
+	for limit := 1; limit <= 9; limit++ {
+		if got, _ := pageOf(s, overview, tok, limit, overviewRows); joined(got) != want {
+			t.Fatalf("limit %d: %v", limit, got)
+		}
+	}
+	// With a filter, the position counts the matching rows alone.
+	for limit := 1; limit <= 3; limit++ {
+		if got, _ := pageOf(s, overview+"&search=db", tok, limit, overviewRows); joined(got) != "folder:db key:DB_HOST key:DB_PASS" {
+			t.Fatalf("search at %d: %v", limit, got)
+		}
+		if got, _ := pageOf(s, overview+"&env=dev&search=o", tok, limit, overviewRows); joined(got) != "folder:hooks key:DB_HOST key:PORT" {
+			t.Fatalf("env and search at %d: %v", limit, got)
+		}
+	}
+
+	// Past the last key: an empty page at the end, whose previous page is the
+	// last rows, folders included when the page size reaches back that far.
+	var ov OverviewResponse
+	s.call(http.MethodGet, overview+"&limit=6&cursor="+cursorOf("k\x1fZZZ"), tok, nil, &ov)
+	if len(ov.Folders)+len(ov.Keys) != 0 || ov.Offset != 8 || ov.TotalCount != 8 || ov.NextCursor != nil || ov.PrevCursor == nil {
+		t.Fatalf("past the end: %+v", ov)
+	}
+	if back := fetchPage(s, http.MethodGet, overview, tok, nil, 6, *ov.PrevCursor, overviewRows); joined(back.rows) !=
+		"folder:hooks key:API_KEY key:DB_HOST key:DB_PASS key:PORT key:PROD_ONLY" || back.info.Offset != 2 {
+		t.Fatalf("back from past the end: %v %s", back.rows, showInfo(back.info))
+	}
+	// Past the last folder is the first key, the same page the folders'
+	// own cursor leads to.
+	past := fetchPage(s, http.MethodGet, overview, tok, nil, 2, cursorOf("f\x1fzzz"), overviewRows)
+	if joined(past.rows) != "key:API_KEY key:DB_HOST" || past.info.Offset != 3 || past.info.PrevCursor == nil {
+		t.Fatalf("past the folders: %v %s", past.rows, showInfo(past.info))
+	}
+	if back := fetchPage(s, http.MethodGet, overview, tok, nil, 2, *past.info.PrevCursor, overviewRows); joined(back.rows) != "folder:db folder:hooks" || back.info.Offset != 1 {
+		t.Fatalf("back from past the folders: %v %s", back.rows, showInfo(back.info))
+	}
+}
+
+// The start cursor, which the second page's prevCursor is, answers the first
+// page exactly as no cursor does, on a listing in SQL and on the two-part
+// sequences alike; a cursor past the end is an empty page that knows where
+// it is and how to go back.
+func TestStartCursorAndThePageAfterTheEnd(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	s.project(admin, "homelab")
+	for _, name := range []string{"alpha", "bravo", "charlie", "delta"} {
+		s.group(admin, map[string]any{"name": name})
+	}
+	s.role(admin, map[string]any{"slug": "reader", "name": "Reader", "permissions": []map[string]any{}})
+	for _, path := range []string{"/api/v1/groups", homelab + "/roles", "/api/v1/projects/homelab/secrets:overview?path=/"} {
+		var none, start map[string]any
+		s.call(http.MethodGet, path+pick(strings.Contains(path, "?"), "&", "?")+"limit=2", admin, nil, &none)
+		s.call(http.MethodGet, path+pick(strings.Contains(path, "?"), "&", "?")+"limit=2&cursor="+httpx.StartCursor, admin, nil, &start)
+		if a, b := fmt.Sprint(none), fmt.Sprint(start); a != b {
+			t.Errorf("%s: start cursor answered %s, no cursor %s", path, b, a)
+		}
+		if none["offset"] != float64(0) || none["prevCursor"] != nil {
+			t.Errorf("%s: first page %v", path, none)
+		}
+	}
+
+	var groups GroupListResponse
+	s.call(http.MethodGet, "/api/v1/groups?limit=3&cursor="+cursorOf("zzz"), admin, nil, &groups)
+	if len(groups.Groups) != 0 || groups.Offset != 4 || groups.TotalCount != 4 || groups.NextCursor != nil || groups.PrevCursor == nil {
+		t.Fatalf("groups past the end: %+v", groups)
+	}
+	if back := fetchPage(s, http.MethodGet, "/api/v1/groups", admin, nil, 3, *groups.PrevCursor, listedGroupSlugs); joined(back.rows) != "bravo charlie delta" || back.info.Offset != 1 {
+		t.Fatalf("back from past the end: %v %s", back.rows, showInfo(back.info))
+	}
+	// A filter narrows the position with the rows.
+	s.call(http.MethodGet, "/api/v1/groups?search=l&limit=2&cursor="+cursorOf("bravo"), admin, nil, &groups)
+	if joined(listedGroupSlugs(groups)) != "charlie delta" || groups.Offset != 1 || groups.PrevCursor == nil || *groups.PrevCursor != httpx.StartCursor {
+		t.Fatalf("filtered: %+v", groups)
+	}
+
+	var roles RoleListResponse
+	s.call(http.MethodGet, homelab+"/roles?limit=2&cursor="+cursorOf("c\x1fzzz"), admin, nil, &roles)
+	if len(roles.Roles) != 0 || roles.Offset != 5 || roles.TotalCount != 5 || roles.PrevCursor == nil {
+		t.Fatalf("roles past the end: %+v", roles)
+	}
+	if back := fetchPage(s, http.MethodGet, homelab+"/roles", admin, nil, 2, *roles.PrevCursor, listedRoleSlugs); joined(back.rows) != "no-access reader" || back.info.Offset != 3 {
+		t.Fatalf("roles back from past the end: %v %s", back.rows, showInfo(back.info))
+	}
+	// A built-in cursor with a slug the filter leaves out sits at the end of
+	// the built-ins.
+	s.call(http.MethodGet, homelab+"/roles?limit=2&search=read&cursor="+cursorOf("b\x1fadmin"), admin, nil, &roles)
+	if joined(listedRoleSlugs(roles)) != "reader" || roles.Offset != 0 || roles.PrevCursor != nil {
+		t.Fatalf("roles, a built-in the filter left out: %+v", roles)
+	}
+}
+
+func pick(cond bool, yes, no string) string {
+	if cond {
+		return yes
+	}
+	return no
 }

@@ -139,10 +139,10 @@ func TestSecretsOverviewPages(t *testing.T) {
 		t.Fatalf("env=prod&search=only: %+v", ov)
 	}
 
-	// The raw shape carries all four paging fields.
+	// The raw shape carries all six paging fields.
 	var raw map[string]json.RawMessage
 	s.call(http.MethodGet, overview, tok, nil, &raw)
-	for _, field := range []string{"folderCount", "keyCount", "totalCount", "nextCursor"} {
+	for _, field := range []string{"folderCount", "keyCount", "totalCount", "nextCursor", "prevCursor", "offset"} {
 		if _, ok := raw[field]; !ok {
 			t.Fatalf("missing %s: %v", field, raw)
 		}
