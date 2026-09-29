@@ -103,6 +103,10 @@ async function expand(user: ReturnType<typeof userEvent.setup>, key: string) {
 }
 
 /** Ticks or unticks each environment named in the filter. */
+/** The environments a new secret's panel has chosen, as its chips name them. */
+const chips = (sheet: HTMLElement) =>
+  Array.from(sheet.querySelectorAll('[data-slot="combobox-chip"]')).map((c) => c.textContent);
+
 async function chooseEnvironments(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
   await user.click(screen.getByRole('combobox', { name: 'Environments' }));
   for (const name of names) await user.click(await screen.findByRole('option', { name }));
@@ -711,9 +715,7 @@ describe('secrets', () => {
     await user.click(screen.getByRole('button', { name: 'Add DB_PASSWORD to Staging' }));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('DB_PASSWORD');
-    expect(within(sheet).getByRole('combobox', { name: /Environment/ })).toHaveTextContent(
-      'Staging',
-    );
+    expect(chips(sheet)).toEqual(['Staging']);
     await waitFor(() =>
       expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'staging' }),
     );
@@ -756,11 +758,11 @@ describe('secrets', () => {
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
     // The first environment shown is where it starts.
-    const env = within(sheet).getByRole('combobox', { name: /Environment/ });
-    expect(env).toHaveTextContent('Staging');
-    await user.click(env);
+    expect(chips(sheet)).toEqual(['Staging']);
+    await user.click(within(sheet).getByRole('button', { name: 'Remove Staging' }));
+    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
     await user.click(await screen.findByRole('option', { name: 'Production' }));
-    await waitFor(() => expect(env).toHaveTextContent('Production'));
+    await waitFor(() => expect(chips(sheet)).toEqual(['Production']));
 
     await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
     await user.click(within(sheet).getByLabelText(/^Value/));
@@ -770,11 +772,66 @@ describe('secrets', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.find('PUT', `${devSecrets}/TZ`)).toHaveLength(0);
+    expect(api.find('PUT', `${envSecrets('staging')}/TZ`)).toHaveLength(0);
     const [put] = api.find('PUT', `${envSecrets('prod')}/TZ`);
     expect(put.body).toEqual({ value: 'UTC', comment: 'timezone' });
     expect(
       await screen.findByRole('button', { name: 'Open TZ in Production' }),
     ).toBeInTheDocument();
+  });
+
+  it('creates a secret in every environment chosen, in the project order', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(chips(sheet)).toEqual(['Development']);
+    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await user.click(await screen.findByRole('option', { name: 'Staging' }));
+    await waitFor(() => expect(chips(sheet)).toEqual(['Development', 'Staging', 'Production']));
+
+    await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('UTC');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    for (const env of ['dev', 'staging', 'prod']) {
+      const [put] = api.find('PUT', `${envSecrets(env)}/TZ`);
+      expect(put.body).toEqual({ value: 'UTC', comment: '' });
+    }
+    expect(await screen.findByRole('button', { name: 'Open TZ in Staging' })).toBeInTheDocument();
+  });
+
+  it('keeps only the environments not yet written when one fails', async () => {
+    const api = seeded();
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
+    await user.click(await screen.findByRole('option', { name: 'Staging' }));
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('UTC');
+    const undo = api.fails('PUT', `${envSecrets('staging')}/TZ`, 500, 'internal');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    // Development was written; Staging failed, so it and Production are left.
+    expect(await within(sheet).findByText(/Not saved in/)).toHaveTextContent(/Staging/);
+    expect(chips(sheet)).toEqual(['Staging', 'Production']);
+    expect(api.find('PUT', `${devSecrets}/TZ`)).toHaveLength(1);
+    expect(api.find('PUT', `${envSecrets('prod')}/TZ`)).toHaveLength(0);
+
+    undo();
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.find('PUT', `${devSecrets}/TZ`)).toHaveLength(1);
+    expect(api.find('PUT', `${envSecrets('staging')}/TZ`)).toHaveLength(2);
+    expect(api.find('PUT', `${envSecrets('prod')}/TZ`)).toHaveLength(1);
   });
 
   it('offers only the environments the caller may create in, and no button without one', async () => {
@@ -788,9 +845,8 @@ describe('secrets', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
-    const env = within(sheet).getByRole('combobox', { name: /Environment/ });
-    expect(env).toHaveTextContent('Staging');
-    await user.click(env);
+    expect(chips(sheet)).toEqual(['Staging']);
+    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
     expect(await screen.findAllByRole('option')).toHaveLength(1);
   });
 
@@ -1160,9 +1216,7 @@ describe('secrets', () => {
     renderApp(api, `${secretsPath()}?key=NEW_KEY&keyEnv=staging`);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY');
-    expect(within(sheet).getByRole('combobox', { name: /Environment/ })).toHaveTextContent(
-      'Staging',
-    );
+    expect(chips(sheet)).toEqual(['Staging']);
   });
 
   it('opens nothing for an environment the project does not have', async () => {

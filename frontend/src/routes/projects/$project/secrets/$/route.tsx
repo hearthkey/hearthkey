@@ -21,6 +21,13 @@ import {
 import {
   Badge,
   Button,
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
   CopyButton,
   DropdownMenu,
   DropdownMenuContent,
@@ -1533,8 +1540,8 @@ function EditPanel({
  * until the field is focused; saving only a comment fetches the current value
  * at that moment, since a write always carries one. A key whose value is
  * hidden from the caller is never fetched at all: there is nothing to write
- * back, so the panel only reads. A new key picks its environment from those
- * the caller may create in here.
+ * back, so the panel only reads. A new key picks one or more environments
+ * from those the caller may create in here, and is written to each in turn.
  */
 function SecretForm({
   where,
@@ -1546,7 +1553,7 @@ function SecretForm({
 }: {
   where: SecretsIn & { path: string };
   secret?: Secret;
-  /** For a new key: the environments it may be created in. */
+  /** For a new key: the environments it may be created in, in the project's order. */
   environments?: OverviewEnvironment[];
   /** For an existing key: the name of the environment it is open in. */
   envName?: string;
@@ -1557,10 +1564,14 @@ function SecretForm({
   const invalidate = useInvalidate(where.project);
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const hidden = secret?.secretValueHidden ?? false;
-  const [env, setEnv] = useState(
-    environments?.some((e) => e.slug === where.env) ? where.env : (environments?.[0]?.slug ?? ''),
-  );
-  const here = useMemo(() => ({ ...where, env: secret ? where.env : env }), [where, secret, env]);
+  const [envs, setEnvs] = useState<string[]>(() => {
+    const first = environments?.some((e) => e.slug === where.env)
+      ? where.env
+      : environments?.[0]?.slug;
+    return first ? [first] : [];
+  });
+  // The environment a new key's last write failed in, to name it beside the error.
+  const [failedIn, setFailedIn] = useState<string | null>(null);
   // Moving a key is checked as a delete here and a create there (D08), and
   // deleting one is the same check, so both are offered to whoever may take
   // this key away from this folder of this environment. There is no Rename:
@@ -1588,20 +1599,39 @@ function SecretForm({
   const save = useMutation({
     mutationFn: async () => {
       const k = key.trim();
-      let v = value;
-      if (secret && !loaded && v === '') {
-        v = (await getSecretValue(here, secret.key)).value ?? '';
+      if (!secret) {
+        // One write per environment. Each one written leaves the field, so
+        // after a failure the field holds only what is left and a retry
+        // writes just that.
+        const input = flagged ? { value, comment, acknowledgeWarnings: true } : { value, comment };
+        for (const env of envs) {
+          try {
+            await putSecret({ ...where, env }, k, input);
+          } catch (e) {
+            setFailedIn(env);
+            throw e;
+          }
+          setEnvs((prev) => prev.filter((s) => s !== env));
+        }
+        return;
       }
-      const input = secret && comment === secret.comment ? { value: v } : { value: v, comment };
-      return putSecret(here, k, flagged ? { ...input, acknowledgeWarnings: true } : input);
+      let v = value;
+      if (!loaded && v === '') {
+        v = (await getSecretValue(where, secret.key)).value ?? '';
+      }
+      const input = comment === secret.comment ? { value: v } : { value: v, comment };
+      await putSecret(where, k, flagged ? { ...input, acknowledgeWarnings: true } : input);
     },
+    onMutate: () => setFailedIn(null),
     onSuccess: async () => {
       await invalidate();
       onDone();
     },
-    onError: (e) => {
+    onError: async (e) => {
       const warnings = flaggedWarnings(e);
       if (warnings) setFlagged(warnings);
+      // Some environments may have been written before the one that failed.
+      if (!secret) await invalidate();
     },
   });
   async function load() {
@@ -1609,7 +1639,7 @@ function SecretForm({
     setLoading(true);
     setLoadError(null);
     try {
-      setValue((await getSecretValue(here, secret.key)).value ?? '');
+      setValue((await getSecretValue(where, secret.key)).value ?? '');
       setLoaded(true);
     } catch (e) {
       setLoadError(e);
@@ -1631,7 +1661,8 @@ function SecretForm({
     ? false
     : secret
       ? true
-      : key !== '' && !keyProblem && value !== '' && env !== '';
+      : key !== '' && !keyProblem && value !== '' && envs.length > 0;
+  const envLabel = (slug: string) => environments?.find((e) => e.slug === slug)?.name ?? slug;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -1643,23 +1674,47 @@ function SecretForm({
       <FieldGroup>
         {secret || !environments ? null : (
           <Field>
-            <FieldLabel htmlFor="secret-environment">{m.secrets_field_environment()}</FieldLabel>
-            <Select
-              value={env}
-              onValueChange={(v: string | null) => setEnv(v ?? '')}
-              items={environments.map((e) => ({ value: e.slug, label: e.name }))}
+            <FieldLabel htmlFor="secret-environment">{m.secrets_field_environments()}</FieldLabel>
+            <Combobox
+              multiple
+              items={environments.map((e) => e.slug)}
+              value={envs}
+              // Kept in the project's order, whatever order they were picked in.
+              onValueChange={(next: string[]) =>
+                setEnvs(environments.map((e) => e.slug).filter((s) => next.includes(s)))
+              }
+              itemToStringLabel={envLabel}
+              filter={(slug: string, query: string) => {
+                const q = query.trim().toLocaleLowerCase();
+                return !q || envLabel(slug).toLocaleLowerCase().includes(q) || slug.includes(q);
+              }}
             >
-              <SelectTrigger id="secret-environment">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {environments.map((e) => (
-                  <SelectItem key={e.slug} value={e.slug}>
-                    <bdi>{e.name}</bdi>
-                  </SelectItem>
+              <ComboboxChips
+                inputProps={{
+                  id: 'secret-environment',
+                  placeholder: envs.length === 0 ? m.secrets_env_pick_placeholder() : undefined,
+                }}
+              >
+                {envs.map((slug) => (
+                  <ComboboxChip
+                    key={slug}
+                    removeLabel={m.secrets_env_remove({ environment: envLabel(slug) })}
+                  >
+                    <bdi className="truncate">{envLabel(slug)}</bdi>
+                  </ComboboxChip>
                 ))}
-              </SelectContent>
-            </Select>
+              </ComboboxChips>
+              <ComboboxContent>
+                <ComboboxEmpty>{m.secrets_env_pick_empty()}</ComboboxEmpty>
+                <ComboboxList>
+                  {(slug: string) => (
+                    <ComboboxItem key={slug} value={slug}>
+                      <bdi className="truncate">{envLabel(slug)}</bdi>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
           </Field>
         )}
         {secret ? null : (
@@ -1744,7 +1799,19 @@ function SecretForm({
           </div>
         ) : null}
         <FieldError>
-          {save.isError && !flaggedWarnings(save.error) ? describeError(save.error) : null}
+          {save.isError && !flaggedWarnings(save.error) ? (
+            failedIn ? (
+              <Rich
+                text={m.secrets_create_failed_in({
+                  environment: envLabel(failedIn),
+                  reason: describeError(save.error),
+                })}
+                tags={{ env: (s) => <bdi className="font-medium">{s}</bdi> }}
+              />
+            ) : (
+              describeError(save.error)
+            )
+          ) : null}
         </FieldError>
       </FieldGroup>
       <div className="flex flex-wrap items-center gap-2">
@@ -1782,13 +1849,15 @@ function SecretForm({
               {showHistory ? m.common_hide() : m.common_show()}
             </Button>
           </div>
-          {showHistory ? <History where={here} secretKey={secret.key} canReveal={!hidden} /> : null}
+          {showHistory ? (
+            <History where={where} secretKey={secret.key} canReveal={!hidden} />
+          ) : null}
         </div>
       ) : null}
 
       {secret ? (
         <DeleteSecretDialog
-          where={here}
+          where={where}
           secretKey={secret.key}
           isOpen={confirmDelete}
           onOpenChange={setConfirmDelete}
@@ -1797,7 +1866,7 @@ function SecretForm({
       ) : null}
       {secret && moving ? (
         <MoveDialog
-          where={here}
+          where={where}
           secretKey={secret.key}
           envName={envName}
           onDone={() => setMoving(false)}
