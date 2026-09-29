@@ -115,7 +115,7 @@ func showInfo(i httpx.PageInfo) string {
 // pageInfo reads the shared fields of any list response.
 func pageInfo(page any) httpx.PageInfo {
 	switch p := page.(type) {
-	case ProjectListResponse:
+	case api.ProjectListResponse:
 		return p.PageInfo
 	case IdentityListResponse:
 		return p.PageInfo
@@ -123,7 +123,7 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case api.GroupMemberListResponse:
 		return p.PageInfo
-	case RoleListResponse:
+	case api.RoleListResponse:
 		return p.PageInfo
 	case api.MembershipListResponse:
 		return p.PageInfo
@@ -145,7 +145,7 @@ func pageInfo(page any) httpx.PageInfo {
 	panic("pageInfo: not a list response")
 }
 
-func projectSlugs(p ProjectListResponse) []string {
+func projectSlugs(p api.ProjectListResponse) []string {
 	out := []string{}
 	for _, x := range p.Projects {
 		out = append(out, x.Slug)
@@ -312,7 +312,7 @@ func TestUserListCounts(t *testing.T) {
 	}
 }
 
-func listedRoleSlugs(p RoleListResponse) []string {
+func listedRoleSlugs(p api.RoleListResponse) []string {
 	out := []string{}
 	for _, x := range p.Roles {
 		out = append(out, x.Slug)
@@ -652,7 +652,7 @@ func TestStartCursorAndThePageAfterTheEnd(t *testing.T) {
 		t.Fatalf("filtered: %+v", groups)
 	}
 
-	var roles RoleListResponse
+	var roles api.RoleListResponse
 	s.call(http.MethodGet, homelab+"/roles?limit=2&cursor="+cursorOf("c\x1fzzz"), admin, nil, &roles)
 	if len(roles.Roles) != 0 || roles.Offset != 5 || roles.TotalCount != 5 || roles.PrevCursor == nil {
 		t.Fatalf("roles past the end: %+v", roles)

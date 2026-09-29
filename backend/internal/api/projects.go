@@ -1,0 +1,190 @@
+package api
+
+import (
+	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
+)
+
+// EnvironmentResponse is an environment as the API returns it.
+type EnvironmentResponse struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Slug      string     `json:"slug"`
+	Position  int        `json:"position"`
+	CreatedAt httpx.Time `json:"createdAt"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
+}
+
+// NewEnvironmentResponse renders one environment.
+func NewEnvironmentResponse(e model.Environment) EnvironmentResponse {
+	return EnvironmentResponse{
+		ID: e.ID.String(), Name: e.Name, Slug: e.Slug, Position: e.Position,
+		CreatedAt: httpx.NewTime(e.CreatedAt), UpdatedAt: httpx.NewTime(e.UpdatedAt),
+	}
+}
+
+// ProjectResponse is a project with its environments inline, as every
+// project route returns it.
+type ProjectResponse struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	// EnforceMFA is the project's own setting: whoever opens it must have
+	// signed in with a second step. MFARequired is what that means for the
+	// caller reading this — true only when they are the one it refuses, which
+	// is why a listing can still name a project they may not open and say why.
+	EnforceMFA   bool                  `json:"enforceMfa"`
+	MFARequired  bool                  `json:"mfaRequired"`
+	Environments []EnvironmentResponse `json:"environments"`
+	// Roles are the caller's role slugs in this project, ViaGroups the slugs
+	// of the groups the access comes through and IsMember whether they are a
+	// member at all. A caller who is not a member holds no role here, which an
+	// instance administrator's ?all=true listing shows as an empty list.
+	Roles     []string    `json:"roles"`
+	ViaGroups []string    `json:"viaGroups"`
+	IsMember  bool        `json:"isMember"`
+	DeletedAt *httpx.Time `json:"deletedAt"`
+	// Admins is who holds the admin role here, directly or through a group:
+	// set only on an instance administrator's ?all=true listing, and omitted
+	// everywhere else, which is what a nil pointer says.
+	Admins    *[]PersonRef `json:"admins,omitempty"`
+	CreatedAt httpx.Time   `json:"createdAt"`
+	UpdatedAt httpx.Time   `json:"updatedAt"`
+}
+
+// NewProjectResponse renders a project with what the caller holds in it.
+// The standing is the zero value for somebody who is not a member, and
+// carries no role for a member whose memberships carry nothing. The caller is
+// here for one more answer: whether this project is one their session may not
+// open for want of a second step.
+func NewProjectResponse(p projects.Project, standing authz.Standing, member bool, c auth.Caller) ProjectResponse {
+	res := ProjectResponse{
+		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
+		EnforceMFA:   p.EnforceMFA,
+		MFARequired:  authz.MfaRequired(p.EnforceMFA, c.Token),
+		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
+		Roles:        RoleSlugs(standing.Roles), ViaGroups: GroupSlugs(standing.Groups), IsMember: member,
+		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
+		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
+	}
+	for _, e := range p.Environments {
+		res.Environments = append(res.Environments, NewEnvironmentResponse(e))
+	}
+	return res
+}
+
+// ProjectListResponse is returned by GET /projects.
+type ProjectListResponse struct {
+	Projects []ProjectResponse `json:"projects"`
+	httpx.PageInfo
+}
+
+// EnvironmentListResponse is returned by GET /projects/{project}/environments.
+type EnvironmentListResponse struct {
+	Environments []EnvironmentResponse `json:"environments"`
+}
+
+// ProjectRequest is the body of POST /projects.
+type ProjectRequest struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	// Environments, when empty, is the three defaults, unless
+	// EnvironmentsFrom names a project to copy the list from.
+	Environments     []ProjectEnvironmentRequest `json:"environments"`
+	EnvironmentsFrom string                      `json:"environmentsFrom"`
+}
+
+// ProjectEnvironmentRequest is one environment a new project starts with.
+type ProjectEnvironmentRequest struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+// PatchProjectRequest is the body of PATCH /projects/{project}; an absent
+// field is left alone.
+type PatchProjectRequest struct {
+	Name        *string `json:"name"`
+	Slug        *string `json:"slug"`
+	Description *string `json:"description"`
+	// EnforceMFA turns the second-step requirement on or off. It takes effect
+	// on the next request anybody makes, because what a caller may do here is
+	// resolved per request and cached nowhere.
+	EnforceMFA *bool `json:"enforceMfa"`
+}
+
+// RestoreProjectRequest is the body of POST /projects/{project}:restore.
+type RestoreProjectRequest struct {
+	// Slug renames the project as it comes back, for when the old slug has
+	// been taken since.
+	Slug *string `json:"slug"`
+}
+
+// NewEnvironmentListResponse renders a project's environments, in order.
+func NewEnvironmentListResponse(list []model.Environment) EnvironmentListResponse {
+	res := EnvironmentListResponse{Environments: make([]EnvironmentResponse, 0, len(list))}
+	for _, e := range list {
+		res.Environments = append(res.Environments, NewEnvironmentResponse(e))
+	}
+	return res
+}
+
+// NewProjectListResponse renders one page of projects with what the caller
+// holds in each: roles has an entry for every project they are a member of.
+// withAdmins is the listing that names who administers each project, from
+// admins; every other listing omits the field.
+func NewProjectListResponse(list httpx.Listing[projects.Project], roles map[uuid.UUID]authz.Standing,
+	withAdmins bool, admins map[uuid.UUID][]model.User, c auth.Caller,
+) ProjectListResponse {
+	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, p := range list.Rows {
+		held, member := roles[p.ID]
+		out := NewProjectResponse(p, held, member, c)
+		if withAdmins {
+			refs := make([]PersonRef, 0, len(admins[p.ID]))
+			for _, u := range admins[p.ID] {
+				refs = append(refs, NewPersonRef(u))
+			}
+			out.Admins = &refs
+		}
+		res.Projects = append(res.Projects, out)
+	}
+	return res
+}
+
+// EnvironmentRequest is the body of POST and PATCH …/environments; POST
+// needs a name and a slug and PATCH leaves an absent field alone.
+type EnvironmentRequest struct {
+	Name     *string `json:"name"`
+	Slug     *string `json:"slug"`
+	Position *int    `json:"position"`
+	// RewriteRules asks for the roles and privileges naming the old slug to
+	// be rewritten with it. Nothing names a slug yet; it is accepted and
+	// ignored until custom roles exist.
+	RewriteRules bool `json:"rewriteRules"`
+}
+
+// RoleSlugs is a caller's roles as the API answers them.
+func RoleSlugs(roles []authz.RoleSlug) []string {
+	out := make([]string, 0, len(roles))
+	for _, role := range roles {
+		out = append(out, string(role))
+	}
+	return out
+}
+
+// GroupSlugs names the groups a caller's access comes through, which is what
+// viaGroups is wherever it is a list of slugs rather than of slugs and roles.
+func GroupSlugs(groups []authz.GroupRoles) []string {
+	out := make([]string, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, g.Slug)
+	}
+	return out
+}

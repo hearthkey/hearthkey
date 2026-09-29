@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -20,38 +21,6 @@ import (
 // caller was short of, as member and groups are on the other instance routes.
 const subjectSettings = authz.Subject("settings")
 
-// InstanceSettingsResponse is returned by GET and PATCH /instance/settings.
-type InstanceSettingsResponse struct {
-	// ID is the instance's own id, stable for the life of the server.
-	ID         string `json:"id"`
-	RequireMFA string `json:"requireMfa"`
-	// HiddenBuiltInRoles are the built-in project roles no project offers.
-	// Hiding removes a choice and never removes access.
-	HiddenBuiltInRoles []string `json:"hiddenBuiltInRoles"`
-	// UsersWithoutMFA is how many active people have no second factor, scoped
-	// by ?for= to the population that level of the policy would apply to.
-	UsersWithoutMFA int `json:"usersWithoutMfa"`
-	// HiddenRoleAssignments is read-only: how many memberships hold each
-	// built-in slug now, for the confirmation shown before hiding one. A slug
-	// nobody holds is absent.
-	HiddenRoleAssignments map[string]int `json:"hiddenRoleAssignments"`
-}
-
-type patchInstanceSettingsRequest struct {
-	RequireMFA *string `json:"requireMfa"`
-	// HiddenBuiltInRoles replaces the whole set; an empty list clears it.
-	HiddenBuiltInRoles *[]string `json:"hiddenBuiltInRoles"`
-}
-
-func newInstanceSettingsResponse(s auth.InstanceSettings) InstanceSettingsResponse {
-	return InstanceSettingsResponse{
-		ID: s.ID.String(), RequireMFA: string(s.RequireMFA),
-		HiddenBuiltInRoles:    s.HiddenBuiltInRoles,
-		UsersWithoutMFA:       s.UsersWithoutMFA,
-		HiddenRoleAssignments: s.HiddenRoleAssignments,
-	}
-}
-
 // getInstanceSettings answers with the settings. ?for=off|admins|everyone
 // scopes usersWithoutMfa to the people that level of the policy would apply
 // to, which is what a client shows before turning it on.
@@ -60,13 +29,13 @@ func (s *Server) getInstanceSettings(w http.ResponseWriter, r *http.Request) {
 	if s.settingsError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newInstanceSettingsResponse(settings))
+	httpx.JSON(w, http.StatusOK, api.NewInstanceSettingsResponse(settings))
 }
 
 // patchInstanceSettings writes what the request names and answers with the
 // settings as they now stand, unscoped.
 func (s *Server) patchInstanceSettings(w http.ResponseWriter, r *http.Request) {
-	var req patchInstanceSettingsRequest
+	var req api.PatchInstanceSettingsRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -82,7 +51,7 @@ func (s *Server) patchInstanceSettings(w http.ResponseWriter, r *http.Request) {
 	if s.settingsError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newInstanceSettingsResponse(settings))
+	httpx.JSON(w, http.StatusOK, api.NewInstanceSettingsResponse(settings))
 }
 
 // resetUserMFA takes every factor away from somebody who has lost them all,

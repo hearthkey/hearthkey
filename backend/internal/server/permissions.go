@@ -235,7 +235,7 @@ func (s *Server) projectPermissions(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res := PermissionsResponse{Permissions: p.rules.Rules, Roles: roleSlugs(p.rules.Roles)}
+	res := PermissionsResponse{Permissions: p.rules.Rules, Roles: api.RoleSlugs(p.rules.Roles)}
 	if res.Permissions == nil {
 		res.Permissions = authz.Document{}
 	}
@@ -308,25 +308,6 @@ func (s *Server) checkPermissions(w http.ResponseWriter, r *http.Request) {
 		res.Matched = append(res.Matched, matched)
 	}
 	httpx.JSON(w, http.StatusOK, res)
-}
-
-// roleSlugs is a caller's roles as the API answers them.
-func roleSlugs(roles []authz.RoleSlug) []string {
-	out := make([]string, 0, len(roles))
-	for _, role := range roles {
-		out = append(out, string(role))
-	}
-	return out
-}
-
-// groupSlugs names the groups a caller's access comes through, which is what
-// viaGroups is wherever it is a list of slugs rather than of slugs and roles.
-func groupSlugs(groups []authz.GroupRoles) []string {
-	out := make([]string, 0, len(groups))
-	for _, g := range groups {
-		out = append(out, g.Slug)
-	}
-	return out
 }
 
 // isInstanceAdmin reports whether the caller administers the instance. It is

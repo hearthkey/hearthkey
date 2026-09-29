@@ -1,12 +1,12 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -19,68 +19,6 @@ import (
 // or delete. A built-in role cannot be edited — the only thing a PATCH may say
 // about one is whether it is hidden — and a custom role cannot be hidden,
 // because deleting it is the way to take it out of the pickers.
-
-// RoleResponse is one role as the routes serve it.
-type RoleResponse struct {
-	// ID is the row's; null for a built-in role, which has none.
-	ID          *string        `json:"id"`
-	Slug        string         `json:"slug"`
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	BuiltIn     bool           `json:"builtIn"`
-	Permissions authz.Document `json:"permissions"`
-	// AssignedCount is how many memberships name it, expired grants included.
-	AssignedCount int `json:"assignedCount"`
-	// Hidden says the role is not offered and cannot be newly assigned;
-	// HiddenBy is "instance", "project" or null. Neither changes what the role
-	// means to whoever already holds it.
-	Hidden    bool        `json:"hidden"`
-	HiddenBy  *string     `json:"hiddenBy"`
-	CreatedAt *httpx.Time `json:"createdAt"`
-	UpdatedAt *httpx.Time `json:"updatedAt"`
-}
-
-// RoleListResponse is returned by GET …/roles: the built-in roles first,
-// marked, then the project's own in slug order.
-type RoleListResponse struct {
-	Roles []RoleResponse `json:"roles"`
-	httpx.PageInfo
-}
-
-type roleRequest struct {
-	Slug        *string         `json:"slug"`
-	Name        *string         `json:"name"`
-	Description *string         `json:"description"`
-	Permissions json.RawMessage `json:"permissions"`
-	// Hidden is the one field a built-in role accepts, and the one a custom
-	// role does not.
-	Hidden *bool `json:"hidden"`
-}
-
-func newRoleResponse(r projects.Role) RoleResponse {
-	res := RoleResponse{
-		Slug: r.Slug, Name: r.Name, Description: r.Description, BuiltIn: r.BuiltIn,
-		Permissions: r.Permissions, AssignedCount: r.AssignedCount, Hidden: r.Hidden,
-	}
-	if res.Permissions == nil {
-		res.Permissions = authz.Document{}
-	}
-	if r.ID != nil {
-		id := r.ID.String()
-		res.ID = &id
-	}
-	if r.HiddenBy != "" {
-		by := r.HiddenBy
-		res.HiddenBy = &by
-	}
-	if r.CreatedAt != nil {
-		res.CreatedAt = httpx.NewTimePtr(r.CreatedAt)
-	}
-	if r.UpdatedAt != nil {
-		res.UpdatedAt = httpx.NewTimePtr(r.UpdatedAt)
-	}
-	return res
-}
 
 // listRoles answers with one page of the project's roles, narrowed by
 // ?search= over the name and slug: the built-in ones first, in their fixed
@@ -100,11 +38,7 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	res := RoleListResponse{Roles: make([]RoleResponse, 0, len(list.Rows)), PageInfo: list.Info()}
-	for _, role := range list.Rows {
-		res.Roles = append(res.Roles, newRoleResponse(role))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewRoleListResponse(list))
 }
 
 // getRole answers with one role, built-in or custom.
@@ -118,12 +52,12 @@ func (s *Server) getRole(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newRoleResponse(role))
+	httpx.JSON(w, http.StatusOK, api.NewRoleResponse(role))
 }
 
 // createRole writes a custom role.
 func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
-	var req roleRequest
+	var req api.RoleRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -149,13 +83,13 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, newRoleResponse(role))
+	httpx.JSON(w, http.StatusCreated, api.NewRoleResponse(role))
 }
 
 // patchRole changes a custom role, or hides and shows a built-in one, which is
 // the only thing a PATCH may say about a built-in role.
 func (s *Server) patchRole(w http.ResponseWriter, r *http.Request) {
-	var req roleRequest
+	var req api.RoleRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -182,7 +116,7 @@ func (s *Server) patchRole(w http.ResponseWriter, r *http.Request) {
 			s.roleError(w, r, err)
 			return
 		}
-		httpx.JSON(w, http.StatusOK, newRoleResponse(role))
+		httpx.JSON(w, http.StatusOK, api.NewRoleResponse(role))
 		return
 	}
 	if req.Hidden != nil {
@@ -200,7 +134,7 @@ func (s *Server) patchRole(w http.ResponseWriter, r *http.Request) {
 		s.roleError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, newRoleResponse(role))
+	httpx.JSON(w, http.StatusOK, api.NewRoleResponse(role))
 }
 
 // deleteRole removes a custom role. One that is assigned stays, with the count

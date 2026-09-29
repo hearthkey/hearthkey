@@ -178,7 +178,7 @@ func TestTheLastAdministratorStays(t *testing.T) {
 		t.Fatalf("leave with a second administrator: %d %q", res.StatusCode, bad.Error.Code)
 	}
 	// Having left, the project is gone from the listing and from every route.
-	var mineNow ProjectListResponse
+	var mineNow api.ProjectListResponse
 	s.call(http.MethodGet, "/api/v1/projects", admin, nil, &mineNow)
 	if len(mineNow.Projects) != 0 {
 		t.Fatalf("left project still listed: %+v", mineNow)
@@ -212,12 +212,12 @@ func TestAnInstanceAdministratorJoinsRatherThanReads(t *testing.T) {
 	res := s.call(http.MethodGet, dev+"/secrets", admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 	// They can see it exists, which is what ?all=true is for.
-	var all ProjectListResponse
+	var all api.ProjectListResponse
 	s.call(http.MethodGet, "/api/v1/projects?all=true", admin, nil, &all)
 	if len(all.Projects) != 1 || all.Projects[0].IsMember || len(all.Projects[0].Roles) != 0 {
 		t.Fatalf("?all=true: %+v", all)
 	}
-	var mine ProjectListResponse
+	var mine api.ProjectListResponse
 	s.call(http.MethodGet, "/api/v1/projects", admin, nil, &mine)
 	if len(mine.Projects) != 0 {
 		t.Fatalf("their own projects: %+v", mine)

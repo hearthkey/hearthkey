@@ -11,9 +11,9 @@ import (
 )
 
 // project creates a project with the three default environments.
-func (s *dbServer) project(token, slug string) ProjectResponse {
+func (s *dbServer) project(token, slug string) api.ProjectResponse {
 	s.t.Helper()
-	var p ProjectResponse
+	var p api.ProjectResponse
 	res := s.call(http.MethodPost, "/api/v1/projects", token, map[string]any{"name": slug}, &p)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("create project %s: %d", slug, res.StatusCode)
@@ -45,7 +45,7 @@ func (s *dbServer) addMemberOfKind(token, project, kind, subjectID, role string)
 func TestProjectsStartEmpty(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	res := s.call(http.MethodGet, "/api/v1/projects", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Projects) != 0 || list.NextCursor != nil {
 		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
@@ -61,7 +61,7 @@ func TestProjectLifecycle(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 
-	var p ProjectResponse
+	var p api.ProjectResponse
 	res := s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Billing service", "description": "invoices"}, &p)
 	if res.StatusCode != http.StatusCreated || p.Slug != "billing-service" || p.Name != "Billing service" || p.Description != "invoices" {
 		t.Fatalf("create: %d %+v", res.StatusCode, p)
@@ -77,7 +77,7 @@ func TestProjectLifecycle(t *testing.T) {
 
 	// Addressable by slug and by id alike.
 	for _, ref := range []string{"billing-service", p.ID} {
-		var got ProjectResponse
+		var got api.ProjectResponse
 		if res := s.call(http.MethodGet, "/api/v1/projects/"+ref, tok, nil, &got); res.StatusCode != http.StatusOK || got.ID != p.ID {
 			t.Fatalf("get %s: %d %+v", ref, res.StatusCode, got)
 		}
@@ -117,7 +117,7 @@ func TestProjectLifecycle(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
 
 	// It is gone from the listing, and the slug is free again.
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	s.call(http.MethodGet, "/api/v1/projects", tok, nil, &list)
 	if len(list.Projects) != 0 {
 		t.Fatalf("deleted project still listed: %+v", list)
@@ -131,7 +131,7 @@ func TestProjectLifecycle(t *testing.T) {
 	// Restore needs a free slug; purge needs the slug repeated.
 	res = s.call(http.MethodPost, "/api/v1/projects/"+p.ID+":restore", tok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "project_slug_taken")
-	var back ProjectResponse
+	var back api.ProjectResponse
 	res = s.call(http.MethodPost, "/api/v1/projects/"+p.ID+":restore", tok, map[string]any{"slug": "billing-old"}, &back)
 	if res.StatusCode != http.StatusOK || back.Slug != "billing-old" || back.DeletedAt != nil || len(back.Environments) != 3 {
 		t.Fatalf("restore: %d %+v", res.StatusCode, back)
@@ -174,12 +174,12 @@ func TestProjectEnforceMfaSetting(t *testing.T) {
 	// not refused.
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "mfa_required_for_project")
-	var seen ProjectResponse
+	var seen api.ProjectResponse
 	res = s.call(http.MethodGet, "/api/v1/projects/homelab", tok, nil, &seen)
 	if res.StatusCode != http.StatusOK || seen.EnforceMFA {
 		t.Fatalf("after the refusal: %d %+v", res.StatusCode, seen)
 	}
-	var patched ProjectResponse
+	var patched api.ProjectResponse
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": false}, &patched)
 	if res.StatusCode != http.StatusOK || patched.EnforceMFA {
 		t.Fatalf("enforceMfa false from a password-only session: %d %+v", res.StatusCode, patched)
@@ -199,7 +199,7 @@ func TestProjectCreateChoosesEnvironments(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 
-	var p ProjectResponse
+	var p api.ProjectResponse
 	res := s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{
 		"name":         "Homelab",
 		"environments": []map[string]string{{"name": "Live", "slug": "live"}, {"name": "Lab", "slug": "lab"}},
@@ -208,7 +208,7 @@ func TestProjectCreateChoosesEnvironments(t *testing.T) {
 		t.Fatalf("named environments: %d %+v", res.StatusCode, p)
 	}
 
-	var copied ProjectResponse
+	var copied api.ProjectResponse
 	res = s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Homelab two", "environmentsFrom": "homelab"}, &copied)
 	if res.StatusCode != http.StatusCreated || len(copied.Environments) != 2 || copied.Environments[0].Slug != "live" || copied.Environments[1].Slug != "lab" {
 		t.Fatalf("copied environments: %d %+v", res.StatusCode, copied)
@@ -228,13 +228,13 @@ func TestEnvironmentRoutes(t *testing.T) {
 	s.project(tok, "homelab")
 	const envs = "/api/v1/projects/homelab/environments"
 
-	var list EnvironmentListResponse
+	var list api.EnvironmentListResponse
 	res := s.call(http.MethodGet, envs, tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Environments) != 3 || list.Environments[0].Slug != "dev" {
 		t.Fatalf("list: %d %+v", res.StatusCode, list)
 	}
 
-	var env EnvironmentResponse
+	var env api.EnvironmentResponse
 	res = s.call(http.MethodPost, envs, tok, map[string]any{"name": "QA"}, &env)
 	if res.StatusCode != http.StatusCreated || env.Slug != "qa" || env.Position != 4 {
 		t.Fatalf("create: %d %+v", res.StatusCode, env)
@@ -292,7 +292,7 @@ func TestEnvironmentRoutes(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusNotFound, "environment_not_found")
 }
 
-func environmentOrder(list EnvironmentListResponse) string {
+func environmentOrder(list api.EnvironmentListResponse) string {
 	slugs := make([]string, 0, len(list.Environments))
 	for _, e := range list.Environments {
 		slugs = append(slugs, e.Slug)
@@ -307,7 +307,7 @@ func TestProjectListPages(t *testing.T) {
 	for _, slug := range []string{"charlie", "alpha", "bravo"} {
 		s.project(tok, slug)
 	}
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	res := s.call(http.MethodGet, "/api/v1/projects?limit=2", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Projects) != 2 || list.Projects[0].Slug != "alpha" || list.NextCursor == nil {
 		t.Fatalf("first page: %d %+v", res.StatusCode, list)
@@ -338,13 +338,13 @@ func TestProjectAdminsOnAllTrueListing(t *testing.T) {
 	s.addMember(admin, "homelab", danaID, "admin")
 	s.addMember(admin, "homelab", erikID, "viewer")
 
-	var plain ProjectListResponse
+	var plain api.ProjectListResponse
 	res := s.call(http.MethodGet, "/api/v1/projects", admin, nil, &plain)
 	if res.StatusCode != http.StatusOK || len(plain.Projects) != 1 || plain.Projects[0].Admins != nil {
 		t.Fatalf("plain listing carries admins: %+v", plain.Projects[0])
 	}
 
-	var all ProjectListResponse
+	var all api.ProjectListResponse
 	res = s.call(http.MethodGet, "/api/v1/projects?all=true", admin, nil, &all)
 	if res.StatusCode != http.StatusOK || len(all.Projects) != 1 || all.Projects[0].Admins == nil {
 		t.Fatalf("?all=true: %d %+v", res.StatusCode, all)
@@ -363,7 +363,7 @@ func TestProjectAdminsOnAllTrueListing(t *testing.T) {
 
 	// A non-administrator's ?all=true is quietly their own projects (TB-10c),
 	// which is never the listing that carries admins.
-	var danaAll ProjectListResponse
+	var danaAll api.ProjectListResponse
 	res = s.call(http.MethodGet, "/api/v1/projects?all=true", dana, nil, &danaAll)
 	if res.StatusCode != http.StatusOK || len(danaAll.Projects) != 1 || danaAll.Projects[0].Admins != nil {
 		t.Fatalf("a non-administrator's ?all=true: %+v", danaAll.Projects[0])

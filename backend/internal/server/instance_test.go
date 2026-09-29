@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/webauthntest"
@@ -34,13 +35,13 @@ func (s *dbServer) principalID(token string) string {
 }
 
 // settings reads the instance settings as an administrator.
-func (s *dbServer) settings(token, scope string) InstanceSettingsResponse {
+func (s *dbServer) settings(token, scope string) api.InstanceSettingsResponse {
 	s.t.Helper()
 	path := "/api/v1/instance/settings"
 	if scope != "" {
 		path += "?for=" + scope
 	}
-	var out InstanceSettingsResponse
+	var out api.InstanceSettingsResponse
 	if res := s.call(http.MethodGet, path, token, nil, &out); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("get settings: %d", res.StatusCode)
 	}
@@ -48,9 +49,9 @@ func (s *dbServer) settings(token, scope string) InstanceSettingsResponse {
 }
 
 // setSettings patches them and returns what came back.
-func (s *dbServer) setSettings(token string, body map[string]any) InstanceSettingsResponse {
+func (s *dbServer) setSettings(token string, body map[string]any) api.InstanceSettingsResponse {
 	s.t.Helper()
-	var out InstanceSettingsResponse
+	var out api.InstanceSettingsResponse
 	if res := s.call(http.MethodPatch, "/api/v1/instance/settings", token, body, &out); res.StatusCode != http.StatusOK {
 		s.t.Fatalf("patch settings %v: %d", body, res.StatusCode)
 	}

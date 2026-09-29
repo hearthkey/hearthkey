@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
@@ -303,7 +304,7 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 	// authenticator and signs in with it, keeping the password-only session.
 	secret, _ := s.enrolTOTP(admin.Token)
 	stepped := s.signInWithTOTP("password1", secret)
-	var patched ProjectResponse
+	var patched api.ProjectResponse
 	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", stepped, map[string]any{"enforceMfa": true}, &patched)
 	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.MFARequired {
 		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
@@ -331,7 +332,7 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 
 	// The project is still listed, carrying the flag that explains the
 	// refusal, so a client can say what to do about it.
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	s.call(http.MethodGet, "/api/v1/projects", admin.Token, nil, &list)
 	if len(list.Projects) != 1 || !list.Projects[0].EnforceMFA || !list.Projects[0].MFARequired {
 		t.Fatalf("listing: %+v", list)
@@ -339,7 +340,7 @@ func TestAProjectThatRequiresASecondStep(t *testing.T) {
 
 	// A machine identity is exempt: its credential is already a secret
 	// exchanged for a short-lived token, and it has no second step to take.
-	var seen ProjectResponse
+	var seen api.ProjectResponse
 	res = s.call(http.MethodGet, "/api/v1/projects/homelab", identityToken, nil, &seen)
 	if res.StatusCode != http.StatusOK || !seen.EnforceMFA || seen.MFARequired {
 		t.Fatalf("identity: %d %+v", res.StatusCode, seen)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -542,7 +543,7 @@ func TestIdentitySecretsAccess(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusForbidden, "user_session_required")
 	// Listing projects is any caller's, and an identity sees the ones it
 	// belongs to.
-	var mine ProjectListResponse
+	var mine api.ProjectListResponse
 	if res := s.call(http.MethodGet, "/api/v1/projects", itok, nil, &mine); res.StatusCode != http.StatusOK || len(mine.Projects) != 1 {
 		t.Fatalf("identity project list: %d %+v", res.StatusCode, mine)
 	}

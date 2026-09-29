@@ -11,9 +11,9 @@ import (
 )
 
 // role writes a custom role of the project these tests work in and returns it.
-func (s *dbServer) role(token string, body map[string]any) RoleResponse {
+func (s *dbServer) role(token string, body map[string]any) api.RoleResponse {
 	s.t.Helper()
-	var role RoleResponse
+	var role api.RoleResponse
 	res := s.call(http.MethodPost, homelab+"/roles", token, body, &role)
 	if res.StatusCode != http.StatusCreated {
 		s.t.Fatalf("create role %v: %d", body["slug"], res.StatusCode)
@@ -31,7 +31,7 @@ func TestRoleRoutes(t *testing.T) {
 	danaID, dana := s.member(admin)
 	var bad httpx.ErrorResponse
 
-	var list RoleListResponse
+	var list api.RoleListResponse
 	if res := s.call(http.MethodGet, homelab+"/roles", admin, nil, &list); res.StatusCode != http.StatusOK || len(list.Roles) != 4 {
 		t.Fatalf("built-ins: %d %+v", res.StatusCode, list.Roles)
 	}
@@ -82,7 +82,7 @@ func TestRoleRoutes(t *testing.T) {
 	res = s.call(http.MethodDelete, homelab+"/roles/viewer", admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "role_slug_reserved")
 
-	var renamed RoleResponse
+	var renamed api.RoleResponse
 	if res := s.call(http.MethodPatch, homelab+"/roles/jellyfin-operator", admin,
 		map[string]any{"name": "Jellyfin", "slug": "jellyfin"}, &renamed); res.StatusCode != http.StatusOK ||
 		renamed.Slug != "jellyfin" || renamed.Name != "Jellyfin" {
@@ -127,7 +127,7 @@ func TestHidingARoleThroughTheRoutes(t *testing.T) {
 	s.addMember(admin, "homelab", danaID, "viewer")
 	var bad httpx.ErrorResponse
 
-	var role RoleResponse
+	var role api.RoleResponse
 	if res := s.call(http.MethodPatch, homelab+"/roles/viewer", admin, map[string]any{"hidden": true}, &role); res.StatusCode != http.StatusOK ||
 		!role.Hidden || role.HiddenBy == nil || *role.HiddenBy != "project" {
 		t.Fatalf("hidden: %d %+v", res.StatusCode, role)
@@ -386,7 +386,7 @@ func TestRenamingAnEnvironmentThroughTheRoutes(t *testing.T) {
 		map[string]any{"slug": "live", "rewriteRules": true}, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("rewrite: %d", res.StatusCode)
 	}
-	var role RoleResponse
+	var role api.RoleResponse
 	s.call(http.MethodGet, homelab+"/roles/prod-reader", admin, nil, &role)
 	if len(role.Permissions) != 1 {
 		t.Fatalf("role %+v", role)

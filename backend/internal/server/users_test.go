@@ -206,7 +206,7 @@ func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
 
 	// A role the project itself hides.
 	if res := s.call(http.MethodPatch, "/api/v1/projects/billing/roles/viewer", admin,
-		map[string]any{"hidden": true}, &RoleResponse{}); res.StatusCode != http.StatusOK {
+		map[string]any{"hidden": true}, &api.RoleResponse{}); res.StatusCode != http.StatusOK {
 		t.Fatalf("hide viewer in billing: %d", res.StatusCode)
 	}
 	refused("a role this project hides", "a@example.com", map[string]any{

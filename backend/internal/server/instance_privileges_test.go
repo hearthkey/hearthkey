@@ -56,7 +56,7 @@ func TestInstancePrivilegeOverHTTP(t *testing.T) {
 		t.Fatalf("grant addresses: %+v %+v", granted.User, granted.CreatedBy)
 	}
 
-	var project ProjectResponse
+	var project api.ProjectResponse
 	res = s.call(http.MethodPost, "/api/v1/projects", member, map[string]any{"name": "Theirs"}, &project)
 	if res.StatusCode != http.StatusCreated || project.Roles[0] != "admin" {
 		t.Fatalf("create: %d %+v", res.StatusCode, project)

@@ -84,3 +84,38 @@ func NewInstancePrivilegeListResponse(list httpx.Listing[auth.InstancePrivilege]
 	}
 	return res
 }
+
+// InstanceSettingsResponse is returned by GET and PATCH /instance/settings.
+type InstanceSettingsResponse struct {
+	// ID is the instance's own id, stable for the life of the server.
+	ID         string `json:"id"`
+	RequireMFA string `json:"requireMfa"`
+	// HiddenBuiltInRoles are the built-in project roles no project offers.
+	// Hiding removes a choice and never removes access.
+	HiddenBuiltInRoles []string `json:"hiddenBuiltInRoles"`
+	// UsersWithoutMFA is how many active people have no second factor, scoped
+	// by ?for= to the population that level of the policy would apply to.
+	UsersWithoutMFA int `json:"usersWithoutMfa"`
+	// HiddenRoleAssignments is read-only: how many memberships hold each
+	// built-in slug now, for the confirmation shown before hiding one. A slug
+	// nobody holds is absent.
+	HiddenRoleAssignments map[string]int `json:"hiddenRoleAssignments"`
+}
+
+// PatchInstanceSettingsRequest is the body of PATCH /instance/settings; an
+// absent field is left alone.
+type PatchInstanceSettingsRequest struct {
+	RequireMFA *string `json:"requireMfa"`
+	// HiddenBuiltInRoles replaces the whole set; an empty list clears it.
+	HiddenBuiltInRoles *[]string `json:"hiddenBuiltInRoles"`
+}
+
+// NewInstanceSettingsResponse renders the instance settings.
+func NewInstanceSettingsResponse(s auth.InstanceSettings) InstanceSettingsResponse {
+	return InstanceSettingsResponse{
+		ID: s.ID.String(), RequireMFA: string(s.RequireMFA),
+		HiddenBuiltInRoles:    s.HiddenBuiltInRoles,
+		UsersWithoutMFA:       s.UsersWithoutMFA,
+		HiddenRoleAssignments: s.HiddenRoleAssignments,
+	}
+}

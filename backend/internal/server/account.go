@@ -117,7 +117,7 @@ func (s *Server) fillAccountProjects(w http.ResponseWriter, r *http.Request, c a
 			ViaGroups: []string{}, Roles: []AccountRoleResponse{},
 		}
 		standing := roles[p.ID]
-		entry.ViaGroups = groupSlugs(standing.Groups)
+		entry.ViaGroups = api.GroupSlugs(standing.Groups)
 		for _, role := range standing.Roles {
 			entry.Roles = append(entry.Roles, AccountRoleResponse{
 				Role: string(role), TemporaryAccessEndTime: httpx.NewTimePtr(endsAt(standing, role)),

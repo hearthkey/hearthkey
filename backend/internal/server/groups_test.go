@@ -66,14 +66,14 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 
 	// On her next request the project is hers, with the roles the group holds
 	// and the group named as where they came from.
-	var p ProjectResponse
+	var p api.ProjectResponse
 	if res := s.call(http.MethodGet, homelab, dana, nil, &p); res.StatusCode != http.StatusOK {
 		t.Fatalf("after joining: %d", res.StatusCode)
 	}
 	if !slices.Equal(p.Roles, []string{"viewer"}) || !slices.Equal(p.ViaGroups, []string{"platform"}) {
 		t.Fatalf("what she holds: %+v", p)
 	}
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	if res := s.call(http.MethodGet, "/api/v1/projects", dana, nil, &list); res.StatusCode != http.StatusOK || len(list.Projects) != 1 {
 		t.Fatalf("her projects: %d %+v", res.StatusCode, list)
 	}
@@ -404,7 +404,7 @@ func TestInviteIntoAGroupOverHTTP(t *testing.T) {
 		t.Fatalf("accept: %d", res.StatusCode)
 	}
 	// The access was there before they ever signed in.
-	var list ProjectListResponse
+	var list api.ProjectListResponse
 	if res := s.call(http.MethodGet, "/api/v1/projects", sess.Token, nil, &list); res.StatusCode != http.StatusOK || len(list.Projects) != 1 {
 		t.Fatalf("their projects: %d %+v", res.StatusCode, list)
 	}

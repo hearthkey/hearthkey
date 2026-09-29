@@ -5,20 +5,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 )
-
-type environmentRequest struct {
-	Name     *string `json:"name"`
-	Slug     *string `json:"slug"`
-	Position *int    `json:"position"`
-	// RewriteRules asks for the roles and privileges naming the old slug to
-	// be rewritten with it. Nothing names a slug yet; it is accepted and
-	// ignored until custom roles exist.
-	RewriteRules bool `json:"rewriteRules"`
-}
 
 func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 	perm, ok := s.require(w, r, authz.SubjectEnvironments, authz.ActionRead)
@@ -29,15 +20,11 @@ func (s *Server) listEnvironments(w http.ResponseWriter, r *http.Request) {
 	if s.projectError(w, r, err) {
 		return
 	}
-	res := EnvironmentListResponse{Environments: make([]EnvironmentResponse, 0, len(list))}
-	for _, e := range list {
-		res.Environments = append(res.Environments, newEnvironmentResponse(e))
-	}
-	httpx.JSON(w, http.StatusOK, res)
+	httpx.JSON(w, http.StatusOK, api.NewEnvironmentListResponse(list))
 }
 
 func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
-	var req environmentRequest
+	var req api.EnvironmentRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -53,11 +40,11 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteProject(r.Context(), perm.project.Slug, env.Slug)
-	httpx.JSON(w, http.StatusCreated, newEnvironmentResponse(env))
+	httpx.JSON(w, http.StatusCreated, api.NewEnvironmentResponse(env))
 }
 
 func (s *Server) patchEnvironment(w http.ResponseWriter, r *http.Request) {
-	var req environmentRequest
+	var req api.EnvironmentRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
@@ -77,7 +64,7 @@ func (s *Server) patchEnvironment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	noteProject(r.Context(), perm.project.Slug, env.Slug)
-	httpx.JSON(w, http.StatusOK, newEnvironmentResponse(env))
+	httpx.JSON(w, http.StatusOK, api.NewEnvironmentResponse(env))
 }
 
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
