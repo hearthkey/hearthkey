@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
@@ -79,7 +80,7 @@ func TestInstancePrivileges(t *testing.T) {
 
 	// A temporary grant is in force inside its window and not outside it, and
 	// the comparison is the moment the caller passed, not the database's.
-	window := TemporaryWindow{Mode: "relative", Range: "1m", Start: now, End: now.Add(time.Minute)}
+	window := model.TemporaryWindow{Mode: "relative", Range: "1m", Start: now, End: now.Add(time.Minute)}
 	temporary, err := st.CreateInstancePrivilege(ctx, NewInstancePrivilege{
 		Holder: userSubject(dana.ID), Permissions: createProjects, Temporary: &window, CreatedBy: admin.ID,
 	})

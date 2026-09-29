@@ -159,7 +159,7 @@ func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantIn
 		return InstancePrivilege{}, err
 	}
 	now := u.now()
-	var window *store.TemporaryWindow
+	var window *model.TemporaryWindow
 	if in.TemporaryRange != "" {
 		d, err := model.ParseTemporaryRange(in.TemporaryRange)
 		if err != nil {
@@ -168,7 +168,7 @@ func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantIn
 		// The window is derived here and never taken from the request, so
 		// nobody grants themselves a start in the past or an end in the far
 		// future by writing one.
-		window = &store.TemporaryWindow{
+		window = &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: in.TemporaryRange, Start: now, End: now.Add(d),
 		}
 	}

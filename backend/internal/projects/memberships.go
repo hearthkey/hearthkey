@@ -643,7 +643,7 @@ func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleIn
 // already had, or a fresh one from the range the request named. The window is
 // always derived from the service clock and never taken from the request, so
 // nobody grants themselves a start in the past or an end in the far future.
-func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewRole, now time.Time) (*store.TemporaryWindow, error) {
+func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewRole, now time.Time) (*model.TemporaryWindow, error) {
 	if !r.IsTemporary && r.TemporaryRange == "" && r.TemporaryMode == "" {
 		return nil, nil
 	}
@@ -666,12 +666,12 @@ func temporaryWindow(r RoleInput, current []store.MembershipRole, row store.NewR
 		// Unchanged: the same role for the same length. It keeps the window it
 		// is already running, so an edit elsewhere on the membership does not
 		// silently extend it.
-		return &store.TemporaryWindow{
+		return &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: r.TemporaryRange,
 			Start: *c.TemporaryAccessStartTime, End: *c.TemporaryAccessEndTime,
 		}, nil
 	}
-	return &store.TemporaryWindow{
+	return &model.TemporaryWindow{
 		Mode: model.TemporaryModeRelative, Range: r.TemporaryRange, Start: now, End: now.Add(d),
 	}, nil
 }

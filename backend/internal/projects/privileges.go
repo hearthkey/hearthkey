@@ -215,7 +215,7 @@ func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, projectID 
 // privilegeWindow derives the window a privilege runs for. It is never taken
 // from the request, so nobody grants themselves a start in the past or an end
 // in the far future; an unchanged range keeps the window already running.
-func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *store.AdditionalPrivilege) (*store.TemporaryWindow, error) {
+func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *store.AdditionalPrivilege) (*model.TemporaryWindow, error) {
 	if !temporary && rng == "" && mode == "" {
 		return nil, nil
 	}
@@ -228,13 +228,13 @@ func (s *Service) privilegeWindow(temporary bool, mode, rng string, current *sto
 	}
 	if current != nil && current.IsTemporary && deref(current.TemporaryRange) == rng &&
 		current.TemporaryAccessStartTime != nil && current.TemporaryAccessEndTime != nil {
-		return &store.TemporaryWindow{
+		return &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: rng,
 			Start: *current.TemporaryAccessStartTime, End: *current.TemporaryAccessEndTime,
 		}, nil
 	}
 	now := s.now()
-	return &store.TemporaryWindow{
+	return &model.TemporaryWindow{
 		Mode: model.TemporaryModeRelative, Range: rng, Start: now, End: now.Add(d),
 	}, nil
 }

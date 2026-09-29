@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // An instance privilege gives one holder an instance permission without making
@@ -48,21 +50,12 @@ type InstancePrivilege struct {
 	CreatedAt                time.Time
 }
 
-// TemporaryWindow is what a temporary grant carries beside the flag: the mode,
-// the range it was written as, and the window derived from it.
-type TemporaryWindow struct {
-	Mode  string
-	Range string
-	Start time.Time
-	End   time.Time
-}
-
 // NewInstancePrivilege is a grant to write. Holder is the user or the group it
 // is for; Temporary is nil for one that does not expire.
 type NewInstancePrivilege struct {
 	Holder      Subject
 	Permissions []byte
-	Temporary   *TemporaryWindow
+	Temporary   *model.TemporaryWindow
 	CreatedBy   uuid.UUID
 }
 

@@ -56,3 +56,23 @@ func ParseTemporaryRange(s string) (time.Duration, error) {
 	}
 	return time.Duration(n) * unit, nil
 }
+
+// TemporaryWindow is what a temporary grant carries: the mode, the range it
+// was written as, and the window the server derived from it. It is the one
+// shape of the five temporary fields everywhere a grant is read or written; a
+// grant that does not expire has none, which is a nil *TemporaryWindow, and
+// the flag the schema stores beside the fields is whether there is one.
+type TemporaryWindow struct {
+	Mode  string
+	Range string
+	Start time.Time
+	End   time.Time
+}
+
+// Expired reports whether the window has closed at at: a grant with no window
+// never expires, and one whose end is at or before at has. The moment is
+// passed in rather than read here so that one request judges every grant
+// against one clock, the service's.
+func (w *TemporaryWindow) Expired(at time.Time) bool {
+	return w != nil && !w.End.After(at)
+}

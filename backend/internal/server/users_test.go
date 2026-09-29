@@ -521,7 +521,7 @@ func TestTheDirectoryOpensForAPrivilegeToo(t *testing.T) {
 	samID, sam := s.invited(admin, "sam@example.com", "Sam", "Reyes")
 	samMembership := s.addMember(admin, p.Slug, samID, "no-access")
 	past := time.Now().Add(-2 * time.Hour)
-	s.grantPrivilege(samMembership.ID, "expired", create, &store.TemporaryWindow{
+	s.grantPrivilege(samMembership.ID, "expired", create, &model.TemporaryWindow{
 		Mode: "relative", Range: "1h", Start: past, End: past.Add(time.Hour)})
 	got = s.call(http.MethodGet, "/api/v1/directory/users?query=Ada", sam, nil, &refused)
 	errorCode(t, got, &refused, http.StatusForbidden, "permission_denied")

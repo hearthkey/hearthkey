@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // An additional privilege is a rule list on one membership rather than on a
@@ -55,7 +57,7 @@ type NewAdditionalPrivilege struct {
 	MembershipID uuid.UUID
 	Slug         string
 	Permissions  []byte
-	Temporary    *TemporaryWindow
+	Temporary    *model.TemporaryWindow
 }
 
 // CreateAdditionalPrivilege writes one privilege. ErrConflict when the
@@ -120,7 +122,7 @@ type PrivilegePatch struct {
 	Permissions []byte
 	// Window replaces the five temporary fields when set; ClearWindow empties
 	// them, which is what asking for no temporary range means.
-	Window      *TemporaryWindow
+	Window      *model.TemporaryWindow
 	ClearWindow bool
 }
 

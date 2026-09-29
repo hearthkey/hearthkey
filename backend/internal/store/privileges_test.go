@@ -65,7 +65,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 	}
 
 	now := time.Now().Truncate(time.Millisecond)
-	window := &TemporaryWindow{Mode: "relative", Range: "1h", Start: now.Add(-2 * time.Hour), End: now.Add(-time.Hour)}
+	window := &model.TemporaryWindow{Mode: "relative", Range: "1h", Start: now.Add(-2 * time.Hour), End: now.Add(-time.Hour)}
 	lapsed, err := st.CreateAdditionalPrivilege(ctx, NewAdditionalPrivilege{
 		MembershipID: m.ID, Slug: "lapsed", Permissions: []byte(`[]`), Temporary: window})
 	if err != nil {
@@ -115,12 +115,12 @@ func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
 	now := time.Now()
 	for _, g := range []struct {
 		slug, doc string
-		window    *TemporaryWindow
+		window    *model.TemporaryWindow
 	}{
 		{"jellyfin", jellyfin, nil},
-		{"shared", shared, &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h",
+		{"shared", shared, &model.TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h",
 			Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)}},
-		{"lapsed", `[{"subject":"secrets","action":["delete"]}]`, &TemporaryWindow{
+		{"lapsed", `[{"subject":"secrets","action":["delete"]}]`, &model.TemporaryWindow{
 			Mode: model.TemporaryModeRelative, Range: "1h", Start: now.Add(-2 * time.Hour), End: now.Add(-time.Hour)}},
 	} {
 		if _, err := st.CreateAdditionalPrivilege(ctx, NewAdditionalPrivilege{

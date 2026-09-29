@@ -117,7 +117,7 @@ func TestCountBuiltInRoleAssignments(t *testing.T) {
 	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
-	past := NewRole{Role: "viewer", Temporary: &TemporaryWindow{
+	past := NewRole{Role: "viewer", Temporary: &model.TemporaryWindow{
 		Mode: "relative", Range: "4h", Start: now.Add(-8 * time.Hour), End: now.Add(-4 * time.Hour),
 	}}
 	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(sam.ID), []NewRole{past}); err != nil {

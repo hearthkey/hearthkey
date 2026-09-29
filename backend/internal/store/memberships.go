@@ -269,7 +269,7 @@ type NewRole struct {
 	// CustomRoleID is the role row this assignment names, set only when Role
 	// is the custom marker. The schema keeps the two in step.
 	CustomRoleID *uuid.UUID
-	Temporary    *TemporaryWindow
+	Temporary    *model.TemporaryWindow
 }
 
 // MembershipFilter narrows a listing to the kinds of subject asked for. No

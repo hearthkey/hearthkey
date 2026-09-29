@@ -97,7 +97,7 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 	}
 
 	now := time.Now()
-	window := &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h", Start: now, End: now.Add(4 * time.Hour)}
+	window := &model.TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h", Start: now, End: now.Add(4 * time.Hour)}
 	m, err := st.CreateProjectMembership(ctx, p.ID, userSubject(dana.ID), []NewRole{{Role: "viewer", Temporary: window}})
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(erik.ID), []NewRole{{Role: "admin",
-		Temporary: &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "7d", Start: now, End: now.Add(7 * 24 * time.Hour)}}}); err != nil {
+		Temporary: &model.TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "7d", Start: now, End: now.Add(7 * 24 * time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}
 	danas, err := st.FindProjectMembership(ctx, p.ID, user(dana.ID))
@@ -416,7 +416,7 @@ func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
 	}
 	// A temporary grant is not somebody the project is administered by.
 	if _, err := st.CreateProjectMembership(ctx, p.ID, userSubject(sam), []NewRole{{Role: "admin",
-		Temporary: &TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h",
+		Temporary: &model.TemporaryWindow{Mode: model.TemporaryModeRelative, Range: "4h",
 			Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}

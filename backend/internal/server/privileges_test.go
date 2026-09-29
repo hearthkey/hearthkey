@@ -18,7 +18,7 @@ import (
 // An additional privilege has no route of its own yet — TB-12 serves them —
 // so these tests write one the way those routes will, through the store. What
 // is being tested is the resolution, not the writing.
-func (s *dbServer) grantPrivilege(membershipID, slug, permissions string, window *store.TemporaryWindow) {
+func (s *dbServer) grantPrivilege(membershipID, slug, permissions string, window *model.TemporaryWindow) {
 	s.t.Helper()
 	id, err := uuid.Parse(membershipID)
 	if err != nil {
@@ -169,7 +169,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	m := s.addMemberOfKind(tok, "homelab", "identity", id, "no-access")
 
 	now := time.Now()
-	s.grantPrivilege(m.ID, "lapsed", readProd("/jellyfin/**"), &store.TemporaryWindow{
+	s.grantPrivilege(m.ID, "lapsed", readProd("/jellyfin/**"), &model.TemporaryWindow{
 		Mode: model.TemporaryModeRelative, Range: "4h", Start: now.Add(-5 * time.Hour), End: now.Add(-time.Hour)})
 
 	var bad httpx.ErrorResponse
@@ -188,7 +188,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 	}
 	// And a privilege whose window is open grants what it names, so it is the
 	// window and nothing else that made the difference.
-	s.grantPrivilege(m.ID, "current", readProd("/jellyfin/**"), &store.TemporaryWindow{
+	s.grantPrivilege(m.ID, "current", readProd("/jellyfin/**"), &model.TemporaryWindow{
 		Mode: model.TemporaryModeRelative, Range: "4h", Start: now.Add(-time.Hour), End: now.Add(3 * time.Hour)})
 	var val api.SecretValueResponse
 	if res := s.call(http.MethodGet, prod+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &val); res.StatusCode != http.StatusOK || plain(val) != "hunter2" {
