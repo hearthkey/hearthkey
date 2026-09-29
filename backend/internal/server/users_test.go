@@ -673,7 +673,7 @@ func TestStatusReportsPasskeysAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	var body StatusResponse
+	var body api.StatusResponse
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
@@ -695,7 +695,7 @@ func TestStatusReportsPasskeysAvailable(t *testing.T) {
 
 	// With an HTTPS public URL they are on.
 	s := newPasskeyServer(t)
-	var secure StatusResponse
+	var secure api.StatusResponse
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &secure)
 	if !secure.PasskeysAvailable {
 		t.Fatalf("passkeysAvailable is false behind %s", webauthnOrigin)

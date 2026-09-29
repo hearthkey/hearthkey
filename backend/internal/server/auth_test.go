@@ -186,7 +186,7 @@ func TestSetupTokenRequired(t *testing.T) {
 	cfg := config.Config{RootKey: root, RequireSetupToken: true}
 	s := newDBServerWith(t, cfg)
 
-	var st StatusResponse
+	var st api.StatusResponse
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
 	if !st.SetupRequired || !st.SetupTokenRequired {
 		t.Fatalf("status %+v", st)
@@ -222,7 +222,7 @@ func TestSetupTokenRequired(t *testing.T) {
 func TestSetupOnceAndStatus(t *testing.T) {
 	s := newDBServer(t)
 
-	var st StatusResponse
+	var st api.StatusResponse
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
 	if !st.SetupRequired {
 		t.Fatal("setupRequired false on an empty database")

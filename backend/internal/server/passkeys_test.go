@@ -233,7 +233,7 @@ func TestPasskeyRoutesWithoutAPublicURL(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()
 
-	var st StatusResponse
+	var st api.StatusResponse
 	s.call(http.MethodGet, "/api/v1/status", "", nil, &st)
 	if st.PasskeysAvailable {
 		t.Fatal("passkeysAvailable with no public URL")

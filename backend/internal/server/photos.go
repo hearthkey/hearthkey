@@ -48,12 +48,6 @@ type PhotoMetrics interface {
 	RecordPhotoUpload(outcome string)
 }
 
-// PhotoResponse is returned by PUT /account/photo: the new versioned URL,
-// which is what a client puts in an <img> at once.
-type PhotoResponse struct {
-	PhotoURL string `json:"photoUrl"`
-}
-
 // putAccountPhoto stores the caller's own photo. The body is the image and
 // nothing else; it is capped before it is read, sniffed rather than trusted,
 // and only the server's re-encoding of it is kept.
@@ -75,8 +69,7 @@ func (s *Server) putAccountPhoto(w http.ResponseWriter, r *http.Request) {
 	if s.photoError(w, r, err) {
 		return
 	}
-	version := photo.Version()
-	httpx.JSON(w, http.StatusOK, PhotoResponse{PhotoURL: *api.PhotoURL(photo.UserID, &version)})
+	httpx.JSON(w, http.StatusOK, api.NewPhotoResponse(photo))
 }
 
 // deleteAccountPhoto removes the caller's own photo.

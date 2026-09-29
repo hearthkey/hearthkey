@@ -20,8 +20,6 @@
 package api
 
 import (
-	"github.com/google/uuid"
-
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
@@ -42,17 +40,6 @@ func NewPersonRef(u model.User) PersonRef {
 	return PersonRef{
 		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: PhotoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
 	}
-}
-
-// PhotoURL is where a photo is fetched from, or nil for someone who has
-// none, in which case a client draws initials instead. The version is what
-// makes the immutable cache safe.
-func PhotoURL(id uuid.UUID, version *string) *string {
-	if version == nil || *version == "" {
-		return nil
-	}
-	url := "/api/v1/users/" + id.String() + "/photo?v=" + *version
-	return &url
 }
 
 // GroupRef names a group: one a person belongs to, or one that is the subject

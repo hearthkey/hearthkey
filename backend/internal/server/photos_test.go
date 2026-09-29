@@ -175,7 +175,7 @@ func TestAccountPhoto(t *testing.T) {
 		t.Fatalf("a new account has a photo: %v", *sess.User.PhotoURL)
 	}
 
-	var res PhotoResponse
+	var res api.PhotoResponse
 	got := s.upload(http.MethodPut, "/api/v1/account/photo", admin, "image/jpeg", gpsJPEG(t), nil, &res)
 	if got.StatusCode != http.StatusOK {
 		t.Fatalf("upload: %d", got.StatusCode)
@@ -236,7 +236,7 @@ func TestAccountPhoto(t *testing.T) {
 	}
 
 	// A different photo is a different URL, so the immutable cache is safe.
-	var second PhotoResponse
+	var second api.PhotoResponse
 	s.upload(http.MethodPut, "/api/v1/account/photo", admin, "image/png", solidPNG(t, 400, 200, color.RGBA{G: 0xc0, A: 0xff}), nil, &second)
 	if second.PhotoURL == res.PhotoURL {
 		t.Fatalf("the URL did not change: %q", second.PhotoURL)
@@ -336,7 +336,7 @@ func TestPhotoRouteAccess(t *testing.T) {
 	admin := s.setup()
 	memberID, memberToken := s.member(admin.Token)
 
-	var res PhotoResponse
+	var res api.PhotoResponse
 	s.upload(http.MethodPut, "/api/v1/account/photo", memberToken, "image/png", solidPNG(t, 64, 64, color.RGBA{B: 0xff, A: 0xff}), nil, &res)
 	if res.PhotoURL == "" {
 		t.Fatal("the member could not set their own photo")
@@ -392,7 +392,7 @@ func TestPhotoUploadThroughCookie(t *testing.T) {
 	errorCode(t, got, &bad, http.StatusForbidden, "cross_site_request")
 
 	same := map[string]string{"Cookie": cookie["Cookie"], "Sec-Fetch-Site": "same-origin"}
-	var ok PhotoResponse
+	var ok api.PhotoResponse
 	if got := s.upload(http.MethodPut, "/api/v1/account/photo", "", "image/png", body, same, &ok); got.StatusCode != http.StatusOK {
 		t.Fatalf("same-origin upload: %d", got.StatusCode)
 	}
@@ -408,7 +408,7 @@ func TestDeletingAUserRemovesTheirPhoto(t *testing.T) {
 	admin := s.setup().Token
 	memberID, memberToken := s.member(admin)
 
-	var res PhotoResponse
+	var res api.PhotoResponse
 	s.upload(http.MethodPut, "/api/v1/account/photo", memberToken, "image/png", solidPNG(t, 300, 300, color.RGBA{R: 0x40, G: 0x40, A: 0xff}), nil, &res)
 	if got := s.upload(http.MethodGet, res.PhotoURL, admin, "", nil, nil, nil); got.StatusCode != http.StatusOK {
 		t.Fatalf("before the delete: %d", got.StatusCode)
@@ -468,7 +468,7 @@ func TestPhotoIsTheOnlyCacheableAPIResponse(t *testing.T) {
 	for _, e := range walked {
 		if e.method == http.MethodGet && e.route == photoRoute {
 			// The one route with something to cache needs something to serve.
-			var res PhotoResponse
+			var res api.PhotoResponse
 			s.upload(http.MethodPut, "/api/v1/account/photo", admin, "image/png",
 				solidPNG(t, 32, 32, color.RGBA{G: 0x80, A: 0xff}), nil, &res)
 			got := s.upload(e.method, fill.Replace(e.route), admin, "", nil, nil, nil)
