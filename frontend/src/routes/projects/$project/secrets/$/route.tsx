@@ -479,11 +479,14 @@ function SecretsPage() {
             columns, so opening a key never shifts the columns above it. */}
         {isExpanded ? (
           <TableRow className="hover:bg-transparent">
-            <TableCell colSpan={shown.length + 2} className="py-1.5 ps-12">
+            <TableCell
+              colSpan={shown.length + 2}
+              className="border-s-2 border-s-primary bg-page py-1.5 ps-12"
+            >
               <Table
                 id={detailsId}
                 aria-label={m.secrets_expand_key({ key: row.key })}
-                containerClassName="rounded-none border-0"
+                containerClassName="rounded-none border-0 bg-transparent"
                 className="[&_td]:py-2 [&_th]:h-8"
               >
                 <TableHeader>
