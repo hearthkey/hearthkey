@@ -1203,7 +1203,7 @@ function groupMemberRow(state: FakeApi, member: { type: 'user' | 'identity'; id:
     const u = state.access.people.find((x) => x.id === member.id);
     return {
       id: groupMemberId(member),
-      user: u ? { id: u.id, name: u.name, photoUrl: null, status: u.status ?? 'active' } : null,
+      user: u ? personRefRow(u) : null,
       identity: null,
       createdAt: now,
     };
@@ -1242,6 +1242,7 @@ const projectRow = (p: FakeProject) => ({
   // Instance-admin (?all=true) view only; a plain listing ignores the extra field.
   admins: (p.admins ?? []).map((name, i) => ({
     id: `admin-${p.id}-${i}`,
+    email: `admin-${p.id}-${i}@example.com`,
     name,
     photoUrl: null,
     status: 'active',
@@ -1402,9 +1403,10 @@ const privilegeRow = (p: FakePrivilege, membershipId: string) => ({
   expired: isExpired(p.endsAt),
 });
 
-/** A person as anyone but an instance admin sees them: never an email. */
+/** A person as anyone but an instance admin sees them. */
 const personRefRow = (p: FakePerson) => ({
   id: p.id,
+  email: p.email,
   name: p.name,
   photoUrl: null,
   status: p.status ?? 'active',
@@ -2816,7 +2818,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         (person.name.toLowerCase().includes(query) || person.email.toLowerCase().includes(query)),
     );
     return json(200, {
-      users: hits.slice(0, 10).map((x) => ({ ...personRefRow(x), email: x.email })),
+      users: hits.slice(0, 10).map(personRefRow),
     });
   }
   if (p === '/groups' && method === 'GET') {
@@ -3086,6 +3088,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         fp.subject.type === 'user' && directoryUser
           ? {
               id: directoryUser.id,
+              email: directoryUser.email,
               name: directoryUser.name,
               photoUrl: directoryUser.photoUrl ?? null,
               status: directoryUser.status ?? 'active',
@@ -3101,7 +3104,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       temporaryAccessStartTime: isTemporary ? now : null,
       temporaryAccessEndTime: fp.temporaryAccessEndTime ?? null,
       expired: fp.expired ?? false,
-      createdBy: { id: user.id, name: 'Ada Lovelace', photoUrl: null, status: 'active' },
+      createdBy: {
+        id: user.id,
+        email: user.email,
+        name: 'Ada Lovelace',
+        photoUrl: null,
+        status: 'active',
+      },
       createdAt: now,
     };
   };

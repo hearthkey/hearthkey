@@ -30,7 +30,7 @@ import {
   permissionsQueryOptions,
   projectRolesQueryOptions,
 } from '@/lib/api';
-import type { DirectoryUser } from '@/lib/api';
+import type { PersonRef } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
@@ -95,6 +95,7 @@ export function UsersTab({
         <TableHeader>
           <TableRow>
             <TableHead>{m.access_column_user()}</TableHead>
+            <TableHead>{m.access_column_email()}</TableHead>
             <TableHead>{m.access_column_roles()}</TableHead>
             <TableHead>{m.access_column_privileges()}</TableHead>
             <TableHead>{m.access_column_through()}</TableHead>
@@ -103,7 +104,7 @@ export function UsersTab({
         </TableHeader>
         <TableBody>
           {page.items.length === 0 ? (
-            <TableEmpty colSpan={5}>
+            <TableEmpty colSpan={6}>
               {typed === '' && role === '' ? m.access_empty_users() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
@@ -116,6 +117,9 @@ export function UsersTab({
                     photoUrl={membership.user?.photoUrl}
                     status={membership.user?.status}
                   />
+                </TableCell>
+                <TableCell dir="ltr" className="text-accent">
+                  {membership.user?.email}
                 </TableCell>
                 <TableCell>
                   <RoleChips assignments={membership.roles} roles={roles} />
@@ -171,7 +175,7 @@ function DirectoryPicker({
   // Who is in already, to leave out: every one of them, not the page on screen.
   const members = useQuery(membershipsQueryOptions(project, 'user')).data ?? [];
   const [search, setSearch] = useState('');
-  const [person, setPerson] = useState<DirectoryUser | null>(null);
+  const [person, setPerson] = useState<PersonRef | null>(null);
   const query = search.trim();
   const directory = useQuery({ ...directoryQueryOptions(query), enabled: query.length > 1 });
   const found = (directory.data ?? []).filter(
@@ -186,7 +190,7 @@ function DirectoryPicker({
       <FieldLabel htmlFor="add-search" hint={m.access_add_search_hint()}>
         {m.access_add_search_label()}
       </FieldLabel>
-      <Combobox<DirectoryUser>
+      <Combobox<PersonRef>
         items={items}
         filter={null}
         value={chosen?.id === person?.id ? person : null}
@@ -211,7 +215,7 @@ function DirectoryPicker({
             )}
           </ComboboxEmpty>
           <ComboboxList>
-            {(item: DirectoryUser) => (
+            {(item: PersonRef) => (
               <ComboboxItem key={item.id} value={item}>
                 <bdi className="truncate">{item.name}</bdi>
                 <bdi dir="ltr" className="truncate text-xs text-muted">

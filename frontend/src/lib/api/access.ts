@@ -123,11 +123,6 @@ export interface PermissionAnswer {
   matched: MatchedRule[];
 }
 
-/** A person as the directory search returns them: the one place with an email. */
-export interface DirectoryUser extends PersonRef {
-  email: string;
-}
-
 const membershipsPath = (project: string) => `${projectPath(project)}/memberships`;
 
 const membershipPath = (project: string, id: string) =>
@@ -211,7 +206,7 @@ export const directoryQueryOptions = (query: string) =>
   queryOptions({
     queryKey: ['directory', 'users', query],
     queryFn: () =>
-      api<{ users: DirectoryUser[] }>(
+      api<{ users: PersonRef[] }>(
         `${base}/directory/users?query=${encodeURIComponent(query)}`,
       ).then((r) => r.users),
   });

@@ -149,7 +149,7 @@ describe('project access', () => {
     expect(screen.getByText('Erik Steinke')).toBeInTheDocument();
   });
 
-  it('asks for one page per readable kind, and never for an email', async () => {
+  it('asks for one page per readable kind, and not the directory', async () => {
     const api = seeded();
     await openPage(api);
     const reads = api.find('GET', membershipsPath).map((c) => c.query.toString());
@@ -166,7 +166,13 @@ describe('project access', () => {
       'type=group&role=admin&limit=1000',
     ]);
     expect(api.find('GET', '/api/v1/directory/users')).toHaveLength(0);
-    expect(document.body.textContent).not.toContain('@example.com');
+  });
+
+  it('shows each user’s email in a column of its own', async () => {
+    await openPage(seeded());
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeInTheDocument();
+    expect(within(rowFor('Erik Steinke')).getByText('erik@example.com')).toBeInTheDocument();
+    expect(within(rowFor('Lee Marchetti')).getByText('lee@example.com')).toBeInTheDocument();
   });
 
   it('marks a temporary grant, an expired one and a disabled person', async () => {
@@ -320,7 +326,7 @@ describe('project access', () => {
     });
   });
 
-  it('adds someone found in the directory, which is the only place an email shows', async () => {
+  it('adds someone found in the directory, with their email', async () => {
     const api = seeded();
     api.access.people.push({ id: 'u6', name: 'Noor Haddad', email: 'noor@example.com' });
     await openPage(api);

@@ -35,6 +35,7 @@
   "access_change_roles_temporary": "Temporary grants",
   "access_change_roles_temporary_note": "These keep the window they were granted for. Take one away to end it now.",
   "access_change_roles_title": "Roles for <name>{name}</name>",
+  "access_column_email": "Email",
   "access_column_group": "Group",
   "access_column_identity": "Identity",
   "access_column_privileges": "Privileges",

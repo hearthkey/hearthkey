@@ -98,6 +98,7 @@ export interface Principal {
 /** How a user appears to anyone who is not an instance admin. */
 export interface PersonRef {
   id: string;
+  email: string;
   name: string;
   photoUrl: string | null;
   status: 'invited' | 'active' | 'disabled';

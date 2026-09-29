@@ -87,7 +87,7 @@ export const directoryUsersQueryOptions = (query: string) =>
     queryKey: ['directory', 'users', query],
     queryFn: () =>
       query.trim()
-        ? api<{ users: (PersonRef & { email: string })[] }>(
+        ? api<{ users: PersonRef[] }>(
             `${base}/directory/users?query=${encodeURIComponent(query.trim())}`,
           ).then((r) => r.users)
         : Promise.resolve([]),
