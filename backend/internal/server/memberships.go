@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -23,12 +24,12 @@ import (
 
 // MembershipResponse is one membership as the routes serve it.
 type MembershipResponse struct {
-	ID      string          `json:"id"`
-	Subject SubjectResponse `json:"subject"`
+	ID      string      `json:"id"`
+	Subject api.Subject `json:"subject"`
 	// User, Identity and Group name the subject; exactly one is set.
-	User     *PersonRefResponse       `json:"user"`
-	Identity *IdentityRefResponse     `json:"identity"`
-	Group    *GroupSubjectResponse    `json:"group"`
+	User     *api.PersonRef           `json:"user"`
+	Identity *api.IdentityRef         `json:"identity"`
+	Group    *api.GroupSubject        `json:"group"`
 	Roles    []RoleAssignmentResponse `json:"roles"`
 	// PrivilegeCount is how many additional privileges the membership carries,
 	// expired ones included.
@@ -38,12 +39,6 @@ type MembershipResponse struct {
 	// not at all.
 	ViaGroups []ViaGroupResponse `json:"viaGroups"`
 	CreatedAt httpx.Time         `json:"createdAt"`
-}
-
-// IdentityRefResponse names a machine identity.
-type IdentityRefResponse struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }
 
 // ViaGroupResponse is a group a principal's access also comes through.
@@ -76,7 +71,7 @@ type MembershipListResponse struct {
 }
 
 type membershipRequest struct {
-	Subject subjectBody `json:"subject"`
+	Subject api.Subject `json:"subject"`
 	Roles   []roleBody  `json:"roles"`
 }
 
@@ -94,22 +89,22 @@ type patchMembershipRequest struct {
 
 func newMembershipResponse(m projects.Membership) MembershipResponse {
 	res := MembershipResponse{
-		ID: m.ID.String(), Subject: SubjectResponse{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
+		ID: m.ID.String(), Subject: api.Subject{Type: m.Subject.Kind, ID: m.Subject.ID.String()},
 		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), PrivilegeCount: m.Privileges,
 		ViaGroups: []ViaGroupResponse{},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
 	if m.User != nil {
-		person := newPersonRefResponse(*m.User)
+		person := api.NewPersonRef(*m.User)
 		res.User = &person
 	}
 	if m.Identity != nil {
-		res.Identity = &IdentityRefResponse{ID: m.Identity.ID.String(), Name: m.Identity.Name}
+		identity := api.NewIdentityRef(*m.Identity)
+		res.Identity = &identity
 	}
 	if m.Group != nil {
-		res.Group = &GroupSubjectResponse{
-			GroupRefResponse: newGroupRefResponse(*m.Group), MemberCount: m.GroupMembers,
-		}
+		group := api.NewGroupSubject(*m.Group, m.GroupMembers)
+		res.Group = &group
 	}
 	for _, g := range m.ViaGroups {
 		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: g.Roles})

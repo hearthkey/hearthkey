@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -17,7 +18,7 @@ import (
 
 // AdminUserResponse is a person as the administrative routes return them:
 // the whole record, which only an instance administrator sees. Everyone else
-// sees PersonRefResponse.
+// sees api.PersonRef.
 type AdminUserResponse struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
@@ -38,33 +39,17 @@ type AdminUserResponse struct {
 	// is an authenticator and how many passkeys, never anything about either.
 	MFA MFASummaryResponse `json:"mfa"`
 	// Groups are the groups they are in, in slug order.
-	Groups          []GroupRefResponse `json:"groups"`
-	InviteExpiresAt *httpx.Time        `json:"inviteExpiresAt"`
-	LastLoginAt     *httpx.Time        `json:"lastLoginAt"`
-	CreatedAt       httpx.Time         `json:"createdAt"`
-	UpdatedAt       httpx.Time         `json:"updatedAt"`
+	Groups          []api.GroupRef `json:"groups"`
+	InviteExpiresAt *httpx.Time    `json:"inviteExpiresAt"`
+	LastLoginAt     *httpx.Time    `json:"lastLoginAt"`
+	CreatedAt       httpx.Time     `json:"createdAt"`
+	UpdatedAt       httpx.Time     `json:"updatedAt"`
 }
 
 // MFASummaryResponse is what a user has set up for two-step verification.
 type MFASummaryResponse struct {
 	TOTP     bool `json:"totp"`
 	Passkeys int  `json:"passkeys"`
-}
-
-// GroupRefResponse names a group a user belongs to.
-type GroupRefResponse struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
-}
-
-// groupRefs names a person's groups, in the order the store read them.
-func groupRefs(groups []model.Group) []GroupRefResponse {
-	out := make([]GroupRefResponse, 0, len(groups))
-	for _, g := range groups {
-		out = append(out, newGroupRefResponse(g))
-	}
-	return out
 }
 
 // UserListResponse is returned by GET /users.
@@ -75,7 +60,7 @@ type UserListResponse struct {
 
 // DirectoryListResponse is returned by GET /directory/users.
 type DirectoryListResponse struct {
-	Users []PersonRefResponse `json:"users"`
+	Users []api.PersonRef `json:"users"`
 }
 
 // InviteResponse is returned by POST /users: the person, and the link to
@@ -100,12 +85,12 @@ func newAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		ID: d.ID.String(), Email: d.Email,
 		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
 		Name:              d.Name(),
-		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
+		PhotoURL:          api.PhotoURL(d.ID, d.PhotoVersion),
 		Status:            string(d.Status),
 		InstanceRole:      string(d.InstanceRole),
 		CanCreateProjects: d.CanCreateProjects,
 		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
-		Groups:            groupRefs(d.Groups),
+		Groups:            api.NewGroupRefs(d.Groups),
 		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
 		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
 		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
@@ -393,9 +378,9 @@ func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
 	if s.userError(w, r, err) {
 		return
 	}
-	res := DirectoryListResponse{Users: make([]PersonRefResponse, 0, len(list))}
+	res := DirectoryListResponse{Users: make([]api.PersonRef, 0, len(list))}
 	for _, d := range list {
-		res.Users = append(res.Users, newPersonRefResponse(d.User))
+		res.Users = append(res.Users, api.NewPersonRef(d.User))
 	}
 	httpx.JSON(w, http.StatusOK, res)
 }

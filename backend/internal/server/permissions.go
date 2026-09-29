@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -244,7 +245,7 @@ func (s *Server) projectPermissions(w http.ResponseWriter, r *http.Request) {
 // CheckRequest is the question POST …/permissions:check asks: may this
 // principal do this to that, here.
 type checkRequest struct {
-	Subject     subjectBody `json:"subject"`
+	Subject     api.Subject `json:"subject"`
 	On          string      `json:"on"`
 	Action      string      `json:"action"`
 	Environment string      `json:"environment"`

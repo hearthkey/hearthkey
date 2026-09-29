@@ -7,8 +7,8 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -54,17 +54,6 @@ type PhotoResponse struct {
 	PhotoURL string `json:"photoUrl"`
 }
 
-// photoURL is where a photo is fetched from, or nil for someone who has
-// none, in which case a client draws initials instead. The version is what
-// makes the immutable cache safe.
-func photoURL(id uuid.UUID, version *string) *string {
-	if version == nil || *version == "" {
-		return nil
-	}
-	url := "/api/v1/users/" + id.String() + "/photo?v=" + *version
-	return &url
-}
-
 // putAccountPhoto stores the caller's own photo. The body is the image and
 // nothing else; it is capped before it is read, sniffed rather than trusted,
 // and only the server's re-encoding of it is kept.
@@ -87,7 +76,7 @@ func (s *Server) putAccountPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version := photo.Version()
-	httpx.JSON(w, http.StatusOK, PhotoResponse{PhotoURL: *photoURL(photo.UserID, &version)})
+	httpx.JSON(w, http.StatusOK, PhotoResponse{PhotoURL: *api.PhotoURL(photo.UserID, &version)})
 }
 
 // deleteAccountPhoto removes the caller's own photo.

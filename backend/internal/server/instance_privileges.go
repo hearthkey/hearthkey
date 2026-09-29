@@ -8,58 +8,34 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// PersonRefResponse is how a person appears beside something else — who holds
-// a grant, who made it — to a caller who has no business with their whole
-// record: a name, an address and a photo.
-type PersonRefResponse struct {
-	ID       string  `json:"id"`
-	Email    string  `json:"email"`
-	Name     string  `json:"name"`
-	PhotoURL *string `json:"photoUrl"`
-	Status   string  `json:"status"`
-}
-
-func newPersonRefResponse(u model.User) PersonRefResponse {
-	return PersonRefResponse{
-		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
-	}
-}
-
-// SubjectResponse names who something is about: a user, an identity or a
-// group. A group is not a model.Principal — it is a set of them — which is why
-// this is its own shape.
-type SubjectResponse struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-}
-
 // InstancePrivilegeResponse is one grant of an instance permission: who holds
 // it, what it grants, how long for, and who gave it.
 type InstancePrivilegeResponse struct {
-	ID      string          `json:"id"`
-	Subject SubjectResponse `json:"subject"`
+	ID      string      `json:"id"`
+	Subject api.Subject `json:"subject"`
 	// User is the holder and Group the group that is; exactly one is set.
-	User  *PersonRefResponse    `json:"user"`
-	Group *GroupSubjectResponse `json:"group"`
+	User  *api.PersonRef    `json:"user"`
+	Group *api.GroupSubject `json:"group"`
 	// Permissions is the document, as it is stored.
 	Permissions authz.Document `json:"permissions"`
 	// The five temporary fields. They are empty on a grant that does not
 	// expire, and Expired says the window has closed on one that does: the row
 	// is kept and listed, marked, until someone removes it.
-	IsTemporary              bool               `json:"isTemporary"`
-	TemporaryMode            string             `json:"temporaryMode"`
-	TemporaryRange           string             `json:"temporaryRange"`
-	TemporaryAccessStartTime *httpx.Time        `json:"temporaryAccessStartTime"`
-	TemporaryAccessEndTime   *httpx.Time        `json:"temporaryAccessEndTime"`
-	Expired                  bool               `json:"expired"`
-	CreatedBy                *PersonRefResponse `json:"createdBy"`
-	CreatedAt                httpx.Time         `json:"createdAt"`
+	IsTemporary              bool           `json:"isTemporary"`
+	TemporaryMode            string         `json:"temporaryMode"`
+	TemporaryRange           string         `json:"temporaryRange"`
+	TemporaryAccessStartTime *httpx.Time    `json:"temporaryAccessStartTime"`
+	TemporaryAccessEndTime   *httpx.Time    `json:"temporaryAccessEndTime"`
+	Expired                  bool           `json:"expired"`
+	CreatedBy                *api.PersonRef `json:"createdBy"`
+	CreatedAt                httpx.Time     `json:"createdAt"`
 }
 
 // InstancePrivilegeListResponse is returned by GET /instance/privileges.
@@ -78,35 +54,30 @@ func newInstancePrivilegeResponse(p auth.InstancePrivilege) InstancePrivilegeRes
 		CreatedAt:                httpx.NewTime(p.CreatedAt),
 	}
 	if p.Holder != nil {
-		ref := newPersonRefResponse(*p.Holder)
-		res.Subject = SubjectResponse{Type: string(model.PrincipalUser), ID: ref.ID}
+		ref := api.NewPersonRef(*p.Holder)
+		res.Subject = api.Subject{Type: string(model.PrincipalUser), ID: ref.ID}
 		res.User = &ref
 	}
 	if p.Group != nil {
-		ref := GroupSubjectResponse{GroupRefResponse: newGroupRefResponse(*p.Group), MemberCount: p.GroupMembers}
-		res.Subject = SubjectResponse{Type: auth.HolderGroup, ID: ref.ID}
+		ref := api.NewGroupSubject(*p.Group, p.GroupMembers)
+		res.Subject = api.Subject{Type: auth.HolderGroup, ID: ref.ID}
 		res.Group = &ref
 	}
 	if p.CreatedBy != nil {
-		ref := newPersonRefResponse(*p.CreatedBy)
+		ref := api.NewPersonRef(*p.CreatedBy)
 		res.CreatedBy = &ref
 	}
 	return res
 }
 
 type grantInstancePrivilegeRequest struct {
-	Subject subjectBody `json:"subject"`
+	Subject api.Subject `json:"subject"`
 	// Permissions is kept raw so that a rule this server will not accept
 	// answers permissions_invalid naming the rule, rather than a malformed
 	// body: the decoder cannot say which rule was at fault.
 	Permissions json.RawMessage `json:"permissions"`
 	// TemporaryRange limits the grant to that long from now; empty is forever.
 	TemporaryRange string `json:"temporaryRange"`
-}
-
-type subjectBody struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
 }
 
 func (s *Server) listInstancePrivileges(w http.ResponseWriter, r *http.Request) {

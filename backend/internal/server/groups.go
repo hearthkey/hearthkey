@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -55,22 +56,14 @@ type GroupProjectResponse struct {
 	Roles []RoleAssignmentResponse `json:"roles"`
 }
 
-// GroupSubjectResponse is a group named as the subject of something else — a
-// project membership, an instance grant — with how many principals it holds,
-// so a client can say "the 5 people in platform" without a second request.
-type GroupSubjectResponse struct {
-	GroupRefResponse
-	MemberCount int `json:"memberCount"`
-}
-
 // GroupMemberResponse is one principal in a group. Exactly one of user and
 // identity is set.
 type GroupMemberResponse struct {
-	ID        string               `json:"id"`
-	Subject   SubjectResponse      `json:"subject"`
-	User      *PersonRefResponse   `json:"user"`
-	Identity  *IdentityRefResponse `json:"identity"`
-	CreatedAt httpx.Time           `json:"createdAt"`
+	ID        string           `json:"id"`
+	Subject   api.Subject      `json:"subject"`
+	User      *api.PersonRef   `json:"user"`
+	Identity  *api.IdentityRef `json:"identity"`
+	CreatedAt httpx.Time       `json:"createdAt"`
 }
 
 // GroupListResponse is returned by GET /groups.
@@ -103,11 +96,7 @@ type patchGroupRequest struct {
 }
 
 type groupMemberRequest struct {
-	Subject subjectBody `json:"subject"`
-}
-
-func newGroupRefResponse(g model.Group) GroupRefResponse {
-	return GroupRefResponse{ID: g.ID.String(), Slug: g.Slug, Name: g.Name}
+	Subject api.Subject `json:"subject"`
 }
 
 func newGroupResponse(g auth.GroupDetails) GroupResponse {
@@ -126,15 +115,16 @@ func newGroupResponse(g auth.GroupDetails) GroupResponse {
 
 func newGroupMemberResponse(m auth.GroupMemberDetails) GroupMemberResponse {
 	res := GroupMemberResponse{
-		ID: m.ID.String(), Subject: SubjectResponse{Type: string(m.Subject.Type), ID: m.Subject.ID.String()},
+		ID: m.ID.String(), Subject: api.Subject{Type: string(m.Subject.Type), ID: m.Subject.ID.String()},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
 	}
 	if m.User != nil {
-		person := newPersonRefResponse(*m.User)
+		person := api.NewPersonRef(*m.User)
 		res.User = &person
 	}
 	if m.Identity != nil {
-		res.Identity = &IdentityRefResponse{ID: m.Identity.ID.String(), Name: m.Identity.Name}
+		identity := api.NewIdentityRef(*m.Identity)
+		res.Identity = &identity
 	}
 	return res
 }

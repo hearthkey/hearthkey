@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -125,7 +126,7 @@ func newUserResponse(u model.User) UserResponse {
 		FirstName:   u.FirstName,
 		LastName:    u.LastName,
 		DisplayName: u.DisplayName,
-		PhotoURL:    photoURL(u.ID, u.PhotoVersion),
+		PhotoURL:    api.PhotoURL(u.ID, u.PhotoVersion),
 		CreatedAt:   httpx.NewTime(u.CreatedAt),
 		UpdatedAt:   httpx.NewTime(u.UpdatedAt),
 	}
@@ -324,7 +325,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	case c.User != nil:
 		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
 		res.Locale = c.User.Locale
-		res.PhotoURL = photoURL(c.User.ID, c.User.PhotoVersion)
+		res.PhotoURL = api.PhotoURL(c.User.ID, c.User.PhotoVersion)
 		// The instance role answers "may I see the administration at all",
 		// which every client asks straight after signing in.
 		role, err := s.users.InstanceRole(r.Context(), c.User.ID)

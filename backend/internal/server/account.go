@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -27,7 +28,7 @@ type AccountResponse struct {
 	// Groups is every group the caller is in and Projects every project they
 	// belong to, with the roles they hold there. The page they fill is
 	// read-only either way.
-	Groups   []GroupRefResponse       `json:"groups"`
+	Groups   []api.GroupRef           `json:"groups"`
 	Projects []AccountProjectResponse `json:"projects"`
 }
 
@@ -59,7 +60,7 @@ func newAccountResponse(a auth.Account) AccountResponse {
 		User:              newAdminUserResponse(a.UserDetails),
 		Locale:            a.Locale,
 		PasswordChangedAt: httpx.NewTimePtr(a.PasswordChangedAt),
-		Groups:            groupRefs(a.Groups),
+		Groups:            api.NewGroupRefs(a.Groups),
 		Projects:          []AccountProjectResponse{},
 	}
 	if a.PendingEmail != nil {

@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
@@ -57,9 +58,9 @@ type ProjectResponse struct {
 	// Admins is who holds the admin role here, directly or through a group:
 	// set only on an instance administrator's ?all=true listing, and omitted
 	// everywhere else, which is what a nil pointer says.
-	Admins    *[]PersonRefResponse `json:"admins,omitempty"`
-	CreatedAt httpx.Time           `json:"createdAt"`
-	UpdatedAt httpx.Time           `json:"updatedAt"`
+	Admins    *[]api.PersonRef `json:"admins,omitempty"`
+	CreatedAt httpx.Time       `json:"createdAt"`
+	UpdatedAt httpx.Time       `json:"updatedAt"`
 }
 
 // newProjectResponse renders a project with what the caller holds in it.
@@ -178,9 +179,9 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		held, member := roles[p.ID]
 		out := newProjectResponse(p, held, member, c)
 		if wantAdmins {
-			refs := make([]PersonRefResponse, 0, len(admins[p.ID]))
+			refs := make([]api.PersonRef, 0, len(admins[p.ID]))
 			for _, u := range admins[p.ID] {
-				refs = append(refs, newPersonRefResponse(u))
+				refs = append(refs, api.NewPersonRef(u))
 			}
 			out.Admins = &refs
 		}
