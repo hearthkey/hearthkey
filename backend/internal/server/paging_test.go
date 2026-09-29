@@ -129,7 +129,7 @@ func pageInfo(page any) httpx.PageInfo {
 		return p.PageInfo
 	case api.UserListResponse:
 		return p.PageInfo
-	case FolderListResponse:
+	case api.FolderListResponse:
 		return p.PageInfo
 	case SecretListResponse:
 		return p.PageInfo
@@ -417,7 +417,7 @@ func TestMembershipListSearchesAndFiltersByRole(t *testing.T) {
 	}
 }
 
-func folderNames(p FolderListResponse) []string {
+func folderNames(p api.FolderListResponse) []string {
 	out := []string{}
 	for _, x := range p.Folders {
 		out = append(out, x.Name)

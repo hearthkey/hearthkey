@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
@@ -16,7 +17,7 @@ func TestFolderCRUD(t *testing.T) {
 
 	// A new project has a root and nothing else; the root is not in the
 	// listing of itself.
-	var list FolderListResponse
+	var list api.FolderListResponse
 	res := s.call(http.MethodGet, homelabFolders, tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Folders) != 0 || list.NextCursor != nil {
 		t.Fatalf("empty list: %d %+v", res.StatusCode, list)
@@ -28,7 +29,7 @@ func TestFolderCRUD(t *testing.T) {
 	}
 
 	// Create, with the levels above it.
-	var folder FolderResponse
+	var folder api.FolderResponse
 	res = s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/jellyfin", "name": "db", "description": "the database"}, &folder)
 	if res.StatusCode != http.StatusCreated || folder.Path != "/jellyfin/db" || folder.Name != "db" ||
 		folder.Description != "the database" || folder.ParentID == nil || folder.ProjectID.String() == "" {
@@ -146,7 +147,7 @@ func TestFoldersBelongToTheProject(t *testing.T) {
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	const billingFolders = "/api/v1/projects/billing/folders"
 
-	var folder FolderResponse
+	var folder api.FolderResponse
 	if res := s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/", "name": "jellyfin"}, &folder); res.StatusCode != http.StatusCreated {
 		t.Fatalf("create: %d", res.StatusCode)
 	}
@@ -157,7 +158,7 @@ func TestFoldersBelongToTheProject(t *testing.T) {
 			t.Fatalf("write in %s: %d", env, res.StatusCode)
 		}
 	}
-	var list FolderListResponse
+	var list api.FolderListResponse
 	if res := s.call(http.MethodGet, homelabFolders, tok, nil, &list); res.StatusCode != http.StatusOK || len(list.Folders) != 1 ||
 		list.Folders[0].ID != folder.ID || list.Folders[0].SecretCount != 2 {
 		t.Fatalf("list: %d %+v", res.StatusCode, list)
@@ -178,7 +179,7 @@ func TestFoldersBelongToTheProject(t *testing.T) {
 	res = s.call(http.MethodDelete, billingFolders+"/"+folder.ID.String(), tok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "folder_not_found")
 	// The same path in another project is a different folder.
-	var same FolderResponse
+	var same api.FolderResponse
 	if res := s.call(http.MethodPost, billingFolders, tok, map[string]string{"path": "/", "name": "jellyfin"}, &same); res.StatusCode != http.StatusCreated || same.ID == folder.ID {
 		t.Fatalf("same path elsewhere: %d %+v", res.StatusCode, same)
 	}
@@ -229,7 +230,7 @@ func TestFolderRulesAndCountsAcrossEnvironments(t *testing.T) {
 		}})
 	readerID, reader := s.member(tok)
 	s.addMember(tok, "homelab", readerID, "dev-reader")
-	var list FolderListResponse
+	var list api.FolderListResponse
 	if res := s.call(http.MethodGet, homelabFolders, reader, nil, &list); res.StatusCode != http.StatusOK || len(list.Folders) != 1 ||
 		list.Folders[0].SecretCount != 2 {
 		t.Fatalf("reader's list: %d %+v", res.StatusCode, list)
@@ -249,7 +250,7 @@ func TestFolderListPages(t *testing.T) {
 			t.Fatalf("create %s: %d", name, res.StatusCode)
 		}
 	}
-	var list FolderListResponse
+	var list api.FolderListResponse
 	res := s.call(http.MethodGet, homelabFolders+"?limit=2", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Folders) != 2 || list.Folders[0].Name != "a" || list.NextCursor == nil {
 		t.Fatalf("first page: %d %+v", res.StatusCode, list)

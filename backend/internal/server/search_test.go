@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"testing"
+
+	"github.com/hearthkey/hearthkey-backend/internal/api"
 )
 
 // ?search= narrows the folder and secret listings to rows whose name or key
@@ -18,7 +20,7 @@ func TestSearchNarrowsFolderAndSecretListings(t *testing.T) {
 	s.call(http.MethodPut, dev+"/secrets/DB_PASSWORD", tok, map[string]string{"value": "x"}, nil)
 	s.call(http.MethodPut, dev+"/secrets/API_KEY", tok, map[string]string{"value": "x"}, nil)
 
-	var folders FolderListResponse
+	var folders api.FolderListResponse
 	res := s.call(http.MethodGet, homelabFolders+"?search=jelly", tok, nil, &folders)
 	if res.StatusCode != http.StatusOK || len(folders.Folders) != 1 || folders.Folders[0].Name != "jellyfin" {
 		t.Fatalf("search=jelly: %d %+v", res.StatusCode, folders)

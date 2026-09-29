@@ -133,7 +133,7 @@ func TestSecretsCRUD(t *testing.T) {
 	if bad.Error.Params["path"] != "/new" {
 		t.Fatalf("folder_not_found params %+v", bad.Error.Params)
 	}
-	var folders FolderListResponse
+	var folders api.FolderListResponse
 	s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &folders)
 	for _, folder := range folders.Folders {
 		if strings.HasPrefix(folder.Path, "/new") {
@@ -263,7 +263,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 			t.Fatalf("put %s: %d", tc.address, res.StatusCode)
 		}
 	}
-	var folders FolderListResponse
+	var folders api.FolderListResponse
 	s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &folders)
 	got := make([]string, 0, len(folders.Folders))
 	for _, folder := range folders.Folders {
@@ -396,7 +396,7 @@ func TestMoveSecrets(t *testing.T) {
 	if bad.Error.Params["path"] != "/new" {
 		t.Fatalf("params: %+v", bad.Error.Params)
 	}
-	var list FolderListResponse
+	var list api.FolderListResponse
 	res = s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &list)
 	if res.StatusCode != http.StatusOK || len(list.Folders) != 2 {
 		t.Fatalf("a move created a folder: %d %+v", res.StatusCode, list)
