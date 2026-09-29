@@ -50,8 +50,9 @@ export interface IdentityRef {
  */
 export interface TemporaryGrant {
   isTemporary: boolean;
-  temporaryMode: string | null;
-  temporaryRange: string | null;
+  /** Empty on a grant that does not expire, never null. */
+  temporaryMode: string;
+  temporaryRange: string;
   temporaryAccessStartTime: string | null;
   temporaryAccessEndTime: string | null;
   expired: boolean;
