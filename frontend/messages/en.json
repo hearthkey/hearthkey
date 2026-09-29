@@ -1143,6 +1143,16 @@
   "secrets_empty_filtered": "No key matches.",
   "secrets_edit": "Edit",
   "secrets_env_filter_all": "All environments",
+  "secrets_env_filter_count": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "{count} environment",
+        "n=other": "{count} environments"
+      }
+    }
+  ],
   "secrets_env_filter_label": "Environments",
   "secrets_env_no_access": "No access to {environment}",
   "secrets_env_menu": "Actions for {key} in {environment}",

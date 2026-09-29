@@ -358,9 +358,11 @@ function SecretsPage() {
     (next: string[]) => {
       const order = project.environments.map((e) => e.slug);
       const env = order.filter((slug) => next.includes(slug));
+      // Every environment is the address saying nothing.
+      const narrowed = env.length > 0 && env.length < order.length ? env : undefined;
       // A filter: the cursor was issued without it, so paging starts again.
       void navigate({
-        search: (prev) => ({ ...prev, env: env.length > 0 ? env : undefined, cursor: undefined }),
+        search: (prev) => ({ ...prev, env: narrowed, cursor: undefined }),
         replace: true,
       });
     },
@@ -697,7 +699,8 @@ function SecretsPage() {
 
 /**
  * Which environments the table shows, in the project's order. Nothing chosen
- * is every environment, which is what the trigger then says.
+ * in the address is every environment, drawn with every one ticked; the last
+ * one ticked stays ticked, since a table of no environments shows nothing.
  */
 function EnvironmentFilter({
   environments,
@@ -708,22 +711,25 @@ function EnvironmentFilter({
   value: string[];
   onChange: (value: string[]) => void;
 }) {
-  const name = (slug: string) => environments.find((e) => e.slug === slug)?.name ?? slug;
+  const all = environments.map((e) => e.slug);
+  const picked = value.length > 0 ? value : all;
+  const label = (slugs: string[]) =>
+    slugs.length >= all.length
+      ? m.secrets_env_filter_all()
+      : slugs.length === 1
+        ? (environments.find((e) => e.slug === slugs[0])?.name ?? slugs[0])
+        : m.secrets_env_filter_count({ count: slugs.length });
   return (
-    <Select multiple value={value} onValueChange={(v: string[]) => onChange(v)}>
+    <Select
+      multiple
+      value={picked}
+      onValueChange={(v: string[]) => {
+        if (v.length > 0) onChange(v);
+      }}
+    >
       <SelectTrigger aria-label={m.secrets_env_filter_label()} className="w-full sm:w-64">
-        <SelectValue placeholder={m.secrets_env_filter_all()}>
-          {(picked: string[]) =>
-            picked.length === 0 ? null : (
-              <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-                {picked.map((slug) => (
-                  <Badge key={slug} variant="shaded">
-                    <bdi>{name(slug)}</bdi>
-                  </Badge>
-                ))}
-              </span>
-            )
-          }
+        <SelectValue>
+          {(slugs: string[]) => <bdi className="truncate">{label(slugs)}</bdi>}
         </SelectValue>
       </SelectTrigger>
       <SelectContent>

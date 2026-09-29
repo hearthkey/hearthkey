@@ -102,6 +102,7 @@ async function expand(user: ReturnType<typeof userEvent.setup>, key: string) {
   await user.click(screen.getByRole('button', { name: `${key} in each environment` }));
 }
 
+/** Ticks or unticks each environment named in the filter. */
 async function chooseEnvironments(user: ReturnType<typeof userEvent.setup>, ...names: string[]) {
   await user.click(screen.getByRole('combobox', { name: 'Environments' }));
   for (const name of names) await user.click(await screen.findByRole('option', { name }));
@@ -188,27 +189,33 @@ describe('secrets', () => {
     const api = seeded();
     const app = await openPage(api);
     const user = userEvent.setup();
-    await chooseEnvironments(user, 'Production', 'Development');
+    const filter = screen.getByRole('combobox', { name: 'Environments' });
+    expect(filter).toHaveTextContent('All environments');
 
-    // In the project's order, whatever order they were picked in.
+    // Every environment starts ticked; unticking one leaves the other two.
+    await chooseEnvironments(user, 'Staging');
     await waitFor(() => expect(app.location().search).toEqual({ env: ['dev', 'prod'] }));
     expect(columns().slice(1, 3)).toEqual(['Development', 'Production']);
     expect(columns()).not.toContain('Staging');
+    expect(filter).toHaveTextContent('2 environments');
 
     // Down to production alone, the keys it does not hold leave the table.
-    await user.click(screen.getByRole('combobox', { name: 'Environments' }));
-    await user.click(await screen.findByRole('option', { name: 'Development' }));
-    await user.keyboard('{Escape}');
+    await chooseEnvironments(user, 'Development');
     await waitFor(() => expect(app.location().search).toEqual({ env: ['prod'] }));
+    expect(filter).toHaveTextContent('Production');
     expect(screen.getByText('PROD_ONLY')).toBeInTheDocument();
     expect(screen.queryByText('API_KEY')).not.toBeInTheDocument();
     expect(within(folderPath()).getByText('1 folder · 2 keys')).toBeInTheDocument();
 
-    // Cleared, it is every environment again, and the address says nothing.
-    await user.click(screen.getByRole('combobox', { name: 'Environments' }));
-    await user.click(await screen.findByRole('option', { name: 'Production' }));
-    await user.keyboard('{Escape}');
+    // The last one ticked stays ticked.
+    await chooseEnvironments(user, 'Production');
+    expect(app.location().search).toEqual({ env: ['prod'] });
+    expect(filter).toHaveTextContent('Production');
+
+    // Every one ticked again, the address says nothing.
+    await chooseEnvironments(user, 'Staging', 'Development');
     await waitFor(() => expect(app.location().search).toEqual({}));
+    expect(filter).toHaveTextContent('All environments');
     expect(columns().slice(1, 4)).toEqual(['Development', 'Staging', 'Production']);
   });
 
@@ -501,7 +508,7 @@ describe('secrets', () => {
   it('shows a row only for each environment shown', async () => {
     await openPage(seeded());
     const user = userEvent.setup();
-    await chooseEnvironments(user, 'Production');
+    await chooseEnvironments(user, 'Development', 'Staging');
     await waitFor(() => expect(columns().slice(1, -1)).toEqual(['Production']));
     await expand(user, 'DB_PASSWORD');
     expect(envNames(details('DB_PASSWORD')!)).toEqual(['Production']);
@@ -1223,7 +1230,7 @@ describe('secrets', () => {
     expect(screen.getByText('API_KEY')).toBeInTheDocument();
 
     // The filter lands in the real address and survives the round trip.
-    await chooseEnvironments(user, 'Production');
+    await chooseEnvironments(user, 'Development', 'Staging');
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get('env')).toBe('["prod"]'),
     );
@@ -1506,7 +1513,7 @@ describe('secrets, in the address', () => {
     await waitFor(() => expect(pages).toHaveTextContent('11–20 of 25'));
     const entries = window.history.length;
 
-    await chooseEnvironments(user, 'Development');
+    await chooseEnvironments(user, 'Staging', 'Production');
     await waitFor(() => expect(addressParams().get('env')).toBe('["dev"]'));
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 25'));
     expect(addressParams().has('cursor')).toBe(false);
