@@ -76,7 +76,7 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, model.ErrNameEmpty)
 		return
 	}
-	role, err := s.projects.CreateRole(r.Context(), perm.caller, perm.project.ID, projects.RoleInputCreate{
+	role, err := s.projects.CreateRole(r.Context(), perm.caller, perm.project.ID, projects.RoleInput{
 		Slug: deref(req.Slug), Name: *req.Name, Description: deref(req.Description), Permissions: req.Permissions,
 	})
 	if err != nil {
@@ -127,7 +127,7 @@ func (s *Server) patchRole(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	role, err := s.projects.PatchRole(r.Context(), perm.caller, perm.project.ID, slug, projects.RolePatchInput{
+	role, err := s.projects.PatchRole(r.Context(), perm.caller, perm.project.ID, slug, projects.RolePatch{
 		Slug: req.Slug, Name: req.Name, Description: req.Description, Permissions: req.Permissions,
 	})
 	if err != nil {

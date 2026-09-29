@@ -197,8 +197,8 @@ type InviteInput struct {
 	SendMail *bool
 }
 
-// PatchInput changes a user. A nil field is left alone.
-type PatchInput struct {
+// UserPatch changes a user. A nil field is left alone.
+type UserPatch struct {
 	InstanceRole *string
 	Status       *string
 	FirstName    *string
@@ -622,7 +622,7 @@ func (u *Users) ResetPassword(ctx context.Context, token, password string) error
 
 // Patch changes a user's instance role, status, names or address. Each part
 // is applied only if the request names it, and each records its own event.
-func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in PatchInput) (UserDetails, error) {
+func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in UserPatch) (UserDetails, error) {
 	if c.User == nil {
 		return UserDetails{}, ErrForbidden
 	}
@@ -689,7 +689,7 @@ func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in PatchInput
 // change on someone else's account. Changing the address is how an install
 // with no mail moves a person to a new one, since they cannot confirm it
 // themselves.
-func profilePatch(in PatchInput) (store.UserPatch, error) {
+func profilePatch(in UserPatch) (store.UserPatch, error) {
 	patch := store.UserPatch{}
 	if in.FirstName != nil {
 		name, err := model.NormalizeFirstName(*in.FirstName)

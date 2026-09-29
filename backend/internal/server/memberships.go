@@ -235,10 +235,10 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 }
 
 // roleInputs turns the roles a request asks for into what the service reads.
-func roleInputs(roles []api.RoleAssignmentRequest) []projects.RoleInput {
-	out := make([]projects.RoleInput, 0, len(roles))
+func roleInputs(roles []api.RoleAssignmentRequest) []projects.RoleAssignmentInput {
+	out := make([]projects.RoleAssignmentInput, 0, len(roles))
 	for _, r := range roles {
-		out = append(out, projects.RoleInput{
+		out = append(out, projects.RoleAssignmentInput{
 			Role: r.Role, CustomRoleID: r.CustomRoleID,
 			IsTemporary: deref(r.IsTemporary), TemporaryMode: deref(r.TemporaryMode), TemporaryRange: deref(r.TemporaryRange),
 		})

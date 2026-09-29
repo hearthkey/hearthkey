@@ -22,7 +22,7 @@ func (s *Server) listInstancePrivileges(w http.ResponseWriter, r *http.Request) 
 	}
 	q := r.URL.Query()
 	list, err := s.users.InstancePrivileges(r.Context(),
-		auth.PrivilegeQuery{Type: q.Get("type"), SubjectID: q.Get("subjectId")}, page)
+		auth.InstancePrivilegeFilter{Type: q.Get("type"), SubjectID: q.Get("subjectId")}, page)
 	if s.privilegeError(w, r, err) {
 		return
 	}
@@ -36,7 +36,7 @@ func (s *Server) grantInstancePrivilege(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	granted, err := s.users.GrantInstancePrivilege(r.Context(), c, auth.GrantInput{
+	granted, err := s.users.GrantInstancePrivilege(r.Context(), c, auth.InstancePrivilegeInput{
 		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID,
 		Permissions: req.Permissions, TemporaryRange: req.TemporaryRange,
 	})

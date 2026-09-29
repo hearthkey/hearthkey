@@ -44,7 +44,7 @@ func newRolesFixture(t *testing.T) rolesFixture {
 	sink := &audit.Memory{}
 	svc := NewService(st, sink)
 	admin := auth.Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: u.ID}, User: &u}
-	p, err := svc.Create(ctx, admin, CreateInput{Name: "Homelab", Slug: "homelab",
+	p, err := svc.Create(ctx, admin, ProjectInput{Name: "Homelab", Slug: "homelab",
 		Environments: []store.NewEnvironment{{Name: "Development", Slug: "dev"}, {Name: "Production", Slug: "prod"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestCustomRoleLifecycle(t *testing.T) {
 	svc, sink, admin, p, dana := f.svc, f.sink, f.admin, f.p, f.dana
 	ctx := context.Background()
 
-	role, err := svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{
+	role, err := svc.CreateRole(ctx, admin, p.ID, RoleInput{
 		Name: "Jellyfin operator", Slug: "jellyfin-operator", Permissions: json.RawMessage(readProd)})
 	if err != nil {
 		t.Fatal(err)
@@ -93,16 +93,16 @@ func TestCustomRoleLifecycle(t *testing.T) {
 	// The five reserved slugs are refused, and so is a document outside the
 	// grammar, naming the rule and the reason.
 	for _, slug := range authz.ReservedRoleSlugs() {
-		if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{Name: "X", Slug: string(slug),
+		if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInput{Name: "X", Slug: string(slug),
 			Permissions: json.RawMessage(`[]`)}); !errors.Is(err, ErrRoleSlugReserved) {
 			t.Errorf("slug %q: %v", slug, err)
 		}
 	}
-	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{Name: "Again", Slug: "jellyfin-operator",
+	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInput{Name: "Again", Slug: "jellyfin-operator",
 		Permissions: json.RawMessage(`[]`)}); !errors.Is(err, ErrRoleSlugTaken) {
 		t.Errorf("taken slug: %v", err)
 	}
-	_, err = svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{Name: "Broken", Slug: "broken",
+	_, err = svc.CreateRole(ctx, admin, p.ID, RoleInput{Name: "Broken", Slug: "broken",
 		Permissions: json.RawMessage(`[{"subject": "secrets", "action": ["readValue"], "conditions": {"environment": {"$like": "prod"}}}]`)})
 	if !errors.Is(err, authz.ErrPermissionsInvalid) {
 		t.Fatalf("an unknown operator: %v", err)
@@ -111,7 +111,7 @@ func TestCustomRoleLifecycle(t *testing.T) {
 	// Assigned by the marker and the id, which is what a client sends.
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleCustom), CustomRoleID: role.ID.String()}}})
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleCustom), CustomRoleID: role.ID.String()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +141,10 @@ func TestCustomRoleLifecycle(t *testing.T) {
 		t.Errorf("count %v", count)
 	}
 	// Assigned by its own slug rather than by the id: the same row.
-	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{{Role: "jellyfin-operator"}}); err != nil {
+	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{{Role: "jellyfin-operator"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{{Role: "viewer"}}); err != nil {
+	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.DeleteRole(ctx, admin, p.ID, "jellyfin-operator"); err != nil {
@@ -176,7 +176,7 @@ func TestATemporaryRoleAssignmentExpires(t *testing.T) {
 
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "1m"}}})
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "1m"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "4h"}}})
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "4h"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 	// Three hours later the page adds another role and resends the live one,
 	// exactly as it was.
 	now = now.Add(3 * time.Hour)
-	updated, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{
+	updated, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{
 		{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "4h"},
 		{Role: string(authz.RoleMember)},
 	})
@@ -255,7 +255,7 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 	}
 	// Asking for a different length does start a new window.
 	now = now.Add(time.Hour)
-	again, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{
+	again, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{
 		{Role: string(authz.RoleViewer), IsTemporary: true, TemporaryRange: "8h"}})
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestHidingABuiltInRole(t *testing.T) {
 	ctx := context.Background()
 
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
-		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleInput{{Role: string(authz.RoleViewer)}}})
+		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,13 +316,13 @@ func TestHidingABuiltInRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = svc.AddMembership(ctx, admin, p.ID, MembershipInput{
-		SubjectType: "user", SubjectID: erik.ID.String(), Roles: []RoleInput{{Role: string(authz.RoleViewer)}}})
+		SubjectType: "user", SubjectID: erik.ID.String(), Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer)}}})
 	if !errors.Is(err, ErrRoleHidden) || params(t, err)["role"] != string(authz.RoleViewer) {
 		t.Fatalf("assigning a hidden role: %v", err)
 	}
 	// A membership that already holds it may keep it while another role is
 	// edited, which is what a PATCH that replaces the set sends.
-	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{
+	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{
 		{Role: string(authz.RoleViewer)}, {Role: string(authz.RoleMember)}}); err != nil {
 		t.Fatalf("keeping a hidden role: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestHidingABuiltInRole(t *testing.T) {
 		t.Fatalf("shown %+v %v", role, err)
 	}
 	if _, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
-		SubjectType: "user", SubjectID: erik.ID.String(), Roles: []RoleInput{{Role: string(authz.RoleViewer)}}}); err != nil {
+		SubjectType: "user", SubjectID: erik.ID.String(), Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer)}}}); err != nil {
 		t.Fatalf("assigning it once shown: %v", err)
 	}
 }
@@ -359,7 +359,7 @@ func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
 	}
 	if _, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleViewer)}}}); !errors.Is(err, ErrRoleHidden) {
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleViewer)}}}); !errors.Is(err, ErrRoleHidden) {
 		t.Fatalf("assigning what the instance hides: %v", err)
 	}
 	// The project may hide more and cannot show what the instance hides.
@@ -372,7 +372,7 @@ func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
 
 	// The same holds in every project, because the list belongs to the
 	// instance and no project's own list is consulted for it.
-	billing, err := svc.Create(ctx, admin, CreateInput{Name: "Billing", Slug: "billing"})
+	billing, err := svc.Create(ctx, admin, ProjectInput{Name: "Billing", Slug: "billing"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
 	}
 	if _, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleAdmin)}}}); err != nil {
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleAdmin)}}}); err != nil {
 		t.Fatalf("assigning admin: %v", err)
 	}
 }
@@ -403,12 +403,12 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()
-	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{
+	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInput{
 		Name: "Prod reader", Slug: "prod-reader", Permissions: json.RawMessage(readProd)}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
-		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleInput{{Role: "no-access"}}})
+		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleAssignmentInput{{Role: "no-access"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 		t.Fatalf("the privilege was not rewritten: %+v %v", privileges, err)
 	}
 	// And what the holder may read follows the rename rather than being lost.
-	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleInput{{Role: "prod-reader"}}); err != nil {
+	if _, err := svc.SetMembershipRoles(ctx, admin, p.ID, m.ID, []RoleAssignmentInput{{Role: "prod-reader"}}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := svc.Rules(ctx, p.ID, danaPrincipal(dana))
@@ -471,7 +471,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	svc.now = func() time.Time { return now }
 
 	m, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
-		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleInput{{Role: "no-access"}}})
+		SubjectType: "user", SubjectID: dana.ID.String(), Roles: []RoleAssignmentInput{{Role: "no-access"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +498,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 
 	// An unchanged range keeps the window; the membership shows the count.
 	now = now.Add(30 * time.Minute)
-	same, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatchInput{
+	same, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatch{
 		TemporaryRange: ptr("1h"), IsTemporary: ptr(true)})
 	if err != nil || same.Temporary == nil || !same.Temporary.End.Equal(granted.Temporary.End) {
 		t.Fatalf("the window restarted: %+v %v", same, err)
@@ -519,7 +519,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 		t.Fatalf("listing %+v %v", list, err)
 	}
 	// Clearing the range makes it permanent again.
-	permanent, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatchInput{TemporaryRange: ptr("")})
+	permanent, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatch{TemporaryRange: ptr("")})
 	if err != nil || permanent.Temporary != nil || permanent.Expired {
 		t.Fatalf("made permanent: %+v %v", permanent, err)
 	}
@@ -542,13 +542,13 @@ func TestAForbidInOneRoleHidesWhatAnotherAllows(t *testing.T) {
 	ctx := context.Background()
 	const noRoots = `[{"subject": "secrets", "inverted": true, "action": ["readValue"],
 		"conditions": {"secretName": {"$glob": "*_ROOT_*"}}}]`
-	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInputCreate{
+	if _, err := svc.CreateRole(ctx, admin, p.ID, RoleInput{
 		Name: "No roots", Slug: "no-roots", Permissions: json.RawMessage(noRoots)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AddMembership(ctx, admin, p.ID, MembershipInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
-		Roles: []RoleInput{{Role: string(authz.RoleMember)}, {Role: "no-roots"}}}); err != nil {
+		Roles: []RoleAssignmentInput{{Role: string(authz.RoleMember)}, {Role: "no-roots"}}}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := svc.Rules(ctx, p.ID, danaPrincipal(dana))

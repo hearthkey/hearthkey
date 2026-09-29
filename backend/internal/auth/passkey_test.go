@@ -305,7 +305,7 @@ func TestPasskeyFirstSignInRefusesDisabledAccounts(t *testing.T) {
 	credID, _, _ := registerPasskey(t, f, a, c, "ThinkPad")
 
 	disabled := string(model.UserDisabled)
-	if _, err := f.users.Patch(ctx, f.admin, c.User.ID, PatchInput{Status: &disabled}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, c.User.ID, UserPatch{Status: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	id, assertion, err := f.auth.BeginPasskeyLogin(ctx)

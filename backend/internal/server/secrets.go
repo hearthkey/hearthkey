@@ -276,7 +276,7 @@ func (s *Server) secretsOverview(w http.ResponseWriter, r *http.Request) {
 	notePath(r.Context(), path)
 	// ?env= is repeatable; absent, empty or naming no environment of the
 	// project, it narrows nothing.
-	q := secrets.OverviewQuery{Search: query.Get("search"), Environments: query["env"]}
+	q := secrets.OverviewFilter{Search: query.Get("search"), Environments: query["env"]}
 	overview, err := s.secrets.Overview(r.Context(), p.project.ID, environments,
 		projectAccess(p.rules).Folders.Read, overviewScope(p.rules), path, q, page)
 	switch {

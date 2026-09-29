@@ -108,7 +108,7 @@ func TestOverviewReportsPresenceAcrossEnvironments(t *testing.T) {
 	f.put(t, locationOf(staging), at("/api", "DATABASE_URL"), "v-staging")
 	// Not written in prod at all.
 
-	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), fullOverviewScope(t), "/api", OverviewQuery{}, httpx.Page{Limit: 100})
+	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), fullOverviewScope(t), "/api", OverviewFilter{}, httpx.Page{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestOverviewHidesAnEnvironmentWithNoAccess(t *testing.T) {
 	scope := overviewScope(t, `[
 		{"subject":"secrets","action":["describeSecret"],
 		 "conditions":{"environment":{"$in":["dev","staging"]}}}]`)
-	ov, err := f.svc.Overview(ctx, prod.ProjectID, envs, allFolders(t), scope, "/api", OverviewQuery{}, httpx.Page{Limit: 100})
+	ov, err := f.svc.Overview(ctx, prod.ProjectID, envs, allFolders(t), scope, "/api", OverviewFilter{}, httpx.Page{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestOverviewHidesAnEnvironmentWithNoAccess(t *testing.T) {
 	// Which folders are rows is the folder-read scope's answer: one that does
 	// not reach /api/webhooks leaves the grid with no folder at all.
 	elsewhere := folderReadScope(t, `[{"subject":"secret-folders","action":["read"],"conditions":{"secretPath":"/other"}}]`)
-	ov, err = f.svc.Overview(ctx, prod.ProjectID, envs, elsewhere, scope, "/api", OverviewQuery{}, httpx.Page{Limit: 100})
+	ov, err = f.svc.Overview(ctx, prod.ProjectID, envs, elsewhere, scope, "/api", OverviewFilter{}, httpx.Page{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestOverviewListsReadableFoldersWithNoAccessAnywhere(t *testing.T) {
 	}
 	f.put(t, locationOf(envs[0]), at("/api/webhooks", "STRIPE"), "v")
 
-	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), overviewScope(t, `[]`), "/api", OverviewQuery{}, httpx.Page{Limit: 100})
+	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), overviewScope(t, `[]`), "/api", OverviewFilter{}, httpx.Page{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestOverviewFolderCountsAcrossEnvironments(t *testing.T) {
 	f.put(t, locationOf(dev), at("/api/webhooks", "GITHUB"), "v2")
 	// Nothing is written there in staging or in prod.
 
-	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), fullOverviewScope(t), "/api", OverviewQuery{}, httpx.Page{Limit: 100})
+	ov, err := f.svc.Overview(ctx, envs[0].ProjectID, envs, allFolders(t), fullOverviewScope(t), "/api", OverviewFilter{}, httpx.Page{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func overviewRows(ov Overview) []string {
 
 // overviewAll follows the overview's cursor to the end, limit rows at a
 // time, checking that every page answers the same counts.
-func overviewAll(t *testing.T, f *fixture, envs []model.Environment, scope store.Scope, q OverviewQuery, limit int) ([]string, []Overview) {
+func overviewAll(t *testing.T, f *fixture, envs []model.Environment, scope store.Scope, q OverviewFilter, limit int) ([]string, []Overview) {
 	t.Helper()
 	var rows []string
 	var pages []Overview
@@ -342,7 +342,7 @@ func TestOverviewPagesFoldersThenKeys(t *testing.T) {
 	f.put(t, locationOf(staging), at("/api", "DB_URL"), "v")
 	f.put(t, locationOf(prod), at("/api", "PROD_ONLY"), "v")
 
-	all, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{}, 3)
+	all, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{}, 3)
 	if strings.Join(all, " ") != "assets/ webhooks/ API_KEY DB_URL PROD_ONLY WEBHOOK_SECRET" || len(pages) != 2 {
 		t.Fatalf("sequence: %v in %d pages", all, len(pages))
 	}
@@ -358,41 +358,41 @@ func TestOverviewPagesFoldersThenKeys(t *testing.T) {
 		t.Fatalf("folder row: %+v", fr)
 	}
 	// A page of one: the cursor points into the folders, then the keys.
-	if got, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{}, 1); strings.Join(got, " ") != strings.Join(all, " ") || len(pages) != 6 {
+	if got, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{}, 1); strings.Join(got, " ") != strings.Join(all, " ") || len(pages) != 6 {
 		t.Fatalf("pages of one: %v in %d", got, len(pages))
 	}
 
 	// ?search= matches a folder's name or a key.
-	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{Search: "hook"}, 2); strings.Join(got, " ") != "webhooks/ WEBHOOK_SECRET" {
+	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{Search: "hook"}, 2); strings.Join(got, " ") != "webhooks/ WEBHOOK_SECRET" {
 		t.Fatalf("search: %v", got)
 	}
 
 	// ?env=prod keeps the keys prod holds; the folders stay, and a row's
 	// cells still cover every environment.
-	got, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{Environments: []string{"prod"}}, 10)
+	got, pages := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{Environments: []string{"prod"}}, 10)
 	if strings.Join(got, " ") != "assets/ webhooks/ PROD_ONLY" {
 		t.Fatalf("env=prod: %v", got)
 	}
 	if k := pages[0].Keys[0]; present(k.Present, "dev") != false || present(k.Present, "prod") != true || len(k.Present) != 3 {
 		t.Fatalf("env=prod cells: %+v", k.Present)
 	}
-	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{Environments: []string{"staging", "prod"}}, 10); strings.Join(got, " ") != "assets/ webhooks/ DB_URL PROD_ONLY" {
+	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{Environments: []string{"staging", "prod"}}, 10); strings.Join(got, " ") != "assets/ webhooks/ DB_URL PROD_ONLY" {
 		t.Fatalf("env=staging&env=prod: %v", got)
 	}
 	// A slug the project lacks is ignored, as if it had not been sent.
-	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{Environments: []string{"qa"}}, 10); strings.Join(got, " ") != strings.Join(all, " ") {
+	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{Environments: []string{"qa"}}, 10); strings.Join(got, " ") != strings.Join(all, " ") {
 		t.Fatalf("env=qa: %v", got)
 	}
-	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewQuery{Environments: []string{"qa", "staging"}}, 10); strings.Join(got, " ") != "assets/ webhooks/ DB_URL" {
+	if got, _ := overviewAll(t, f, envs, fullOverviewScope(t), OverviewFilter{Environments: []string{"qa", "staging"}}, 10); strings.Join(got, " ") != "assets/ webhooks/ DB_URL" {
 		t.Fatalf("env=qa&env=staging: %v", got)
 	}
 	// An environment named that the caller may not describe in holds no key
 	// for them: the key rows are what they may read.
 	devOnly := overviewScope(t, `[{"subject":"secrets","action":["describeSecret"],"conditions":{"environment":"dev"}}]`)
-	if got, _ := overviewAll(t, f, envs, devOnly, OverviewQuery{Environments: []string{"prod"}}, 10); strings.Join(got, " ") != "assets/ webhooks/" {
+	if got, _ := overviewAll(t, f, envs, devOnly, OverviewFilter{Environments: []string{"prod"}}, 10); strings.Join(got, " ") != "assets/ webhooks/" {
 		t.Fatalf("env=prod without access there: %v", got)
 	}
-	if got, _ := overviewAll(t, f, envs, devOnly, OverviewQuery{}, 10); strings.Join(got, " ") != "assets/ webhooks/ API_KEY DB_URL WEBHOOK_SECRET" {
+	if got, _ := overviewAll(t, f, envs, devOnly, OverviewFilter{}, 10); strings.Join(got, " ") != "assets/ webhooks/ API_KEY DB_URL WEBHOOK_SECRET" {
 		t.Fatalf("dev-only access: %v", got)
 	}
 }

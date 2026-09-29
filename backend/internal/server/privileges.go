@@ -78,7 +78,7 @@ func (s *Server) patchPrivilege(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.projects.PatchPrivilege(r.Context(), perm.caller, perm.project.ID, m, chi.URLParam(r, "slug"),
-		projects.PrivilegePatchInput{
+		projects.PrivilegePatch{
 			Slug: req.Slug, Permissions: req.Permissions, IsTemporary: req.IsTemporary,
 			TemporaryMode: req.TemporaryMode, TemporaryRange: req.TemporaryRange,
 		})

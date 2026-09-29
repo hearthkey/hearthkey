@@ -77,19 +77,19 @@ type Role struct {
 	UpdatedAt *time.Time
 }
 
-// RoleInputCreate is a request to write a custom role. Permissions is the raw
+// RoleInput is a request to write a custom role. Permissions is the raw
 // document from the body: it is parsed by internal/authz rather than by the
 // decoder, so a rule this server will not accept answers permissions_invalid
 // naming the rule, not a malformed body.
-type RoleInputCreate struct {
+type RoleInput struct {
 	Slug        string
 	Name        string
 	Description string
 	Permissions json.RawMessage
 }
 
-// RolePatchInput changes a custom role; a nil field is left alone.
-type RolePatchInput struct {
+// RolePatch changes a custom role; a nil field is left alone.
+type RolePatch struct {
 	Slug        *string
 	Name        *string
 	Description *string
@@ -281,7 +281,7 @@ func (s *Service) Role(ctx context.Context, projectID uuid.UUID, slug string) (R
 }
 
 // CreateRole writes a custom role.
-func (s *Service) CreateRole(ctx context.Context, c auth.Caller, projectID uuid.UUID, in RoleInputCreate) (Role, error) {
+func (s *Service) CreateRole(ctx context.Context, c auth.Caller, projectID uuid.UUID, in RoleInput) (Role, error) {
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
 		return Role{}, err
@@ -316,7 +316,7 @@ func (s *Service) CreateRole(ctx context.Context, c auth.Caller, projectID uuid.
 
 // PatchRole changes a custom role. A built-in one is not editable: the routes
 // send a hide or a show there instead.
-func (s *Service) PatchRole(ctx context.Context, c auth.Caller, projectID uuid.UUID, slug string, in RolePatchInput) (Role, error) {
+func (s *Service) PatchRole(ctx context.Context, c auth.Caller, projectID uuid.UUID, slug string, in RolePatch) (Role, error) {
 	if authz.ReservedRoleSlug(authz.RoleSlug(slug)) {
 		return Role{}, ErrRoleSlugReserved
 	}

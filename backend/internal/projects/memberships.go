@@ -63,27 +63,20 @@ type Membership struct {
 type MembershipInput struct {
 	SubjectType string
 	SubjectID   string
-	Roles       []RoleInput
+	Roles       []RoleAssignmentInput
 }
 
-// RoleInput is one role a request asks for: a built-in slug, a custom role's
-// slug, or the marker with the custom role's id beside it, which is the shape
-// Infisical uses and the one the CLI and the web UI send. A temporary
-// assignment carries the range it should last; the window is derived here and
-// never sent by a client.
-type RoleInput struct {
+// RoleAssignmentInput is one role a request asks for: a built-in slug, a
+// custom role's slug, or the marker with the custom role's id beside it, which
+// is the shape Infisical uses and the one the CLI and the web UI send. A
+// temporary assignment carries the range it should last; the window is
+// derived here and never sent by a client.
+type RoleAssignmentInput struct {
 	Role           string
 	CustomRoleID   string
 	IsTemporary    bool
 	TemporaryMode  string
 	TemporaryRange string
-}
-
-// MembershipQuery narrows a listing to one kind of principal.
-type MembershipQuery struct {
-	// Type is "user", "identity" or "group"; empty is every kind the caller
-	// may read.
-	Type string
 }
 
 // ProjectStanding answers internal/authz's one question about storage: where a
@@ -305,7 +298,7 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 // decides, from the same code, so that a caller who must write something else
 // first — an invitation creates the account before the memberships — can refuse
 // before it does rather than halfway through.
-func (s *Service) ValidateRoles(ctx context.Context, projectID uuid.UUID, in []RoleInput) error {
+func (s *Service) ValidateRoles(ctx context.Context, projectID uuid.UUID, in []RoleAssignmentInput) error {
 	_, err := s.newRoles(ctx, projectID, in, nil)
 	return err
 }
@@ -313,7 +306,7 @@ func (s *Service) ValidateRoles(ctx context.Context, projectID uuid.UUID, in []R
 // SetMembershipRoles replaces the roles a membership carries, which is what a
 // PATCH means: the request sends the set rather than a change to it. It is
 // refused when it would leave the project without an administrator.
-func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, projectID, id uuid.UUID, in []RoleInput) (Membership, error) {
+func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, projectID, id uuid.UUID, in []RoleAssignmentInput) (Membership, error) {
 	current, err := s.st.GetProjectMembership(ctx, projectID, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -488,7 +481,7 @@ type assignment struct {
 // An assignment that is unchanged — the same role for the same range — keeps
 // the window it already has: restarting the clock on every PATCH would extend a
 // running grant whenever somebody edited another role.
-func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleInput, current []model.RoleAssignment) ([]assignment, error) {
+func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleAssignmentInput, current []model.RoleAssignment) ([]assignment, error) {
 	hid, err := s.hiddenRoles(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -522,7 +515,7 @@ func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleIn
 
 // resolveRole turns what a request named into the row to write and the slug to
 // show: a built-in slug, a custom role's slug, or the marker with an id.
-func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleInput) (store.NewRole, string, error) {
+func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleAssignmentInput) (store.NewRole, string, error) {
 	if r.CustomRoleID == "" && r.Role != string(authz.RoleCustom) {
 		if authz.BuiltInRoleSlug(authz.RoleSlug(r.Role)) {
 			return store.NewRole{Role: r.Role}, r.Role, nil
@@ -557,7 +550,7 @@ func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleIn
 // already had, or a fresh one from the range the request named. The window is
 // always derived from the service clock and never taken from the request, so
 // nobody grants themselves a start in the past or an end in the far future.
-func temporaryWindow(r RoleInput, current []model.RoleAssignment, row store.NewRole, now time.Time) (*model.TemporaryWindow, error) {
+func temporaryWindow(r RoleAssignmentInput, current []model.RoleAssignment, row store.NewRole, now time.Time) (*model.TemporaryWindow, error) {
 	if !r.IsTemporary && r.TemporaryRange == "" && r.TemporaryMode == "" {
 		return nil, nil
 	}

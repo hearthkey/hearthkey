@@ -56,9 +56,9 @@ type PrivilegeInput struct {
 	IsTemporary    bool
 }
 
-// PrivilegePatchInput changes one; a nil field is left alone. An empty
+// PrivilegePatch changes one; a nil field is left alone. An empty
 // temporary range clears the window, which is how a grant is made permanent.
-type PrivilegePatchInput struct {
+type PrivilegePatch struct {
 	Slug           *string
 	Permissions    json.RawMessage
 	TemporaryRange *string
@@ -131,7 +131,7 @@ func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, projectID u
 // PatchPrivilege changes one. An unchanged temporary range keeps the window it
 // is already running, as an unchanged role assignment does: asking for the same
 // four hours again must not start them over.
-func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID uuid.UUID, m Membership, slug string, in PrivilegePatchInput) (Privilege, error) {
+func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID uuid.UUID, m Membership, slug string, in PrivilegePatch) (Privilege, error) {
 	current, err := s.st.GetAdditionalPrivilege(ctx, m.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):

@@ -84,7 +84,7 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 // checked before anything is written.
 type invitedProject struct {
 	project uuid.UUID
-	roles   []projects.RoleInput
+	roles   []projects.RoleAssignmentInput
 }
 
 // invitedProjects resolves the projects an invitation names and refuses the
@@ -127,9 +127,9 @@ func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.
 			return nil, false
 		}
 		seen[project.ID] = true
-		roles := make([]projects.RoleInput, 0, len(a.Roles))
+		roles := make([]projects.RoleAssignmentInput, 0, len(a.Roles))
 		for _, role := range a.Roles {
-			roles = append(roles, projects.RoleInput{Role: role})
+			roles = append(roles, projects.RoleAssignmentInput{Role: role})
 		}
 		if err := s.projects.ValidateRoles(r.Context(), project.ID, roles); err != nil {
 			s.membershipError(w, r, err)
@@ -167,7 +167,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	user, err := s.users.Patch(r.Context(), c, id, auth.PatchInput{
+	user, err := s.users.Patch(r.Context(), c, id, auth.UserPatch{
 		InstanceRole: req.InstanceRole, Status: req.Status,
 		FirstName: req.FirstName, LastName: req.LastName, Email: req.Email,
 	})

@@ -408,7 +408,7 @@ func TestChallengeRefusals(t *testing.T) {
 	}
 	// Disabling the account between the two steps ends the sign-in.
 	disabled := "disabled"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &disabled}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.auth.CompleteTOTP(ctx, res.MFAToken, f.code(secret), testOrigin); !errors.Is(err, ErrMFATokenInvalid) {

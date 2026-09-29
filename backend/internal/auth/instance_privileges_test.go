@@ -38,7 +38,7 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 		t.Fatalf("member: %v %v", ok, err)
 	}
 
-	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectType: "user", SubjectID: dana.ID.String(), Permissions: json.RawMessage(createProjects),
 	})
 	if err != nil {
@@ -62,7 +62,7 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 	}
 
 	// The grant is listed, with its holder and whoever made it.
-	list, next, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}))
+	list, next, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{}, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || next != "" || list[0].ID != granted.ID {
 		t.Fatalf("listing %+v %q %v", list, next, err)
 	}
@@ -107,7 +107,7 @@ func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
 
 	now := time.Now()
 	f.users.now = func() time.Time { return now }
-	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectType: "user", SubjectID: dana.ID.String(),
 		Permissions: json.RawMessage(createProjects), TemporaryRange: "1m",
 	})
@@ -137,7 +137,7 @@ func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
 	if details, err := f.users.Get(ctx, dana.ID); err != nil || details.CanCreateProjects {
 		t.Fatalf("details %+v %v", details, err)
 	}
-	list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10}))
+	list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{}, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || list[0].ID != granted.ID || !list[0].Expired {
 		t.Fatalf("listing %+v %v", list, err)
 	}
@@ -151,30 +151,30 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		in   GrantInput
+		in   InstancePrivilegeInput
 		want error
 	}{
-		{"another permission", GrantInput{SubjectID: dana.ID.String(),
+		{"another permission", InstancePrivilegeInput{SubjectID: dana.ID.String(),
 			Permissions: json.RawMessage(`[{"subject": "member", "action": ["create"]}]`)}, authz.ErrPermissionsInvalid},
-		{"another action", GrantInput{SubjectID: dana.ID.String(),
+		{"another action", InstancePrivilegeInput{SubjectID: dana.ID.String(),
 			Permissions: json.RawMessage(`[{"subject": "project", "action": ["delete"]}]`)}, authz.ErrPermissionsInvalid},
-		{"a forbid rule", GrantInput{SubjectID: dana.ID.String(),
+		{"a forbid rule", InstancePrivilegeInput{SubjectID: dana.ID.String(),
 			Permissions: json.RawMessage(`[{"subject": "project", "action": ["create"], "inverted": true}]`)}, authz.ErrPermissionsInvalid},
-		{"a condition", GrantInput{SubjectID: dana.ID.String(),
+		{"a condition", InstancePrivilegeInput{SubjectID: dana.ID.String(),
 			Permissions: json.RawMessage(`[{"subject": "project", "action": ["create"], "conditions": {"environment": "dev"}}]`)}, authz.ErrPermissionsInvalid},
-		{"nothing at all", GrantInput{SubjectID: dana.ID.String()}, authz.ErrPermissionsInvalid},
-		{"not a document", GrantInput{SubjectID: dana.ID.String(), Permissions: json.RawMessage(`{}`)}, authz.ErrPermissionsInvalid},
-		{"a range that is not one", GrantInput{SubjectID: dana.ID.String(),
+		{"nothing at all", InstancePrivilegeInput{SubjectID: dana.ID.String()}, authz.ErrPermissionsInvalid},
+		{"not a document", InstancePrivilegeInput{SubjectID: dana.ID.String(), Permissions: json.RawMessage(`{}`)}, authz.ErrPermissionsInvalid},
+		{"a range that is not one", InstancePrivilegeInput{SubjectID: dana.ID.String(),
 			Permissions: json.RawMessage(createProjects), TemporaryRange: "soon"}, model.ErrTemporaryRangeInvalid},
-		{"nobody", GrantInput{SubjectID: uuid.New().String(),
+		{"nobody", InstancePrivilegeInput{SubjectID: uuid.New().String(),
 			Permissions: json.RawMessage(createProjects)}, ErrUserNotFound},
-		{"an id that is not one", GrantInput{SubjectID: "dana",
+		{"an id that is not one", InstancePrivilegeInput{SubjectID: "dana",
 			Permissions: json.RawMessage(createProjects)}, ErrUserNotFound},
-		{"a group that is not there", GrantInput{SubjectType: "group", SubjectID: uuid.New().String(),
+		{"a group that is not there", InstancePrivilegeInput{SubjectType: "group", SubjectID: uuid.New().String(),
 			Permissions: json.RawMessage(createProjects)}, ErrGroupNotFound},
-		{"a group id that is not one", GrantInput{SubjectType: "group", SubjectID: "platform",
+		{"a group id that is not one", InstancePrivilegeInput{SubjectType: "group", SubjectID: "platform",
 			Permissions: json.RawMessage(createProjects)}, ErrGroupNotFound},
-		{"an identity", GrantInput{SubjectType: "identity", SubjectID: uuid.New().String(),
+		{"an identity", InstancePrivilegeInput{SubjectType: "identity", SubjectID: uuid.New().String(),
 			Permissions: json.RawMessage(createProjects)}, ErrFieldNotSupported},
 	} {
 		if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, tc.in); !errors.Is(err, tc.want) {
@@ -182,15 +182,15 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 		}
 	}
 	// Nothing was written by any of that.
-	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("listing %+v %v", list, err)
 	}
 	// A listing asked about groups, none of which holds one, is empty, and one
 	// asked about something that is not a holder at all is refused.
-	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{Type: "group"}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("groups %+v %v", list, err)
 	}
-	if _, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "identity"}, httpx.Page{Limit: 10})); !errors.Is(err, ErrFieldNotSupported) {
+	if _, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{Type: "identity"}, httpx.Page{Limit: 10})); !errors.Is(err, ErrFieldNotSupported) {
 		t.Fatalf("identities: %v", err)
 	}
 }
@@ -203,26 +203,26 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 	dana := f.accept(t, "dana@example.com", memberPassword)
 	disabled := "disabled"
 
-	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectID: dana.ID.String(), Permissions: json.RawMessage(createProjects),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &disabled}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	// They cannot sign in, so the grant does nothing, and it is still theirs.
 	if _, err := f.auth.Login(ctx, "dana@example.com", memberPassword, testOrigin); !errors.Is(err, ErrAccountDisabled) {
 		t.Fatalf("login: %v", err)
 	}
-	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 1 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{}, httpx.Page{Limit: 10})); err != nil || len(list) != 1 {
 		t.Fatalf("while disabled %+v %v", list, err)
 	}
 
 	if err := f.users.Delete(ctx, f.admin, dana.ID, "dana@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
+	if list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{}, httpx.Page{Limit: 10})); err != nil || len(list) != 0 {
 		t.Fatalf("after the delete %+v %v", list, err)
 	}
 	if ok, err := f.users.CanCreateProjects(ctx, principal(dana.ID)); err != nil || ok {
@@ -230,7 +230,7 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 	}
 	// And nothing can be granted to them again: the row is kept for the
 	// history that points at it, not to be given access.
-	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectID: dana.ID.String(), Permissions: json.RawMessage(createProjects),
 	}); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("granting to a deleted person: %v", err)
@@ -246,10 +246,10 @@ func TestGrantToAnAdministrator(t *testing.T) {
 	admin := string(authz.InstanceAdmin)
 	member := string(authz.InstanceMember)
 
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{InstanceRole: &admin}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{InstanceRole: &admin}); err != nil {
 		t.Fatal(err)
 	}
-	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	granted, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectID: dana.ID.String(), Permissions: json.RawMessage(createProjects),
 	})
 	if err != nil {
@@ -259,7 +259,7 @@ func TestGrantToAnAdministrator(t *testing.T) {
 		t.Fatalf("an administrator: %v %v", ok, err)
 	}
 	// Demoted, they keep what the grant gives them and nothing else.
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{InstanceRole: &member}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{InstanceRole: &member}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := f.users.CanCreateProjects(ctx, principal(dana.ID)); err != nil || !ok {

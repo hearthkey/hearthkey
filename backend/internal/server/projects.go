@@ -99,7 +99,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	in := projects.CreateInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnvironmentsFrom: req.EnvironmentsFrom}
+	in := projects.ProjectInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnvironmentsFrom: req.EnvironmentsFrom}
 	for _, e := range req.Environments {
 		in.Environments = append(in.Environments, store.NewEnvironment{Name: e.Name, Slug: e.Slug})
 	}
@@ -151,7 +151,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
-		projects.PatchInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA})
+		projects.ProjectPatch{Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA})
 	if s.projectError(w, r, err) {
 		return
 	}

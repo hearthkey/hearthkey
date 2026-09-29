@@ -77,10 +77,10 @@ type Project struct {
 	Environments []model.Environment
 }
 
-// CreateInput is a request to create a project. An empty Slug is suggested
+// ProjectInput is a request to create a project. An empty Slug is suggested
 // from the name. Environments, when empty, is DefaultEnvironments, unless
 // EnvironmentsFrom names a project to copy the environment list from.
-type CreateInput struct {
+type ProjectInput struct {
 	Name             string
 	Slug             string
 	Description      string
@@ -88,8 +88,8 @@ type CreateInput struct {
 	EnvironmentsFrom string
 }
 
-// PatchInput changes a project. A nil field is left alone.
-type PatchInput struct {
+// ProjectPatch changes a project. A nil field is left alone.
+type ProjectPatch struct {
 	Name        *string
 	Slug        *string
 	Description *string
@@ -114,7 +114,7 @@ type EnvironmentInput struct {
 // Create makes a project, its environments and an admin membership for the
 // caller, in one transaction: there is no moment at which a project exists
 // that nobody administers.
-func (s *Service) Create(ctx context.Context, c auth.Caller, in CreateInput) (Project, error) {
+func (s *Service) Create(ctx context.Context, c auth.Caller, in ProjectInput) (Project, error) {
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
 		return Project{}, err
@@ -155,7 +155,7 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in CreateInput) (Pr
 
 // environmentsFor resolves the environment list a create asks for: the ones
 // given, the ones of another project, or the three defaults.
-func (s *Service) environmentsFor(ctx context.Context, in CreateInput) ([]store.NewEnvironment, error) {
+func (s *Service) environmentsFor(ctx context.Context, in ProjectInput) ([]store.NewEnvironment, error) {
 	envs := in.Environments
 	switch {
 	case len(envs) > 0:
@@ -238,7 +238,7 @@ func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page htt
 // requirement. It is judged against the project as it stands, so whoever may
 // edit it may turn the requirement on even from a session that the requirement
 // will then refuse.
-func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in PatchInput) (Project, error) {
+func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in ProjectPatch) (Project, error) {
 	project, err := s.resolve(ctx, ref)
 	if err != nil {
 		return Project{}, err

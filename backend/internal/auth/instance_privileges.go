@@ -50,11 +50,11 @@ type InstancePrivilege struct {
 	CreatedBy *model.User
 }
 
-// GrantInput is a request to grant one. Permissions is the raw document from
-// the body: it is parsed here rather than by the decoder, so that a rule this
-// server will not accept answers permissions_invalid naming the rule, not a
-// malformed body.
-type GrantInput struct {
+// InstancePrivilegeInput is a request to grant one. Permissions is the raw
+// document from the body: it is parsed here rather than by the decoder, so
+// that a rule this server will not accept answers permissions_invalid naming
+// the rule, not a malformed body.
+type InstancePrivilegeInput struct {
 	SubjectType string
 	SubjectID   string
 	Permissions json.RawMessage
@@ -62,8 +62,8 @@ type GrantInput struct {
 	TemporaryRange string
 }
 
-// PrivilegeQuery narrows a listing of grants.
-type PrivilegeQuery struct {
+// InstancePrivilegeFilter narrows a listing of grants.
+type InstancePrivilegeFilter struct {
 	// Type is "user" or "group"; empty is both.
 	Type string
 	// SubjectID narrows to one holder; empty does not filter.
@@ -94,7 +94,7 @@ func (u *Users) CanCreateProjects(ctx context.Context, caller model.Principal) (
 
 // InstancePrivileges returns one page of grants, oldest first, with expired
 // ones included and marked, and how many grants the query selects.
-func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page httpx.Page) (httpx.Listing[InstancePrivilege], error) {
+func (u *Users) InstancePrivileges(ctx context.Context, q InstancePrivilegeFilter, page httpx.Page) (httpx.Listing[InstancePrivilege], error) {
 	switch q.Type {
 	case "", string(model.PrincipalUser), HolderGroup:
 	default:
@@ -129,7 +129,7 @@ func (u *Users) InstancePrivileges(ctx context.Context, q PrivilegeQuery, page h
 // changes nothing until they stop being one; a grant a group holds reaches its
 // user members, and never its identities, because creating a project is a
 // user-session route.
-func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in GrantInput) (InstancePrivilege, error) {
+func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in InstancePrivilegeInput) (InstancePrivilege, error) {
 	if c.User == nil {
 		return InstancePrivilege{}, ErrForbidden
 	}

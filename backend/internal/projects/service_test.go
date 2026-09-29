@@ -37,7 +37,7 @@ func TestCreateRecordsTheProjectAndItsEnvironments(t *testing.T) {
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
 
-	p, err := svc.Create(ctx, c, CreateInput{Name: "Billing service"})
+	p, err := svc.Create(ctx, c, ProjectInput{Name: "Billing service"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,14 +61,14 @@ func TestCreateRecordsTheProjectAndItsEnvironments(t *testing.T) {
 func TestAuditCoversEveryChange(t *testing.T) {
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
-	p, err := svc.Create(ctx, c, CreateInput{Name: "Homelab", Environments: []store.NewEnvironment{{Name: "Development", Slug: "dev"}}})
+	p, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab", Environments: []store.NewEnvironment{{Name: "Development", Slug: "dev"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sink.Events = nil
 
 	name := "The homelab"
-	if _, err := svc.Patch(ctx, c, "homelab", PatchInput{Name: &name}); err != nil {
+	if _, err := svc.Patch(ctx, c, "homelab", ProjectPatch{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
 	qa := "QA"
@@ -112,7 +112,7 @@ func TestAuditCoversEveryChange(t *testing.T) {
 func TestDestructiveRequestsNeedTheSlugBack(t *testing.T) {
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "Homelab"}); err != nil {
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab"}); err != nil {
 		t.Fatal(err)
 	}
 	sink.Events = nil
@@ -144,39 +144,39 @@ func TestCreateValidatesAndCopies(t *testing.T) {
 	ctx := context.Background()
 
 	// A name that yields no slug has to be given one.
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "!!!"}); !errors.Is(err, model.ErrSlugInvalid) {
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "!!!"}); !errors.Is(err, model.ErrSlugInvalid) {
 		t.Fatalf("unsluggable name: %v", err)
 	}
-	if p, err := svc.Create(ctx, c, CreateInput{Name: "!!!", Slug: "bang"}); err != nil || p.Slug != "bang" {
+	if p, err := svc.Create(ctx, c, ProjectInput{Name: "!!!", Slug: "bang"}); err != nil || p.Slug != "bang" {
 		t.Fatalf("explicit slug: %+v %v", p, err)
 	}
 	// An environment list is validated the same way, and duplicates in one
 	// request are refused before anything is written.
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "Dup", Environments: []store.NewEnvironment{
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "Dup", Environments: []store.NewEnvironment{
 		{Name: "One", Slug: "dev"}, {Name: "Two", Slug: "dev"}}}); !errors.Is(err, ErrEnvironmentSlugTaken) {
 		t.Fatalf("duplicate environment slugs: %v", err)
 	}
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "Bad env", Environments: []store.NewEnvironment{{Name: "X", Slug: "Not A Slug"}}}); !errors.Is(err, model.ErrSlugInvalid) {
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "Bad env", Environments: []store.NewEnvironment{{Name: "X", Slug: "Not A Slug"}}}); !errors.Is(err, model.ErrSlugInvalid) {
 		t.Fatalf("bad environment slug: %v", err)
 	}
 	// An environment name with no slug of its own gets one suggested.
-	p, err := svc.Create(ctx, c, CreateInput{Name: "Suggested", Environments: []store.NewEnvironment{{Name: "Quality assurance"}}})
+	p, err := svc.Create(ctx, c, ProjectInput{Name: "Suggested", Environments: []store.NewEnvironment{{Name: "Quality assurance"}}})
 	if err != nil || len(p.Environments) != 1 || p.Environments[0].Slug != "quality-assurance" {
 		t.Fatalf("suggested environment slug: %+v %v", p, err)
 	}
 	// environmentsFrom copies the list of a project the caller names.
-	copied, err := svc.Create(ctx, c, CreateInput{Name: "Copy", EnvironmentsFrom: "suggested"})
+	copied, err := svc.Create(ctx, c, ProjectInput{Name: "Copy", EnvironmentsFrom: "suggested"})
 	if err != nil || len(copied.Environments) != 1 || copied.Environments[0].Slug != "quality-assurance" {
 		t.Fatalf("copied: %+v %v", copied, err)
 	}
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "From nothing", EnvironmentsFrom: "nope"}); !errors.Is(err, ErrProjectNotFound) {
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "From nothing", EnvironmentsFrom: "nope"}); !errors.Is(err, ErrProjectNotFound) {
 		t.Fatalf("copying an unknown project: %v", err)
 	}
 	// A deleted project is invisible to every lookup, including this one.
 	if err := svc.Delete(ctx, c, "suggested", "suggested"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Create(ctx, c, CreateInput{Name: "From deleted", EnvironmentsFrom: "suggested"}); !errors.Is(err, ErrProjectNotFound) {
+	if _, err := svc.Create(ctx, c, ProjectInput{Name: "From deleted", EnvironmentsFrom: "suggested"}); !errors.Is(err, ErrProjectNotFound) {
 		t.Fatalf("copying a deleted project: %v", err)
 	}
 }
@@ -185,7 +185,7 @@ func TestCreateValidatesAndCopies(t *testing.T) {
 func TestAProjectIsFoundByIDOrSlugAndAnEnvironmentBySlugWithinIt(t *testing.T) {
 	svc, _, c := newFixture(t)
 	ctx := context.Background()
-	p, err := svc.Create(ctx, c, CreateInput{Name: "Homelab"})
+	p, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestAProjectIsFoundByIDOrSlugAndAnEnvironmentBySlugWithinIt(t *testing.T) {
 		t.Fatalf("malformed reference: %v", err)
 	}
 	// An environment of another project is not this project's.
-	other, err := svc.Create(ctx, c, CreateInput{Name: "Billing"})
+	other, err := svc.Create(ctx, c, ProjectInput{Name: "Billing"})
 	if err != nil {
 		t.Fatal(err)
 	}

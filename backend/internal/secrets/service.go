@@ -544,13 +544,13 @@ type Overview struct {
 	Offset      int
 }
 
-// OverviewQuery narrows the grid's rows. Search keeps the folders whose name
+// OverviewFilter narrows the grid's rows. Search keeps the folders whose name
 // and the keys that contain it, case-insensitively. Environments, when not
 // nil, are the slugs the caller is looking at: a key is a row only when one
 // of those it may describe holds it, while the folder rows and every row's
 // cells stay as they are. A slug the project lacks is ignored, as if it had
 // not been sent, so a list of nothing but unknown slugs narrows nothing.
-type OverviewQuery struct {
+type OverviewFilter struct {
 	Search       string
 	Environments []string
 }
@@ -619,7 +619,7 @@ func overviewRowKey(r overviewRow) string {
 // The paging is the store's: a page of folders and, when that leaves room, a
 // page of keys, each a LIMIT in SQL beside a count, and then the cells of
 // those rows alone, so nothing builds the whole grid to cut a page out of it.
-func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environments []model.Environment, folders, scope store.Scope, path string, q OverviewQuery, page httpx.Page) (Overview, error) {
+func (s *Service) Overview(ctx context.Context, projectID uuid.UUID, environments []model.Environment, folders, scope store.Scope, path string, q OverviewFilter, page httpx.Page) (Overview, error) {
 	folder, err := model.NormalizePath(path)
 	if err != nil {
 		return Overview{}, err

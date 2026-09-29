@@ -469,7 +469,7 @@ func TestDisableAndEnable(t *testing.T) {
 	sess := res.Session
 
 	disabled := "disabled"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &disabled}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.auth.Authenticate(ctx, sess.Token); !errors.Is(err, ErrUnauthenticated) {
@@ -485,7 +485,7 @@ func TestDisableAndEnable(t *testing.T) {
 	}
 
 	active := "active"
-	back, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &active})
+	back, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &active})
 	if err != nil || back.Status != model.UserActive {
 		t.Fatalf("enable: %+v %v", back, err)
 	}
@@ -494,11 +494,11 @@ func TestDisableAndEnable(t *testing.T) {
 	}
 
 	// Nobody disables themselves, and invited is not a status to be put in.
-	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{Status: &disabled}); !errors.Is(err, ErrCannotModifySelf) {
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, UserPatch{Status: &disabled}); !errors.Is(err, ErrCannotModifySelf) {
 		t.Fatalf("disabling yourself: %v", err)
 	}
 	invited := "invited"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &invited}); !errors.Is(err, ErrUserStatusInvalid) {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &invited}); !errors.Is(err, ErrUserStatusInvalid) {
 		t.Fatalf("setting invited: %v", err)
 	}
 }
@@ -510,12 +510,12 @@ func TestLastAdminGuard(t *testing.T) {
 	member := "member"
 
 	// The only admin cannot demote or delete themselves.
-	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, UserPatch{InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("demoting the last admin: %v", err)
 	}
 	// A patch that is going to be refused changes nothing else either.
 	rename := "Renamed"
-	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{FirstName: &rename, InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, UserPatch{FirstName: &rename, InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("refused patch: %v", err)
 	}
 	if got, err := f.users.Get(ctx, f.admin.User.ID); err != nil || got.FirstName != "Ada" {
@@ -528,19 +528,19 @@ func TestLastAdminGuard(t *testing.T) {
 	// With a second active administrator, both become possible.
 	dana := f.accept(t, "dana@example.com", "password2")
 	adminRole := "admin"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{InstanceRole: &adminRole}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{InstanceRole: &adminRole}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{InstanceRole: &member}); err != nil {
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, UserPatch{InstanceRole: &member}); err != nil {
 		t.Fatalf("demoting with a second admin: %v", err)
 	}
 	// And now Dana is the last one again.
 	danaCaller := Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: dana.ID}, User: &dana}
-	if _, err := f.users.Patch(ctx, danaCaller, dana.ID, PatchInput{InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
+	if _, err := f.users.Patch(ctx, danaCaller, dana.ID, UserPatch{InstanceRole: &member}); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("demoting the new last admin: %v", err)
 	}
 	disabled := "disabled"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Status: &disabled}); !errors.Is(err, ErrLastAdmin) {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Status: &disabled}); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("disabling the last admin: %v", err)
 	}
 	if err := f.users.Delete(ctx, f.admin, dana.ID, "dana@example.com"); !errors.Is(err, ErrLastAdmin) {
@@ -642,7 +642,7 @@ func TestPatchProfile(t *testing.T) {
 	dana := f.accept(t, "dana@example.com", "password2")
 
 	first, last, email := "Dana", "Okonkwo", " New@Example.com "
-	got, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{FirstName: &first, LastName: &last, Email: &email})
+	got, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{FirstName: &first, LastName: &last, Email: &email})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,14 +650,14 @@ func TestPatchProfile(t *testing.T) {
 		t.Fatalf("patched %+v", got)
 	}
 	taken := "admin@example.com"
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{Email: &taken}); !errors.Is(err, ErrEmailTaken) {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{Email: &taken}); !errors.Is(err, ErrEmailTaken) {
 		t.Fatalf("taken address: %v", err)
 	}
 	blank := " "
-	if _, err := f.users.Patch(ctx, f.admin, dana.ID, PatchInput{FirstName: &blank}); !errors.Is(err, model.ErrFirstNameEmpty) {
+	if _, err := f.users.Patch(ctx, f.admin, dana.ID, UserPatch{FirstName: &blank}); !errors.Is(err, model.ErrFirstNameEmpty) {
 		t.Fatalf("blank name: %v", err)
 	}
-	if _, err := f.users.Patch(ctx, f.admin, uuid.New(), PatchInput{FirstName: &first}); !errors.Is(err, ErrUserNotFound) {
+	if _, err := f.users.Patch(ctx, f.admin, uuid.New(), UserPatch{FirstName: &first}); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("unknown user: %v", err)
 	}
 }

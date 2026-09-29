@@ -190,7 +190,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 	if person, err := f.users.Get(ctx, dana.ID); err != nil || authz.InstanceRole(person.InstanceRole) != authz.InstanceAdmin {
 		t.Fatalf("her resolved role: %+v %v", person, err)
 	}
-	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, PatchInput{Status: strptr("disabled")}); !errors.Is(err, ErrCannotModifySelf) {
+	if _, err := f.users.Patch(ctx, f.admin, f.admin.User.ID, UserPatch{Status: strptr("disabled")}); !errors.Is(err, ErrCannotModifySelf) {
 		t.Fatalf("disabling oneself: %v", err)
 	}
 
@@ -205,7 +205,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 
 	// A grant the group holds does the same, and an identity in the group
 	// never may: creating a project is a user-session route.
-	grant, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	grant, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectType: "group", SubjectID: ops.ID.String(),
 		Permissions: []byte(`[{"subject":"project","action":["create"]}]`),
 	})
@@ -246,7 +246,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 		t.Fatalf("after leaving: %v %v", may, err)
 	}
 	// The grant is listed as a group's, and revoking it names the group.
-	list, _, err := unpage(f.users.InstancePrivileges(ctx, PrivilegeQuery{Type: "group"}, page()))
+	list, _, err := unpage(f.users.InstancePrivileges(ctx, InstancePrivilegeFilter{Type: "group"}, page()))
 	if err != nil || len(list) != 1 || list[0].Group == nil {
 		t.Fatalf("group grants: %+v %v", list, err)
 	}
@@ -320,7 +320,7 @@ func TestAGroupIDThatIsNotOneIsNotFound(t *testing.T) {
 	}); !errors.Is(err, ErrGroupNotFound) {
 		t.Errorf("an invitation: %v", err)
 	}
-	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, GrantInput{
+	if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
 		SubjectType: model.SubjectGroup, SubjectID: "platform",
 		Permissions: []byte(`[{"subject":"project","action":["create"]}]`),
 	}); !errors.Is(err, ErrGroupNotFound) {
