@@ -1,0 +1,68 @@
+import type { Rule } from './rules';
+
+// Projects and environments.
+
+export interface Environment {
+  id: string;
+  name: string;
+  slug: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  /** Absent until TB-15 serves it; the settings page hides the toggle then. */
+  enforceMfa?: boolean;
+  /** In position order. */
+  environments: Environment[];
+  /** The caller's role slugs here; custom roles by slug. */
+  roles: string[];
+  /** Group slugs the access comes through; empty when it is direct. */
+  viaGroups: string[];
+  isMember: boolean;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The caller's own rules in one project, already resolved by the server. */
+export interface ProjectPermissions {
+  permissions: Rule[];
+  roles: string[];
+}
+
+export interface CreateEnvironmentRequest {
+  name: string;
+  slug: string;
+}
+
+export interface CreateProjectRequest {
+  name: string;
+  /** Derived from the name on the server when left out. */
+  slug?: string;
+  description?: string;
+  /** Either this, a starting list, or neither for the server's own default. */
+  environments?: CreateEnvironmentRequest[];
+  /** An existing project's environment names instead of a list. */
+  environmentsFrom?: string;
+}
+
+export interface UpdateProjectRequest {
+  name?: string;
+  slug?: string;
+  description?: string;
+  enforceMfa?: boolean;
+}
+
+export interface UpdateEnvironmentRequest {
+  name?: string;
+  slug?: string;
+  position?: number;
+  /** With a slug change: rewrite roles and privileges that name the old one. */
+  rewriteRules?: boolean;
+}

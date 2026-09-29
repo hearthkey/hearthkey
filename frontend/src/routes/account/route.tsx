@@ -93,7 +93,7 @@ import { Rich } from '@/lib/i18n';
 import { localeNames, pickableLocales } from '@/lib/locale';
 import { isBuiltInRole, roleName } from '@/lib/roles';
 import { getSession, setSession, useSession, userLabel } from '@/lib/session';
-import type { SessionUser } from '@/lib/session';
+import type { SessionUser } from '@/lib/api';
 import { useRecoveryNotice } from '@/lib/signInNotice';
 import { parseUserAgent } from '@/lib/userAgent';
 import {

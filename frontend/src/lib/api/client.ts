@@ -1,4 +1,5 @@
 import { clearSession } from '../session';
+import type { ErrorEnvelope } from './types';
 
 /**
  * Non-2xx response from the server, carrying its JSON error envelope when
@@ -16,17 +17,6 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
-}
-
-/** One coded failure, as the server words it: the body of an error envelope, or a warning on a write. */
-export interface ErrorBody {
-  code: string;
-  message: string;
-  params?: Record<string, unknown>;
-}
-
-interface ErrorEnvelope {
-  error?: Partial<ErrorBody>;
 }
 
 /**
@@ -88,18 +78,3 @@ export function sendBytes<T>(
 
 /** Base path of every route in this client. */
 export const base = '/api/v1';
-
-/** A person or a machine identity, as the server names one. */
-export interface Principal {
-  type: 'user' | 'identity';
-  id: string;
-}
-
-/** How a user appears to anyone who is not an instance admin. */
-export interface PersonRef {
-  id: string;
-  email: string;
-  name: string;
-  photoUrl: string | null;
-  status: 'invited' | 'active' | 'disabled';
-}

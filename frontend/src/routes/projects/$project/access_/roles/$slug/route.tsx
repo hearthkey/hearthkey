@@ -40,7 +40,7 @@ import {
 } from '@/lib/api';
 import type { Role, RoleAssignee } from '@/lib/api';
 import { can } from '@/lib/can';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 import { fullTime } from '@/lib/format';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';

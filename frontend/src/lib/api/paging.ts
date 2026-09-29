@@ -1,32 +1,11 @@
 import { api } from './client';
+import type { Page, PageAt, PageInfo } from './types';
 
 // Paging (P2 §9). Every list route answers one page at a time: `limit` rows
 // (default 100, at most 1000) from an opaque `cursor`, with the `nextCursor`
 // to ask for next (null on the last page) and the `totalCount` of rows the
 // same query holds across every page. A cursor is good only with the filters
 // it was issued under, so a table that changes a filter starts again without.
-
-/** Where one page starts, and how many rows it holds. */
-export interface PageAt {
-  limit: number;
-  /** Null for the first page. */
-  cursor: string | null;
-}
-
-/** What every paged answer carries beside its rows. */
-export interface PageInfo {
-  nextCursor: string | null;
-  totalCount: number;
-  /** How many matching rows come before this page's first: 0 on the first page. */
-  offset: number;
-  /** The page that ends just before this one, at the same limit; null on the first page. */
-  prevCursor: string | null;
-}
-
-/** One page of a list, whatever the route calls its rows. */
-export interface Page<T> extends PageInfo {
-  items: T[];
-}
 
 /** The most rows the server hands back in one page. */
 export const maxLimit = 1000;

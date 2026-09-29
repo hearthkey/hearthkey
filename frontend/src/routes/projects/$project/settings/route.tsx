@@ -49,7 +49,12 @@ import {
   updateEnvironment,
   updateProject,
 } from '@/lib/api';
-import type { Environment, Project, UpdateEnvironmentInput, UpdateProjectInput } from '@/lib/api';
+import type {
+  Environment,
+  Project,
+  UpdateEnvironmentRequest,
+  UpdateProjectRequest,
+} from '@/lib/api';
 import { can } from '@/lib/can';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
@@ -120,7 +125,7 @@ function GeneralCard({ project }: { project: Project }) {
 
   const save = useMutation({
     mutationFn: () => {
-      const input: UpdateProjectInput = {};
+      const input: UpdateProjectRequest = {};
       if (name.trim() !== project.name) input.name = name.trim();
       if (slug.trim() !== project.slug) input.slug = slug.trim();
       if (description !== project.description) input.description = description;
@@ -495,7 +500,7 @@ function EditEnvironmentForm({
 
   const save = useMutation({
     mutationFn: (rewriteRules?: boolean) => {
-      const input: UpdateEnvironmentInput = {};
+      const input: UpdateEnvironmentRequest = {};
       if (name.trim() !== environment.name) input.name = name.trim();
       if (slug.trim() !== environment.slug) input.slug = slug.trim();
       if (rewriteRules !== undefined) input.rewriteRules = rewriteRules;

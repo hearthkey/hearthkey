@@ -1,4 +1,4 @@
-import type { Membership, ProjectRole, RoleAssignmentInput } from '@/lib/api';
+import type { Membership, ProjectRole, RoleAssignmentRequest } from '@/lib/api';
 
 /** The name of whoever a membership belongs to, for a title or a confirmation. */
 export function memberName(membership: Membership): string {
@@ -11,9 +11,13 @@ export function memberName(membership: Membership): string {
 }
 
 /** One role, as a write names it: a built-in by slug, a custom one by id. */
-export function roleInput(slug: string, roles: ProjectRole[], range: string): RoleAssignmentInput {
+export function roleInput(
+  slug: string,
+  roles: ProjectRole[],
+  range: string,
+): RoleAssignmentRequest {
   const role = roles.find((r) => r.slug === slug);
-  const input: RoleAssignmentInput =
+  const input: RoleAssignmentRequest =
     role && !role.builtIn && role.id ? { role: 'custom', customRoleId: role.id } : { role: slug };
   if (range) input.temporaryRange = range;
   return input;

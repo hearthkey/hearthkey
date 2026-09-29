@@ -18,7 +18,7 @@ import { accountQueryOptions, ApiError, logout } from '@/lib/api';
 import { forgetSession } from '@/lib/guard';
 import { localeNames, pickableLocales } from '@/lib/locale';
 import { userLabel } from '@/lib/session';
-import type { Session } from '@/lib/session';
+import type { Session } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { getLocale, setLocale } from '@/paraglide/runtime';
 import type { Locale } from '@/paraglide/runtime';

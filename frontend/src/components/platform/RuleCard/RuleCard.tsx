@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from '@/components/primitive';
 import { matchGlob } from '@/lib/can';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { Rich } from '@/lib/i18n';
 import {

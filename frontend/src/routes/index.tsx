@@ -36,7 +36,7 @@ import { Rich } from '@/lib/i18n';
 import { chooseProject, projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
 import { getSession, useSession, userLabel } from '@/lib/session';
-import type { SessionUser } from '@/lib/session';
+import type { SessionUser } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 
 /** How many project cards the home page shows before "View all". */

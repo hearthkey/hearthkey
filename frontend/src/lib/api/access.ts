@@ -1,127 +1,28 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { Rule } from '../can';
 import { api, base, post, send } from './client';
-import type { PersonRef } from './client';
 import { fetchAll, fetchPage } from './paging';
-import type { PageAt } from './paging';
 import { projectKey, projectPath } from './projects';
+import type {
+  CreateMembershipRequest,
+  CreatePrivilegeRequest,
+  DirectoryUserList,
+  MemberKind,
+  Membership,
+  MembershipFilters,
+  PageAt,
+  PermissionCheck,
+  PermissionCheckRequest,
+  Privilege,
+  PrivilegeList,
+  ProjectRole,
+  RoleAssignment,
+  RoleAssignmentRequest,
+  UpdateMembershipRequest,
+} from './types';
 
 // Who reaches a project, and as what: memberships of users, identities and
 // groups, the roles and additional privileges they carry, and the question
 // "may this principal do this here" answered by the server.
-
-/** The three kinds of principal a project membership can belong to. */
-export type MemberKind = 'user' | 'identity' | 'group';
-
-/** A project role: the four built-ins, then the project's own. */
-export interface ProjectRole {
-  /** Null on a built-in: it is a Go value, not a row. */
-  id: string | null;
-  slug: string;
-  name: string;
-  description: string;
-  builtIn: boolean;
-  permissions: Rule[];
-  assignedCount: number;
-  /** Built-ins only; always false on a custom role and on admin. */
-  hidden: boolean;
-  hiddenBy: 'instance' | 'project' | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/**
- * One role held by one membership. A temporary assignment carries the range it
- * was granted for and the window the server derived from it; `expired` is the
- * server's answer, so nothing here decides access from a clock.
- */
-export interface RoleAssignment {
-  id: string;
-  /** A built-in slug, or `custom` with `customRoleId` and `customRoleSlug` set. */
-  role: string;
-  customRoleId: string | null;
-  customRoleSlug: string | null;
-  isTemporary: boolean;
-  temporaryMode: string | null;
-  temporaryRange: string | null;
-  temporaryAccessStartTime: string | null;
-  temporaryAccessEndTime: string | null;
-  expired: boolean;
-}
-
-/** What an identity looks like to a project page: no client id, no secret. */
-export interface MemberIdentity {
-  id: string;
-  name: string;
-}
-
-export interface MemberGroup {
-  id: string;
-  slug: string;
-  name: string;
-  memberCount: number;
-}
-
-export interface Membership {
-  id: string;
-  subject: { type: MemberKind; id: string };
-  user: PersonRef | null;
-  identity: MemberIdentity | null;
-  group: MemberGroup | null;
-  roles: RoleAssignment[];
-  privilegeCount: number;
-  /** On user and identity rows: what they also hold through groups. */
-  viaGroups: { slug: string; roles: string[] }[];
-  createdAt: string;
-}
-
-/** A rule list attached to one membership rather than to a role. */
-export interface Privilege {
-  id: string;
-  slug: string;
-  permissions: Rule[];
-  isTemporary: boolean;
-  temporaryMode: string | null;
-  temporaryRange: string | null;
-  temporaryAccessStartTime: string | null;
-  temporaryAccessEndTime: string | null;
-  expired: boolean;
-}
-
-/** What a write sends for one role assignment. */
-export interface RoleAssignmentInput {
-  role: string;
-  customRoleId?: string;
-  /** A relative range such as `4h` or `7d`; the server derives the window. */
-  temporaryRange?: string;
-}
-
-/** The question the effective-access sheet asks about someone else. */
-export interface PermissionQuery {
-  subject: { type: MemberKind; id: string };
-  on: string;
-  action: string;
-  environment?: string;
-  secretPath?: string;
-  secretName?: string;
-}
-
-/** One rule that matched the question, and where the principal holds it. */
-export interface MatchedRule {
-  effect: 'allow' | 'forbid';
-  source: 'role' | 'privilege';
-  slug: string;
-  /** `direct`, or `group:<slug>` when it comes through a group. */
-  via: string;
-  ruleIndex: number;
-  rule: Rule;
-}
-
-export interface PermissionAnswer {
-  allowed: boolean;
-  reason: 'forbidden' | 'no_rule' | 'allowed';
-  matched: MatchedRule[];
-}
 
 const membershipsPath = (project: string) => `${projectPath(project)}/memberships`;
 
@@ -157,13 +58,6 @@ export const adminMembershipsQueryOptions = (project: string, type: MemberKind) 
       fetchAll<Membership>(membershipsPath(project), 'memberships', { type, role: 'admin' }),
   });
 
-/** What a tab of the access page narrows its members by: a piece of the name, and a role slug. */
-export interface MembershipFilters {
-  search: string;
-  /** Held directly or through a group; empty for every role. */
-  role: string;
-}
-
 /** One page of one tab of the access page. */
 export const membershipPageQueryOptions = (
   project: string,
@@ -192,9 +86,7 @@ export const privilegesQueryOptions = (project: string, membershipId: string) =>
   queryOptions({
     queryKey: projectKey(project, 'memberships', membershipId, 'privileges'),
     queryFn: () =>
-      api<{ privileges: Privilege[] }>(privilegesPath(project, membershipId)).then(
-        (r) => r.privileges,
-      ),
+      api<PrivilegeList>(privilegesPath(project, membershipId)).then((r) => r.privileges),
   });
 
 /**
@@ -206,15 +98,12 @@ export const directoryQueryOptions = (query: string) =>
   queryOptions({
     queryKey: ['directory', 'users', query],
     queryFn: () =>
-      api<{ users: PersonRef[] }>(
-        `${base}/directory/users?query=${encodeURIComponent(query)}`,
-      ).then((r) => r.users),
+      api<DirectoryUserList>(`${base}/directory/users?query=${encodeURIComponent(query)}`).then(
+        (r) => r.users,
+      ),
   });
 
-export function createMembership(
-  project: string,
-  input: { subject: { type: MemberKind; id: string }; roles: RoleAssignmentInput[] },
-) {
+export function createMembership(project: string, input: CreateMembershipRequest) {
   return post<Membership>(membershipsPath(project), input);
 }
 
@@ -222,9 +111,10 @@ export function createMembership(
 export function updateMembershipRoles(
   project: string,
   id: string,
-  roles: RoleAssignmentInput[],
+  roles: RoleAssignmentRequest[],
 ): Promise<Membership> {
-  return send<Membership>('PATCH', membershipPath(project, id), { roles });
+  const body: UpdateMembershipRequest = { roles };
+  return send<Membership>('PATCH', membershipPath(project, id), body);
 }
 
 export function deleteMembership(project: string, id: string) {
@@ -234,7 +124,7 @@ export function deleteMembership(project: string, id: string) {
 export function createPrivilege(
   project: string,
   membershipId: string,
-  input: { slug: string; permissions: Rule[]; temporaryRange?: string },
+  input: CreatePrivilegeRequest,
 ) {
   return post<Privilege>(privilegesPath(project, membershipId), input);
 }
@@ -247,8 +137,8 @@ export function deletePrivilege(project: string, membershipId: string, slug: str
 }
 
 /** Asks the server what someone else may do here, and which rules decided it. */
-export function checkPermission(project: string, query: PermissionQuery) {
-  return post<PermissionAnswer>(`${projectPath(project)}/permissions:check`, query);
+export function checkPermission(project: string, query: PermissionCheckRequest) {
+  return post<PermissionCheck>(`${projectPath(project)}/permissions:check`, query);
 }
 
 /**
@@ -256,8 +146,8 @@ export function checkPermission(project: string, query: PermissionQuery) {
  * set, so an assignment that is only meant to stay put has to be resent, and a
  * temporary one has to carry its range or it would come back permanent.
  */
-export function sameAssignment(assignment: RoleAssignment): RoleAssignmentInput {
-  const input: RoleAssignmentInput = { role: assignment.role };
+export function sameAssignment(assignment: RoleAssignment): RoleAssignmentRequest {
+  const input: RoleAssignmentRequest = { role: assignment.role };
   if (assignment.customRoleId) input.customRoleId = assignment.customRoleId;
   if (assignment.isTemporary && assignment.temporaryRange) {
     input.temporaryRange = assignment.temporaryRange;

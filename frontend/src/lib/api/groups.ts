@@ -1,9 +1,18 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { RoleAssignment } from './access';
 import { api, base, post, send } from './client';
-import type { PersonRef } from './client';
 import { fetchAll, fetchPage } from './paging';
-import type { PageAt } from './paging';
+import type {
+  AddGroupMemberRequest,
+  CreateGroupRequest,
+  DirectoryUserList,
+  Group,
+  GroupDetail,
+  GroupMember,
+  GroupMemberFilters,
+  PageAt,
+  Principal,
+  UpdateGroupRequest,
+} from './types';
 
 /**
  * Groups: instance-level sets of users and identities that join projects as
@@ -11,40 +20,6 @@ import type { PageAt } from './paging';
  * finer grain, so this page hides nothing with `can()`; the route itself is
  * reached only by an instance admin (`requireInstanceAdmin`).
  */
-
-export type GroupSource = 'local' | 'oidc' | 'scim' | 'ldap';
-
-export interface Group {
-  id: string;
-  name: string;
-  slug: string;
-  description: string;
-  instanceRole: 'admin' | 'member' | null;
-  canCreateProjects: boolean;
-  source: GroupSource;
-  memberCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface GroupReach {
-  id: string;
-  slug: string;
-  name: string;
-  /** The full role-assignment shape the access page reads, so its own RoleChips can draw these too. */
-  roles: RoleAssignment[];
-}
-
-export interface GroupDetail extends Group {
-  projects: GroupReach[];
-}
-
-export interface GroupMember {
-  id: string;
-  user: PersonRef | null;
-  identity: { id: string; name: string } | null;
-  createdAt: string;
-}
 
 /** Every group: the list beside a group's page, and the pickers that offer one. */
 export const groupsQueryOptions = queryOptions({
@@ -70,11 +45,6 @@ export const groupMembersQueryOptions = (id: string) =>
     queryFn: () => fetchAll<GroupMember>(`${groupPath(id)}/members`, 'members'),
   });
 
-/** What a group's members table narrows by: a piece of a member's name. */
-export interface GroupMemberFilters {
-  search: string;
-}
-
 /** One page of a group's members table. */
 export const groupMemberPageQueryOptions = (id: string, params: GroupMemberFilters & PageAt) =>
   queryOptions({
@@ -92,14 +62,11 @@ export const groupMemberPageQueryOptions = (id: string, params: GroupMemberFilte
 export const groupBySlug = (groups: Group[], slug: string): Group | undefined =>
   groups.find((g) => g.slug === slug);
 
-export function createGroup(input: { name: string; slug: string; description: string }) {
+export function createGroup(input: CreateGroupRequest) {
   return post<Group>(`${base}/groups`, input);
 }
 
-export function updateGroup(
-  id: string,
-  input: { name?: string; slug?: string; description?: string },
-) {
+export function updateGroup(id: string, input: UpdateGroupRequest) {
   return send<Group>('PATCH', groupPath(id), input);
 }
 
@@ -107,8 +74,9 @@ export function deleteGroup(id: string) {
   return send<void>('DELETE', groupPath(id));
 }
 
-export function addGroupMember(id: string, subject: { type: 'user' | 'identity'; id: string }) {
-  return post<GroupMember>(`${groupPath(id)}/members`, { subject });
+export function addGroupMember(id: string, subject: Principal) {
+  const body: AddGroupMemberRequest = { subject };
+  return post<GroupMember>(`${groupPath(id)}/members`, body);
 }
 
 export function removeGroupMember(id: string, memberId: string) {
@@ -118,7 +86,5 @@ export function removeGroupMember(id: string, memberId: string) {
 /** The instance directory of users, for adding one to a group by name or email. At most 10 come back. */
 export function searchDirectoryUsers(query: string) {
   const q = new URLSearchParams({ query });
-  return api<{ users: (PersonRef & { email: string })[] }>(`${base}/directory/users?${q}`).then(
-    (r) => r.users,
-  );
+  return api<DirectoryUserList>(`${base}/directory/users?${q}`).then((r) => r.users);
 }

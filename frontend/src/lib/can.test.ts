@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { can, matchGlob } from './can';
-import type { Rule } from './can';
+import type { Rule } from './api';
 
 /**
  * The document from the design's roles section, rule for rule. Everything the

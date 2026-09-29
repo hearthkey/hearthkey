@@ -1,6 +1,26 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { Session } from '../session';
 import { ApiError, api, base, send } from './client';
+import type {
+  AccountMfa,
+  AddPasskeyRequest,
+  EnrollPasskeyRequest,
+  EnrolledSession,
+  MfaCodeRequest,
+  MfaPasskeyRequest,
+  NewRecoveryCodes,
+  Passkey,
+  PasskeyLoginOptions,
+  PasskeyLoginRequest,
+  PasskeyOptions,
+  RecoveredSession,
+  RecoveryCodes,
+  RegisteredPasskey,
+  Session,
+  SteppedUp,
+  StepUpRequest,
+  StepUpRequirement,
+  TotpSetup,
+} from './types';
 
 /**
  * Two-step verification, passkeys, recovery codes and step-up (D06, P2 §6):
@@ -15,46 +35,6 @@ import { ApiError, api, base, send } from './client';
  * is a query.
  */
 
-/** One registered passkey. `synced` is the credential's backup state: true
- * for one a password manager or platform account carries between devices,
- * false for one that never leaves the device it was made on. */
-export interface Passkey {
-  id: string;
-  name: string;
-  synced: boolean;
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-
-export interface TotpEnrolment {
-  confirmedAt: string;
-  lastUsedAt: string | null;
-}
-
-export interface AccountMfaState {
-  /** Whether the person has any second factor at all. */
-  enabled: boolean;
-  /** Whether instance policy currently requires one of them. */
-  requiredByPolicy: boolean;
-  /** False when the server has no HTTPS public URL to bind credentials to. */
-  passkeysAvailable: boolean;
-  totp: TotpEnrolment | null;
-  passkeys: Passkey[];
-  recoveryCodesRemaining: number;
-}
-
-/** The base32 secret and the `otpauth://` URI the browser draws as a QR code.
- * Shown once, held in component state, never written anywhere. */
-export interface TotpSetup {
-  secret: string;
-  otpauthUri: string;
-}
-
-/** The ten codes a first factor earns, or null when the person already had one. */
-export interface RecoveryCodesResult {
-  recoveryCodes: string[] | null;
-}
-
 export const accountMfaKey = ['account', 'mfa'];
 
 /**
@@ -65,7 +45,7 @@ export const accountMfaKey = ['account', 'mfa'];
  */
 export const accountMfaQueryOptions = queryOptions({
   queryKey: accountMfaKey,
-  queryFn: () => api<AccountMfaState>(`${base}/account/mfa`),
+  queryFn: () => api<AccountMfa>(`${base}/account/mfa`),
 });
 
 /** Starts enrolment and returns the secret once. Starting twice replaces the
@@ -77,7 +57,7 @@ export function startTotpSetup() {
 /** Turns the pending secret on. Carries the ten recovery codes when this is
  * the person's first factor, and `null` when it is not. */
 export function confirmTotp(code: string) {
-  return send<RecoveryCodesResult>('POST', `${base}/account/mfa/totp:confirm`, { code });
+  return send<RecoveryCodes>('POST', `${base}/account/mfa/totp:confirm`, { code });
 }
 
 /** 204 whether or not there was an authenticator, so the control is safe to
@@ -88,15 +68,11 @@ export function removeTotp() {
 
 /** WebAuthn creation options, already JSON-serialised the standard way. */
 export function passkeyRegistrationOptions() {
-  return send<{ publicKey: unknown }>('POST', `${base}/account/passkeys/options`);
+  return send<PasskeyOptions>('POST', `${base}/account/passkeys/options`);
 }
 
-export function addPasskey(input: { credential: unknown; name: string }) {
-  return send<{ passkey: Passkey } & RecoveryCodesResult>(
-    'POST',
-    `${base}/account/passkeys`,
-    input,
-  );
+export function addPasskey(input: AddPasskeyRequest) {
+  return send<RegisteredPasskey>('POST', `${base}/account/passkeys`, input);
 }
 
 export function renamePasskey(id: string, name: string) {
@@ -110,7 +86,7 @@ export function removePasskey(id: string) {
 /** Replaces all ten codes. 409 `mfa_method_unavailable` with no factor at
  * all, since codes recover a factor rather than being one. */
 export function regenerateRecoveryCodes() {
-  return send<{ recoveryCodes: string[] }>('POST', `${base}/account/mfa/recovery-codes:regenerate`);
+  return send<NewRecoveryCodes>('POST', `${base}/account/mfa/recovery-codes:regenerate`);
 }
 
 // The second step of a sign-in, and the set-up a server that requires two-step
@@ -120,29 +96,26 @@ export function regenerateRecoveryCodes() {
 // which every one of them answers 400 `mfa_token_invalid` and the person
 // starts again from their password.
 
-/** The ten codes a first factor earns, with the session that set it up. */
-export type SignedInWithCodes = Session & { recoveryCodes: string[] };
-
 /** A code from the authenticator app. 400 `mfa_code_invalid`, params
  * `attemptsLeft`, for a wrong one. */
-export function mfaTotp(input: { mfaToken: string; code: string }) {
+export function mfaTotp(input: MfaCodeRequest) {
   return send<Session>('POST', `${base}/auth/mfa/totp`, { ...input, cookie: true });
 }
 
 /** One of the ten recovery codes, spent by using it. The answer says how many
  * are left, which is what the account page's banner reports. */
-export function mfaRecovery(input: { mfaToken: string; code: string }) {
-  return send<Session & { recoveryCodesRemaining: number }>('POST', `${base}/auth/mfa/recovery`, {
+export function mfaRecovery(input: MfaCodeRequest) {
+  return send<RecoveredSession>('POST', `${base}/auth/mfa/recovery`, {
     ...input,
     cookie: true,
   });
 }
 
 export function mfaPasskeyOptions(mfaToken: string) {
-  return send<{ publicKey: unknown }>('POST', `${base}/auth/mfa/passkey/options`, { mfaToken });
+  return send<PasskeyOptions>('POST', `${base}/auth/mfa/passkey/options`, { mfaToken });
 }
 
-export function mfaPasskey(input: { mfaToken: string; credential: unknown }) {
+export function mfaPasskey(input: MfaPasskeyRequest) {
   return send<Session>('POST', `${base}/auth/mfa/passkey`, { ...input, cookie: true });
 }
 
@@ -154,10 +127,10 @@ export function mfaPasskey(input: { mfaToken: string; credential: unknown }) {
  * unknown, spent or expired.
  */
 export function passkeyLoginOptions() {
-  return send<{ challengeId: string; publicKey: unknown }>('POST', `${base}/auth/passkey/options`);
+  return send<PasskeyLoginOptions>('POST', `${base}/auth/passkey/options`);
 }
 
-export function passkeyLogin(input: { challengeId: string; credential: unknown }) {
+export function passkeyLogin(input: PasskeyLoginRequest) {
   return send<Session>('POST', `${base}/auth/passkey`, { ...input, cookie: true });
 }
 
@@ -168,21 +141,21 @@ export function enrollTotpSetup(mfaToken: string) {
 }
 
 /** Turns it on and hands over both the session and the ten recovery codes. */
-export function enrollTotpConfirm(input: { mfaToken: string; code: string }) {
-  return send<SignedInWithCodes>('POST', `${base}/auth/mfa/enroll/totp:confirm`, {
+export function enrollTotpConfirm(input: MfaCodeRequest) {
+  return send<EnrolledSession>('POST', `${base}/auth/mfa/enroll/totp:confirm`, {
     ...input,
     cookie: true,
   });
 }
 
 export function enrollPasskeyOptions(mfaToken: string) {
-  return send<{ publicKey: unknown }>('POST', `${base}/auth/mfa/enroll/passkey/options`, {
+  return send<PasskeyOptions>('POST', `${base}/auth/mfa/enroll/passkey/options`, {
     mfaToken,
   });
 }
 
-export function enrollPasskey(input: { mfaToken: string; credential: unknown; name: string }) {
-  return send<SignedInWithCodes>('POST', `${base}/auth/mfa/enroll/passkey`, {
+export function enrollPasskey(input: EnrollPasskeyRequest) {
+  return send<EnrolledSession>('POST', `${base}/auth/mfa/enroll/passkey`, {
     ...input,
     cookie: true,
   });
@@ -192,17 +165,6 @@ export function enrollPasskey(input: { mfaToken: string; credential: unknown; na
 // changing the password or the email all need the session to have re-proved
 // itself in the last ten minutes; signing in does not count. A route that
 // needs it answers 403 `step_up_required`.
-
-export interface SteppedUp {
-  steppedUpUntil: string;
-}
-
-/** What the session must show to step up: which methods the server accepts,
- * and whether a code is wanted beside the password. */
-export interface StepUpRequirement {
-  methods: string[];
-  totpRequired: boolean;
-}
 
 /**
  * Reads a failure as a demand to step up, or null for any other failure.
@@ -224,12 +186,12 @@ export function stepUpRequirement(error: unknown): StepUpRequirement | null {
 /** The password, plus a code when an authenticator is enrolled. Sending no
  * code where one is enrolled is 400 `mfa_code_invalid`; a wrong password is
  * 401 `current_password_incorrect`. */
-export function stepUp(input: { password: string; code?: string }) {
+export function stepUp(input: StepUpRequest) {
   return send<SteppedUp>('POST', `${base}/auth/step-up`, input);
 }
 
 export function stepUpPasskeyOptions() {
-  return send<{ publicKey: unknown }>('POST', `${base}/auth/step-up/passkey/options`);
+  return send<PasskeyOptions>('POST', `${base}/auth/step-up/passkey/options`);
 }
 
 export function stepUpWithPasskey(credential: unknown) {

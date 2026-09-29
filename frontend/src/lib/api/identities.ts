@@ -1,35 +1,23 @@
 import { queryOptions } from '@tanstack/react-query';
 import { base, post, send } from './client';
 import { fetchAll, fetchPage } from './paging';
-import type { PageAt } from './paging';
+import type {
+  CreateIdentityRequest,
+  Identity,
+  IdentityCredentials,
+  IdentityFilters,
+  PageAt,
+  UpdateIdentityRequest,
+} from './types';
 
 // Machine identities. An identity's access is its project memberships, shown
 // and changed on a project's access page; there is nothing about access here.
-
-export interface Identity {
-  id: string;
-  name: string;
-  clientId: string;
-  lastLoginAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** Returned by create and rotate: the only time the secret is readable. */
-export interface IdentityCredentials extends Identity {
-  clientSecret: string;
-}
 
 /** Every identity, for a picker that offers them all. */
 export const identitiesQueryOptions = queryOptions({
   queryKey: ['identities'],
   queryFn: () => fetchAll<Identity>(`${base}/identities`, 'identities'),
 });
-
-/** What the identities table narrows by: a piece of the name. */
-export interface IdentityFilters {
-  search: string;
-}
 
 /** One page of the identities table, by name. */
 export const identityPageQueryOptions = (params: IdentityFilters & PageAt) =>
@@ -41,11 +29,11 @@ export const identityPageQueryOptions = (params: IdentityFilters & PageAt) =>
 
 const identityPath = (id: string) => `${base}/identities/${encodeURIComponent(id)}`;
 
-export function createIdentity(input: { name: string }) {
+export function createIdentity(input: CreateIdentityRequest) {
   return post<IdentityCredentials>(`${base}/identities`, input);
 }
 
-export function updateIdentity(id: string, input: { name?: string }) {
+export function updateIdentity(id: string, input: UpdateIdentityRequest) {
   return send<Identity>('PATCH', identityPath(id), input);
 }
 

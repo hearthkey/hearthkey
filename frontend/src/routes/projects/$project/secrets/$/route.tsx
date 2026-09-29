@@ -103,7 +103,7 @@ import type {
   SecretVersion,
 } from '@/lib/api';
 import { can } from '@/lib/can';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 import { fullTime, timeAgo } from '@/lib/format';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';

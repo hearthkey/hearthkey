@@ -1,5 +1,5 @@
 /**
- * The permission document, and a small evaluator for it.
+ * The evaluator for the permission document (`Rule`, in `api/types/rules.ts`).
  *
  * The document is exactly what the server stores and serves: a list of rules,
  * each naming a subject, the actions it covers and the conditions under which
@@ -8,28 +8,7 @@
  * hide controls a caller cannot use**. The server remains the authority: every
  * write still goes through it and can still be refused.
  */
-
-/** One condition's test. A bare string means `$eq`. */
-export type Condition =
-  | string
-  | {
-      $eq?: string;
-      $neq?: string;
-      $in?: string[];
-      $glob?: string;
-    };
-
-/**
- * One rule. `inverted` makes it a forbid rule. A document may name subjects
- * and actions this version does not have (a role imported from elsewhere):
- * they are kept and simply never match a question we ask.
- */
-export interface Rule {
-  subject: string;
-  action: string | string[];
-  inverted?: boolean;
-  conditions?: Record<string, Condition>;
-}
+import type { Condition, Rule } from './api/types';
 
 /** What is being acted on, as far as the caller knows it. */
 export interface Resource {

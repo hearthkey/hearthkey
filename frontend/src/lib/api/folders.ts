@@ -2,37 +2,12 @@ import { queryOptions } from '@tanstack/react-query';
 import { send } from './client';
 import { fetchAll } from './paging';
 import { projectKey, projectPath } from './projects';
+import type { CreateFolderRequest, Folder, FoldersIn, UpdateFolderRequest } from './types';
 
 // Folders. A folder is a row with a parent and its absolute path stored on it.
 // The tree is the project's, one tree that every environment shares; a secret
 // lives in one environment and one folder, and its key is the last segment
 // only. Every project has a root folder, so a secret always has a location.
-
-/** Which project, and which folder of its tree, a folder call is about. */
-export interface FoldersIn {
-  project: string;
-  /** Folder path, `/` for the project's root. */
-  path?: string;
-}
-
-export interface Folder {
-  id: string;
-  /** One segment: no `/`, no `*`. Empty only for the root. */
-  name: string;
-  /** The absolute path, `/`, `/jellyfin` or `/jellyfin/db`. */
-  path: string;
-  parentId: string | null;
-  projectId: string;
-  description: string;
-  /**
-   * What the folder holds directly: the secrets the caller may describe,
-   * across every environment, and its subfolders.
-   */
-  secretCount: number;
-  folderCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
 
 /** Every project's first folder. */
 export const rootPath = '/';
@@ -87,8 +62,9 @@ export const foldersQueryOptions = (where: FoldersIn) => {
 export const foldersKey = (project: string) => projectKey(project, 'folders');
 
 /** Creates a folder inside the folder `where` names. Missing levels above it are created with it. */
-export function createFolder(where: FoldersIn, input: { name: string; description?: string }) {
-  return send<Folder>('POST', foldersPath(where), { path: where.path ?? rootPath, ...input });
+export function createFolder(where: FoldersIn, input: Omit<CreateFolderRequest, 'path'>) {
+  const body: CreateFolderRequest = { path: where.path ?? rootPath, ...input };
+  return send<Folder>('POST', foldersPath(where), body);
 }
 
 /**
@@ -96,11 +72,7 @@ export function createFolder(where: FoldersIn, input: { name: string; descriptio
  * everything underneath, so the server checks the subtree as well as the
  * folder. Every environment's secrets in it go with it.
  */
-export function updateFolder(
-  where: FoldersIn,
-  id: string,
-  input: { name?: string; description?: string; parentPath?: string },
-) {
+export function updateFolder(where: FoldersIn, id: string, input: UpdateFolderRequest) {
   return send<Folder>('PATCH', `${foldersPath(where)}/${encodeURIComponent(id)}`, input);
 }
 

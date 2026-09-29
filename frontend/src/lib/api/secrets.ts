@@ -1,62 +1,22 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, send } from './client';
-import type { ErrorBody, Principal } from './client';
 import { maxKeyLength } from './errors';
 import { listFilters, rootPath } from './folders';
 import { fetchAll } from './paging';
 import { environmentPath, projectKey } from './projects';
+import type {
+  MoveSecretsRequest,
+  MovedSecrets,
+  PutSecretRequest,
+  Secret,
+  SecretHistory,
+  SecretValue,
+  SecretsIn,
+} from './types';
 
 // Secrets. A secret lives in one environment of one project, in a folder of
 // the project's tree; `path` is that folder and `key` is the name inside it. Values are only ever
 // fetched one at a time, on request; the list never carries them.
-
-/** Which environment, and which folder inside it, a call is about. */
-export interface SecretsIn {
-  project: string;
-  env: string;
-  /** Folder path, `/` for the project's root. */
-  path?: string;
-}
-
-export interface Secret {
-  id: string;
-  key: string;
-  path: string;
-  comment: string;
-  version: number;
-  /** True when the caller may see that the key exists but not read its value. */
-  secretValueHidden: boolean;
-  updatedBy: Principal;
-  updatedByName: string;
-  createdAt: string;
-  updatedAt: string;
-  /** Key checks the server applied at warn level when it accepted a write; only a PUT returns them. */
-  warnings?: ErrorBody[];
-  /** Folders a write with `createFolders` made on the way; only a PUT returns them. */
-  createdFolders?: string[];
-}
-
-export interface SecretValue extends Secret {
-  /** Absent when `secretValueHidden`. */
-  value?: string;
-  currentVersion: number;
-  createdBy: Principal;
-  versionAt: string;
-}
-
-export interface SecretVersion {
-  version: number;
-  createdBy: Principal;
-  createdByName: string;
-  createdAt: string;
-}
-
-export interface SecretHistory {
-  key: string;
-  path: string;
-  currentVersion: number;
-  versions: SecretVersion[];
-}
 
 /** A folder path as a run of URL segments: each name is encoded, the slashes are not. */
 const folderSegments = (path: string) =>
@@ -103,16 +63,7 @@ export function getSecretValue(where: SecretsIn, key: string, version = 0) {
  * exist is `folder_not_found` unless the write asks for it with
  * `createFolders`.
  */
-export function putSecret(
-  where: SecretsIn,
-  key: string,
-  input: {
-    value: string;
-    comment?: string;
-    acknowledgeWarnings?: boolean;
-    createFolders?: boolean;
-  },
-) {
+export function putSecret(where: SecretsIn, key: string, input: PutSecretRequest) {
   return send<Secret>('PUT', secretPath(where, key), input);
 }
 
@@ -126,8 +77,8 @@ export function deleteSecret(where: SecretsIn, key: string) {
  * server checks it as what it is, `delete` at the source and `create` at the
  * destination, since a move changes which rules cover the key.
  */
-export function moveSecrets(where: SecretsIn, input: { from: string; to: string; keys: string[] }) {
-  return send<{ moved: number }>('POST', `${secretsPath(where)}:move`, input);
+export function moveSecrets(where: SecretsIn, input: MoveSecretsRequest) {
+  return send<MovedSecrets>('POST', `${secretsPath(where)}:move`, input);
 }
 
 /**

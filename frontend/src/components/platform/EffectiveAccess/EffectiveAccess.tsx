@@ -18,8 +18,8 @@ import { assignmentSlug, describeError } from '@/lib/api';
 import type {
   MatchedRule,
   Membership,
-  PermissionAnswer,
-  PermissionQuery,
+  PermissionCheck,
+  PermissionCheckRequest,
   Privilege,
   ProjectRole,
 } from '@/lib/api';
@@ -95,8 +95,8 @@ type EffectiveAccessProps = {
   /** Everything that applies, for the counts and the full list. */
   rules: MatchedRule[];
   counts: { roles: number; privileges: number };
-  onCheck: (query: Omit<PermissionQuery, 'subject'>) => void;
-  answer?: PermissionAnswer | null;
+  onCheck: (query: Omit<PermissionCheckRequest, 'subject'>) => void;
+  answer?: PermissionCheck | null;
   isPending?: boolean;
   error?: unknown;
 };

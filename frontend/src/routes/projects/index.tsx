@@ -30,7 +30,7 @@ import {
   slugPattern,
   slugify,
 } from '@/lib/api';
-import type { NewEnvironmentInput, Project } from '@/lib/api';
+import type { CreateEnvironmentRequest, Project } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
@@ -43,7 +43,7 @@ import { m } from '@/paraglide/messages';
  * for: the same set the server defaults to, shown here only as a preview.
  * Never sent when the segment stays on "Default" (the request omits
  * `environments` and the server's own default applies). */
-const defaultEnvironments = (): NewEnvironmentInput[] => [
+const defaultEnvironments = (): CreateEnvironmentRequest[] => [
   { name: 'Development', slug: 'dev' },
   { name: 'Staging', slug: 'staging' },
   { name: 'Production', slug: 'prod' },
@@ -214,7 +214,7 @@ function NewProjectDialog({
   const [slugEdited, setSlugEdited] = useState(false);
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<EnvMode>('default');
-  const [envs, setEnvs] = useState<NewEnvironmentInput[]>(defaultEnvironments());
+  const [envs, setEnvs] = useState<CreateEnvironmentRequest[]>(defaultEnvironments());
   const [copyFrom, setCopyFrom] = useState('');
 
   const create = useMutation({
@@ -266,7 +266,7 @@ function NewProjectDialog({
     setMode('custom');
   }
 
-  function updateEnv(index: number, patch: Partial<NewEnvironmentInput>) {
+  function updateEnv(index: number, patch: Partial<CreateEnvironmentRequest>) {
     setEnvs((prev) => prev.map((env, i) => (i === index ? { ...env, ...patch } : env)));
   }
 

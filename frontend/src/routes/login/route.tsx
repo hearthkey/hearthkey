@@ -26,7 +26,7 @@ import {
 import type { LoginResult, MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
 import { safeRedirect, restoreSession } from '@/lib/guard';
 import { getSession, setSession } from '@/lib/session';
-import type { Session } from '@/lib/session';
+import type { Session } from '@/lib/api';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';

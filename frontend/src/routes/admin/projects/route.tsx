@@ -40,7 +40,7 @@ import {
   projectQueryOptions,
   restoreProject,
 } from '@/lib/api';
-import type { AdminProject, InstancePrivilege } from '@/lib/api';
+import type { AdminProject, InstancePrivilege, InstancePrivilegeKind } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { shortDate } from '@/lib/format';
 import { requireInstanceAdmin } from '@/lib/guard';
@@ -392,7 +392,6 @@ function PrivilegeRow({
   );
 }
 
-type SubjectMode = 'user' | 'group';
 type DurationChoice = 'forever' | '1d' | '7d' | '30d';
 
 function durationLabel(choice: DurationChoice): string {
@@ -416,12 +415,14 @@ function AddPrivilegeDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<SubjectMode>('user');
+  const [mode, setMode] = useState<InstancePrivilegeKind>('user');
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
-  const [selected, setSelected] = useState<{ type: SubjectMode; id: string; name: string } | null>(
-    null,
-  );
+  const [selected, setSelected] = useState<{
+    type: InstancePrivilegeKind;
+    id: string;
+    name: string;
+  } | null>(null);
   const [duration, setDuration] = useState<DurationChoice>('forever');
 
   const search = useQuery({ ...directoryUsersQueryOptions(query), enabled: isOpen });

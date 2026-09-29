@@ -17,7 +17,7 @@ import {
   renderAppInBrowser,
 } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 
 const accessPath = '/projects/homelab/access';
 const membershipsPath = '/api/v1/projects/homelab/memberships';

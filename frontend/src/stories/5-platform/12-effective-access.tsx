@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { EffectiveAccess } from '@/components/platform';
-import type { MatchedRule, PermissionAnswer, ProjectRole } from '@/lib/api';
-import type { Rule } from '@/lib/can';
+import type { MatchedRule, PermissionCheck, ProjectRole } from '@/lib/api';
+import type { Rule } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
 export const story = {
@@ -86,14 +86,14 @@ const held: MatchedRule[] = [
   },
 ];
 
-const denied: PermissionAnswer = {
+const denied: PermissionCheck = {
   allowed: false,
   reason: 'forbidden',
   matched: [held[0], held[3]],
 };
 
 export default function EffectiveAccessStory() {
-  const [answer, setAnswer] = useState<PermissionAnswer | null>(null);
+  const [answer, setAnswer] = useState<PermissionCheck | null>(null);
   const [pending, setPending] = useState(false);
   return (
     <Example label="Sam Whitfield, in Homelab" note="type an address and press Check">

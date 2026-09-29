@@ -80,8 +80,9 @@ import type {
   AdminUser,
   AssignableProjectRole,
   InstancePolicy,
-  InviteInput,
-  LinkResult,
+  InstanceRole,
+  InviteRequest,
+  IssuedLink,
   UserStatus,
 } from '@/lib/api';
 import { can } from '@/lib/can';
@@ -155,22 +156,22 @@ const emphasis = (s: string) => <span className="font-medium text-foreground">{s
 
 /** "Member" as an instance role: a different word than the project role of
  * the same slug, which the roles catalogue names "Developer" (`roleName`). */
-function instanceRoleName(role: 'admin' | 'member'): string {
+function instanceRoleName(role: InstanceRole): string {
   return role === 'admin' ? m.role_admin() : m.admin_users_role_member();
 }
 
-type StatusFilter = 'all' | AdminUser['status'];
+type StatusFilter = 'all' | UserStatus;
 
 /** The statuses counted above the table, in the order the sentence names them. */
 const countedStatuses = ['active', 'invited', 'disabled'] as const;
 
 type LinkActionInput =
-  | { kind: 'invite'; input: InviteInput }
+  | { kind: 'invite'; input: InviteRequest }
   | { kind: 'resend'; id: string }
   | { kind: 'copy-link'; id: string }
   | { kind: 'reset'; id: string };
 
-function runLinkAction(vars: LinkActionInput): Promise<LinkResult> {
+function runLinkAction(vars: LinkActionInput): Promise<IssuedLink> {
   switch (vars.kind) {
     case 'invite':
       return inviteUser(vars.input);
@@ -447,7 +448,7 @@ function UserRow({
   const closeConfirm = () => setConfirm(null);
 
   const setStatus = useMutation({
-    mutationFn: (next: 'active' | 'disabled') => setUserStatus(user.id, next),
+    mutationFn: (next: Exclude<UserStatus, 'invited'>) => setUserStatus(user.id, next),
     onSuccess: async () => {
       closeConfirm();
       await invalidate();
@@ -688,8 +689,8 @@ function InstanceRoleToggle({
   value,
   onChange,
 }: {
-  value: 'admin' | 'member';
-  onChange: (v: 'admin' | 'member') => void;
+  value: InstanceRole;
+  onChange: (v: InstanceRole) => void;
 }) {
   return (
     <div
@@ -858,10 +859,10 @@ function InviteForm({
   isPending: boolean;
   error: unknown;
   onCancel: () => void;
-  onSubmit: (input: InviteInput) => void;
+  onSubmit: (input: InviteRequest) => void;
 }) {
   const [email, setEmail] = useState('');
-  const [instanceRole, setInstanceRole] = useState<'admin' | 'member'>('member');
+  const [instanceRole, setInstanceRole] = useState<InstanceRole>('member');
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [grants, setGrants] = useState<{ project: string; role: AssignableProjectRole }[]>([]);
 
@@ -1062,7 +1063,7 @@ function LinkResultPanel({
 }: {
   kind: 'invite' | 'reset';
   email: string;
-  mutation: UseMutationResult<LinkResult, unknown, LinkActionInput>;
+  mutation: UseMutationResult<IssuedLink, unknown, LinkActionInput>;
   onDone: () => void;
 }) {
   const result = mutation.data;

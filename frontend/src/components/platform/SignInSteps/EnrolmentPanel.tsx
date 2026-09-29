@@ -21,7 +21,7 @@ import {
   enrollTotpSetup,
 } from '@/lib/api';
 import type { MfaEnrollmentRequired, TotpSetup } from '@/lib/api';
-import type { Session } from '@/lib/session';
+import type { Session } from '@/lib/api';
 import {
   PasskeyAbandoned,
   createCredential,

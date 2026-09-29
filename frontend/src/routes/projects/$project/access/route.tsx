@@ -20,7 +20,7 @@ import {
 } from '@/lib/api';
 import type { MemberKind, ProjectRole } from '@/lib/api';
 import { can } from '@/lib/can';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { ensurePage, pagedSearch, storedPageSize, textParam, usePageSize } from '@/lib/pagination';

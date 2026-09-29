@@ -4,7 +4,7 @@ import type { ParsedLocation } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import type { QueryKey, UseSuspenseQueryOptions } from '@tanstack/react-query';
 import { ApiError } from './api/client';
-import type { PageAt, PageInfo } from './api/paging';
+import type { PageAt, PageInfo } from './api/types';
 
 /**
  * Tables page on the server (P2 §9): each page is one request for `limit`

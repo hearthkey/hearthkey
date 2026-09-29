@@ -10,7 +10,7 @@ import {
 } from '@/components/primitive';
 import { EffectiveAccess, PrincipalLabel, heldRules } from '@/components/platform';
 import { checkPermission, privilegesQueryOptions } from '@/lib/api';
-import type { Membership, PermissionQuery, ProjectRole } from '@/lib/api';
+import type { Membership, PermissionCheckRequest, ProjectRole } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { memberName } from '../members';
@@ -32,7 +32,7 @@ export function EffectiveAccessSheet({
 }) {
   const privileges = useQuery(privilegesQueryOptions(project, membership.id));
   const check = useMutation({
-    mutationFn: (query: Omit<PermissionQuery, 'subject'>) =>
+    mutationFn: (query: Omit<PermissionCheckRequest, 'subject'>) =>
       checkPermission(project, { ...query, subject: membership.subject }),
   });
   const rules = useMemo(

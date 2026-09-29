@@ -1,44 +1,18 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { Rule } from '../can';
 import { api, base, post, send } from './client';
 import { fetchAll } from './paging';
+import type {
+  CreateEnvironmentRequest,
+  CreateProjectRequest,
+  Environment,
+  Project,
+  ProjectPermissions,
+  UpdateEnvironmentRequest,
+  UpdateProjectRequest,
+} from './types';
 
 // Projects and environments. Every project route takes an id or a slug; a
 // caller who is not a member gets 404 project_not_found on all of them.
-
-export interface Environment {
-  id: string;
-  name: string;
-  slug: string;
-  position: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Project {
-  id: string;
-  name: string;
-  slug: string;
-  description: string;
-  /** Absent until TB-15 serves it; the settings page hides the toggle then. */
-  enforceMfa?: boolean;
-  /** In position order. */
-  environments: Environment[];
-  /** The caller's role slugs here; custom roles by slug. */
-  roles: string[];
-  /** Group slugs the access comes through; empty when it is direct. */
-  viaGroups: string[];
-  isMember: boolean;
-  deletedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** The caller's own rules in one project, already resolved by the server. */
-export interface ProjectPermissions {
-  permissions: Rule[];
-  roles: string[];
-}
 
 /**
  * Every query about one project is keyed under it, so a project's rows are
@@ -91,40 +65,10 @@ export function slugify(name: string): string {
 export const isSlugInvalid = (slug: string): boolean =>
   slug.length === 0 || slug.length > 64 || !slugPattern.test(slug);
 
-export interface NewEnvironmentInput {
-  name: string;
-  slug: string;
-}
+export const createProject = (input: CreateProjectRequest) =>
+  post<Project>(`${base}/projects`, input);
 
-export interface NewProjectInput {
-  name: string;
-  /** Derived from the name on the server when left out. */
-  slug?: string;
-  description?: string;
-  /** Either this, a starting list, or neither for the server's own default. */
-  environments?: NewEnvironmentInput[];
-  /** An existing project's environment names instead of a list. */
-  environmentsFrom?: string;
-}
-
-export interface UpdateProjectInput {
-  name?: string;
-  slug?: string;
-  description?: string;
-  enforceMfa?: boolean;
-}
-
-export interface UpdateEnvironmentInput {
-  name?: string;
-  slug?: string;
-  position?: number;
-  /** With a slug change: rewrite roles and privileges that name the old one. */
-  rewriteRules?: boolean;
-}
-
-export const createProject = (input: NewProjectInput) => post<Project>(`${base}/projects`, input);
-
-export const updateProject = (project: string, input: UpdateProjectInput) =>
+export const updateProject = (project: string, input: UpdateProjectRequest) =>
   send<Project>('PATCH', projectPath(project), input);
 
 /** Soft delete: needs the slug repeated, as the UI makes the caller type it. */
@@ -133,10 +77,10 @@ export const deleteProject = (project: string, slug: string) =>
 
 export const leaveProject = (project: string) => post<void>(`${projectPath(project)}:leave`);
 
-export const createEnvironment = (project: string, input: NewEnvironmentInput) =>
+export const createEnvironment = (project: string, input: CreateEnvironmentRequest) =>
   post<Environment>(`${projectPath(project)}/environments`, input);
 
-export const updateEnvironment = (project: string, env: string, input: UpdateEnvironmentInput) =>
+export const updateEnvironment = (project: string, env: string, input: UpdateEnvironmentRequest) =>
   send<Environment>('PATCH', environmentPath(project, env), input);
 
 /** Soft delete: identities reading from it get environment_not_found at once. */

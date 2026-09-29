@@ -1,10 +1,17 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { Rule } from '../can';
 import { api, base, post, send } from './client';
-import type { PersonRef } from './client';
 import { fetchAll } from './paging';
 import { projectPath } from './projects';
-import type { Project } from './projects';
+import type {
+  AdminProject,
+  CreateInstancePrivilegeRequest,
+  DirectoryUserList,
+  InstancePrivilege,
+  InstanceSettings,
+  Project,
+  Rule,
+  UpdateInstanceSettingsRequest,
+} from './types';
 
 // Instance-wide administration (P2 §6, §8): the two-step verification
 // requirement, which built-in roles are hidden everywhere, who besides an
@@ -12,51 +19,14 @@ import type { Project } from './projects';
 // project. One area file for the whole of /admin/settings and /admin/projects
 // (TF-09): they are one task and share these instance-admin-only routes.
 
-export type RequireMfa = 'off' | 'admins' | 'everyone';
-
-/** The three built-in roles a hide switch applies to; Admin has none. */
-export type HideableRole = 'member' | 'viewer' | 'no-access';
-
-export interface InstanceSettings {
-  requireMfa: RequireMfa;
-  hiddenBuiltInRoles: HideableRole[];
-  /** How many active users have no second factor yet, right now. */
-  usersWithoutMfa: number;
-  /** Memberships now holding each built-in slug, for the hide confirmation. */
-  hiddenRoleAssignments: Partial<Record<HideableRole, number>>;
-}
-
 export const instanceSettingsQueryOptions = queryOptions({
   queryKey: ['instance-settings'],
   queryFn: () => api<InstanceSettings>(`${base}/instance/settings`),
 });
 
 /** Either field alone; the server replaces hiddenBuiltInRoles whole. */
-export function updateInstanceSettings(
-  input: Partial<Pick<InstanceSettings, 'requireMfa' | 'hiddenBuiltInRoles'>>,
-) {
+export function updateInstanceSettings(input: UpdateInstanceSettingsRequest) {
   return send<InstanceSettings>('PATCH', `${base}/instance/settings`, input);
-}
-
-/** A group, as much as the "who can create projects" picker needs of one. */
-export interface GroupRef {
-  id: string;
-  slug: string;
-  name: string;
-  memberCount: number;
-}
-
-/** Who besides an instance admin may create a project (D03, D04, P2 §8). */
-export interface InstancePrivilege {
-  id: string;
-  subject: { type: 'user' | 'group'; id: string };
-  user: PersonRef | null;
-  group: GroupRef | null;
-  permissions: Rule[];
-  isTemporary: boolean;
-  temporaryAccessEndTime: string | null;
-  expired: boolean;
-  createdAt: string;
 }
 
 export const instancePrivilegesQueryOptions = queryOptions({
@@ -67,14 +37,11 @@ export const instancePrivilegesQueryOptions = queryOptions({
 /** The only document the server accepts today (P2 §8): create a project. */
 const createProjectDocument: Rule[] = [{ subject: 'project', action: ['create'] }];
 
-export function createInstancePrivilege(input: {
-  subject: { type: 'user' | 'group'; id: string };
-  temporaryRange?: string;
-}) {
-  return post<InstancePrivilege>(`${base}/instance/privileges`, {
-    ...input,
-    permissions: createProjectDocument,
-  });
+export function createInstancePrivilege(
+  input: Omit<CreateInstancePrivilegeRequest, 'permissions'>,
+) {
+  const body: CreateInstancePrivilegeRequest = { ...input, permissions: createProjectDocument };
+  return post<InstancePrivilege>(`${base}/instance/privileges`, body);
 }
 
 export function deleteInstancePrivilege(id: string) {
@@ -87,19 +54,11 @@ export const directoryUsersQueryOptions = (query: string) =>
     queryKey: ['directory', 'users', query],
     queryFn: () =>
       query.trim()
-        ? api<{ users: PersonRef[] }>(
+        ? api<DirectoryUserList>(
             `${base}/directory/users?query=${encodeURIComponent(query.trim())}`,
           ).then((r) => r.users)
         : Promise.resolve([]),
   });
-
-/**
- * The admin view of a project: everything `Project` has, plus who holds
- * `admin` here. `admins` is not yet in `P2` §1 — see this task's report.
- */
-export interface AdminProject extends Project {
-  admins: PersonRef[];
-}
 
 /** Every project, including deleted ones. Instance admin only (P2 §1, ?all=true). */
 export const allProjectsQueryOptions = queryOptions({

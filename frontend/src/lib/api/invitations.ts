@@ -1,17 +1,5 @@
-import type { LoginResult } from './auth';
 import { api, base, post } from './client';
-
-/**
- * Who invited the person at this link and until when it works: enough to
- * greet them before they have typed anything. `GET /invitations/{token}`
- * answers `invitation_invalid` for a token that is used, superseded or
- * expired, worded the same as any other reason a link stopped working.
- */
-export interface Invitation {
-  email: string;
-  invitedByName: string;
-  expiresAt: string;
-}
+import type { AcceptInvitationRequest, Invitation, LoginResult } from './types';
 
 /**
  * Read once, in the invitation route's loader, and deliberately not through
@@ -29,10 +17,7 @@ export function getInvitation(token: string) {
  * first. The three shapes and their guards live in `auth.ts`, and the panels
  * that finish the last two are shared with `/login`.
  */
-export function acceptInvitation(
-  token: string,
-  input: { firstName: string; lastName: string; password: string },
-) {
+export function acceptInvitation(token: string, input: AcceptInvitationRequest) {
   return post<LoginResult>(`${base}/invitations/${encodeURIComponent(token)}:accept`, {
     ...input,
     cookie: true,

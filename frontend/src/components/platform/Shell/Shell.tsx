@@ -36,7 +36,7 @@ import { can } from '@/lib/can';
 import { useHeaderState } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { useProjectContext } from '@/lib/project';
-import type { Session } from '@/lib/session';
+import type { Session } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { AccountMenu } from '../AccountMenu';
 import { DevtoolsButtons, DevtoolsDrawer, StoriesLink } from '../Devtools';

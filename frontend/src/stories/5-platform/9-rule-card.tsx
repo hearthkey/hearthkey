@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RuleCard } from '@/components/platform';
-import type { Rule } from '@/lib/can';
+import type { Rule } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
 export const story = {

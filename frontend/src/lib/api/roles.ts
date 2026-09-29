@@ -1,31 +1,20 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { Rule } from '../can';
 import { api, post, send } from './client';
 import { fetchAll, fetchPage } from './paging';
-import type { PageAt } from './paging';
 import { projectKey, projectPath } from './projects';
+import type {
+  Folder,
+  Membership,
+  PageAt,
+  Role,
+  RoleAssignee,
+  RoleFilters,
+  RoleRequest,
+} from './types';
 
 // Roles in one project: the four built-ins the server ships as Go values and
 // the custom roles that are rows. A role is a name and a permission document;
 // the document is always read and written whole.
-
-export interface Role {
-  /** Null on a built-in role: it is not a row. */
-  id: string | null;
-  slug: string;
-  name: string;
-  description: string;
-  builtIn: boolean;
-  permissions: Rule[];
-  /** How many memberships hold it. */
-  assignedCount: number;
-  /** Built-ins only, and never `admin`: a hidden role is offered in no picker. */
-  hidden: boolean;
-  /** Which level hid it. `instance` is a ceiling a project cannot lift. */
-  hiddenBy: 'instance' | 'project' | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 const rolesPath = (project: string) => `${projectPath(project)}/roles`;
 
@@ -41,11 +30,6 @@ export const rolesQueryOptions = (project: string) =>
     queryKey: rolesKey(project),
     queryFn: () => fetchAll<Role>(rolesPath(project), 'roles'),
   });
-
-/** What the roles table narrows by: a piece of the name or slug. */
-export interface RoleFilters {
-  search: string;
-}
 
 /**
  * One page of the roles table: the built-ins in their fixed order, then the
@@ -63,18 +47,10 @@ export const roleQueryOptions = (project: string, slug: string) =>
     queryFn: () => api<Role>(rolePath(project, slug)),
   });
 
-/** What a custom role is created and updated with. A built-in accepts none of it. */
-export interface RoleInput {
-  slug: string;
-  name: string;
-  description: string;
-  permissions: Rule[];
-}
-
-export const createRole = (project: string, input: RoleInput) =>
+export const createRole = (project: string, input: RoleRequest) =>
   post<Role>(rolesPath(project), input);
 
-export const updateRole = (project: string, slug: string, input: Partial<RoleInput>) =>
+export const updateRole = (project: string, slug: string, input: Partial<RoleRequest>) =>
   send<Role>('PATCH', rolePath(project, slug), input);
 
 /** The one field a built-in accepts. Needs `role: edit`; `admin` answers role_cannot_be_hidden. */
@@ -84,44 +60,16 @@ export const setRoleHidden = (project: string, slug: string, hidden: boolean) =>
 export const deleteRole = (project: string, slug: string) =>
   send<void>('DELETE', rolePath(project, slug));
 
-/** Who holds one role, for the editor's "Assigned to" tab. */
-export interface RoleAssignee {
-  /** The membership the assignment sits on. */
-  id: string;
-  kind: 'user' | 'identity' | 'group';
-  name: string;
-  /** Set only while the assignment is temporary. */
-  endsAt: string | null;
-  expired: boolean;
-}
-
-// The membership shape of P2 §5, read here for the one question this page
-// asks: who holds this role. The access page owns memberships; only the
-// fields that answer that question are named.
-interface WireAssignment {
-  role: string;
-  customRoleSlug: string | null;
-  temporaryAccessEndTime: string | null;
-  expired: boolean;
-}
-
-interface WireMembership {
-  id: string;
-  subject: { type: 'user' | 'identity' | 'group'; id: string };
-  user: { name: string } | null;
-  identity: { name: string } | null;
-  group: { name: string } | null;
-  roles: WireAssignment[];
-}
-
-const assigneeName = (m: WireMembership) =>
+// Who holds a role is read off the project's memberships, the shape the
+// access page owns: every membership, then every assignment of this slug.
+const assigneeName = (m: Membership) =>
   m.user?.name ?? m.identity?.name ?? m.group?.name ?? m.subject.id;
 
 export const roleAssigneesQueryOptions = (project: string, slug: string) =>
   queryOptions({
     queryKey: projectKey(project, 'role-assignees', slug),
     queryFn: async () => {
-      const memberships = await fetchAll<WireMembership>(
+      const memberships = await fetchAll<Membership>(
         `${projectPath(project)}/memberships`,
         'memberships',
       );
@@ -150,7 +98,7 @@ export const roleGlobFoldersQueryOptions = (project: string) =>
   queryOptions({
     queryKey: projectKey(project, 'role-glob-folders'),
     queryFn: () =>
-      fetchAll<{ path: string }>(`${projectPath(project)}/folders`, 'folders', {
+      fetchAll<Pick<Folder, 'path'>>(`${projectPath(project)}/folders`, 'folders', {
         path: '/',
         recursive: 'true',
       }).then((folders) => folders.map((f) => f.path)),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Rule } from './can';
+import type { Rule } from './api';
 import {
   actionsOf,
   grantsPrivileges,

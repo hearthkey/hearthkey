@@ -1,16 +1,17 @@
 import { IdCardIcon, UsersIcon } from 'lucide-react';
 import { Avatar, Badge } from '@/components/primitive';
+import type { MemberKind, UserStatus } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { m } from '@/paraglide/messages';
 
 /** A person, a machine identity or a group, as a member list names one. */
 type PrincipalLabelProps = {
-  kind: 'user' | 'identity' | 'group';
+  kind: MemberKind;
   name: string;
   /** Users only: their photo, when they have one. Initials otherwise. */
   photoUrl?: string | null;
   /** Users only: a disabled or invited person is marked, and greyed. */
-  status?: 'invited' | 'active' | 'disabled';
+  status?: UserStatus;
   /** Groups only: the slug and how many principals it holds. */
   slug?: string;
   memberCount?: number;

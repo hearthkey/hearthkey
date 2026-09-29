@@ -7,7 +7,7 @@
  * subjects and actions this build has never heard of (a role imported from
  * elsewhere), and those are kept exactly as they arrived rather than edited.
  */
-import type { Condition, Rule } from './can';
+import type { Condition, Rule } from './api';
 
 /** The condition fields a rule may carry, in the order they are shown. */
 export type ConditionField = 'environment' | 'secretPath' | 'secretName';
