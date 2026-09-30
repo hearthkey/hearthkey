@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { CheckIcon, FolderOpenIcon, PlusIcon } from 'lucide-react';
+import { CheckIcon, FolderOpenIcon, LockIcon, PlusIcon } from 'lucide-react';
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -21,7 +21,9 @@ const menuKeys = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', 'Escap
 
 /**
  * The menu behind the project crumb: every project the caller is in, with
- * their role there, and the two ways out of a project. The shell renders this
+ * their role there, and the two ways out of a project. One this session may
+ * not open for want of a second step is listed but cannot be chosen, and
+ * says why in place of the role. The shell renders this
  * as the content of the dropdown whose trigger is the crumb itself.
  */
 export function ProjectMenu({
@@ -75,12 +77,20 @@ export function ProjectMenu({
               key={p.id}
               role="menuitemradio"
               aria-checked={p.id === current.id}
+              isDisabled={p.mfaRequired}
               onClick={() => onChoose(p)}
             >
               <ProjectChip color={p.color} />
               <bdi className="truncate">{p.name}</bdi>
               <span className="ms-auto flex items-center gap-2 ps-2 text-xs text-accent">
-                {p.roles.map(roleName).join(', ')}
+                {p.mfaRequired ? (
+                  <>
+                    <LockIcon />
+                    {m.project_mfa_locked()}
+                  </>
+                ) : (
+                  p.roles.map(roleName).join(', ')
+                )}
                 {p.id === current.id ? <CheckIcon /> : null}
               </span>
             </DropdownMenuItem>

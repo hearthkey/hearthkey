@@ -20,6 +20,8 @@ export interface Project {
   color: ProjectColor;
   /** Absent until TB-15 serves it; the settings page hides the toggle then. */
   enforceMfa?: boolean;
+  /** This session may not open it: it enforces two-step verification and the sign-in took none. */
+  mfaRequired: boolean;
   /** What adding a key that is already there does. */
   secretOverwrite: SecretOverwrite;
   /** The slugs a new secret starts in, in position order; empty leaves it to the page. */

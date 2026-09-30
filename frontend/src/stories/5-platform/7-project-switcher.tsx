@@ -16,7 +16,7 @@ import { Example, Stack } from '../gallery/helpers';
 export const story = {
   name: 'Project switcher',
   description:
-    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. "New project" is absent when the caller may not create one.',
+    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. A project that requires two-step verification of a session that signed in without it is disabled and says so. "New project" is absent when the caller may not create one.',
 };
 
 const project = (
@@ -25,6 +25,7 @@ const project = (
   slug: string,
   color: ProjectColor,
   roles: string[],
+  mfaRequired = false,
 ): Project => ({
   id,
   name,
@@ -32,7 +33,8 @@ const project = (
   color,
   roles,
   description: '',
-  enforceMfa: false,
+  enforceMfa: mfaRequired,
+  mfaRequired,
   secretOverwrite: 'warn',
   defaultEnvironments: [],
   environments: [],
@@ -48,6 +50,7 @@ const projects = [
   project('p2', 'Billing service', 'billing-service', 'teal', ['admin']),
   project('p3', 'Platform', 'platform', 'violet', ['member']),
   project('p4', 'مشروع الشبكة', 'network', 'lime', ['viewer']),
+  project('p5', 'Payments vault', 'payments-vault', 'pink', ['member'], true),
 ];
 
 function Switcher({ canCreate }: { canCreate: boolean }) {

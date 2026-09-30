@@ -50,8 +50,15 @@ function threeProjects(): FakeProject[] {
   return projects;
 }
 
-async function openSwitcher(path: string) {
-  const api = fakeApi({ signedIn: true, projects: threeProjects() });
+/** Three projects, Platform one this session may not open for want of a second step. */
+function withLockedPlatform(): FakeProject[] {
+  return threeProjects().map((p) =>
+    p.slug === 'platform' ? { ...p, enforceMfa: true, mfaRequired: true } : p,
+  );
+}
+
+async function openSwitcher(path: string, projects = threeProjects()) {
+  const api = fakeApi({ signedIn: true, projects });
   const app = renderApp(api, path);
   const user = userEvent.setup();
   const trigger = await screen.findByRole('button', { name: 'Homelab' });
@@ -100,6 +107,16 @@ describe('the project switcher', () => {
       'Developer',
     );
     expect(within(menu).getByRole('menuitemradio', { name: /Homelab/ })).toHaveTextContent('Admin');
+  });
+
+  it('disables a project the session may not open for want of a second step', async () => {
+    const { app, user, menu } = await openSwitcher(secretsPath(), withLockedPlatform());
+    const locked = within(menu).getByRole('menuitemradio', { name: /Platform/ });
+    expect(locked).toHaveAttribute('aria-disabled', 'true');
+    expect(locked).toHaveTextContent('Needs two-step verification');
+    expect(locked).not.toHaveTextContent('Developer');
+    await user.click(locked);
+    expect(app.location().href).toBe(secretsPath());
   });
 
   it('is one tab stop and opens from the keyboard', async () => {
@@ -239,6 +256,26 @@ describe('the project picker', () => {
     await waitFor(() => expect(app.location().href).toBe(secretsPath('platform')));
     // Choosing it starts the window again.
     expect(lastProject()).toBe('platform');
+  });
+
+  it('disables a project the session may not open for want of a second step', async () => {
+    const api = fakeApi({ signedIn: true, projects: withLockedPlatform() });
+    renderApp(api, '/secrets');
+    await picker();
+    const locked = screen.getByRole('button', { name: /Platform/ });
+    expect(locked).toBeDisabled();
+    expect(locked).toHaveTextContent('Needs two-step verification');
+    expect(screen.getByRole('button', { name: /Homelab/ })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Add one to your account' })).toHaveAttribute(
+      'href',
+      '/account#security',
+    );
+  });
+
+  it('says nothing of two-step verification when every project opens', async () => {
+    renderApp(fakeApi({ signedIn: true, projects: threeProjects() }), '/secrets');
+    await picker();
+    expect(screen.queryByText(/two-step verification/)).not.toBeInTheDocument();
   });
 
   it('forgets a remembered project that can no longer be opened', async () => {

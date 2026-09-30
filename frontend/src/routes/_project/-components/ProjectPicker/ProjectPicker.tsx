@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { ChevronRightIcon, FolderOpenIcon } from 'lucide-react';
+import { ChevronRightIcon, FolderOpenIcon, LockIcon } from 'lucide-react';
 import { Button, Input } from '@/components/primitive';
 import { ProjectChip } from '@/components/platform';
 import { projectsQueryOptions } from '@/lib/api';
@@ -27,7 +27,9 @@ export class ProjectUnavailable extends Error {
  * The whole screen, in place of a page that belongs to a project when the
  * address does not name one the caller can open. Choosing one comes back to the
  * page that was asked for, at the same address with that project named, and
- * replaces the entry, so Back never returns to the picker.
+ * replaces the entry, so Back never returns to the picker. A project this
+ * session may not open for want of a second step is listed but disabled, and
+ * a line under the list says what opens it.
  */
 export function ProjectPicker({ missing }: { missing?: string }) {
   const { data: projects } = useSuspenseQuery(projectsQueryOptions);
@@ -48,6 +50,8 @@ export function ProjectPicker({ missing }: { missing?: string }) {
       (p) => p.name.toLowerCase().includes(needle) || p.slug.toLowerCase().includes(needle),
     );
   }, [filter, ordered]);
+
+  const anyLocked = matches.some((p) => p.mfaRequired);
 
   const choose = (slug: string) => {
     void navigate({
@@ -110,8 +114,9 @@ export function ProjectPicker({ missing }: { missing?: string }) {
                   <li key={p.id}>
                     <button
                       type="button"
+                      disabled={p.mfaRequired}
                       onClick={() => choose(p.slug)}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-container-hover focus-visible:bg-container-hover focus-visible:outline-none"
+                      className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors enabled:hover:bg-container-hover focus-visible:bg-container-hover focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <ProjectChip color={p.color} />
                       <span className="min-w-0 flex-1">
@@ -123,15 +128,38 @@ export function ProjectPicker({ missing }: { missing?: string }) {
                           {p.slug}
                         </span>
                       </span>
-                      <span className="shrink-0 text-xs text-accent">
-                        {p.roles.map(roleName).join(', ')}
-                      </span>
-                      <ChevronRightIcon className="size-4 shrink-0 text-accent rtl:rotate-180" />
+                      {p.mfaRequired ? (
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-accent">
+                          <LockIcon className="size-3.5" />
+                          {m.project_mfa_locked()}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="shrink-0 text-xs text-accent">
+                            {p.roles.map(roleName).join(', ')}
+                          </span>
+                          <ChevronRightIcon className="size-4 shrink-0 text-accent rtl:rotate-180" />
+                        </>
+                      )}
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+            {anyLocked ? (
+              <p className="px-1 text-sm text-accent">
+                <Rich
+                  text={m.project_picker_mfa_hint()}
+                  tags={{
+                    link: (s) => (
+                      <Link className="text-primary underline" to="/account" hash="security">
+                        {s}
+                      </Link>
+                    ),
+                  }}
+                />
+              </p>
+            ) : null}
           </div>
         )}
         <Button variant="ghost" render={<Link to="/projects" />}>

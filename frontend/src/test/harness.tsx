@@ -113,6 +113,8 @@ export interface FakeProject {
   /** The caller's rules here, when they differ from the ones every project gets. */
   permissions?: Rule[];
   enforceMfa?: boolean;
+  /** Default false: the session signed in without the second step this project enforces. */
+  mfaRequired?: boolean;
   /** Default `warn`: what a PUT with `add` does when the key is there. */
   secretOverwrite?: SecretOverwrite;
   /** Slugs a new secret starts in; default none. */
@@ -1287,6 +1289,7 @@ const projectRow = (p: FakeProject): Project => ({
   // Absent until TB-15, like the real TB-01: the settings page hides the
   // toggle rather than assume what an older response's silence means.
   ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
+  mfaRequired: p.mfaRequired ?? false,
   secretOverwrite: p.secretOverwrite ?? 'warn',
   defaultEnvironments: p.environments
     .map((e) => e.slug)
