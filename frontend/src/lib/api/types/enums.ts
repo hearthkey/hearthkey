@@ -17,6 +17,9 @@ export type PrincipalType = Exclude<MemberKind, 'group'>;
 /** Who may hold an instance privilege: a user, or a group whose users inherit it. */
 export type InstancePrivilegeKind = Exclude<MemberKind, 'identity'>;
 
+/** What adding a secret whose key is already there does in a project. */
+export type SecretOverwrite = 'error' | 'warn' | 'overwrite';
+
 /** The instance's two-step verification policy. */
 export type RequireMfa = 'off' | 'admins' | 'everyone';
 

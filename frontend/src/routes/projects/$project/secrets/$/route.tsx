@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
@@ -21,13 +21,6 @@ import {
 import {
   Badge,
   Button,
-  Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
   CopyButton,
   DropdownMenu,
   DropdownMenuContent,
@@ -69,7 +62,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, FolderPath, KeyName, PageHeader, SecretField } from '@/components/platform';
+import {
+  ConfirmDialog,
+  EnvironmentPicker,
+  FolderPath,
+  KeyName,
+  PageHeader,
+  SecretField,
+} from '@/components/platform';
 import {
   childPath,
   createFolder,
@@ -549,7 +549,18 @@ function SecretsPage() {
     .join(' · ');
 
   const envName = (slug: string) => environments.find((e) => e.slug === slug)?.name ?? slug;
-  const defaultEnv = (shown.find((e) => mayCreateIn(e.slug)) ?? creatable[0])?.slug;
+  // Where a new secret starts: the environment a missing cell or the address
+  // named, else the project's defaults the caller may create in, else the
+  // first environment shown that they may.
+  const projectDefaults = project.defaultEnvironments.filter((slug) => mayCreateIn(slug));
+  const fallbackEnv = (shown.find((e) => mayCreateIn(e.slug)) ?? creatable[0])?.slug;
+  const startIn = panel?.env
+    ? [panel.env]
+    : projectDefaults.length > 0
+      ? projectDefaults
+      : fallbackEnv
+        ? [fallbackEnv]
+        : [];
 
   return (
     <section className="space-y-4">
@@ -653,8 +664,9 @@ function SecretsPage() {
               <SecretForm
                 // A different key or environment is a different form, not an edit of this one.
                 key={`${panel.key ?? ''}/${panel.env ?? ''}`}
-                where={{ ...where, env: panel.env ?? defaultEnv ?? '' }}
+                where={{ ...where, env: startIn[0] ?? '' }}
                 environments={creatable}
+                initialEnvs={startIn}
                 initialKey={panel.key}
                 onDone={closePanel}
               />
@@ -1549,6 +1561,7 @@ function SecretForm({
   environments,
   envName,
   initialKey,
+  initialEnvs,
   onDone,
 }: {
   where: SecretsIn & { path: string };
@@ -1559,16 +1572,17 @@ function SecretForm({
   envName?: string;
   /** Prefills a new secret's key, for instance from a missing cell's Add button. */
   initialKey?: string;
+  /** For a new key: the environments it starts in. */
+  initialEnvs?: string[];
   onDone: () => void;
 }) {
   const invalidate = useInvalidate(where.project);
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const hidden = secret?.secretValueHidden ?? false;
   const [envs, setEnvs] = useState<string[]>(() => {
-    const first = environments?.some((e) => e.slug === where.env)
-      ? where.env
-      : environments?.[0]?.slug;
-    return first ? [first] : [];
+    const start = (initialEnvs ?? []).filter((s) => environments?.some((e) => e.slug === s));
+    const first = environments?.[0]?.slug;
+    return start.length > 0 ? start : first ? [first] : [];
   });
   // The environment a new key's last write failed in, to name it beside the error.
   const [failedIn, setFailedIn] = useState<string | null>(null);
@@ -1596,6 +1610,16 @@ function SecretForm({
   // the next save carries the acknowledgement. Editing the key starts over.
   const [flagged, setFlagged] = useState<ErrorBody[] | null>(null);
 
+  // Environments written before one that failed are refreshed once the panel
+  // closes, however it closes. Refreshing at once would turn a panel opened
+  // for a missing key into that key's edit panel, since it now exists there.
+  const wrote = useRef(false);
+  useEffect(
+    () => () => {
+      if (wrote.current) void invalidate();
+    },
+    [invalidate],
+  );
   const save = useMutation({
     mutationFn: async () => {
       const k = key.trim();
@@ -1603,7 +1627,11 @@ function SecretForm({
         // One write per environment. Each one written leaves the field, so
         // after a failure the field holds only what is left and a retry
         // writes just that.
-        const input = flagged ? { value, comment, acknowledgeWarnings: true } : { value, comment };
+        // An add, so the project's overwrite setting answers a key that is
+        // already there in one of them.
+        const input = flagged
+          ? { value, comment, add: true, acknowledgeWarnings: true }
+          : { value, comment, add: true };
         for (const env of envs) {
           try {
             await putSecret({ ...where, env }, k, input);
@@ -1611,6 +1639,7 @@ function SecretForm({
             setFailedIn(env);
             throw e;
           }
+          wrote.current = true;
           setEnvs((prev) => prev.filter((s) => s !== env));
         }
         return;
@@ -1624,14 +1653,13 @@ function SecretForm({
     },
     onMutate: () => setFailedIn(null),
     onSuccess: async () => {
+      wrote.current = false;
       await invalidate();
       onDone();
     },
-    onError: async (e) => {
+    onError: (e) => {
       const warnings = flaggedWarnings(e);
       if (warnings) setFlagged(warnings);
-      // Some environments may have been written before the one that failed.
-      if (!secret) await invalidate();
     },
   });
   async function load() {
@@ -1675,46 +1703,12 @@ function SecretForm({
         {secret || !environments ? null : (
           <Field>
             <FieldLabel htmlFor="secret-environment">{m.secrets_field_environments()}</FieldLabel>
-            <Combobox
-              multiple
-              items={environments.map((e) => e.slug)}
+            <EnvironmentPicker
+              id="secret-environment"
+              environments={environments}
               value={envs}
-              // Kept in the project's order, whatever order they were picked in.
-              onValueChange={(next: string[]) =>
-                setEnvs(environments.map((e) => e.slug).filter((s) => next.includes(s)))
-              }
-              itemToStringLabel={envLabel}
-              filter={(slug: string, query: string) => {
-                const q = query.trim().toLocaleLowerCase();
-                return !q || envLabel(slug).toLocaleLowerCase().includes(q) || slug.includes(q);
-              }}
-            >
-              <ComboboxChips
-                inputProps={{
-                  id: 'secret-environment',
-                  placeholder: envs.length === 0 ? m.secrets_env_pick_placeholder() : undefined,
-                }}
-              >
-                {envs.map((slug) => (
-                  <ComboboxChip
-                    key={slug}
-                    removeLabel={m.secrets_env_remove({ environment: envLabel(slug) })}
-                  >
-                    <bdi className="truncate">{envLabel(slug)}</bdi>
-                  </ComboboxChip>
-                ))}
-              </ComboboxChips>
-              <ComboboxContent>
-                <ComboboxEmpty>{m.secrets_env_pick_empty()}</ComboboxEmpty>
-                <ComboboxList>
-                  {(slug: string) => (
-                    <ComboboxItem key={slug} value={slug}>
-                      <bdi className="truncate">{envLabel(slug)}</bdi>
-                    </ComboboxItem>
-                  )}
-                </ComboboxList>
-              </ComboboxContent>
-            </Combobox>
+              onChange={setEnvs}
+            />
           </Field>
         )}
         {secret ? null : (
@@ -1791,6 +1785,14 @@ function SecretForm({
             className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm leading-snug"
           >
             <p className="font-medium text-warning">{m.secrets_key_flagged()}</p>
+            {failedIn && !secret ? (
+              <p>
+                <Rich
+                  text={m.secrets_panel_environment({ environment: envLabel(failedIn) })}
+                  tags={{ env: (s) => <bdi className="font-medium">{s}</bdi> }}
+                />
+              </p>
+            ) : null}
             <ul className="mt-1 list-disc ps-5">
               {flagged.map((w) => (
                 <li key={w.code}>{describeCode(w.code, w.params)}</li>

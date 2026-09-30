@@ -193,6 +193,33 @@ describe('project settings: environments', () => {
   });
 });
 
+describe('project settings: adding secrets', () => {
+  it('saves the default environments and the overwrite choice as each changes', async () => {
+    const api = fakeApi({ signedIn: true });
+    openPage(api);
+    const user = userEvent.setup();
+    const picker = await screen.findByRole('combobox', { name: 'Start new secrets in' });
+    expect(screen.getByRole('radio', { name: /Ask first/ })).toBeChecked();
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(1));
+    expect(api.find('PATCH', '/api/v1/projects/homelab')[0].body).toEqual({
+      defaultEnvironments: ['prod'],
+    });
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('radio', { name: /Refuse/ }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(2));
+    expect(api.find('PATCH', '/api/v1/projects/homelab')[1].body).toEqual({
+      secretOverwrite: 'error',
+    });
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Refuse/ })).toBeChecked());
+    expect(api.projects[0].defaultEnvironments).toEqual(['prod']);
+    expect(api.projects[0].secretOverwrite).toBe('error');
+  });
+});
+
 describe('project settings: security', () => {
   it('is absent until the server returns enforceMfa', async () => {
     openPage(fakeApi({ signedIn: true }));

@@ -1,3 +1,4 @@
+import type { SecretOverwrite } from './enums';
 import type { Rule } from './rules';
 
 // Projects and environments.
@@ -18,6 +19,10 @@ export interface Project {
   description: string;
   /** Absent until TB-15 serves it; the settings page hides the toggle then. */
   enforceMfa?: boolean;
+  /** What adding a key that is already there does. */
+  secretOverwrite: SecretOverwrite;
+  /** The slugs a new secret starts in, in position order; empty leaves it to the page. */
+  defaultEnvironments: string[];
   /** In position order. */
   environments: Environment[];
   /** The caller's role slugs here; custom roles by slug. */
@@ -57,6 +62,9 @@ export interface UpdateProjectRequest {
   slug?: string;
   description?: string;
   enforceMfa?: boolean;
+  secretOverwrite?: SecretOverwrite;
+  /** The whole set; `[]` clears it. */
+  defaultEnvironments?: string[];
 }
 
 export interface UpdateEnvironmentRequest {

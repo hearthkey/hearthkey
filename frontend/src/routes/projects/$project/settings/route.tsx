@@ -27,6 +27,8 @@ import {
   FieldNotice,
   IconButton,
   Input,
+  RadioGroup,
+  RadioGroupItem,
   Switch,
   Table,
   TableBody,
@@ -35,7 +37,7 @@ import {
   TableRow,
   TextArea,
 } from '@/components/primitive';
-import { ConfirmDialog, PageHeader } from '@/components/platform';
+import { ConfirmDialog, EnvironmentPicker, PageHeader } from '@/components/platform';
 import {
   ApiError,
   createEnvironment,
@@ -52,6 +54,7 @@ import {
 import type {
   Environment,
   Project,
+  SecretOverwrite,
   UpdateEnvironmentRequest,
   UpdateProjectRequest,
 } from '@/lib/api';
@@ -88,6 +91,7 @@ function SettingsPage() {
         canEdit={can(permissions, 'environments', 'edit')}
         canDelete={can(permissions, 'environments', 'delete')}
       />
+      <SecretsCard project={project} />
       {project.enforceMfa !== undefined ? <SecurityCard project={project} /> : null}
       <DangerZoneCard project={project} canDelete={can(permissions, 'project', 'delete')} />
     </section>
@@ -633,6 +637,82 @@ function EditEnvironmentForm({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+/**
+ * Two settings about adding a secret, each saved as soon as it changes: the
+ * environments Add secret starts in, and what an add does to a key that is
+ * already there, which the server enforces.
+ */
+function SecretsCard({ project }: { project: Project }) {
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: (input: UpdateProjectRequest) => updateProject(project.slug, input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
+  });
+  // While a change is in flight the control shows where it is headed; once
+  // it settles, the project's own value is the truth again.
+  const pending = save.isPending ? save.variables : undefined;
+  const defaults = pending?.defaultEnvironments ?? project.defaultEnvironments;
+  const overwrite = pending?.secretOverwrite ?? project.secretOverwrite;
+
+  const options: { value: SecretOverwrite; title: string; description: string }[] = [
+    {
+      value: 'error',
+      title: m.project_settings_overwrite_error_title(),
+      description: m.project_settings_overwrite_error_description(),
+    },
+    {
+      value: 'warn',
+      title: m.project_settings_overwrite_warn_title(),
+      description: m.project_settings_overwrite_warn_description(),
+    },
+    {
+      value: 'overwrite',
+      title: m.project_settings_overwrite_overwrite_title(),
+      description: m.project_settings_overwrite_overwrite_description(),
+    },
+  ];
+
+  return (
+    <Card title={m.project_settings_secrets_title()}>
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="default-environments">
+            {m.project_settings_default_envs_label()}
+          </FieldLabel>
+          <EnvironmentPicker
+            id="default-environments"
+            environments={project.environments}
+            value={defaults}
+            onChange={(defaultEnvironments) => save.mutate({ defaultEnvironments })}
+          />
+          <FieldDescription>{m.project_settings_default_envs_description()}</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel id="secret-overwrite-label">
+            {m.project_settings_overwrite_label()}
+          </FieldLabel>
+          <RadioGroup<SecretOverwrite>
+            aria-labelledby="secret-overwrite-label"
+            value={overwrite}
+            onValueChange={(secretOverwrite) => save.mutate({ secretOverwrite })}
+          >
+            {options.map((option) => (
+              <label key={option.value} className="flex items-start gap-3 text-sm">
+                <RadioGroupItem value={option.value} />
+                <span>
+                  <span className="font-medium text-foreground">{option.title}</span>
+                  <span className="block text-accent">{option.description}</span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+        </Field>
+        <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
+      </FieldGroup>
+    </Card>
   );
 }
 

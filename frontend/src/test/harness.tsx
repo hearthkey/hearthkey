@@ -29,6 +29,7 @@ import type {
   AdminUser,
   CliLoginStatus,
   Environment,
+  ErrorBody,
   Folder,
   Group,
   GroupMember,
@@ -50,6 +51,7 @@ import type {
   Privilege,
   Project,
   RequireMfa,
+  SecretOverwrite,
   Role,
   RoleAssignment,
   Rule,
@@ -108,6 +110,10 @@ export interface FakeProject {
   /** The caller's rules here, when they differ from the ones every project gets. */
   permissions?: Rule[];
   enforceMfa?: boolean;
+  /** Default `warn`: what a PUT with `add` does when the key is there. */
+  secretOverwrite?: SecretOverwrite;
+  /** Slugs a new secret starts in; default none. */
+  defaultEnvironments?: string[];
   /** Makes `:leave` answer `last_admin`, for a project the caller is the only admin of. */
   lastAdmin?: boolean;
   /** Default true: whether the signed-in user is a member of this project. */
@@ -601,7 +607,7 @@ const fail = (status: number, code: string, message: string, params?: Record<str
   json(status, { error: params ? { code, message, params } : { code, message } });
 
 /** The fake server's key policy: a colon is set to warn, so it must be acknowledged. */
-const keyWarnings = (key: string) =>
+const keyWarnings = (key: string): ErrorBody[] =>
   key.includes(':')
     ? [{ code: 'key_colon', message: 'key must not contain a colon', params: { found: ':' } }]
     : [];
@@ -1275,6 +1281,10 @@ const projectRow = (p: FakeProject): Project => ({
   // Absent until TB-15, like the real TB-01: the settings page hides the
   // toggle rather than assume what an older response's silence means.
   ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
+  secretOverwrite: p.secretOverwrite ?? 'warn',
+  defaultEnvironments: p.environments
+    .map((e) => e.slug)
+    .filter((slug) => (p.defaultEnvironments ?? []).includes(slug)),
   environments: p.environments.map(environmentRow),
   roles: p.roles,
   viaGroups: p.viaGroups ?? [],
@@ -2440,7 +2450,9 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         body.name === undefined &&
         body.slug === undefined &&
         body.description === undefined &&
-        body.enforceMfa === undefined
+        body.enforceMfa === undefined &&
+        body.secretOverwrite === undefined &&
+        body.defaultEnvironments === undefined
       ) {
         return fail(400, 'nothing_to_change', 'nothing to change');
       }
@@ -2459,6 +2471,21 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
       if (body.description !== undefined) found.description = String(body.description);
       if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa);
+      if (body.secretOverwrite !== undefined) {
+        if (!['error', 'warn', 'overwrite'].includes(body.secretOverwrite)) {
+          return fail(400, 'setting_invalid', 'not a valid value', { setting: 'secretOverwrite' });
+        }
+        found.secretOverwrite = body.secretOverwrite;
+      }
+      if (body.defaultEnvironments !== undefined) {
+        const slugs = body.defaultEnvironments as string[];
+        if (slugs.some((s) => !found.environments.some((e) => e.slug === s))) {
+          return fail(400, 'setting_invalid', 'not a valid value', {
+            setting: 'defaultEnvironments',
+          });
+        }
+        found.defaultEnvironments = slugs;
+      }
       return json(200, projectRow(found));
     }
     if (rest === '' && method === 'DELETE') {
@@ -2747,6 +2774,17 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           return fail(404, 'folder_not_found', 'no such folder', { path: where.path });
         }
         const warnings = keyWarnings(key);
+        // An add of a key that is there: the project's setting answers.
+        if (existing && body.add) {
+          const params = { path: where.path, key };
+          const overwrite = found.secretOverwrite ?? 'warn';
+          if (overwrite === 'error') {
+            return fail(409, 'secret_exists', 'a secret with that key is already there', params);
+          }
+          if (overwrite === 'warn') {
+            warnings.push({ code: 'secret_exists', message: 'already there', params });
+          }
+        }
         if (warnings.length && !body.acknowledgeWarnings) {
           return fail(400, 'key_acknowledgement_required', 'flagged', { warnings });
         }

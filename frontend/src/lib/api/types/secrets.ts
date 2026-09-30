@@ -61,6 +61,12 @@ export interface PutSecretRequest {
   comment?: string;
   acknowledgeWarnings?: boolean;
   createFolders?: boolean;
+  /**
+   * The write means to add the key. If it is already there, the project's
+   * `secretOverwrite` answers: `secret_exists`, a `secret_exists` warning to
+   * acknowledge, or an ordinary update.
+   */
+  add?: boolean;
 }
 
 /** Keys moved from one folder of an environment to another. */

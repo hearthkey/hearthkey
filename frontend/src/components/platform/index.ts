@@ -9,6 +9,7 @@ export * from './DeadLinkPanel';
 export * from './Devtools';
 export * from './EffectiveAccess';
 export * from './Ember';
+export * from './EnvironmentPicker';
 export * from './FolderPath';
 export * from './GroupFormDialog';
 export * from './IdentityCredentialsPanel';

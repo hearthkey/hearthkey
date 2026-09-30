@@ -725,7 +725,7 @@ describe('secrets', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [put] = api.find('PUT', `${envSecrets('staging')}/DB_PASSWORD`);
-    expect(put.body).toEqual({ value: 'staging-pw', comment: '' });
+    expect(put.body).toEqual({ value: 'staging-pw', comment: '', add: true });
     expect(
       await screen.findByRole('button', { name: 'Open DB_PASSWORD in Staging' }),
     ).toBeInTheDocument();
@@ -774,7 +774,7 @@ describe('secrets', () => {
     expect(api.find('PUT', `${devSecrets}/TZ`)).toHaveLength(0);
     expect(api.find('PUT', `${envSecrets('staging')}/TZ`)).toHaveLength(0);
     const [put] = api.find('PUT', `${envSecrets('prod')}/TZ`);
-    expect(put.body).toEqual({ value: 'UTC', comment: 'timezone' });
+    expect(put.body).toEqual({ value: 'UTC', comment: 'timezone', add: true });
     expect(
       await screen.findByRole('button', { name: 'Open TZ in Production' }),
     ).toBeInTheDocument();
@@ -800,9 +800,84 @@ describe('secrets', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     for (const env of ['dev', 'staging', 'prod']) {
       const [put] = api.find('PUT', `${envSecrets(env)}/TZ`);
-      expect(put.body).toEqual({ value: 'UTC', comment: '' });
+      expect(put.body).toEqual({ value: 'UTC', comment: '', add: true });
     }
     expect(await screen.findByRole('button', { name: 'Open TZ in Staging' })).toBeInTheDocument();
+  });
+
+  it("starts a new secret in the project's default environments the caller may create in", async () => {
+    const api = seeded();
+    api.projects[0].defaultEnvironments = ['staging', 'prod'];
+    api.permissions = [
+      { subject: 'secrets', action: ['describeSecret', 'readValue'] },
+      {
+        subject: 'secrets',
+        action: ['create'],
+        conditions: { environment: { $in: ['dev', 'prod'] } },
+      },
+      { subject: 'secret-folders', action: ['read'] },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(chips(sheet)).toEqual(['Production']);
+  });
+
+  it("starts in the missing cell's environment whatever the project's defaults say", async () => {
+    const api = seeded();
+    api.projects[0].defaultEnvironments = ['dev', 'prod'];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add DB_PASSWORD to Staging' }));
+    expect(chips(await screen.findByRole('dialog'))).toEqual(['Staging']);
+  });
+
+  it('asks before an add overwrites a key another environment already holds', async () => {
+    const api = seeded();
+    api.projects[0].defaultEnvironments = ['staging', 'prod'];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add DB_PASSWORD to Staging' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
+    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('pw');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    // Staging was written; Production holds the key, so it waits for a yes.
+    expect(await within(sheet).findByText(/already a secret with that key/)).toBeInTheDocument();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('In Production');
+    expect(chips(sheet)).toEqual(['Production']);
+    expect(api.find('PUT', `${envSecrets('staging')}/DB_PASSWORD`)).toHaveLength(1);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const puts = api.find('PUT', `${envSecrets('prod')}/DB_PASSWORD`);
+    expect(puts.map((p) => p.body)).toEqual([
+      { value: 'pw', comment: '', add: true },
+      { value: 'pw', comment: '', add: true, acknowledgeWarnings: true },
+    ]);
+  });
+
+  it('refuses an add over a key that is there when the project says to', async () => {
+    const api = seeded();
+    api.projects[0].secretOverwrite = 'error';
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add secret' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.type(within(sheet).getByLabelText(/^Key/), 'API_KEY');
+    await user.click(within(sheet).getByLabelText(/^Value/));
+    await user.keyboard('k2');
+    await user.click(within(sheet).getByRole('button', { name: 'Create' }));
+
+    expect(await within(sheet).findByText(/Not saved in/)).toHaveTextContent(
+      'Not saved in Development: There is already a secret with that key in /.',
+    );
+    expect(within(sheet).queryByRole('button', { name: 'Save anyway' })).not.toBeInTheDocument();
+    expect(api.secrets.find((s) => s.key === 'API_KEY')?.versions).toEqual(['k']);
   });
 
   it('keeps only the environments not yet written when one fails', async () => {
@@ -866,13 +941,22 @@ describe('secrets', () => {
     expect(await within(sheet).findByText('A key cannot contain a colon.')).toBeInTheDocument();
     expect(within(sheet).getByText(/flagged this key/)).toBeInTheDocument();
     expect(api.secrets.some((s) => s.key === 'DB:HOST')).toBe(false);
-    expect(api.find('PUT', `${devSecrets}/DB%3AHOST`)[0].body).toEqual({ value: 'h', comment: '' });
+    expect(api.find('PUT', `${devSecrets}/DB%3AHOST`)[0].body).toEqual({
+      value: 'h',
+      comment: '',
+      add: true,
+    });
 
     await user.click(within(sheet).getByRole('button', { name: 'Save anyway' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const puts = api.find('PUT', `${devSecrets}/DB%3AHOST`);
     expect(puts).toHaveLength(2);
-    expect(puts[1].body).toEqual({ value: 'h', comment: '', acknowledgeWarnings: true });
+    expect(puts[1].body).toEqual({
+      value: 'h',
+      comment: '',
+      add: true,
+      acknowledgeWarnings: true,
+    });
     await screen.findByText('DB:HOST');
   });
 

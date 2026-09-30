@@ -26,6 +26,8 @@ const project = (id: string, name: string, slug: string, roles: string[]): Proje
   roles,
   description: '',
   enforceMfa: false,
+  secretOverwrite: 'warn',
+  defaultEnvironments: [],
   environments: [],
   viaGroups: [],
   isMember: true,
