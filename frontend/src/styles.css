@@ -32,6 +32,17 @@
   --success: #15803d;
   --warning: #b45309;
   --info: #0369a1;
+  /* A project's colour, one of the ten the server stores by name. */
+  --project-red: #dc2626;
+  --project-orange: #ea580c;
+  --project-amber: #d97706;
+  --project-lime: #65a30d;
+  --project-green: #16a34a;
+  --project-teal: #0d9488;
+  --project-sky: #0284c7;
+  --project-blue: #2563eb;
+  --project-violet: #7c3aed;
+  --project-pink: #db2777;
   color-scheme: light dark;
 }
 
@@ -55,6 +66,16 @@
     --success: #4ade80;
     --warning: #fbbf24;
     --info: #38bdf8;
+    --project-red: #ef4444;
+    --project-orange: #f97316;
+    --project-amber: #f59e0b;
+    --project-lime: #84cc16;
+    --project-green: #22c55e;
+    --project-teal: #14b8a6;
+    --project-sky: #0ea5e9;
+    --project-blue: #3b82f6;
+    --project-violet: #8b5cf6;
+    --project-pink: #ec4899;
   }
 }
 
@@ -80,6 +101,16 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-project-red: var(--project-red);
+  --color-project-orange: var(--project-orange);
+  --color-project-amber: var(--project-amber);
+  --color-project-lime: var(--project-lime);
+  --color-project-green: var(--project-green);
+  --color-project-teal: var(--project-teal);
+  --color-project-sky: var(--project-sky);
+  --color-project-blue: var(--project-blue);
+  --color-project-violet: var(--project-violet);
+  --color-project-pink: var(--project-pink);
 
   /* The ember scale, for the mark and anything that wants the raw accent. */
   --color-ember-50: #fff4ec;

@@ -1532,7 +1532,7 @@ function AccessCard({ account }: { account: Account }) {
                 <TableRow key={p.id}>
                   <TableCell>
                     <span className="inline-flex items-center gap-2">
-                      <ProjectChip slug={p.slug} />
+                      <ProjectChip color={p.color} />
                       <bdi>{p.name}</bdi>
                     </span>
                   </TableCell>

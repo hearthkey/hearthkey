@@ -113,7 +113,7 @@ export function ProjectPicker({ missing }: { missing?: string }) {
                       onClick={() => choose(p.slug)}
                       className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-container-hover focus-visible:bg-container-hover focus-visible:outline-none"
                     >
-                      <ProjectChip slug={p.slug} />
+                      <ProjectChip color={p.color} />
                       <span className="min-w-0 flex-1">
                         <bdi className="block truncate font-medium">{p.name}</bdi>
                         <span

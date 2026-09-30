@@ -120,8 +120,27 @@ describe('the new project dialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [post] = api.find('POST', '/api/v1/projects');
-    expect(post.body).toEqual({ name: 'Media library', slug: 'media-library' });
+    expect(post.body).toEqual({
+      name: 'Media library',
+      slug: 'media-library',
+      color: expect.any(String),
+    });
     await waitFor(() => expect(app.location().href).toBe(secretsPath('media-library')));
+  });
+
+  it('starts with a colour chosen, and sends the one picked instead', async () => {
+    const { api, user, dialog } = await openDialog();
+    const colors = within(dialog).getByRole('radiogroup', { name: 'Color' });
+    expect(within(colors).getAllByRole('radio')).toHaveLength(10);
+    expect(within(colors).getByRole('radio', { checked: true })).toBeInTheDocument();
+
+    await user.click(within(colors).getByRole('radio', { name: 'Violet' }));
+    expect(within(colors).getByRole('radio', { name: 'Violet' })).toBeChecked();
+    await user.type(within(dialog).getByLabelText('Name'), 'Media library');
+    await user.click(within(dialog).getByRole('button', { name: 'Create project' }));
+
+    await waitFor(() => expect(api.find('POST', '/api/v1/projects')).toHaveLength(1));
+    expect(api.find('POST', '/api/v1/projects')[0].body).toMatchObject({ color: 'violet' });
   });
 
   it('explains a taken slug and keeps the dialog open', async () => {

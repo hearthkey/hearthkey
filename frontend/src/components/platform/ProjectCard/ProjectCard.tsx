@@ -7,10 +7,11 @@ import { isToday, shortDate } from '@/lib/format';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
+import { ProjectChip } from '../ProjectColor';
 
 type ProjectCardProps = Omit<React.ComponentProps<'a'>, 'href'> & { project: Project };
 
-/** One project as a card that opens it: name, slug, the caller's roles, its
+/** One project as a card that opens it: its colour, name, slug, the caller's roles, its
  * environments and, when the access is through a group, which one. */
 function ProjectCard({ project, className, ...props }: ProjectCardProps) {
   return (
@@ -24,6 +25,7 @@ function ProjectCard({ project, className, ...props }: ProjectCardProps) {
       {...props}
     >
       <div className="flex items-start gap-2">
+        <ProjectChip color={project.color} className="mt-1.5" />
         <div className="min-w-0 flex-1">
           <bdi className="block truncate font-semibold">{project.name}</bdi>
           <div dir="ltr" className="truncate font-mono text-[13px] text-accent">

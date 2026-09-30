@@ -16,7 +16,7 @@ import {
 } from '@tanstack/react-router';
 import { DirectionProvider } from '@base-ui/react/direction-provider';
 import { expect, vi } from 'vitest';
-import { RouteError, RouteNotFound } from '@/components/platform';
+import { projectColors, RouteError, RouteNotFound } from '@/components/platform';
 import { routeTree } from '@/routeTree.gen';
 import { directionFor } from '@/lib/direction';
 import { forgetSession } from '@/lib/guard';
@@ -51,6 +51,7 @@ import type {
   Privilege,
   Project,
   RequireMfa,
+  ProjectColor,
   SecretOverwrite,
   Role,
   RoleAssignment,
@@ -103,6 +104,8 @@ export interface FakeProject {
   name: string;
   slug: string;
   description: string;
+  /** Default `teal`. */
+  color?: ProjectColor;
   environments: FakeEnvironment[];
   /** The caller's role slugs here. */
   roles: string[];
@@ -274,6 +277,8 @@ export interface FakeAccountProject {
   id: string;
   slug: string;
   name: string;
+  /** Default `teal`. */
+  color?: ProjectColor;
   viaGroups?: string[];
   roles: { role: string; temporaryAccessEndTime?: string | null }[];
 }
@@ -1278,6 +1283,7 @@ const projectRow = (p: FakeProject): Project => ({
   name: p.name,
   slug: p.slug,
   description: p.description,
+  color: p.color ?? 'teal',
   // Absent until TB-15, like the real TB-01: the settings page hides the
   // toggle rather than assume what an older response's silence means.
   ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
@@ -2071,7 +2077,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       pendingEmail: state.account.pendingEmail,
       passwordChangedAt: state.account.passwordChangedAt,
       groups: state.account.groups,
-      projects: state.account.projects,
+      projects: state.account.projects.map((ap) => ({ ...ap, color: ap.color ?? 'teal' })),
     });
     if (p === '/account' && method === 'GET') {
       return json(200, accountBody());
@@ -2402,6 +2408,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       name,
       slug,
       description: String(body.description ?? ''),
+      // The server picks one of the ten at random; the fake picks the first.
+      color: body.color ?? 'red',
       roles: ['admin'],
       environments,
     };
@@ -2450,6 +2458,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         body.name === undefined &&
         body.slug === undefined &&
         body.description === undefined &&
+        body.color === undefined &&
         body.enforceMfa === undefined &&
         body.secretOverwrite === undefined &&
         body.defaultEnvironments === undefined
@@ -2470,6 +2479,12 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         found.slug = slug;
       }
       if (body.description !== undefined) found.description = String(body.description);
+      if (body.color !== undefined) {
+        if (!projectColors.includes(body.color)) {
+          return fail(400, 'setting_invalid', 'not a valid value', { setting: 'color' });
+        }
+        found.color = body.color;
+      }
       if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa);
       if (body.secretOverwrite !== undefined) {
         if (!['error', 'warn', 'overwrite'].includes(body.secretOverwrite)) {

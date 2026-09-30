@@ -21,7 +21,12 @@ import {
   inputVariants,
   TextArea,
 } from '@/components/primitive';
-import { PageHeader, ProjectCard } from '@/components/platform';
+import {
+  PageHeader,
+  ProjectCard,
+  ProjectColorPicker,
+  randomProjectColor,
+} from '@/components/platform';
 import {
   ApiError,
   createProject,
@@ -30,7 +35,7 @@ import {
   slugPattern,
   slugify,
 } from '@/lib/api';
-import type { CreateEnvironmentRequest, Project } from '@/lib/api';
+import type { CreateEnvironmentRequest, Project, ProjectColor } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
@@ -213,6 +218,9 @@ function NewProjectDialog({
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [description, setDescription] = useState('');
+  // Chosen for the caller up front, so the field is never empty; a new one
+  // each time the dialog is cleared.
+  const [color, setColor] = useState<ProjectColor>(randomProjectColor);
   const [mode, setMode] = useState<EnvMode>('default');
   const [envs, setEnvs] = useState<CreateEnvironmentRequest[]>(defaultEnvironments());
   const [copyFrom, setCopyFrom] = useState('');
@@ -223,6 +231,7 @@ function NewProjectDialog({
         name: name.trim(),
         slug: slug.trim() || undefined,
         description: description.trim() || undefined,
+        color,
         ...(mode === 'copy'
           ? { environmentsFrom: copyFrom }
           : mode === 'custom'
@@ -240,6 +249,7 @@ function NewProjectDialog({
     setSlug('');
     setSlugEdited(false);
     setDescription('');
+    setColor(randomProjectColor());
     setMode('default');
     setEnvs(defaultEnvironments());
     setCopyFrom('');
@@ -337,6 +347,18 @@ function NewProjectDialog({
                 />
                 <FieldDescription>{m.projects_field_slug_hint()}</FieldDescription>
                 <FieldError>{create.isError ? describeCreateError(create.error) : null}</FieldError>
+              </Field>
+              <Field>
+                <FieldLabel id="new-project-color-label">{m.projects_field_color()}</FieldLabel>
+                <ProjectColorPicker
+                  aria-labelledby="new-project-color-label"
+                  aria-describedby="new-project-color-hint"
+                  value={color}
+                  onValueChange={setColor}
+                />
+                <FieldDescription id="new-project-color-hint">
+                  {m.projects_field_color_hint()}
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel

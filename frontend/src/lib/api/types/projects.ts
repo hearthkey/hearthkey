@@ -1,4 +1,4 @@
-import type { SecretOverwrite } from './enums';
+import type { ProjectColor, SecretOverwrite } from './enums';
 import type { Rule } from './rules';
 
 // Projects and environments.
@@ -17,6 +17,7 @@ export interface Project {
   name: string;
   slug: string;
   description: string;
+  color: ProjectColor;
   /** Absent until TB-15 serves it; the settings page hides the toggle then. */
   enforceMfa?: boolean;
   /** What adding a key that is already there does. */
@@ -51,6 +52,8 @@ export interface CreateProjectRequest {
   /** Derived from the name on the server when left out. */
   slug?: string;
   description?: string;
+  /** One of the ten at random on the server when left out. */
+  color?: ProjectColor;
   /** Either this, a starting list, or neither for the server's own default. */
   environments?: CreateEnvironmentRequest[];
   /** An existing project's environment names instead of a list. */
@@ -61,6 +64,7 @@ export interface UpdateProjectRequest {
   name?: string;
   slug?: string;
   description?: string;
+  color?: ProjectColor;
   enforceMfa?: boolean;
   secretOverwrite?: SecretOverwrite;
   /** The whole set; `[]` clears it. */

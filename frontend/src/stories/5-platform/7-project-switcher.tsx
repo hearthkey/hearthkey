@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/primitive';
 import { ProjectChip, ProjectMenu } from '@/components/platform';
-import type { Project } from '@/lib/api';
+import type { Project, ProjectColor } from '@/lib/api';
 import { Example, Stack } from '../gallery/helpers';
 
 export const story = {
@@ -19,10 +19,17 @@ export const story = {
     'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. "New project" is absent when the caller may not create one.',
 };
 
-const project = (id: string, name: string, slug: string, roles: string[]): Project => ({
+const project = (
+  id: string,
+  name: string,
+  slug: string,
+  color: ProjectColor,
+  roles: string[],
+): Project => ({
   id,
   name,
   slug,
+  color,
   roles,
   description: '',
   enforceMfa: false,
@@ -37,10 +44,10 @@ const project = (id: string, name: string, slug: string, roles: string[]): Proje
 });
 
 const projects = [
-  project('p1', 'Homelab', 'homelab', ['admin']),
-  project('p2', 'Billing service', 'billing-service', ['admin']),
-  project('p3', 'Platform', 'platform', ['member']),
-  project('p4', 'مشروع الشبكة', 'network', ['viewer']),
+  project('p1', 'Homelab', 'homelab', 'orange', ['admin']),
+  project('p2', 'Billing service', 'billing-service', 'teal', ['admin']),
+  project('p3', 'Platform', 'platform', 'violet', ['member']),
+  project('p4', 'مشروع الشبكة', 'network', 'lime', ['viewer']),
 ];
 
 function Switcher({ canCreate }: { canCreate: boolean }) {
@@ -51,7 +58,7 @@ function Switcher({ canCreate }: { canCreate: boolean }) {
         <BreadcrumbItem>
           <DropdownMenu>
             <DropdownMenuTrigger className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-foreground outline-0 transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50">
-              <ProjectChip slug={current.slug} />
+              <ProjectChip color={current.color} />
               <bdi className="truncate">{current.name}</bdi>
               <ChevronsUpDownIcon className="size-3.5 shrink-0 text-accent" />
             </DropdownMenuTrigger>

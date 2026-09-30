@@ -7,33 +7,11 @@ import {
   DropdownMenuSeparator,
   Input,
 } from '@/components/primitive';
-import { cn } from '@/lib/cn';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
 import type { Project } from '@/lib/api';
 import { m } from '@/paraglide/messages';
-
-/**
- * A project's colour square, so a switch is recognisable before the name is
- * read. The colour is derived from the slug, which means it never changes and
- * nothing has to store it.
- */
-const chipColours = ['bg-primary', 'bg-success', 'bg-info', 'bg-warning'] as const;
-
-export function ProjectChip({ slug, className }: { slug: string; className?: string }) {
-  const hash = [...slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  return (
-    <span
-      data-slot="project-chip"
-      aria-hidden="true"
-      className={cn(
-        'inline-block size-3 shrink-0 rounded-sm',
-        chipColours[hash % chipColours.length],
-        className,
-      )}
-    />
-  );
-}
+import { ProjectChip } from '../ProjectColor';
 
 /** What choosing something in the menu means. */
 export type ProjectChoice = Project | 'all-projects' | 'new-project';
@@ -99,7 +77,7 @@ export function ProjectMenu({
               aria-checked={p.id === current.id}
               onClick={() => onChoose(p)}
             >
-              <ProjectChip slug={p.slug} />
+              <ProjectChip color={p.color} />
               <bdi className="truncate">{p.name}</bdi>
               <span className="ms-auto flex items-center gap-2 ps-2 text-xs text-accent">
                 {p.roles.map(roleName).join(', ')}

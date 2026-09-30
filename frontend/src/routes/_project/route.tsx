@@ -118,7 +118,7 @@ function ProjectLayout() {
     () => ({
       label: (
         <>
-          <ProjectChip slug={project.slug} />
+          <ProjectChip color={project.color} />
           <bdi className="truncate">{project.name}</bdi>
         </>
       ),

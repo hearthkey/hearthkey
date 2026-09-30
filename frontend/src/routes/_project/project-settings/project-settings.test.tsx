@@ -32,6 +32,23 @@ describe('project settings: general', () => {
     expect(patch.body).toEqual({ name: 'The Homelab' });
   });
 
+  it('saves a picked colour on its own', async () => {
+    const api = fakeApi({ signedIn: true });
+    openPage(api);
+    const user = userEvent.setup();
+    const colors = await screen.findByRole('radiogroup', { name: 'Color' });
+    expect(within(colors).getByRole('radio', { name: 'Teal' })).toBeChecked();
+    await user.click(within(colors).getByRole('radio', { name: 'Violet' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await screen.findByText('Saved');
+    const [patch] = api.find('PATCH', '/api/v1/projects/homelab');
+    expect(patch.body).toEqual({ color: 'violet' });
+    await waitFor(() =>
+      expect(within(colors).getByRole('radio', { name: 'Violet' })).toBeChecked(),
+    );
+  });
+
   it('follows a changed slug to the new address', async () => {
     const api = fakeApi({ signedIn: true });
     const app = openPage(api);

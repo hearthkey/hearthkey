@@ -5,6 +5,7 @@ export * from './Breadcrumb';
 export * from './Button';
 export * from './Checkbox';
 export * from './Combobox';
+export * from './ColorPicker';
 export * from './CopyButton';
 export * from './Dialog';
 export * from './DropdownMenu';

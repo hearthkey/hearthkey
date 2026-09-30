@@ -37,7 +37,12 @@ import {
   TableRow,
   TextArea,
 } from '@/components/primitive';
-import { ConfirmDialog, EnvironmentPicker, PageHeader } from '@/components/platform';
+import {
+  ConfirmDialog,
+  EnvironmentPicker,
+  PageHeader,
+  ProjectColorPicker,
+} from '@/components/platform';
 import {
   ApiError,
   createEnvironment,
@@ -54,6 +59,7 @@ import {
 import type {
   Environment,
   Project,
+  ProjectColor,
   SecretOverwrite,
   UpdateEnvironmentRequest,
   UpdateProjectRequest,
@@ -113,6 +119,7 @@ function GeneralCard({ project }: { project: Project }) {
   const [name, setName] = useState(project.name);
   const [slug, setSlug] = useState(project.slug);
   const [description, setDescription] = useState(project.description);
+  const [color, setColor] = useState<ProjectColor>(project.color);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
@@ -133,6 +140,7 @@ function GeneralCard({ project }: { project: Project }) {
       if (name.trim() !== project.name) input.name = name.trim();
       if (slug.trim() !== project.slug) input.slug = slug.trim();
       if (description !== project.description) input.description = description;
+      if (color !== project.color) input.color = color;
       return Object.keys(input).length ? updateProject(project.slug, input) : Promise.resolve(null);
     },
     onSuccess: async (updated) => {
@@ -189,6 +197,14 @@ function GeneralCard({ project }: { project: Project }) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
+            />
+          </Field>
+          <Field>
+            <FieldLabel id="settings-color-label">{m.project_settings_field_color()}</FieldLabel>
+            <ProjectColorPicker
+              aria-labelledby="settings-color-label"
+              value={color}
+              onValueChange={setColor}
             />
           </Field>
           <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>

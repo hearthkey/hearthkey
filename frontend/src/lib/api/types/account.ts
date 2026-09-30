@@ -1,4 +1,4 @@
-import type { InstanceRole, SessionKind } from './enums';
+import type { InstanceRole, ProjectColor, SessionKind } from './enums';
 import type { GroupRef, TemporaryGrant } from './refs';
 
 // The signed-in person's own page (D05): profile, sign-in, sessions and their
@@ -33,6 +33,7 @@ export interface AccountProjectAccess {
   id: string;
   slug: string;
   name: string;
+  color: ProjectColor;
   /** Group slugs the access comes through; empty when it is direct. */
   viaGroups: string[];
   roles: AccountRoleAssignment[];

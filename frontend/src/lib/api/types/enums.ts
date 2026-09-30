@@ -20,6 +20,10 @@ export type InstancePrivilegeKind = Exclude<MemberKind, 'identity'>;
 /** What adding a secret whose key is already there does in a project. */
 export type SecretOverwrite = 'error' | 'warn' | 'overwrite';
 
+/** A project's colour, one of ten the server stores by name; the chip draws it. */
+export type ProjectColor =
+  'red' | 'orange' | 'amber' | 'lime' | 'green' | 'teal' | 'sky' | 'blue' | 'violet' | 'pink';
+
 /** The instance's two-step verification policy. */
 export type RequireMfa = 'off' | 'admins' | 'everyone';
 
