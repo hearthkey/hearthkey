@@ -35,6 +35,8 @@ type ProjectResponse struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
+	// Color is the project's chip: one of the ten in model.ProjectColors.
+	Color model.ProjectColor `json:"color"`
 	// EnforceMFA is the project's own setting: whoever opens it must have
 	// signed in with a second step. MFARequired is what that means for the
 	// caller reading this — true only when they are the one it refuses, which
@@ -71,7 +73,7 @@ type ProjectResponse struct {
 // open for want of a second step.
 func NewProjectResponse(p projects.Project, standing authz.Standing, member bool, c auth.Caller) ProjectResponse {
 	res := ProjectResponse{
-		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
+		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description, Color: p.Color,
 		EnforceMFA:          p.EnforceMFA,
 		MFARequired:         authz.MfaRequired(p.EnforceMFA, c.Token),
 		SecretOverwrite:     p.SecretOverwrite,
@@ -106,6 +108,9 @@ type ProjectRequest struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Description string `json:"description"`
+	// Color is one of the ten in model.ProjectColors; empty picks one at
+	// random.
+	Color model.ProjectColor `json:"color"`
 	// Environments, when empty, is the three defaults, unless
 	// EnvironmentsFrom names a project to copy the list from.
 	Environments     []ProjectEnvironmentRequest `json:"environments"`
@@ -132,6 +137,8 @@ type PatchProjectRequest struct {
 	SecretOverwrite *model.SecretOverwrite `json:"secretOverwrite"`
 	// DefaultEnvironments replaces the whole set; [] clears it.
 	DefaultEnvironments *[]string `json:"defaultEnvironments"`
+	// Color is one of the ten in model.ProjectColors.
+	Color *model.ProjectColor `json:"color"`
 }
 
 // RestoreProjectRequest is the body of POST /projects/{project}:restore.

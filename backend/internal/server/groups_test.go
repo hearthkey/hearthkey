@@ -87,7 +87,8 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 	if len(account.Groups) != 1 || account.Groups[0].Slug != "platform" {
 		t.Fatalf("the groups on her account: %+v", account.Groups)
 	}
-	if len(account.Projects) != 1 || !slices.Equal(account.Projects[0].ViaGroups, []string{"platform"}) {
+	if len(account.Projects) != 1 || !slices.Equal(account.Projects[0].ViaGroups, []string{"platform"}) ||
+		account.Projects[0].Color != list.Projects[0].Color {
 		t.Fatalf("the projects on her account: %+v", account.Projects)
 	}
 	// And a viewer reads and writes nothing, exactly as a direct one does.

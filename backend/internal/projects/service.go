@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -81,9 +82,11 @@ type Project struct {
 // from the name. Environments, when empty, is DefaultEnvironments, unless
 // EnvironmentsFrom names a project to copy the environment list from.
 type ProjectInput struct {
-	Name             string
-	Slug             string
-	Description      string
+	Name        string
+	Slug        string
+	Description string
+	// Color, when empty, is chosen at random from model.ProjectColors.
+	Color            model.ProjectColor
 	Environments     []store.NewEnvironment
 	EnvironmentsFrom string
 }
@@ -102,6 +105,8 @@ type ProjectPatch struct {
 	// DefaultEnvironments is the whole set of environment slugs a new secret
 	// is offered in; empty leaves the choice to the client.
 	DefaultEnvironments *[]string
+	// Color is the project's chip in the UI.
+	Color *model.ProjectColor
 }
 
 // EnvironmentInput creates or changes an environment. A nil field is left
@@ -135,6 +140,13 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in ProjectInput) (P
 	if err := model.ValidateSlug(slug); err != nil {
 		return Project{}, err
 	}
+	color := in.Color
+	if color == "" {
+		color = model.ProjectColors[rand.IntN(len(model.ProjectColors))] //nolint:gosec // a chip colour, not a secret
+	}
+	if !color.Valid() {
+		return Project{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "color"})
+	}
 
 	envs, err := s.environmentsFor(ctx, in)
 	if err != nil {
@@ -142,7 +154,7 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in ProjectInput) (P
 	}
 
 	project, created, err := s.st.CreateProject(ctx, store.NewProject{
-		Name: name, Slug: slug, Description: description, CreatedBy: c.Principal.ID, Environments: envs,
+		Name: name, Slug: slug, Description: description, CreatedBy: c.Principal.ID, Color: color, Environments: envs,
 		CreatorRole: string(authz.RoleAdmin),
 	})
 	switch {
@@ -270,6 +282,9 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Proje
 	if in.SecretOverwrite != nil && !in.SecretOverwrite.Valid() {
 		return Project{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "secretOverwrite"})
 	}
+	if in.Color != nil && !in.Color.Valid() {
+		return Project{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "color"})
+	}
 	if in.DefaultEnvironments != nil {
 		envs, err := s.st.ListEnvironments(ctx, project.ID)
 		if err != nil {
@@ -283,7 +298,7 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Proje
 	}
 	updated, err := s.st.UpdateProject(ctx, project.ID, store.ProjectUpdate{
 		Name: in.Name, Slug: in.Slug, Description: in.Description, EnforceMFA: in.EnforceMFA,
-		SecretOverwrite: in.SecretOverwrite, SecretDefaults: in.DefaultEnvironments,
+		SecretOverwrite: in.SecretOverwrite, Color: in.Color, SecretDefaults: in.DefaultEnvironments,
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):

@@ -438,21 +438,24 @@ func TestSchemaConstraints(t *testing.T) {
 	})
 
 	t.Run("projects", func(t *testing.T) {
-		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Homelab', 'homelab', id FROM users")
-		wantViolation(t, "projects_slug_live_idx", "INSERT INTO projects (name, slug, created_by) SELECT 'Again', 'homelab', id FROM users")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, color) SELECT 'Homelab', 'homelab', id, 'blue' FROM users")
+		wantViolation(t, "projects_slug_live_idx", "INSERT INTO projects (name, slug, created_by, color) SELECT 'Again', 'homelab', id, 'blue' FROM users")
 		// The slug grammar is model.ValidateSlug's; a UUID in either spelling
 		// is refused so a path segment is a slug or an id, never both.
 		for _, bad := range []string{"", "-lead", "trail-", "Upper", "has space", "under_score", strings.Repeat("s", 65),
 			"3f2504e0-4f89-11d3-9a0c-0305e82c3301", "3f2504e04f8911d39a0c0305e82c3301"} {
-			wantViolation(t, "projects_slug_format", "INSERT INTO projects (name, slug, created_by) SELECT 'X', $1, id FROM users", bad)
+			wantViolation(t, "projects_slug_format", "INSERT INTO projects (name, slug, created_by, color) SELECT 'X', $1, id, 'blue' FROM users", bad)
 		}
-		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by) SELECT '', 'empty-name', id FROM users")
-		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by) SELECT $1, 'long-name', id FROM users", strings.Repeat("n", 65))
-		wantViolation(t, "projects_description_length", "INSERT INTO projects (name, slug, description, created_by) SELECT 'X', 'long-desc', $1, id FROM users", strings.Repeat("d", 257))
+		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by, color) SELECT '', 'empty-name', id, 'blue' FROM users")
+		wantViolation(t, "projects_name_length", "INSERT INTO projects (name, slug, created_by, color) SELECT $1, 'long-name', id, 'blue' FROM users", strings.Repeat("n", 65))
+		wantViolation(t, "projects_description_length", "INSERT INTO projects (name, slug, description, created_by, color) SELECT 'X', 'long-desc', $1, id, 'blue' FROM users", strings.Repeat("d", 257))
+		// The colour is one of the ten, and there is always one: the service
+		// chooses it, so the column has no default.
+		wantViolation(t, "projects_color_value", "INSERT INTO projects (name, slug, created_by, color) SELECT 'X', 'mauve', id, 'mauve' FROM users")
 
 		// Soft delete frees the slug and keeps the row.
-		mustExec(t, "INSERT INTO projects (name, slug, created_by, deleted_at) SELECT 'Old', 'old', id, now() FROM users")
-		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'New', 'old', id FROM users")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, deleted_at, color) SELECT 'Old', 'old', id, now(), 'blue' FROM users")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, color) SELECT 'New', 'old', id, 'blue' FROM users")
 		// A new project hides no role: hiding is a choice removed, and the
 		// column starts empty rather than null.
 		var hidden string
@@ -496,7 +499,7 @@ func TestSchemaConstraints(t *testing.T) {
 
 		// Deleting the project takes its roles and the assignments with it in
 		// one cascade, so the RESTRICT never stands in the way of a purge.
-		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Rolesy', 'rolesy', id FROM users WHERE email = 'admin@example.com'")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, color) SELECT 'Rolesy', 'rolesy', id, 'blue' FROM users WHERE email = 'admin@example.com'")
 		const other = "(SELECT id FROM projects WHERE slug = 'rolesy')"
 		mustExec(t, "INSERT INTO project_roles (project_id, name, slug, permissions) VALUES ("+other+", 'Operator', 'operator', '[]'::jsonb)")
 		mustExec(t, "INSERT INTO memberships (project_id, user_id) SELECT "+other+", id FROM users WHERE email = 'admin@example.com'")
@@ -662,7 +665,7 @@ func TestSchemaConstraints(t *testing.T) {
 	// cascade reaches its folders and its environments, the secrets in them
 	// and every version.
 	t.Run("purge cascades", func(t *testing.T) {
-		mustExec(t, "INSERT INTO projects (name, slug, created_by) SELECT 'Purge', 'purge-me', id FROM users")
+		mustExec(t, "INSERT INTO projects (name, slug, created_by, color) SELECT 'Purge', 'purge-me', id, 'blue' FROM users")
 		mustExec(t, "INSERT INTO environments (project_id, name, slug, position) SELECT id, 'Development', 'dev', 1 FROM projects WHERE slug = 'purge-me'")
 		const purged = "(SELECT id FROM projects WHERE slug = 'purge-me')"
 		const purgedEnv = "(SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id WHERE p.slug = 'purge-me')"

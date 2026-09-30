@@ -118,6 +118,38 @@ func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
 	}
 }
 
+// Projects made before colours were stored are each given one of the ten,
+// so the column can be NOT NULL from the start.
+func TestProjectColorMigrationFillsExisting(t *testing.T) {
+	sqlDB, dsn := testDB(t)
+	ctx := context.Background()
+	provider, err := newProvider(sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 21); err != nil {
+		t.Fatalf("up to 00021: %v", err)
+	}
+	for _, q := range []string{
+		"INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('admin@example.com', '$h', 'Ada', 'Lovelace')",
+		"INSERT INTO projects (name, slug, created_by) SELECT 'Homelab', 'homelab', id FROM users",
+		"INSERT INTO projects (name, slug, created_by, deleted_at) SELECT 'Old', 'old', id, now() FROM users",
+	} {
+		if _, err := sqlDB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := Migrate(ctx, dsn, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	var n int
+	mustQuery(t, sqlDB, "SELECT count(*) FROM projects WHERE color IN "+
+		"('red', 'orange', 'amber', 'lime', 'green', 'teal', 'sky', 'blue', 'violet', 'pink')", &n)
+	if n != 2 {
+		t.Fatalf("%d of 2 projects have a colour", n)
+	}
+}
+
 func countRows(t *testing.T, sqlDB *sql.DB, table string) int {
 	t.Helper()
 	var n int

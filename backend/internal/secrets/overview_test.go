@@ -21,7 +21,7 @@ import (
 func (f *fixture) threeEnvironments(t *testing.T) []model.Environment {
 	t.Helper()
 	_, envs, err := f.st.CreateProject(context.Background(), store.NewProject{
-		Name: "multi", Slug: "multi", CreatedBy: f.admin.Principal.ID,
+		Name: "multi", Slug: "multi", CreatedBy: f.admin.Principal.ID, Color: model.ColorBlue,
 		Environments: []store.NewEnvironment{
 			{Name: "Development", Slug: "dev"}, {Name: "Staging", Slug: "staging"}, {Name: "Production", Slug: "prod"},
 		},

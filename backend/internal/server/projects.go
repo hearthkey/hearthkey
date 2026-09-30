@@ -99,7 +99,9 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	in := projects.ProjectInput{Name: req.Name, Slug: req.Slug, Description: req.Description, EnvironmentsFrom: req.EnvironmentsFrom}
+	in := projects.ProjectInput{
+		Name: req.Name, Slug: req.Slug, Description: req.Description, Color: req.Color, EnvironmentsFrom: req.EnvironmentsFrom,
+	}
 	for _, e := range req.Environments {
 		in.Environments = append(in.Environments, store.NewEnvironment{Name: e.Name, Slug: e.Slug})
 	}
@@ -139,7 +141,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == nil && req.Slug == nil && req.Description == nil && req.EnforceMFA == nil &&
-		req.SecretOverwrite == nil && req.DefaultEnvironments == nil {
+		req.SecretOverwrite == nil && req.DefaultEnvironments == nil && req.Color == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
@@ -154,7 +156,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
 		projects.ProjectPatch{
 			Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA,
-			SecretOverwrite: req.SecretOverwrite, DefaultEnvironments: req.DefaultEnvironments,
+			SecretOverwrite: req.SecretOverwrite, DefaultEnvironments: req.DefaultEnvironments, Color: req.Color,
 		})
 	if s.projectError(w, r, err) {
 		return

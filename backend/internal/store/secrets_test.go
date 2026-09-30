@@ -35,7 +35,7 @@ func secretsFixture(t *testing.T) (st *Store, by model.Principal, dev, prod, oth
 		t.Fatal(err)
 	}
 	project := func(slug string) []model.Environment {
-		_, envs, err := st.CreateProject(ctx, NewProject{Name: slug, Slug: slug, CreatedBy: u.ID,
+		_, envs, err := st.CreateProject(ctx, NewProject{Name: slug, Slug: slug, CreatedBy: u.ID, Color: model.ColorBlue,
 			Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}, {Name: "Production", Slug: "prod"}}})
 		if err != nil {
 			t.Fatal(err)

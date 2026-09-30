@@ -249,6 +249,54 @@ func TestProjectSecretSettings(t *testing.T) {
 	}
 }
 
+// A project's colour: chosen at random unless the create names one, changed
+// by a patch like any other field, and one of the ten either way.
+func TestProjectColor(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+
+	p := s.project(tok, "homelab")
+	if !slices.Contains(model.ProjectColors, p.Color) {
+		t.Fatalf("a chosen colour: %q", p.Color)
+	}
+	var named api.ProjectResponse
+	res := s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Media", "color": "teal"}, &named)
+	if res.StatusCode != http.StatusCreated || named.Color != model.ColorTeal {
+		t.Fatalf("a named colour: %d %+v", res.StatusCode, named)
+	}
+
+	var patched api.ProjectResponse
+	res = s.call(http.MethodPatch, "/api/v1/projects/media", tok, map[string]any{"color": "violet"}, &patched)
+	if res.StatusCode != http.StatusOK || patched.Color != model.ColorViolet || patched.Name != "Media" ||
+		patched.Slug != "media" || patched.SecretOverwrite != model.OverwriteWarn || len(patched.Environments) != 3 {
+		t.Fatalf("patch: %d %+v", res.StatusCode, patched)
+	}
+	res = s.call(http.MethodPatch, "/api/v1/projects/media", tok, map[string]any{"description": "films"}, &patched)
+	if res.StatusCode != http.StatusOK || patched.Color != model.ColorViolet {
+		t.Fatalf("a later patch changed it: %d %+v", res.StatusCode, patched)
+	}
+	// The account page draws the same chip.
+	var account api.AccountResponse
+	s.call(http.MethodGet, "/api/v1/account", tok, nil, &account)
+	i := slices.IndexFunc(account.Projects, func(a api.AccountProjectResponse) bool { return a.Slug == "media" })
+	if i < 0 || account.Projects[i].Color != model.ColorViolet {
+		t.Fatalf("the account's projects: %+v", account.Projects)
+	}
+
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Nope", "color": "mauve"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "setting_invalid")
+	if bad.Error.Params["setting"] != "color" {
+		t.Fatalf("create params: %+v", bad)
+	}
+	bad = httpx.ErrorResponse{}
+	res = s.call(http.MethodPatch, "/api/v1/projects/media", tok, map[string]any{"color": "mauve"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "setting_invalid")
+	if bad.Error.Params["setting"] != "color" {
+		t.Fatalf("patch params: %+v", bad)
+	}
+}
+
 func TestProjectCreateChoosesEnvironments(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token

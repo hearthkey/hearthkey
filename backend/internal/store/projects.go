@@ -11,7 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.enforce_mfa, p.secret_overwrite, p.deleted_at, p.created_at, p.updated_at"
+const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.enforce_mfa, p.secret_overwrite, p.color, p.deleted_at, p.created_at, p.updated_at"
 
 // NewProject is what CreateProject inserts: the project and the environments
 // it starts with, in the order given.
@@ -20,6 +20,8 @@ type NewProject struct {
 	Slug        string
 	Description string
 	CreatedBy   uuid.UUID
+	// Color is required: the column has no default, so the caller chooses.
+	Color model.ProjectColor
 	// Environments must have distinct slugs; the caller has validated both
 	// the slugs and the names.
 	Environments []NewEnvironment
@@ -80,8 +82,8 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx,
-		"INSERT INTO projects AS p (name, slug, description, created_by) VALUES ($1, $2, $3, $4) RETURNING "+projectColumns,
-		in.Name, in.Slug, in.Description, in.CreatedBy)
+		"INSERT INTO projects AS p (name, slug, description, created_by, color) VALUES ($1, $2, $3, $4, $5) RETURNING "+projectColumns,
+		in.Name, in.Slug, in.Description, in.CreatedBy, in.Color)
 	if err != nil {
 		return model.Project{}, nil, wrapErr(err)
 	}
@@ -166,6 +168,7 @@ type ProjectUpdate struct {
 	Description     *string
 	EnforceMFA      *bool
 	SecretOverwrite *model.SecretOverwrite
+	Color           *model.ProjectColor
 	// SecretDefaults, when set, is the whole set of environment slugs a new
 	// secret is offered in: every live environment of the project is marked
 	// or unmarked by it. A slug the project lacks marks nothing, so the
@@ -184,9 +187,10 @@ func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, in ProjectUpdat
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx,
 		"UPDATE projects AS p SET name = COALESCE($2, p.name), slug = COALESCE($3, p.slug), description = COALESCE($4, p.description), "+
-			"enforce_mfa = COALESCE($5, p.enforce_mfa), secret_overwrite = COALESCE($6, p.secret_overwrite) "+
+			"enforce_mfa = COALESCE($5, p.enforce_mfa), secret_overwrite = COALESCE($6, p.secret_overwrite), "+
+			"color = COALESCE($7, p.color) "+
 			"WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
-		id, in.Name, in.Slug, in.Description, in.EnforceMFA, in.SecretOverwrite)
+		id, in.Name, in.Slug, in.Description, in.EnforceMFA, in.SecretOverwrite, in.Color)
 	if err != nil {
 		return model.Project{}, wrapErr(err)
 	}

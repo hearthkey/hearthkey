@@ -107,7 +107,7 @@ func TestCountBuiltInRoleAssignments(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 
-	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by,
+	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by, Color: model.ColorBlue,
 		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}, CreatorRole: "admin"})
 	if err != nil {
 		t.Fatal(err)

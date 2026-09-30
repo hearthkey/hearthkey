@@ -43,7 +43,7 @@ func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 
-	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by,
+	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by, Color: model.ColorBlue,
 		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}, CreatorRole: "admin"})
 	if err != nil {
 		t.Fatal(err)
@@ -369,7 +369,7 @@ func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
 	ctx := context.Background()
 	// The creator's own admin membership is written with the project, which is
 	// the direct half of the answer.
-	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by,
+	p, _, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", CreatedBy: by, Color: model.ColorBlue,
 		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}, CreatorRole: "admin"})
 	if err != nil {
 		t.Fatal(err)

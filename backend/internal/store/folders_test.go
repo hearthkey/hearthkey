@@ -42,7 +42,7 @@ func TestProjectsStartWithARoot(t *testing.T) {
 		t.Fatal("a second root was accepted")
 	}
 	// A project with no environment at all has its root too.
-	bare, _, err := st.CreateProject(ctx, NewProject{Name: "bare", Slug: "bare", CreatedBy: by})
+	bare, _, err := st.CreateProject(ctx, NewProject{Name: "bare", Slug: "bare", CreatedBy: by, Color: model.ColorBlue})
 	if err != nil {
 		t.Fatal(err)
 	}

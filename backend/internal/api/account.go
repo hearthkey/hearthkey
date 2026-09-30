@@ -8,6 +8,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 )
 
@@ -40,6 +41,7 @@ type AccountProjectResponse struct {
 	ID        string                `json:"id"`
 	Slug      string                `json:"slug"`
 	Name      string                `json:"name"`
+	Color     model.ProjectColor    `json:"color"`
 	ViaGroups []string              `json:"viaGroups"`
 	Roles     []AccountRoleResponse `json:"roles"`
 }
@@ -76,7 +78,7 @@ func NewAccountResponse(a auth.Account, mine []projects.Project, roles map[uuid.
 // the roles their standing there carries.
 func NewAccountProjectResponse(p projects.Project, standing authz.Standing) AccountProjectResponse {
 	res := AccountProjectResponse{
-		ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
+		ID: p.ID.String(), Slug: p.Slug, Name: p.Name, Color: p.Color,
 		ViaGroups: groupSlugs(standing.Groups), Roles: []AccountRoleResponse{},
 	}
 	for _, role := range standing.Roles {

@@ -54,6 +54,8 @@ type Project struct {
 	// SecretOverwrite is what a write that adds a key does when the key is
 	// already there.
 	SecretOverwrite SecretOverwrite
+	// Color is the project's chip in the UI, one of ProjectColors.
+	Color ProjectColor
 	// DeletedAt is set by a soft delete, which frees the slug.
 	DeletedAt *time.Time
 	CreatedAt time.Time
@@ -78,6 +80,42 @@ const (
 func (o SecretOverwrite) Valid() bool {
 	switch o {
 	case OverwriteError, OverwriteWarn, OverwriteSilently:
+		return true
+	}
+	return false
+}
+
+// ProjectColor is the colour a project is shown in. The server stores it so
+// that every client shows a project the same way; a new project is given one
+// at random unless the request names one.
+type ProjectColor string
+
+// The ten colours; a client maps each name to its own shade.
+const (
+	ColorRed    ProjectColor = "red"
+	ColorOrange ProjectColor = "orange"
+	ColorAmber  ProjectColor = "amber"
+	ColorLime   ProjectColor = "lime"
+	ColorGreen  ProjectColor = "green"
+	ColorTeal   ProjectColor = "teal"
+	ColorSky    ProjectColor = "sky"
+	ColorBlue   ProjectColor = "blue"
+	ColorViolet ProjectColor = "violet"
+	ColorPink   ProjectColor = "pink"
+)
+
+// ProjectColors is every colour in the order a picker offers them. It must
+// stay in step with the projects_color_value constraint.
+var ProjectColors = []ProjectColor{
+	ColorRed, ColorOrange, ColorAmber, ColorLime, ColorGreen,
+	ColorTeal, ColorSky, ColorBlue, ColorViolet, ColorPink,
+}
+
+// Valid reports whether c is one of ProjectColors.
+func (c ProjectColor) Valid() bool {
+	switch c {
+	case ColorRed, ColorOrange, ColorAmber, ColorLime, ColorGreen,
+		ColorTeal, ColorSky, ColorBlue, ColorViolet, ColorPink:
 		return true
 	}
 	return false

@@ -144,7 +144,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	locations := func(slug string) []Location {
-		p, envs, err := st.CreateProject(ctx, store.NewProject{Name: slug, Slug: slug, CreatedBy: u.ID,
+		p, envs, err := st.CreateProject(ctx, store.NewProject{Name: slug, Slug: slug, CreatedBy: u.ID, Color: model.ColorBlue,
 			Environments: []store.NewEnvironment{{Name: "Development", Slug: "dev"}, {Name: "Production", Slug: "prod"}}})
 		if err != nil {
 			t.Fatal(err)

@@ -25,7 +25,7 @@ func projectsFixture(t *testing.T) (*Store, uuid.UUID) {
 
 func newProject(t *testing.T, st *Store, by uuid.UUID, slug string, envs ...string) (model.Project, []model.Environment) {
 	t.Helper()
-	in := NewProject{Name: slug, Slug: slug, CreatedBy: by}
+	in := NewProject{Name: slug, Slug: slug, CreatedBy: by, Color: model.ColorBlue}
 	if len(envs) == 0 {
 		envs = []string{"dev", "staging", "prod"}
 	}
@@ -43,12 +43,12 @@ func TestCreateAndResolveProject(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 
-	p, envs, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", Description: "the rack", CreatedBy: by,
+	p, envs, err := st.CreateProject(ctx, NewProject{Name: "Homelab", Slug: "homelab", Description: "the rack", CreatedBy: by, Color: model.ColorTeal,
 		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}, {Name: "Production", Slug: "prod"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Name != "Homelab" || p.Slug != "homelab" || p.Description != "the rack" || p.CreatedBy != by || p.DeletedAt != nil {
+	if p.Name != "Homelab" || p.Slug != "homelab" || p.Description != "the rack" || p.CreatedBy != by || p.Color != model.ColorTeal || p.DeletedAt != nil {
 		t.Fatalf("project %+v", p)
 	}
 	if len(envs) != 2 || envs[0].Slug != "dev" || envs[0].Position != 1 || envs[1].Slug != "prod" || envs[1].Position != 2 {
@@ -68,7 +68,7 @@ func TestCreateAndResolveProject(t *testing.T) {
 		t.Fatalf("unknown id: %v", err)
 	}
 	// A taken slug is a conflict, and nothing of the losing request is left.
-	if _, _, err := st.CreateProject(ctx, NewProject{Name: "Other", Slug: "homelab", CreatedBy: by,
+	if _, _, err := st.CreateProject(ctx, NewProject{Name: "Other", Slug: "homelab", CreatedBy: by, Color: model.ColorBlue,
 		Environments: []NewEnvironment{{Name: "Development", Slug: "dev"}}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate slug: %v", err)
 	}
@@ -138,6 +138,20 @@ func TestUpdateDeleteRestorePurgeProject(t *testing.T) {
 	}
 	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Name: &name}); err != nil || got.SecretOverwrite != model.OverwriteError || !slices.Equal(marked(), []string{"staging"}) {
 		t.Fatalf("a later update cleared them: %+v %v", got, err)
+	}
+
+	// The colour changes alone and leaves the rest alone, and the column
+	// takes only the ten.
+	color := model.ColorPink
+	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Color: &color}); err != nil || got.Color != model.ColorPink || got.Name != "Rack" || got.SecretOverwrite != model.OverwriteError {
+		t.Fatalf("color: %+v %v", got, err)
+	}
+	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Name: &name}); err != nil || got.Color != model.ColorPink {
+		t.Fatalf("a later update cleared the color: %+v %v", got, err)
+	}
+	color = "mauve"
+	if _, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Color: &color}); err == nil {
+		t.Fatal("an unknown color was stored")
 	}
 
 	// Soft delete hides it from every read and frees the slug.
