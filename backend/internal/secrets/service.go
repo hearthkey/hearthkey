@@ -66,6 +66,9 @@ type Location struct {
 	// environment condition of every rule this call is judged by. Empty for
 	// a folder call.
 	Environment string
+	// Overwrite is the project's answer to a write that adds a key which is
+	// already there; see PutInput.Add.
+	Overwrite model.SecretOverwrite
 }
 
 // Caller is who is asking and what they may do here: the authenticated
@@ -272,6 +275,11 @@ type PutInput struct {
 	// with the write. Off by default: a write into a folder that is not
 	// there is a typo far more often than it is a new tree.
 	CreateFolders bool
+	// Add says the caller means to add the key rather than to change it.
+	// When the key is already there, the Location's Overwrite decides: an
+	// error, a warning to acknowledge like a key check's, or an ordinary
+	// update. Without it a write is an upsert.
+	Add bool
 }
 
 // Put creates or updates a secret. Writing the current value again is a
@@ -279,7 +287,8 @@ type PutInput struct {
 // loops do not grow the history. A nil comment leaves the comment alone. A
 // key that fires warn-level checks is written only when acknowledged;
 // otherwise nothing is written and the result carries the warnings with
-// ErrAcknowledgementRequired, for the caller to show and ask again. A
+// ErrAcknowledgementRequired, for the caller to show and ask again; so is an
+// add of a key that is there when the project says to warn about it. A
 // missing folder is ErrFolderNotFound unless the write asks to create it.
 func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Address, in PutInput) (PutResult, error) {
 	resource := loc.resource(addr)
@@ -306,9 +315,6 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 			return PutResult{}, err
 		}
 	}
-	if len(warnings) > 0 && !in.Acknowledge {
-		return PutResult{Warnings: warnings}, ErrAcknowledgementRequired
-	}
 	if err := model.ValidateValue([]byte(in.Value)); err != nil {
 		return PutResult{}, err
 	}
@@ -317,6 +323,22 @@ func (s *Service) Put(ctx context.Context, c Caller, loc Location, addr model.Ad
 	// is already there stays a no-op for everyone who may read it; the value
 	// is compared here and never returned.
 	current, err := s.st.GetSecretValue(ctx, loc.EnvironmentID, store.Unscoped(), addr, 0)
+	// An add that finds the key is answered by the project's setting, but
+	// only to a caller who may describe the key: anyone else is told nothing
+	// about whether it exists and the write goes on as an upsert.
+	if err == nil && in.Add && c.Describe.Allows(resource) {
+		exists := ErrSecretExists.With(map[string]any{"path": addr.Path, "key": addr.Key})
+		switch loc.Overwrite {
+		case model.OverwriteError:
+			return PutResult{}, exists
+		case model.OverwriteSilently:
+		default:
+			warnings = append(warnings, exists)
+		}
+	}
+	if len(warnings) > 0 && !in.Acknowledge {
+		return PutResult{Warnings: warnings}, ErrAcknowledgementRequired
+	}
 	switch {
 	case err == nil:
 		if err := require(c.Edit, resource, authz.ActionEdit); err != nil {

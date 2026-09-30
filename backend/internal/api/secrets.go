@@ -176,6 +176,11 @@ type PutSecretRequest struct {
 	// CreateFolders asks for the missing levels of the address to be
 	// created with the write. False by default.
 	CreateFolders bool `json:"createFolders"`
+	// Add says the write means to add the key. If it is already there, the
+	// project's secretOverwrite answers: secret_exists, a secret_exists
+	// warning to acknowledge, or an ordinary update. False by default, which
+	// is an upsert.
+	Add bool `json:"add"`
 }
 
 // OverviewEnvironmentResponse is one column of GET

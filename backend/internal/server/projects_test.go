@@ -3,11 +3,13 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // project creates a project with the three default environments.
@@ -192,6 +194,58 @@ func TestProjectEnforceMfaSetting(t *testing.T) {
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", stepped, map[string]any{"enforceMfa": true}, &patched)
 	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.MFARequired || patched.Slug != "homelab" || patched.Name != "homelab" {
 		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
+	}
+}
+
+// The two settings about adding a secret: which environments a new one is
+// offered in, and what an add of a key that is already there does.
+func TestProjectSecretSettings(t *testing.T) {
+	s := newDBServer(t)
+	tok := s.setup().Token
+
+	p := s.project(tok, "homelab")
+	if p.SecretOverwrite != model.OverwriteWarn || p.DefaultEnvironments == nil || len(p.DefaultEnvironments) != 0 {
+		t.Fatalf("a new project: %+v", p)
+	}
+	var patched api.ProjectResponse
+	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", tok,
+		map[string]any{"secretOverwrite": "error", "defaultEnvironments": []string{"prod", "dev"}}, &patched)
+	if res.StatusCode != http.StatusOK || patched.SecretOverwrite != model.OverwriteError ||
+		!slices.Equal(patched.DefaultEnvironments, []string{"dev", "prod"}) {
+		t.Fatalf("patch: %d %+v", res.StatusCode, patched)
+	}
+	var bad httpx.ErrorResponse
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"secretOverwrite": "sometimes"}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "setting_invalid")
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"defaultEnvironments": []string{"qa"}}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "setting_invalid")
+
+	// An add of a key that is there is refused under "error"; a write that
+	// is not an add is the upsert it always was.
+	put := func(body map[string]any) (*http.Response, httpx.ErrorResponse) {
+		var out httpx.ErrorResponse
+		return s.call(http.MethodPut, "/api/v1/projects/homelab/environments/dev/secrets/TZ", tok, body, &out), out
+	}
+	if res, _ := put(map[string]any{"value": "UTC", "add": true}); res.StatusCode != http.StatusCreated {
+		t.Fatalf("first add: %d", res.StatusCode)
+	}
+	res, bad = put(map[string]any{"value": "CET", "add": true})
+	errorCode(t, res, &bad, http.StatusConflict, "secret_exists")
+	if res, _ := put(map[string]any{"value": "CET"}); res.StatusCode != http.StatusOK {
+		t.Fatalf("upsert: %d", res.StatusCode)
+	}
+	// Under "warn" it is the acknowledgement a flagged key gets.
+	s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"secretOverwrite": "warn"}, &patched)
+	res, bad = put(map[string]any{"value": "EET", "add": true})
+	errorCode(t, res, &bad, http.StatusBadRequest, "key_acknowledgement_required")
+	if res, _ := put(map[string]any{"value": "EET", "add": true, "acknowledgeWarnings": true}); res.StatusCode != http.StatusOK {
+		t.Fatalf("acknowledged add: %d", res.StatusCode)
+	}
+
+	// An empty list clears the defaults.
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"defaultEnvironments": []string{}}, &patched)
+	if res.StatusCode != http.StatusOK || len(patched.DefaultEnvironments) != 0 || patched.SecretOverwrite != model.OverwriteWarn {
+		t.Fatalf("cleared: %d %+v", res.StatusCode, patched)
 	}
 }
 

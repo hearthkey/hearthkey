@@ -138,7 +138,8 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.Name == nil && req.Slug == nil && req.Description == nil && req.EnforceMFA == nil {
+	if req.Name == nil && req.Slug == nil && req.Description == nil && req.EnforceMFA == nil &&
+		req.SecretOverwrite == nil && req.DefaultEnvironments == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
@@ -151,7 +152,10 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
-		projects.ProjectPatch{Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA})
+		projects.ProjectPatch{
+			Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA,
+			SecretOverwrite: req.SecretOverwrite, DefaultEnvironments: req.DefaultEnvironments,
+		})
 	if s.projectError(w, r, err) {
 		return
 	}
@@ -287,7 +291,7 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, model.ErrConfirmationMismatch), errors.Is(err, projects.ErrTooManyEnvironments),
 		errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong),
-		errors.Is(err, model.ErrNameInvalid), errors.Is(err, model.ErrDescriptionTooLong):
+		errors.Is(err, model.ErrNameInvalid), errors.Is(err, model.ErrDescriptionTooLong), errors.Is(err, auth.ErrSettingInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		s.internalError(w, r, err)

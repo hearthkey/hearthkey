@@ -97,6 +97,11 @@ type ProjectPatch struct {
 	// changes nothing about the sessions that already exist: what it decides
 	// is asked again on every request, like every other access question.
 	EnforceMFA *bool
+	// SecretOverwrite is what a write that adds a key does when it is there.
+	SecretOverwrite *model.SecretOverwrite
+	// DefaultEnvironments is the whole set of environment slugs a new secret
+	// is offered in; empty leaves the choice to the client.
+	DefaultEnvironments *[]string
 }
 
 // EnvironmentInput creates or changes an environment. A nil field is left
@@ -262,7 +267,24 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Proje
 		}
 		in.Description = &description
 	}
-	updated, err := s.st.UpdateProject(ctx, project.ID, in.Name, in.Slug, in.Description, in.EnforceMFA)
+	if in.SecretOverwrite != nil && !in.SecretOverwrite.Valid() {
+		return Project{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "secretOverwrite"})
+	}
+	if in.DefaultEnvironments != nil {
+		envs, err := s.st.ListEnvironments(ctx, project.ID)
+		if err != nil {
+			return Project{}, fmt.Errorf("list environments: %w", err)
+		}
+		for _, slug := range *in.DefaultEnvironments {
+			if !slices.ContainsFunc(envs, func(e model.Environment) bool { return e.Slug == slug }) {
+				return Project{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "defaultEnvironments"})
+			}
+		}
+	}
+	updated, err := s.st.UpdateProject(ctx, project.ID, store.ProjectUpdate{
+		Name: in.Name, Slug: in.Slug, Description: in.Description, EnforceMFA: in.EnforceMFA,
+		SecretOverwrite: in.SecretOverwrite, SecretDefaults: in.DefaultEnvironments,
+	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Project{}, ErrProjectNotFound

@@ -945,6 +945,60 @@ func TestPutAcknowledgesWarnings(t *testing.T) {
 	}
 }
 
+// An add of a key that is there is answered by the project's setting; a
+// write that is not an add, or a caller who may not describe the key, is an
+// upsert whatever it says.
+func TestPutAddFollowsTheOverwriteSetting(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.put(t, f.dev, root("TZ"), "UTC")
+	at := func(o model.SecretOverwrite) Location { loc := f.dev; loc.Overwrite = o; return loc }
+	value := func() string {
+		v, err := f.svc.Get(ctx, f.admin, f.dev, root("TZ"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Value
+	}
+
+	if _, err := f.svc.Put(ctx, f.admin, at(model.OverwriteError), root("TZ"), PutInput{Value: "a", Add: true}); !errors.Is(err, ErrSecretExists) {
+		t.Fatalf("error: %v", err)
+	}
+	if _, err := f.svc.Put(ctx, f.admin, at(model.OverwriteError), root("TZ"), PutInput{Value: "a", Add: true, Acknowledge: true}); !errors.Is(err, ErrSecretExists) {
+		t.Fatalf("error, acknowledged: %v", err)
+	}
+	if value() != "UTC" {
+		t.Fatalf("a refused add wrote %q", value())
+	}
+
+	res, err := f.svc.Put(ctx, f.admin, at(model.OverwriteWarn), root("TZ"), PutInput{Value: "b", Add: true})
+	if !errors.Is(err, ErrAcknowledgementRequired) || len(res.Warnings) != 1 || !errors.Is(res.Warnings[0], ErrSecretExists) {
+		t.Fatalf("warn: %+v %v", res, err)
+	}
+	if res, err := f.svc.Put(ctx, f.admin, at(model.OverwriteWarn), root("TZ"), PutInput{Value: "b", Add: true, Acknowledge: true}); err != nil || res.Created {
+		t.Fatalf("warn, acknowledged: %+v %v", res, err)
+	}
+	if value() != "b" {
+		t.Fatalf("acknowledged add: %q", value())
+	}
+
+	if _, err := f.svc.Put(ctx, f.admin, at(model.OverwriteSilently), root("TZ"), PutInput{Value: "c", Add: true}); err != nil || value() != "c" {
+		t.Fatalf("overwrite: %v %q", err, value())
+	}
+	if _, err := f.svc.Put(ctx, f.admin, at(model.OverwriteError), root("TZ"), PutInput{Value: "d"}); err != nil || value() != "d" {
+		t.Fatalf("not an add: %v %q", err, value())
+	}
+	// An add of a key that is not there is a create under every setting.
+	if res, err := f.svc.Put(ctx, f.admin, at(model.OverwriteError), root("LANG"), PutInput{Value: "en", Add: true}); err != nil || !res.Created {
+		t.Fatalf("new key: %+v %v", res, err)
+	}
+	// A caller who may not describe the key learns nothing from an add.
+	blind := everythingBut(t, "dev", []string{"describeSecret", "readValue"}, "TZ")
+	if _, err := f.svc.Put(ctx, blind, at(model.OverwriteError), root("TZ"), PutInput{Value: "e", Add: true}); err != nil || value() != "e" {
+		t.Fatalf("blind add: %v %q", err, value())
+	}
+}
+
 // everythingBut is a document granting every action on secrets and folders,
 // with one forbid rule on top of it: the shape a project has when one key is
 // taken out of somebody's reach.

@@ -39,9 +39,15 @@ type ProjectResponse struct {
 	// signed in with a second step. MFARequired is what that means for the
 	// caller reading this — true only when they are the one it refuses, which
 	// is why a listing can still name a project they may not open and say why.
-	EnforceMFA   bool                  `json:"enforceMfa"`
-	MFARequired  bool                  `json:"mfaRequired"`
-	Environments []EnvironmentResponse `json:"environments"`
+	EnforceMFA  bool `json:"enforceMfa"`
+	MFARequired bool `json:"mfaRequired"`
+	// SecretOverwrite is what adding a key that is already there does:
+	// "error", "warn" or "overwrite".
+	SecretOverwrite model.SecretOverwrite `json:"secretOverwrite"`
+	// DefaultEnvironments are the slugs of the environments a new secret is
+	// offered in, in the project's order; empty leaves it to the client.
+	DefaultEnvironments []string              `json:"defaultEnvironments"`
+	Environments        []EnvironmentResponse `json:"environments"`
 	// Roles are the caller's role slugs in this project, ViaGroups the slugs
 	// of the groups the access comes through and IsMember whether they are a
 	// member at all. A caller who is not a member holds no role here, which an
@@ -66,15 +72,20 @@ type ProjectResponse struct {
 func NewProjectResponse(p projects.Project, standing authz.Standing, member bool, c auth.Caller) ProjectResponse {
 	res := ProjectResponse{
 		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description,
-		EnforceMFA:   p.EnforceMFA,
-		MFARequired:  authz.MfaRequired(p.EnforceMFA, c.Token),
-		Environments: make([]EnvironmentResponse, 0, len(p.Environments)),
-		Roles:        roleSlugs(standing.Roles), ViaGroups: groupSlugs(standing.Groups), IsMember: member,
+		EnforceMFA:          p.EnforceMFA,
+		MFARequired:         authz.MfaRequired(p.EnforceMFA, c.Token),
+		SecretOverwrite:     p.SecretOverwrite,
+		DefaultEnvironments: []string{},
+		Environments:        make([]EnvironmentResponse, 0, len(p.Environments)),
+		Roles:               roleSlugs(standing.Roles), ViaGroups: groupSlugs(standing.Groups), IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
 		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
 	}
 	for _, e := range p.Environments {
 		res.Environments = append(res.Environments, NewEnvironmentResponse(e))
+		if e.SecretDefault {
+			res.DefaultEnvironments = append(res.DefaultEnvironments, e.Slug)
+		}
 	}
 	return res
 }
@@ -117,6 +128,10 @@ type PatchProjectRequest struct {
 	// on the next request anybody makes, because what a caller may do here is
 	// resolved per request and cached nowhere.
 	EnforceMFA *bool `json:"enforceMfa"`
+	// SecretOverwrite is "error", "warn" or "overwrite".
+	SecretOverwrite *model.SecretOverwrite `json:"secretOverwrite"`
+	// DefaultEnvironments replaces the whole set; [] clears it.
+	DefaultEnvironments *[]string `json:"defaultEnvironments"`
 }
 
 // RestoreProjectRequest is the body of POST /projects/{project}:restore.

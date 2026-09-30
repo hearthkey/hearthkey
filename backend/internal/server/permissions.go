@@ -141,7 +141,7 @@ func (s *Server) locate(w http.ResponseWriter, r *http.Request) (secrets.Caller,
 		return secrets.Caller{}, secrets.Location{}, false
 	}
 	noteProject(r.Context(), p.project.Slug, env.Slug)
-	loc := secrets.Location{ProjectID: p.project.ID, EnvironmentID: env.ID, Environment: env.Slug}
+	loc := secrets.Location{ProjectID: p.project.ID, EnvironmentID: env.ID, Environment: env.Slug, Overwrite: p.project.SecretOverwrite}
 	return secrets.Caller{Caller: p.caller, Access: access(p.rules, env.Slug)}, loc, true
 }
 

@@ -11,7 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const environmentColumns = "e.id, e.project_id, e.name, e.slug, e.position, e.deleted_at, e.created_at, e.updated_at"
+const environmentColumns = "e.id, e.project_id, e.name, e.slug, e.position, e.secret_default, e.deleted_at, e.created_at, e.updated_at"
 
 // ListEnvironments returns a project's live environments in position order.
 func (s *Store) ListEnvironments(ctx context.Context, projectID uuid.UUID) ([]model.Environment, error) {

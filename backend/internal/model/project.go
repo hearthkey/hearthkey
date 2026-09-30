@@ -51,10 +51,36 @@ type Project struct {
 	// with a second step. It is compared against the session's mfa_at once the
 	// caller's membership is settled, and machine identities are exempt.
 	EnforceMFA bool
+	// SecretOverwrite is what a write that adds a key does when the key is
+	// already there.
+	SecretOverwrite SecretOverwrite
 	// DeletedAt is set by a soft delete, which frees the slug.
 	DeletedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+// SecretOverwrite is a project's answer to a write that adds a key which is
+// already there. A write that does not say it adds is an upsert regardless.
+type SecretOverwrite string
+
+const (
+	// OverwriteError refuses the write with secret_exists.
+	OverwriteError SecretOverwrite = "error"
+	// OverwriteWarn refuses it until it is repeated acknowledging the
+	// finding, like a key check set to warn. It is the default.
+	OverwriteWarn SecretOverwrite = "warn"
+	// OverwriteSilently writes a new version as any other write would.
+	OverwriteSilently SecretOverwrite = "overwrite"
+)
+
+// Valid reports whether o is one of the three answers.
+func (o SecretOverwrite) Valid() bool {
+	switch o {
+	case OverwriteError, OverwriteWarn, OverwriteSilently:
+		return true
+	}
+	return false
 }
 
 // Environment is a named partition of a project: the same keys, different
@@ -66,10 +92,12 @@ type Environment struct {
 	Slug      string
 	// Position orders the environment in the UI, 1-based and unique per
 	// project among live rows.
-	Position  int
-	DeletedAt *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Position int
+	// SecretDefault marks one of the environments a new secret is offered in.
+	SecretDefault bool
+	DeletedAt     *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // ValidateSlug checks a project or environment slug: 1 to MaxSlugLength

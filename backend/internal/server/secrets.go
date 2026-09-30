@@ -137,13 +137,15 @@ func (s *Server) putSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.secrets.Put(r.Context(), c, loc, addr, secrets.PutInput{
-		Value: *req.Value, Comment: req.Comment, Acknowledge: req.AcknowledgeWarnings, CreateFolders: req.CreateFolders,
+		Value: *req.Value, Comment: req.Comment, Acknowledge: req.AcknowledgeWarnings, CreateFolders: req.CreateFolders, Add: req.Add,
 	})
 	switch {
 	case errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, secrets.ErrFolderNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
+	case errors.Is(err, secrets.ErrSecretExists):
+		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, secrets.ErrAcknowledgementRequired):
 		// The one params entry that is a list: the warnings the caller has
 		// to acknowledge, each shaped like an error body.

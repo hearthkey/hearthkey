@@ -11,7 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.enforce_mfa, p.deleted_at, p.created_at, p.updated_at"
+const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.enforce_mfa, p.secret_overwrite, p.deleted_at, p.created_at, p.updated_at"
 
 // NewProject is what CreateProject inserts: the project and the environments
 // it starts with, in the order given.
@@ -159,20 +159,52 @@ func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, page PageQuer
 		pgx.RowToStructByName[model.Project])
 }
 
-// UpdateProject changes the name, slug, description and/or MFA requirement of
-// a live project; a nil argument leaves that field alone. ErrNotFound when it
-// is gone or deleted, ErrConflict when the new slug is taken.
-func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, name, slug, description *string, enforceMFA *bool) (model.Project, error) {
-	rows, err := s.pool.Query(ctx,
+// ProjectUpdate is what UpdateProject changes; a nil field is left alone.
+type ProjectUpdate struct {
+	Name            *string
+	Slug            *string
+	Description     *string
+	EnforceMFA      *bool
+	SecretOverwrite *model.SecretOverwrite
+	// SecretDefaults, when set, is the whole set of environment slugs a new
+	// secret is offered in: every live environment of the project is marked
+	// or unmarked by it. A slug the project lacks marks nothing, so the
+	// caller checks them first.
+	SecretDefaults *[]string
+}
+
+// UpdateProject changes a live project and, with SecretDefaults, which of its
+// environments a new secret is offered in, in one transaction. ErrNotFound
+// when it is gone or deleted, ErrConflict when the new slug is taken.
+func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, in ProjectUpdate) (model.Project, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx,
 		"UPDATE projects AS p SET name = COALESCE($2, p.name), slug = COALESCE($3, p.slug), description = COALESCE($4, p.description), "+
-			"enforce_mfa = COALESCE($5, p.enforce_mfa) "+
+			"enforce_mfa = COALESCE($5, p.enforce_mfa), secret_overwrite = COALESCE($6, p.secret_overwrite) "+
 			"WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
-		id, name, slug, description, enforceMFA)
+		id, in.Name, in.Slug, in.Description, in.EnforceMFA, in.SecretOverwrite)
 	if err != nil {
 		return model.Project{}, wrapErr(err)
 	}
 	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
-	return p, wrapErr(err)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	if in.SecretDefaults != nil {
+		if _, err := tx.Exec(ctx,
+			"UPDATE environments SET secret_default = (slug = ANY($2)) WHERE project_id = $1 AND deleted_at IS NULL",
+			id, *in.SecretDefaults); err != nil {
+			return model.Project{}, wrapErr(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	return p, nil
 }
 
 // SoftDeleteProject marks a live project deleted, which frees its slug at
