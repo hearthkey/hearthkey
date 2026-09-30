@@ -16,8 +16,8 @@ export default function ColorPickerStory() {
     <>
       <Example label="In a field" className="max-w-md">
         <Field>
-          <FieldLabel id="story-color-label">Color</FieldLabel>
           <ProjectColorPicker
+            label={<FieldLabel id="story-color-label">Color</FieldLabel>}
             aria-labelledby="story-color-label"
             value={color}
             onValueChange={setColor}

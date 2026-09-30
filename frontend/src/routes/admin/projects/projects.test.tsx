@@ -141,7 +141,8 @@ describe('admin.projects: who can create projects', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Search by name or email'), 'dana');
     await user.click(await within(dialog).findByText('Dana Okafor'));
-    await user.click(within(dialog).getByRole('radio', { name: '7 days' }));
+    const duration = within(dialog).getByRole('radiogroup', { name: 'Access' });
+    await user.click(within(duration).getByRole('radio', { name: '7 days' }));
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(api.find('POST', '/api/v1/instance/privileges')).toHaveLength(1));
     const [post] = api.find('POST', '/api/v1/instance/privileges');

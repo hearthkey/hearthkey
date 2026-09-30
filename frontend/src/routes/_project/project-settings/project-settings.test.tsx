@@ -226,7 +226,8 @@ describe('project settings: adding secrets', () => {
     });
     await user.keyboard('{Escape}');
 
-    await user.click(screen.getByRole('radio', { name: /Refuse/ }));
+    const overwrite = screen.getByRole('radiogroup', { name: 'When the key is already there' });
+    await user.click(within(overwrite).getByRole('radio', { name: /Refuse/ }));
     await waitFor(() => expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(2));
     expect(api.find('PATCH', '/api/v1/projects/homelab')[1].body).toEqual({
       secretOverwrite: 'error',

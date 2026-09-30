@@ -349,8 +349,10 @@ function NewProjectDialog({
                 <FieldError>{create.isError ? describeCreateError(create.error) : null}</FieldError>
               </Field>
               <Field>
-                <FieldLabel id="new-project-color-label">{m.projects_field_color()}</FieldLabel>
                 <ProjectColorPicker
+                  label={
+                    <FieldLabel id="new-project-color-label">{m.projects_field_color()}</FieldLabel>
+                  }
                   aria-labelledby="new-project-color-label"
                   aria-describedby="new-project-color-hint"
                   value={color}

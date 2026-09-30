@@ -577,18 +577,23 @@ function AddPrivilegeDialog({
           )}
 
           <Field>
-            <FieldLabel>{m.admin_projects_add_duration_label()}</FieldLabel>
             <RadioGroup<DurationChoice>
+              aria-labelledby="privilege-duration-label"
               value={duration}
               onValueChange={setDuration}
-              className="flex-row flex-wrap gap-x-4 gap-y-2"
+              className="gap-1.5"
             >
-              {(['forever', '1d', '7d', '30d'] as const).map((choice) => (
-                <label key={choice} className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value={choice} />
-                  {durationLabel(choice)}
-                </label>
-              ))}
+              <FieldLabel id="privilege-duration-label">
+                {m.admin_projects_add_duration_label()}
+              </FieldLabel>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {(['forever', '1d', '7d', '30d'] as const).map((choice) => (
+                  <label key={choice} className="flex items-center gap-2 text-sm">
+                    <RadioGroupItem value={choice} />
+                    {durationLabel(choice)}
+                  </label>
+                ))}
+              </div>
             </RadioGroup>
           </Field>
 

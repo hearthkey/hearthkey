@@ -200,8 +200,12 @@ function GeneralCard({ project }: { project: Project }) {
             />
           </Field>
           <Field>
-            <FieldLabel id="settings-color-label">{m.project_settings_field_color()}</FieldLabel>
             <ProjectColorPicker
+              label={
+                <FieldLabel id="settings-color-label">
+                  {m.project_settings_field_color()}
+                </FieldLabel>
+              }
               aria-labelledby="settings-color-label"
               value={color}
               onValueChange={setColor}
@@ -707,23 +711,26 @@ function SecretsCard({ project }: { project: Project }) {
           <FieldDescription>{m.project_settings_default_envs_description()}</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel id="secret-overwrite-label">
-            {m.project_settings_overwrite_label()}
-          </FieldLabel>
           <RadioGroup<SecretOverwrite>
             aria-labelledby="secret-overwrite-label"
             value={overwrite}
             onValueChange={(secretOverwrite) => save.mutate({ secretOverwrite })}
+            className="gap-1.5"
           >
-            {options.map((option) => (
-              <label key={option.value} className="flex items-start gap-3 text-sm">
-                <RadioGroupItem value={option.value} />
-                <span>
-                  <span className="font-medium text-foreground">{option.title}</span>
-                  <span className="block text-accent">{option.description}</span>
-                </span>
-              </label>
-            ))}
+            <FieldLabel id="secret-overwrite-label">
+              {m.project_settings_overwrite_label()}
+            </FieldLabel>
+            <div className="flex flex-col gap-3">
+              {options.map((option) => (
+                <label key={option.value} className="flex items-start gap-3 text-sm">
+                  <RadioGroupItem value={option.value} />
+                  <span>
+                    <span className="font-medium text-foreground">{option.title}</span>
+                    <span className="block text-accent">{option.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           </RadioGroup>
         </Field>
         <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
