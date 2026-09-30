@@ -12,7 +12,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Project card',
   description:
-    'A project as a card that opens its secrets, on /projects and the home page: name, slug, your roles, its environments and, when access comes through a group, which one.',
+    'A project as a card that opens its secrets, on /projects and the home page: name, slug, your roles, its environments and, when access comes through a group, which one. A project that requires two-step verification of a session that signed in without it is dimmed, opens nothing and points at the account.',
 };
 
 const env = (slug: string, name: string) => ({
@@ -58,6 +58,24 @@ const projects: Project[] = [
     deletedAt: null,
     createdAt: '2026-08-14T09:00:00Z',
     updatedAt: '2026-08-14T09:00:00Z',
+  },
+  {
+    id: 'p3',
+    name: 'Payments vault',
+    slug: 'payments-vault',
+    color: 'pink',
+    description: 'Card processor keys.',
+    environments: [env('prod', 'Production')],
+    roles: ['member'],
+    viaGroups: [],
+    enforceMfa: true,
+    secretOverwrite: 'warn',
+    defaultEnvironments: [],
+    mfaRequired: true,
+    isMember: true,
+    deletedAt: null,
+    createdAt: '2026-07-02T09:00:00Z',
+    updatedAt: '2026-07-02T09:00:00Z',
   },
 ];
 

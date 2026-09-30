@@ -1,8 +1,10 @@
 import * as React from 'react';
 import { Link } from '@tanstack/react-router';
+import { LockIcon } from 'lucide-react';
 import { Badge } from '@/components/primitive';
 import type { Project } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { Rich } from '@/lib/i18n';
 import { isToday, shortDate } from '@/lib/format';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
@@ -12,18 +14,54 @@ import { ProjectChip } from '../ProjectColor';
 type ProjectCardProps = Omit<React.ComponentProps<'a'>, 'href'> & { project: Project };
 
 /** One project as a card that opens it: its colour, name, slug, the caller's roles, its
- * environments and, when the access is through a group, which one. */
+ * environments and, when the access is through a group, which one. A project this
+ * session may not open for want of a second step is the same card, dimmed and
+ * opening nothing, with a line saying what would open it. */
 function ProjectCard({ project, className, ...props }: ProjectCardProps) {
+  const card = 'flex flex-col gap-3 rounded-lg border border-border bg-container p-4';
+  if (project.mfaRequired) {
+    return (
+      <div data-slot="project-card" aria-disabled="true" className={cn(card, className)}>
+        <div className="flex flex-col gap-3 opacity-60">
+          <ProjectCardBody project={project} />
+        </div>
+        <p className="flex items-start gap-1.5 text-xs text-accent">
+          <LockIcon className="mt-px size-3.5 shrink-0" />
+          <span>
+            <Rich
+              text={m.project_card_mfa_locked()}
+              tags={{
+                link: (s) => (
+                  <Link className="text-primary underline" to="/account" hash="security">
+                    {s}
+                  </Link>
+                ),
+              }}
+            />
+          </span>
+        </p>
+      </div>
+    );
+  }
   return (
     <Link
       data-slot="project-card"
       {...projectHome(project)}
       className={cn(
-        'flex flex-col gap-3 rounded-lg border border-border bg-container p-4 transition-colors hover:border-foreground/20 hover:bg-container-hover',
+        card,
+        'transition-colors hover:border-foreground/20 hover:bg-container-hover',
         className,
       )}
       {...props}
     >
+      <ProjectCardBody project={project} />
+    </Link>
+  );
+}
+
+function ProjectCardBody({ project }: { project: Project }) {
+  return (
+    <>
       <div className="flex items-start gap-2">
         <ProjectChip color={project.color} className="mt-1.5" />
         <div className="min-w-0 flex-1">
@@ -65,7 +103,7 @@ function ProjectCard({ project, className, ...props }: ProjectCardProps) {
           ))}
         </div>
       ) : null}
-    </Link>
+    </>
   );
 }
 

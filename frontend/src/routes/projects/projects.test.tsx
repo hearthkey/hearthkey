@@ -30,6 +30,27 @@ describe('the projects list', () => {
     expect(within(card).getByText('prod')).toBeInTheDocument();
   });
 
+  it('disables a project the session may not open for want of a second step', async () => {
+    const projects = withBilling().map((p) =>
+      p.slug === 'billing-service' ? { ...p, enforceMfa: true, mfaRequired: true } : p,
+    );
+    renderApp(fakeApi({ signedIn: true, projects }), '/projects');
+    await screen.findByText('Billing service');
+    const locked = screen.getByText('Billing service').closest('[data-slot="project-card"]')!;
+    expect(locked.tagName).not.toBe('A');
+    expect(locked).toHaveAttribute('aria-disabled', 'true');
+    expect(locked).toHaveTextContent('Needs two-step verification.');
+    expect(
+      within(locked as HTMLElement).getByRole('link', {
+        name: 'Add a second step to your account',
+      }),
+    ).toHaveAttribute('href', '/account#security');
+    expect(screen.getByText('Homelab').closest('a')).toHaveAttribute(
+      'href',
+      secretsPath('homelab'),
+    );
+  });
+
   it('filters by name or slug', async () => {
     renderApp(fakeApi({ signedIn: true, projects: withBilling() }), '/projects');
     await screen.findByText('Homelab');
