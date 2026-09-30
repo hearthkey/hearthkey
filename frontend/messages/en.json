@@ -473,6 +473,7 @@
   "admin_users_reset_mfa": "Reset two-step verification",
   "admin_users_role_member": "Member",
   "admin_users_row_menu": "Actions for {name}",
+  "admin_users_search_label": "Search users",
   "admin_users_send_reset_link": "Send password reset link",
   "admin_users_status_active": "Active",
   "admin_users_status_disabled": "Disabled",

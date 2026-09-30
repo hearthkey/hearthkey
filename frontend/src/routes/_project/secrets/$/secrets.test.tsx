@@ -295,7 +295,7 @@ describe('secrets', () => {
     await openPage(api);
     const overviews = api.find('GET', overviewUrl).length;
     const user = userEvent.setup();
-    const box = screen.getByPlaceholderText('Filter this folder');
+    const box = screen.getByRole('searchbox', { name: 'Filter this folder' });
     await user.type(box, 'api');
     await waitFor(() => expect(screen.queryByText('TOKEN')).not.toBeInTheDocument());
     expect(screen.getByText('API_KEY')).toBeInTheDocument();
@@ -313,7 +313,7 @@ describe('secrets', () => {
     await user.type(box, 'jelly');
     await user.click(await screen.findByRole('link', { name: 'jellyfin' }));
     await screen.findByText('MEDIA_KEY');
-    expect(screen.getByPlaceholderText('Filter this folder')).toHaveValue('');
+    expect(screen.getByRole('searchbox', { name: 'Filter this folder' })).toHaveValue('');
   });
 
   it('says a folder is empty, rather than that nothing matches', async () => {
@@ -1531,7 +1531,7 @@ describe('secrets', () => {
     expect(pages).toHaveTextContent('11–20 of 32');
 
     await user.keyboard('{Escape}');
-    await user.type(screen.getByPlaceholderText('Filter this folder'), 'KEY_1');
+    await user.type(screen.getByRole('searchbox', { name: 'Filter this folder' }), 'KEY_1');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('KEY_10')).toBeInTheDocument();
     const filtered = api.find('GET', overviewUrl).at(-1)!;
@@ -1621,7 +1621,7 @@ describe('secrets, in the address', () => {
     }
     return api;
   }
-  const box = () => screen.getByPlaceholderText('Filter this folder');
+  const box = () => screen.getByRole('searchbox', { name: 'Filter this folder' });
 
   it('names the page, so a reload lands on it and Previous and Back work', async () => {
     localStorage.setItem('hearthkey.pageSize', '10');

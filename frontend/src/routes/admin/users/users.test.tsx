@@ -177,14 +177,14 @@ describe('admin users', () => {
     await openPage(api);
     const user = userEvent.setup();
 
-    await user.type(screen.getByPlaceholderText('Name or email'), 'sam');
+    await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'sam');
     await waitFor(() => expect(screen.queryByText('Priya Raman')).not.toBeInTheDocument());
     expect(screen.getByText('Sam Whitfield')).toBeInTheDocument();
     // The server does the searching, on what was typed once it settled.
     const searched = api.find('GET', '/api/v1/users').filter((c) => c.query.has('search'));
     expect(searched.at(-1)!.query.get('search')).toBe('sam');
     expect(searched.length).toBeLessThan(3);
-    await user.clear(screen.getByPlaceholderText('Name or email'));
+    await user.clear(screen.getByRole('searchbox', { name: 'Search users' }));
 
     const menu = await openMenu(user, screen.getByRole('button', { name: 'All statuses' }));
     await user.click(within(menu).getByRole('menuitemradio', { name: 'Disabled' }));
@@ -423,7 +423,7 @@ describe('admin users', () => {
     expect(second.query.get('cursor')).toBeTruthy();
 
     // A search starts again at the first page, without the cursor.
-    await user.type(screen.getByPlaceholderText('Name or email'), 'person0');
+    await user.type(screen.getByRole('searchbox', { name: 'Search users' }), 'person0');
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 10'));
     expect(screen.getByText('person00@example.com')).toBeInTheDocument();
     const searched = api.find('GET', '/api/v1/users').at(-1)!;
@@ -431,7 +431,7 @@ describe('admin users', () => {
     expect(searched.query.has('cursor')).toBe(false);
 
     // Previous comes back to the page before.
-    await user.clear(screen.getByPlaceholderText('Name or email'));
+    await user.clear(screen.getByRole('searchbox', { name: 'Search users' }));
     await waitFor(() => expect(pages).toHaveTextContent('1–25 of 31'));
     await user.click(within(pages).getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(pages).toHaveTextContent('26–31 of 31'));
@@ -468,7 +468,7 @@ describe('admin users', () => {
       await expectSearchReplaces(
         people(24),
         '/admin/users',
-        () => screen.getByPlaceholderText('Name or email'),
+        () => screen.getByRole('searchbox', { name: 'Search users' }),
         'person1',
         { first: '1–10 of 25', second: '11–20 of 25', found: '1–10 of 10' },
       );

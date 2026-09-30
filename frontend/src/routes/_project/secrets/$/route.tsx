@@ -576,6 +576,7 @@ function SecretsPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder={m.secrets_filter_placeholder()}
+          aria-label={m.secrets_filter_placeholder()}
           spellCheck={false}
           className="w-full sm:w-52"
         />

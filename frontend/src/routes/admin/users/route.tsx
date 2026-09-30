@@ -252,6 +252,7 @@ function AdminUsersPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={m.admin_users_placeholder_search()}
+          aria-label={m.admin_users_search_label()}
           className="max-w-56"
         />
         <StatusFilterMenu value={status} onChange={setStatus} />
