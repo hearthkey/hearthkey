@@ -550,17 +550,14 @@ function SecretsPage() {
 
   const envName = (slug: string) => environments.find((e) => e.slug === slug)?.name ?? slug;
   // Where a new secret starts: the environment a missing cell or the address
-  // named, else the project's defaults the caller may create in, else the
-  // first environment shown that they may.
+  // named, else the project's defaults the caller may create in, else every
+  // environment they may create in.
   const projectDefaults = project.defaultEnvironments.filter((slug) => mayCreateIn(slug));
-  const fallbackEnv = (shown.find((e) => mayCreateIn(e.slug)) ?? creatable[0])?.slug;
   const startIn = panel?.env
     ? [panel.env]
     : projectDefaults.length > 0
       ? projectDefaults
-      : fallbackEnv
-        ? [fallbackEnv]
-        : [];
+      : creatable.map((e) => e.slug);
 
   return (
     <section className="space-y-4">
@@ -1580,9 +1577,9 @@ function SecretForm({
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(where.project));
   const hidden = secret?.secretValueHidden ?? false;
   const [envs, setEnvs] = useState<string[]>(() => {
-    const start = (initialEnvs ?? []).filter((s) => environments?.some((e) => e.slug === s));
-    const first = environments?.[0]?.slug;
-    return start.length > 0 ? start : first ? [first] : [];
+    const all = (environments ?? []).map((e) => e.slug);
+    const start = (initialEnvs ?? []).filter((s) => all.includes(s));
+    return start.length > 0 ? start : all;
   });
   // The environment a new key's last write failed in, to name it beside the error.
   const [failedIn, setFailedIn] = useState<string | null>(null);

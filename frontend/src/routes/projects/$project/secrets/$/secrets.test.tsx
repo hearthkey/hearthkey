@@ -757,11 +757,11 @@ describe('secrets', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
-    // The first environment shown is where it starts.
-    expect(chips(sheet)).toEqual(['Staging']);
+    // With no project defaults it starts in every environment, whatever the
+    // table shows.
+    expect(chips(sheet)).toEqual(['Development', 'Staging', 'Production']);
+    await user.click(within(sheet).getByRole('button', { name: 'Remove Development' }));
     await user.click(within(sheet).getByRole('button', { name: 'Remove Staging' }));
-    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
-    await user.click(await screen.findByRole('option', { name: 'Production' }));
     await waitFor(() => expect(chips(sheet)).toEqual(['Production']));
 
     await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
@@ -786,10 +786,11 @@ describe('secrets', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
-    expect(chips(sheet)).toEqual(['Development']);
+    expect(chips(sheet)).toEqual(['Development', 'Staging', 'Production']);
+    // One taken out and picked again goes back to its place in the project.
+    await user.click(within(sheet).getByRole('button', { name: 'Remove Development' }));
     await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
-    await user.click(await screen.findByRole('option', { name: 'Production' }));
-    await user.click(await screen.findByRole('option', { name: 'Staging' }));
+    await user.click(await screen.findByRole('option', { name: 'Development' }));
     await waitFor(() => expect(chips(sheet)).toEqual(['Development', 'Staging', 'Production']));
 
     await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
@@ -886,9 +887,7 @@ describe('secrets', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
-    await user.click(within(sheet).getByRole('combobox', { name: 'Environments' }));
-    await user.click(await screen.findByRole('option', { name: 'Staging' }));
-    await user.click(await screen.findByRole('option', { name: 'Production' }));
+    expect(chips(sheet)).toEqual(['Development', 'Staging', 'Production']);
     await user.type(within(sheet).getByLabelText(/^Key/), 'TZ');
     await user.click(within(sheet).getByLabelText(/^Value/));
     await user.keyboard('UTC');
