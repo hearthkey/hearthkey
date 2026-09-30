@@ -116,7 +116,6 @@ import type {
 import { can } from '@/lib/can';
 import { cn } from '@/lib/cn';
 import { fullTime, timeAgo } from '@/lib/format';
-import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import {
@@ -183,7 +182,7 @@ const overviewPage = (
     cursor: at.cursor ?? null,
   });
 
-export const Route = createFileRoute('/projects/$project/secrets/$')({
+export const Route = createFileRoute('/_project/secrets/$')({
   validateSearch: (search: Record<string, unknown>): SecretsSearch => {
     const key = text(search.key);
     return {
@@ -193,11 +192,15 @@ export const Route = createFileRoute('/projects/$project/secrets/$')({
       keyEnv: key ? text(search.keyEnv) : undefined,
     };
   },
-  beforeLoad: ({ location }) => requireSession(location.href),
   // Not the panel: opening or closing one loads nothing new.
-  loaderDeps: ({ search }) => ({ env: search.env, search: search.search, cursor: search.cursor }),
+  loaderDeps: ({ search }) => ({
+    project: search.project,
+    env: search.env,
+    search: search.search,
+    cursor: search.cursor,
+  }),
   loader: async ({ context, params, deps, location }) => {
-    const where = { project: params.project, path: splatPath(params._splat) };
+    const where = { project: context.project, path: splatPath(params._splat) };
     const project = await context.queryClient.ensureQueryData(projectQueryOptions(where.project));
     const env = chosenEnvironments(project.environments, deps.env);
     // The folder listing only adds how many folders each folder row holds:
@@ -259,10 +262,11 @@ const secretCount = (folder: FolderItem) =>
 
 function SecretsPage() {
   const params = Route.useParams();
+  const { project: ref } = Route.useRouteContext();
   const search = Route.useSearch();
   const where: Where = useMemo(
-    () => ({ project: params.project, path: splatPath(params._splat) }),
-    [params.project, params._splat],
+    () => ({ project: ref, path: splatPath(params._splat) }),
+    [ref, params._splat],
   );
   const { data: project } = useSuspenseQuery(projectQueryOptions(where.project));
   // The caller's own rules, loaded by the project layout. They decide which
@@ -307,7 +311,7 @@ function SecretsPage() {
         navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
     },
     (params) =>
-      overviewQueryOptions(params.project, {
+      overviewQueryOptions(ref, {
         path: params.path,
         search: params.search,
         env: params.env,
@@ -595,11 +599,7 @@ function SecretsPage() {
         path={where.path}
         summary={summary}
         linkTo={(to) => (
-          <Link
-            to="/projects/$project/secrets/$"
-            params={{ project: where.project, _splat: pathSplat(to) }}
-            search={{ env: search.env }}
-          />
+          <Link to="/secrets/$" params={{ _splat: pathSplat(to) }} search={{ env: search.env }} />
         )}
       />
 
@@ -626,7 +626,6 @@ function SecretsPage() {
           {folderRows.map((folder) => (
             <FolderRow
               key={folder.id}
-              project={where.project}
               folder={folder}
               shown={shown}
               envFilter={search.env}
@@ -1069,7 +1068,6 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function FolderRow({
-  project,
   folder,
   shown,
   envFilter,
@@ -1078,7 +1076,6 @@ function FolderRow({
   onMove,
   onDelete,
 }: {
-  project: string;
   folder: FolderItem;
   shown: OverviewEnvironment[];
   envFilter: string[] | undefined;
@@ -1090,8 +1087,8 @@ function FolderRow({
   const navigate = useNavigate();
   // Into the folder, keeping the environments chosen; an open panel stays behind.
   const link = {
-    to: '/projects/$project/secrets/$',
-    params: { project, _splat: pathSplat(folder.path) },
+    to: '/secrets/$',
+    params: { _splat: pathSplat(folder.path) },
     search: { env: envFilter },
   } as const;
   // A folder is the project's, in no environment, so only its path narrows

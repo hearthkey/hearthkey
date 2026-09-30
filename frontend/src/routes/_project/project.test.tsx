@@ -4,7 +4,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { defaultProjects, fakeApi, renderApp, secretsPath } from '@/test/harness';
+import {
+  defaultProjects,
+  fakeApi,
+  renderApp,
+  renderAppInBrowser,
+  secretsPath,
+} from '@/test/harness';
 import type { FakeProject } from '@/test/harness';
 
 afterEach(() => localStorage.clear());
@@ -55,21 +61,21 @@ async function openSwitcher(path: string) {
 
 describe('the project switcher', () => {
   it('keeps the page when the caller can see it there', async () => {
-    const { app, user, menu } = await openSwitcher('/projects/homelab/access');
+    const { app, user, menu } = await openSwitcher('/access?project=homelab');
     await user.click(within(menu).getByRole('menuitemradio', { name: /Billing service/ }));
-    await waitFor(() => expect(app.location().pathname).toBe('/projects/billing-service/access'));
+    await waitFor(() => expect(app.location().href).toBe('/access?project=billing-service'));
   });
 
   it("falls back to the project's secrets when the page is not theirs to see", async () => {
-    const { app, user, menu } = await openSwitcher('/projects/homelab/access');
+    const { app, user, menu } = await openSwitcher('/access?project=homelab');
     await user.click(within(menu).getByRole('menuitemradio', { name: /Platform/ }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('platform')));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('platform')));
   });
 
   it('lands on the first environment, never the one being left', async () => {
     const { app, user, menu } = await openSwitcher(secretsPath('homelab'));
     await user.click(within(menu).getByRole('menuitemradio', { name: /Billing service/ }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('billing-service')));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('billing-service')));
   });
 
   it('marks the project being viewed and shows the role in each', async () => {
@@ -145,13 +151,73 @@ describe('the project switcher', () => {
   });
 });
 
+describe('the project picker', () => {
+  const picker = () => screen.findByRole('heading', { name: 'Choose a project', level: 1 });
+  const choices = () =>
+    within(screen.getByRole('list', { name: 'Projects' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+
+  it('stands in for a page whose address names no project, and comes back to it', async () => {
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const app = renderAppInBrowser(api, '/access?tab=groups');
+    const heading = await picker();
+    expect(heading.closest('section')).toHaveTextContent(
+      'This page belongs to a project. Choose one to open it in.',
+    );
+    // No page underneath asked for anything of a project.
+    expect(api.find('GET', '/api/v1/projects/homelab/memberships')).toHaveLength(0);
+    const entries = window.history.length;
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /Billing service/ }));
+    await waitFor(() => expect(app.location().pathname).toBe('/access'));
+    expect(app.location().search).toEqual({ tab: 'groups', project: 'billing-service' });
+    expect(new URLSearchParams(window.location.search).get('project')).toBe('billing-service');
+    // The picker's address was replaced, so Back never returns to it.
+    expect(window.history.length).toBe(entries);
+    expect(await screen.findByRole('tab', { name: /Groups/, selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Choose a project' })).not.toBeInTheDocument();
+  });
+
+  it('says which project could not be opened, and lists the last one opened first', async () => {
+    localStorage.setItem('hearthkey.project', 'platform');
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const app = renderApp(api, '/project-settings?project=nonesuch');
+    const heading = await picker();
+    expect(heading.closest('section')).toHaveTextContent(
+      'There is no project nonesuch you can open. Choose another to open this page in.',
+    );
+    expect(choices()[0]).toMatch(/^Platform/);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /Homelab/ }));
+    await waitFor(() => expect(app.location().href).toBe('/project-settings?project=homelab'));
+    expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument();
+  });
+
+  it('keeps the folder and the key of a secrets address', async () => {
+    const api = fakeApi({ signedIn: true });
+    const app = renderApp(api, '/secrets/jellyfin');
+    await picker();
+    await userEvent.setup().click(screen.getByRole('button', { name: /Homelab/ }));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('homelab', 'jellyfin')));
+  });
+
+  it('narrows the list by what is typed', async () => {
+    renderApp(fakeApi({ signedIn: true, projects: threeProjects() }), '/secrets');
+    await picker();
+    await userEvent.setup().type(screen.getByRole('searchbox'), 'bill');
+    expect(choices()).toHaveLength(1);
+    expect(choices()[0]).toMatch(/^Billing service/);
+  });
+});
+
 describe('a project that enforces two-step verification', () => {
   // Every route under such a project answers this to a session that signed in
   // with a password alone, so it lands on the layout, not on one page.
   it('says what is wrong and points at the account, instead of a generic error', async () => {
     const api = fakeApi({ signedIn: true });
     api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project');
-    renderApp(api, '/projects/homelab/settings');
+    renderApp(api, '/project-settings?project=homelab');
 
     expect(
       await screen.findByRole('heading', { name: 'This project needs two-step verification' }),
@@ -167,7 +233,7 @@ describe('a project that enforces two-step verification', () => {
   it('still shows the generic screen for any other refusal', async () => {
     const api = fakeApi({ signedIn: true });
     api.fails('GET', '/api/v1/projects/homelab', 403, 'permission_denied');
-    renderApp(api, '/projects/homelab/settings');
+    renderApp(api, '/project-settings?project=homelab');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
     expect(screen.queryByText('This project needs two-step verification')).not.toBeInTheDocument();

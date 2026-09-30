@@ -15,7 +15,7 @@ import {
   secretsPath,
 } from '@/test/harness';
 import type { FakeApiOptions, FakeRole } from '@/test/harness';
-import en from '../../../../../../messages/en.json';
+import en from '../../../../../messages/en.json';
 
 // The editor puts several Base UI popups on screen per rule, which jsdom is
 // slow to mount: one second is not enough for a page to settle here.
@@ -24,9 +24,9 @@ vi.setConfig({ testTimeout: 20000 });
 
 afterEach(() => localStorage.clear());
 
-const accessPath = '/projects/homelab/access';
-const rolesPath = `${accessPath}?tab=roles`;
-const rolePath = (slug: string) => `${accessPath}/roles/${slug}`;
+const accessPath = '/access?project=homelab';
+const rolesPath = `${accessPath}&tab=roles`;
+const rolePath = (slug: string) => `/access/roles/${slug}?project=homelab`;
 const rolesApi = '/api/v1/projects/homelab/roles';
 
 /**
@@ -130,7 +130,7 @@ describe('the Roles tab', () => {
   it('opens a role in its editor from anywhere on its row', async () => {
     const { app, user } = await openRoles();
     await user.click(within(rowOf('Viewer')).getByText('viewer'));
-    await waitFor(() => expect(app.location().pathname).toBe(rolePath('viewer')));
+    await waitFor(() => expect(app.location().href).toBe(rolePath('viewer')));
     expect(await screen.findByLabelText('Name')).toHaveValue('Viewer');
   });
 
@@ -138,12 +138,14 @@ describe('the Roles tab', () => {
     const app = renderApp(withRoles(), accessPath);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('tab', { name: /Roles/ }));
-    await waitFor(() => expect(app.location().search).toEqual({ tab: 'roles' }));
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ project: 'homelab', tab: 'roles' }),
+    );
     await user.click(screen.getByRole('link', { name: 'Jellyfin operator' }));
     await screen.findByLabelText('Name');
     await user.click(screen.getByRole('button', { name: 'Access Control' }));
-    await waitFor(() => expect(app.location().pathname).toBe(accessPath));
-    expect(app.location().search).toEqual({ tab: 'roles' });
+    await waitFor(() => expect(app.location().pathname).toBe('/access'));
+    expect(app.location().search).toEqual({ project: 'homelab', tab: 'roles' });
     expect(await screen.findByRole('tab', { name: /Roles/, selected: true })).toBeInTheDocument();
   });
 
@@ -210,7 +212,7 @@ describe('the Roles tab', () => {
       permissions: [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }],
     });
     const app = renderApp(api, rolesPath);
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath()));
   });
 
   it('creates a custom role and opens its editor', async () => {
@@ -220,7 +222,7 @@ describe('the Roles tab', () => {
     await user.type(within(dialog).getByLabelText('Name'), 'Media reader');
     expect(within(dialog).getByLabelText(/Slug/)).toHaveValue('media-reader');
     await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
-    await waitFor(() => expect(app.location().pathname).toBe(rolePath('media-reader')));
+    await waitFor(() => expect(app.location().href).toBe(rolePath('media-reader')));
     expect(api.find('POST', rolesApi)[0].body).toMatchObject({
       name: 'Media reader',
       slug: 'media-reader',
@@ -236,7 +238,7 @@ describe('the Roles tab', () => {
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Viewer');
     fireEvent.change(within(dialog).getByLabelText(/Slug/), { target: { value: 'our-viewer' } });
     await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
-    await waitFor(() => expect(app.location().pathname).toBe(rolePath('our-viewer')));
+    await waitFor(() => expect(app.location().href).toBe(rolePath('our-viewer')));
     const body = api.find('POST', rolesApi)[0].body as { permissions: Rule[] };
     expect(body.permissions).toEqual(builtInRoles().find((r) => r.slug === 'viewer')!.permissions);
   });
@@ -477,16 +479,16 @@ describe('the role editor, in the address', () => {
 
   it('opens on the view the address names, and on the rules for one it does not know', async () => {
     const api = withRoles();
-    let app = renderApp(api, `${rolePath('jellyfin-operator')}?view=json`);
+    let app = renderApp(api, `${rolePath('jellyfin-operator')}&view=json`);
     const json = await screen.findByRole('textbox', { name: 'JSON' });
     expect(JSON.parse((json as HTMLTextAreaElement).value)).toHaveLength(4);
     app.unmount();
 
-    app = renderApp(api, `${rolePath('jellyfin-operator')}?view=assigned`);
+    app = renderApp(api, `${rolePath('jellyfin-operator')}&view=assigned`);
     expect(await screen.findByText('Dana Okafor')).toBeInTheDocument();
     app.unmount();
 
-    renderApp(api, `${rolePath('jellyfin-operator')}?view=yaml`);
+    renderApp(api, `${rolePath('jellyfin-operator')}&view=yaml`);
     await screen.findByRole('heading', { level: 1 });
     selected(/Rules/);
   });

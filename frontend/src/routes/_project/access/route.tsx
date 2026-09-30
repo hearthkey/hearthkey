@@ -115,7 +115,7 @@ const closedAddress: TabAddress = {
   onCursor: () => {},
 };
 
-export const Route = createFileRoute('/projects/$project/access')({
+export const Route = createFileRoute('/_project/access')({
   // The tab is in the address, so the role editor's way back, a reload and a
   // shared link all land on the tab that was open. Absent means the first one
   // the caller may read.
@@ -125,25 +125,26 @@ export const Route = createFileRoute('/projects/$project/access')({
     role: textParam(search.role),
   }),
   loaderDeps: ({ search }) => ({
+    project: search.project,
     tab: search.tab,
     search: search.search,
     role: search.role,
     cursor: search.cursor,
   }),
-  beforeLoad: ({ context, params }) =>
+  beforeLoad: ({ context }) =>
     requireProjectAccess(
       context.queryClient,
-      params.project,
+      context.project,
       [...kinds.map((k) => k.subject), 'role'],
       'read',
     ),
-  loader: async ({ context, params, deps, location }) => {
+  loader: async ({ context, deps, location }) => {
     const permissions = await context.queryClient.ensureQueryData(
-      permissionsQueryOptions(params.project),
+      permissionsQueryOptions(context.project),
     );
     const tabs = readableKinds(permissions.permissions);
     const limit = storedPageSize();
-    const roles = await context.queryClient.ensureQueryData(rolesQueryOptions(params.project));
+    const roles = await context.queryClient.ensureQueryData(rolesQueryOptions(context.project));
     // The open tab's page, as the address names it; the other tabs' first
     // pages below are their counts.
     const tab = openTab(shownTabs(permissions.permissions), deps.tab);
@@ -151,25 +152,25 @@ export const Route = createFileRoute('/projects/$project/access')({
     const kind = tabs.find((k) => k.tab === tab)?.kind;
     const addressed: Promise<unknown> | null = kind
       ? context.queryClient.ensureQueryData(
-          membershipPageQueryOptions(params.project, kind, {
+          membershipPageQueryOptions(context.project, kind, {
             ...at,
             role: roleFilter(roles, deps.role),
           }),
         )
       : tab === 'roles'
-        ? context.queryClient.ensureQueryData(rolePageQueryOptions(params.project, at))
+        ? context.queryClient.ensureQueryData(rolePageQueryOptions(context.project, at))
         : null;
     await Promise.all([
       addressed ? ensurePage(addressed, location, deps.cursor) : null,
       ...tabs.map((k) =>
-        context.queryClient.ensureQueryData(firstPage(params.project, k.kind, limit)),
+        context.queryClient.ensureQueryData(firstPage(context.project, k.kind, limit)),
       ),
       ...adminKinds(tabs).map((k) =>
-        context.queryClient.ensureQueryData(adminMembershipsQueryOptions(params.project, k.kind)),
+        context.queryClient.ensureQueryData(adminMembershipsQueryOptions(context.project, k.kind)),
       ),
       can(permissions.permissions, 'role', 'read')
         ? context.queryClient.ensureQueryData(
-            rolePageQueryOptions(params.project, { search: '', limit, cursor: null }),
+            rolePageQueryOptions(context.project, { search: '', limit, cursor: null }),
           )
         : null,
     ]);
@@ -179,7 +180,7 @@ export const Route = createFileRoute('/projects/$project/access')({
 });
 
 function AccessPage() {
-  const { project: ref } = Route.useParams();
+  const { project: ref } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(ref));

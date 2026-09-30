@@ -56,21 +56,22 @@ import { m } from '@/paraglide/messages';
 type RoleView = 'rules' | 'json' | 'assigned';
 const roleViews: RoleView[] = ['rules', 'json', 'assigned'];
 
-export const Route = createFileRoute('/projects/$project/access_/roles/$slug')({
+export const Route = createFileRoute('/_project/access_/roles/$slug')({
   // The open tab is the address, so a reload or a link lands on it.
   validateSearch: (search: Record<string, unknown>): { view?: RoleView } => ({
     view: roleViews.find((v) => v === search.view),
   }),
-  beforeLoad: ({ context, params }) =>
-    requireProjectAccess(context.queryClient, params.project, 'role', 'read'),
+  loaderDeps: ({ search }) => ({ project: search.project }),
+  beforeLoad: ({ context }) =>
+    requireProjectAccess(context.queryClient, context.project, 'role', 'read'),
   loader: async ({ context, params }) => {
     await Promise.all([
-      context.queryClient.ensureQueryData(rolesQueryOptions(params.project)),
-      context.queryClient.ensureQueryData(projectQueryOptions(params.project)),
-      context.queryClient.ensureQueryData(roleQueryOptions(params.project, params.slug)),
+      context.queryClient.ensureQueryData(rolesQueryOptions(context.project)),
+      context.queryClient.ensureQueryData(projectQueryOptions(context.project)),
+      context.queryClient.ensureQueryData(roleQueryOptions(context.project, params.slug)),
       // The glob fields check themselves against the project's real folders.
       // Advisory only, so a failure here is not the page's failure.
-      context.queryClient.prefetchQuery(roleGlobFoldersQueryOptions(params.project)),
+      context.queryClient.prefetchQuery(roleGlobFoldersQueryOptions(context.project)),
     ]);
   },
   pendingComponent: () => <Spinner className="text-accent" />,
@@ -78,7 +79,8 @@ export const Route = createFileRoute('/projects/$project/access_/roles/$slug')({
 });
 
 function RoleEditorRoute() {
-  const { project, slug } = Route.useParams();
+  const { slug } = Route.useParams();
+  const { project } = Route.useRouteContext();
   // Keyed on the role, so opening another one starts from its own document.
   return <RoleEditor key={`${project}/${slug}`} project={project} slug={slug} />;
 }
@@ -164,8 +166,8 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       // into a role that no longer answers.
       queryClient.setQueryData([...rolesKey(project), updated.slug], updated);
       await navigate({
-        to: '/projects/$project/access/roles/$slug',
-        params: { project, slug: updated.slug },
+        to: '/access/roles/$slug',
+        params: { slug: updated.slug },
         replace: true,
       });
       queryClient.removeQueries({ queryKey: [...rolesKey(project), slug] });
@@ -179,8 +181,8 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
       await queryClient.invalidateQueries({ queryKey: rolesKey(project) });
       setIsDuplicating(false);
       await navigate({
-        to: '/projects/$project/access/roles/$slug',
-        params: { project, slug: created.slug },
+        to: '/access/roles/$slug',
+        params: { slug: created.slug },
       });
     },
   });
@@ -198,14 +200,13 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
         label: m.access_title(),
         onSelect: () =>
           void navigate({
-            to: '/projects/$project/access',
-            params: { project },
+            to: '/access',
             search: { tab: 'roles' },
           }),
       },
       { label: <bdi>{role.name}</bdi> },
     ],
-    [navigate, project, role.name],
+    [navigate, role.name],
   );
   const actions = useMemo(() => {
     if (!mayEdit) {

@@ -96,7 +96,7 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
 
   function finish(session: Session) {
     setSession(session);
-    void navigate({ to: '/secrets', replace: true });
+    void navigate({ to: '/', replace: true });
   }
 
   /** A second step that went through. A recovery code cannot be what a new

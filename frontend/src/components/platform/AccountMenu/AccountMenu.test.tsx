@@ -33,7 +33,7 @@ describe('sign out', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Still signed in' });
     expect(within(dialog).getByText('The server could not be reached.')).toBeInTheDocument();
-    expect(app.location().pathname).toBe(secretsPath());
+    expect(app.location().href).toBe(secretsPath());
     expect(api.session).not.toBeNull();
 
     api.outage = false;
@@ -51,7 +51,7 @@ describe('sign out', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Still signed in' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-    expect(app.location().pathname).toBe(secretsPath());
+    expect(app.location().href).toBe(secretsPath());
     expect(screen.getByRole('button', { name: 'Account: Ada Lovelace' })).toBeInTheDocument();
   });
 

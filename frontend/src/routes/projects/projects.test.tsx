@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
+import { defaultProjects, fakeApi, renderApp, secretsPath } from '@/test/harness';
 import type { FakeProject } from '@/test/harness';
 
 function withBilling(): FakeProject[] {
@@ -121,7 +121,7 @@ describe('the new project dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const [post] = api.find('POST', '/api/v1/projects');
     expect(post.body).toEqual({ name: 'Media library', slug: 'media-library' });
-    await waitFor(() => expect(app.location().pathname).toBe('/projects/media-library/secrets'));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('media-library')));
   });
 
   it('explains a taken slug and keeps the dialog open', async () => {

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
 import type { FakeApi, FakeProject } from '@/test/harness';
 
-const settingsPath = (project = 'homelab') => `/projects/${project}/settings`;
+const settingsPath = (project = 'homelab') => `/project-settings?project=${project}`;
 
 function openPage(api: FakeApi, project = 'homelab') {
   return renderApp(api, settingsPath(project));
@@ -40,7 +40,7 @@ describe('project settings: general', () => {
     await user.clear(slug);
     await user.type(slug, 'the-homelab');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(app.location().pathname).toBe('/projects/the-homelab/settings'));
+    await waitFor(() => expect(app.location().href).toBe('/project-settings?project=the-homelab'));
   });
 
   it('sends nothing, and shows no confirmation, when nothing changed', async () => {

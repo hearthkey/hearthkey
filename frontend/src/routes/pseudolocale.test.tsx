@@ -109,6 +109,11 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish();
   });
 
+  it('renders the project picker from the catalogue', async () => {
+    await open(signedIn(), '/secrets?project=nonesuch', anyTitle, 1);
+    expectNoEnglish();
+  });
+
   it('renders a folder, its row menu and its dialogs from the catalogue', async () => {
     const api = signedIn();
     api.folders.push({ path: '/jellyfin' }, { path: '/jellyfin/db' });
@@ -142,12 +147,12 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
   it("renders a project's settings from the catalogue", async () => {
     // level: 1 keeps this to the page's own title: General, Environments and
     // Danger zone are section headings of their own, also bracketed.
-    await open(signedIn(), '/projects/homelab/settings', anyTitle, 1);
+    await open(signedIn(), '/project-settings?project=homelab', anyTitle, 1);
     expectNoEnglish();
   });
 
   it("renders a project's access page from the catalogue", async () => {
-    await open(signedIn(), '/projects/homelab/access', anyTitle);
+    await open(signedIn(), '/access?project=homelab', anyTitle);
     expectNoEnglish();
   });
 
@@ -159,7 +164,7 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
   it('renders the two-step refusal a project enforces from the catalogue', async () => {
     const api = signedIn();
     api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project');
-    renderApp(api, '/projects/homelab/settings');
+    renderApp(api, '/project-settings?project=homelab');
     await screen.findByRole('heading', { name: anyTitle });
     expectNoEnglish();
   });
@@ -169,8 +174,7 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     // its sentence comes from the error's code, and its two buttons from the
     // shared words. Without it the library's hardcoded English is what shows.
     const api = signedIn();
-    api.fails('GET', '/api/v1/projects/homelab', 404, 'project_not_found');
-    renderApp(api, '/projects/homelab/settings');
+    renderApp(api, '/access/roles/nonesuch?project=homelab');
     await screen.findByRole('alert');
     expectNoEnglish();
   });

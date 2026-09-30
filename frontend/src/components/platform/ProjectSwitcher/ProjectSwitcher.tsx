@@ -126,10 +126,10 @@ export function ProjectMenu({
   );
 }
 
-/** The pages a project has, by the segment of the path that names them. */
+/** The pages a project has, by the first segment of the path that names them. */
 const pageRoutes = {
-  access: '/projects/$project/access',
-  settings: '/projects/$project/settings',
+  access: '/access',
+  'project-settings': '/project-settings',
 } as const;
 
 type Page = keyof typeof pageRoutes;
@@ -156,9 +156,9 @@ export function useProjectChoice() {
         void navigate({ to: '/projects', search: { new: true } });
         return;
       }
-      const page = pathname.split('/')[3];
+      const page = pathname.split('/')[1];
       if (page && page in pageRoutes) {
-        void navigate({ to: pageRoutes[page as Page], params: { project: choice.slug } });
+        void navigate({ to: pageRoutes[page as Page], search: { project: choice.slug } });
         return;
       }
       void navigate(projectHome(choice));

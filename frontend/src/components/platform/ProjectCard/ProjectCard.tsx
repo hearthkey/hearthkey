@@ -13,12 +13,10 @@ type ProjectCardProps = Omit<React.ComponentProps<'a'>, 'href'> & { project: Pro
 /** One project as a card that opens it: name, slug, the caller's roles, its
  * environments and, when the access is through a group, which one. */
 function ProjectCard({ project, className, ...props }: ProjectCardProps) {
-  const home = projectHome(project);
   return (
     <Link
       data-slot="project-card"
-      to={home.to}
-      params={home.params}
+      {...projectHome(project)}
       className={cn(
         'flex flex-col gap-3 rounded-lg border border-border bg-container p-4 transition-colors hover:border-foreground/20 hover:bg-container-hover',
         className,

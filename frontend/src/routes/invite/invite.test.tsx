@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { fakeApi, renderApp, renderAppInBrowser, secretsPath, storedText } from '@/test/harness';
+import { fakeApi, renderApp, renderAppInBrowser, storedText } from '@/test/harness';
 import type { FakeInvitation } from '@/test/harness';
 
 function pendingInvite(overrides: Partial<FakeInvitation> = {}, signedIn = false) {
@@ -42,7 +42,7 @@ describe('invite', () => {
     await user.type(screen.getByLabelText('Password again'), 'correct horse battery');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    await waitFor(() => expect(app.location().href).toBe('/'));
     const [call] = api.find('POST', '/api/v1/invitations/hki_abc123:accept');
     expect(call.body).toEqual({
       firstName: 'Dana',
@@ -121,7 +121,7 @@ describe('invite', () => {
     const codes = await screen.findByRole('dialog', { name: 'Save your recovery codes' });
     await user.click(within(codes).getByRole('checkbox', { name: 'I have saved these codes' }));
     await user.click(within(codes).getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
+    await waitFor(() => expect(app.location().href).toBe('/'));
 
     const [enrol] = api.find('POST', '/api/v1/auth/mfa/enroll/totp:confirm');
     const { mfaToken } = enrol!.body as { mfaToken: string };

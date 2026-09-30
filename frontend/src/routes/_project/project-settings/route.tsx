@@ -65,16 +65,16 @@ import { Rich } from '@/lib/i18n';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';
 
-export const Route = createFileRoute('/projects/$project/settings')({
-  beforeLoad: ({ context, params }) =>
-    requireProjectAccess(context.queryClient, params.project, 'project', 'edit'),
+export const Route = createFileRoute('/_project/project-settings')({
+  beforeLoad: ({ context }) =>
+    requireProjectAccess(context.queryClient, context.project, 'project', 'edit'),
   component: SettingsPage,
 });
 
 const crumbs: Crumb[] = [{ label: m.shell_nav_settings() }];
 
 function SettingsPage() {
-  const { project: ref } = Route.useParams();
+  const { project: ref } = Route.useRouteContext();
   const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
   const { data: permissionsData } = useSuspenseQuery(permissionsQueryOptions(ref));
   const permissions = permissionsData.permissions;
@@ -141,8 +141,8 @@ function GeneralCard({ project }: { project: Project }) {
       setSaved(true);
       if (updated.slug !== project.slug) {
         void navigate({
-          to: '/projects/$project/settings',
-          params: { project: updated.slug },
+          to: '/project-settings',
+          search: { project: updated.slug },
           replace: true,
         });
       }

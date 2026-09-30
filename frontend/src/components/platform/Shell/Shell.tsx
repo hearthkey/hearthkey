@@ -261,16 +261,14 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
   const permissions = useQuery(permissionsQueryOptions(project.slug)).data?.permissions;
   const allowed = (subject: string, action: string) =>
     !permissions || can(permissions, subject, action);
-  const params = { project: project.slug };
+  // Named on every link, since the shell also shows the last project opened
+  // on pages that belong to none.
+  const search = { project: project.slug };
   return (
     <NavSection heading={<bdi>{project.name}</bdi>}>
       <NavItem
         render={
-          <Link
-            to="/projects/$project/secrets/$"
-            params={{ ...params, _splat: '' }}
-            onClick={onNavigate}
-          >
+          <Link to="/secrets/$" params={{ _splat: '' }} search={search} onClick={onNavigate}>
             <KeyRoundIcon />
             {m.shell_nav_secrets()}
           </Link>
@@ -280,7 +278,7 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
       {['member', 'identity', 'groups', 'role'].some((subject) => allowed(subject, 'read')) ? (
         <NavItem
           render={
-            <Link to="/projects/$project/access" params={params} onClick={onNavigate}>
+            <Link to="/access" search={search} onClick={onNavigate}>
               <ShieldIcon />
               {m.shell_nav_access()}
             </Link>
@@ -290,7 +288,7 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
       {allowed('project', 'edit') ? (
         <NavItem
           render={
-            <Link to="/projects/$project/settings" params={params} onClick={onNavigate}>
+            <Link to="/project-settings" search={search} onClick={onNavigate}>
               <SettingsIcon />
               {m.shell_nav_settings()}
             </Link>

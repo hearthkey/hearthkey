@@ -122,7 +122,7 @@ describe('secrets', () => {
     const app = await openPage(api);
     expect(await screen.findByText('DB_PASSWORD')).toBeInTheDocument();
     expect(columns().slice(1, 4)).toEqual(['Development', 'Staging', 'Production']);
-    expect(app.location().search).toEqual({});
+    expect(app.location().search).toEqual({ project: 'homelab' });
     // Folders first, then keys held in any environment.
     const rows = screen.getAllByRole('row').slice(1);
     expect(within(rows[0]).getByText('jellyfin')).toBeInTheDocument();
@@ -198,14 +198,18 @@ describe('secrets', () => {
 
     // Every environment starts ticked; unticking one leaves the other two.
     await chooseEnvironments(user, 'Staging');
-    await waitFor(() => expect(app.location().search).toEqual({ env: ['dev', 'prod'] }));
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ project: 'homelab', env: ['dev', 'prod'] }),
+    );
     expect(columns().slice(1, 3)).toEqual(['Development', 'Production']);
     expect(columns()).not.toContain('Staging');
     expect(filter).toHaveTextContent('2 environments');
 
     // Down to production alone, the keys it does not hold leave the table.
     await chooseEnvironments(user, 'Development');
-    await waitFor(() => expect(app.location().search).toEqual({ env: ['prod'] }));
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ project: 'homelab', env: ['prod'] }),
+    );
     expect(filter).toHaveTextContent('Production');
     expect(screen.getByText('PROD_ONLY')).toBeInTheDocument();
     expect(screen.queryByText('API_KEY')).not.toBeInTheDocument();
@@ -213,19 +217,19 @@ describe('secrets', () => {
 
     // The last one ticked stays ticked.
     await chooseEnvironments(user, 'Production');
-    expect(app.location().search).toEqual({ env: ['prod'] });
+    expect(app.location().search).toEqual({ project: 'homelab', env: ['prod'] });
     expect(filter).toHaveTextContent('Production');
 
     // Every one ticked again, the address says nothing.
     await chooseEnvironments(user, 'Staging', 'Development');
-    await waitFor(() => expect(app.location().search).toEqual({}));
+    await waitFor(() => expect(app.location().search).toEqual({ project: 'homelab' }));
     expect(filter).toHaveTextContent('All environments');
     expect(columns().slice(1, 4)).toEqual(['Development', 'Staging', 'Production']);
   });
 
   it('reads the filter out of the address, ignoring environments the project lacks', async () => {
     const api = seeded();
-    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging","qa"]')}`);
+    await openPage(api, `${secretsPath()}&env=${encodeURIComponent('["staging","qa"]')}`);
     await screen.findByText('jellyfin');
     expect(columns().slice(1, -1)).toEqual(['Staging']);
     expect(screen.getByRole('combobox', { name: 'Environments' })).toHaveTextContent('Staging');
@@ -267,11 +271,11 @@ describe('secrets', () => {
 
   it('walks into a folder keeping the filter, with Back to come out', async () => {
     const api = seeded();
-    const app = await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging"]')}`);
+    const app = await openPage(api, `${secretsPath()}&env=${encodeURIComponent('["staging"]')}`);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('link', { name: 'jellyfin' }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('homelab', 'jellyfin')));
-    expect(app.location().search).toEqual({ env: ['staging'] });
+    await waitFor(() => expect(app.location().pathname).toBe('/secrets/jellyfin'));
+    expect(app.location().search).toEqual({ project: 'homelab', env: ['staging'] });
     await screen.findByText('MEDIA_KEY');
     expect(columns().slice(1, -1)).toEqual(['Staging']);
     expect(api.find('GET', overviewUrl).at(-1)?.query.get('path')).toBe('/jellyfin');
@@ -279,11 +283,11 @@ describe('secrets', () => {
 
     // The path's own links keep it too.
     await user.click(within(folderPath()).getByRole('link', { name: 'Root folder' }));
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
-    expect(app.location().search).toEqual({ env: ['staging'] });
+    await waitFor(() => expect(app.location().pathname).toBe('/secrets'));
+    expect(app.location().search).toEqual({ project: 'homelab', env: ['staging'] });
 
     app.router.history.back();
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('homelab', 'jellyfin')));
+    await waitFor(() => expect(app.location().pathname).toBe('/secrets/jellyfin'));
   });
 
   it('filters the rows on screen by name, and starts over in another folder', async () => {
@@ -333,8 +337,7 @@ describe('secrets', () => {
         },
       ],
     });
-    const app = renderApp(api, '/secrets');
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath('fresh')));
+    renderApp(api, secretsPath('fresh'));
     expect(await screen.findByText('No secrets yet.')).toBeInTheDocument();
     // Nowhere to put a key yet, so nothing offers to.
     expect(screen.queryByRole('button', { name: 'Add secret' })).not.toBeInTheDocument();
@@ -349,7 +352,11 @@ describe('secrets', () => {
     expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
     expect(within(sheet).getByText('Production')).toBeInTheDocument();
     await waitFor(() =>
-      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'prod' }),
+      expect(app.location().search).toEqual({
+        project: 'homelab',
+        key: 'DB_PASSWORD',
+        keyEnv: 'prod',
+      }),
     );
     // The listing of that environment describes it; the value waits for a reveal.
     expect(api.find('GET', envSecrets('prod'))).toHaveLength(1);
@@ -646,7 +653,11 @@ describe('secrets', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     await screen.findByRole('dialog');
     await waitFor(() =>
-      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'prod' }),
+      expect(app.location().search).toEqual({
+        project: 'homelab',
+        key: 'DB_PASSWORD',
+        keyEnv: 'prod',
+      }),
     );
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -655,7 +666,11 @@ describe('secrets', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Add' }));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('DB_PASSWORD');
-    expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'staging' });
+    expect(app.location().search).toEqual({
+      project: 'homelab',
+      key: 'DB_PASSWORD',
+      keyEnv: 'staging',
+    });
   });
 
   it('moves and deletes one environment’s copy from its row menu', async () => {
@@ -717,7 +732,11 @@ describe('secrets', () => {
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('DB_PASSWORD');
     expect(chips(sheet)).toEqual(['Staging']);
     await waitFor(() =>
-      expect(app.location().search).toEqual({ key: 'DB_PASSWORD', keyEnv: 'staging' }),
+      expect(app.location().search).toEqual({
+        project: 'homelab',
+        key: 'DB_PASSWORD',
+        keyEnv: 'staging',
+      }),
     );
     await user.click(within(sheet).getByLabelText(/^Value/));
     await user.keyboard('staging-pw');
@@ -729,7 +748,7 @@ describe('secrets', () => {
     expect(
       await screen.findByRole('button', { name: 'Open DB_PASSWORD in Staging' }),
     ).toBeInTheDocument();
-    expect(app.location().search).toEqual({});
+    expect(app.location().search).toEqual({ project: 'homelab' });
   });
 
   it('shows a missing key as a word where the caller may not create it', async () => {
@@ -753,7 +772,7 @@ describe('secrets', () => {
 
   it('creates a secret in the environment picked in the panel', async () => {
     const api = seeded();
-    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["staging","prod"]')}`);
+    await openPage(api, `${secretsPath()}&env=${encodeURIComponent('["staging","prod"]')}`);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
@@ -1287,7 +1306,7 @@ describe('secrets', () => {
 
   it('opens a key straight away when the address names it and its environment', async () => {
     const api = seeded();
-    renderApp(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=prod`);
+    renderApp(api, `${secretsPath()}&key=DB_PASSWORD&keyEnv=prod`);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
     expect(within(sheet).getByText('Production')).toBeInTheDocument();
@@ -1296,7 +1315,7 @@ describe('secrets', () => {
 
   it('prefills the new-secret panel when the address names a key that environment lacks', async () => {
     const api = seeded();
-    renderApp(api, `${secretsPath()}?key=NEW_KEY&keyEnv=staging`);
+    renderApp(api, `${secretsPath()}&key=NEW_KEY&keyEnv=staging`);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('NEW_KEY');
     expect(chips(sheet)).toEqual(['Staging']);
@@ -1304,7 +1323,7 @@ describe('secrets', () => {
 
   it('opens nothing for an environment the project does not have', async () => {
     const api = seeded();
-    await openPage(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=qa`);
+    await openPage(api, `${secretsPath()}&key=DB_PASSWORD&keyEnv=qa`);
     await screen.findByText('DB_PASSWORD');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -1313,29 +1332,41 @@ describe('secrets', () => {
   // that was closed, or the one that was open before this one.
   it('writes the open key into the address and takes it out again', async () => {
     const api = seeded();
-    const app = await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["dev"]')}`);
+    const app = await openPage(api, `${secretsPath()}&env=${encodeURIComponent('["dev"]')}`);
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Open DB_PASSWORD in Development' }));
     await screen.findByRole('dialog');
     await waitFor(() =>
-      expect(app.location().search).toEqual({ env: ['dev'], key: 'DB_PASSWORD', keyEnv: 'dev' }),
+      expect(app.location().search).toEqual({
+        project: 'homelab',
+        env: ['dev'],
+        key: 'DB_PASSWORD',
+        keyEnv: 'dev',
+      }),
     );
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await waitFor(() => expect(app.location().search).toEqual({ env: ['dev'] }));
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ project: 'homelab', env: ['dev'] }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Open API_KEY in Development' }));
     await screen.findByRole('dialog');
     await waitFor(() =>
-      expect(app.location().search).toEqual({ env: ['dev'], key: 'API_KEY', keyEnv: 'dev' }),
+      expect(app.location().search).toEqual({
+        project: 'homelab',
+        env: ['dev'],
+        key: 'API_KEY',
+        keyEnv: 'dev',
+      }),
     );
   });
 
   it('takes the key out of the address when the new-secret panel is opened instead', async () => {
     const api = seeded();
-    const app = renderApp(api, `${secretsPath()}?key=DB_PASSWORD&keyEnv=dev`);
+    const app = renderApp(api, `${secretsPath()}&key=DB_PASSWORD&keyEnv=dev`);
     await screen.findByRole('dialog');
     const user = userEvent.setup();
     await user.keyboard('{Escape}');
@@ -1344,7 +1375,7 @@ describe('secrets', () => {
     await user.click(screen.getByRole('button', { name: 'Add secret' }));
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByLabelText(/^Key/)).toHaveValue('');
-    expect(app.location().search).toEqual({});
+    expect(app.location().search).toEqual({ project: 'homelab' });
   });
 
   // This route reads and rewrites the URL, so it needs a browser history as
@@ -1352,7 +1383,7 @@ describe('secrets', () => {
   // rewrite did, exactly as a browser does.
   it('rewrites the real address through the router, not around it', async () => {
     const api = seeded();
-    const app = renderAppInBrowser(api, `${secretsPath()}?key=API_KEY&keyEnv=dev`);
+    const app = renderAppInBrowser(api, `${secretsPath()}&key=API_KEY&keyEnv=dev`);
     await screen.findByRole('dialog');
     expect(new URLSearchParams(window.location.search).get('key')).toBe('API_KEY');
 
@@ -1361,9 +1392,9 @@ describe('secrets', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // The address is clean and the router still matches this page: a raw
     // history rewrite would have sent it off to sign in instead.
-    await waitFor(() => expect(window.location.search).toBe(''));
-    expect(window.location.pathname).toBe(secretsPath());
-    expect(app.location().pathname).toBe(secretsPath());
+    await waitFor(() => expect(window.location.search).toBe('?project=homelab'));
+    expect(window.location.pathname + window.location.search).toBe(secretsPath());
+    expect(app.location().href).toBe(secretsPath());
     expect(screen.getByText('API_KEY')).toBeInTheDocument();
 
     // The filter lands in the real address and survives the round trip.
@@ -1371,7 +1402,7 @@ describe('secrets', () => {
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get('env')).toBe('["prod"]'),
     );
-    expect(app.location().search).toEqual({ env: ['prod'] });
+    expect(app.location().search).toEqual({ project: 'homelab', env: ['prod'] });
     expect(columns().slice(1, -1)).toEqual(['Production']);
 
     // And opening a key puts it back beside the filter, with the panel on it.
@@ -1388,11 +1419,16 @@ describe('secrets', () => {
     const api = seeded();
     const app = renderAppInBrowser(
       api,
-      `${secretsPath()}?env=${encodeURIComponent('["prod"]')}&key=DB_PASSWORD&keyEnv=prod`,
+      `${secretsPath()}&env=${encodeURIComponent('["prod"]')}&key=DB_PASSWORD&keyEnv=prod`,
     );
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('heading', { name: 'DB_PASSWORD' })).toBeInTheDocument();
-    expect(app.location().search).toEqual({ env: ['prod'], key: 'DB_PASSWORD', keyEnv: 'prod' });
+    expect(app.location().search).toEqual({
+      project: 'homelab',
+      env: ['prod'],
+      key: 'DB_PASSWORD',
+      keyEnv: 'prod',
+    });
     expect(columns().slice(1, -1)).toEqual(['Production']);
   });
 
@@ -1402,15 +1438,15 @@ describe('secrets', () => {
       api.secrets.push({ key: `KEY_${i}`, comment: '', versions: ['v'], updatedAt: at });
     }
     localStorage.setItem('hearthkey.pageSize', '10');
-    const app = renderAppInBrowser(api, `${secretsPath()}?key=KEY_27&keyEnv=dev`);
+    const app = renderAppInBrowser(api, `${secretsPath()}&key=KEY_27&keyEnv=dev`);
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('heading', { name: 'KEY_27' })).toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(app.location().search).toEqual({});
-    expect(window.location.search).toBe('');
+    expect(app.location().search).toEqual({ project: 'homelab' });
+    expect(window.location.search).toBe('?project=homelab');
     await settle(150);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -1526,7 +1562,7 @@ describe('secrets', () => {
 
   it('asks for the environments shown, and keeps a key row only where one holds it', async () => {
     const api = seeded();
-    await openPage(api, `${secretsPath()}?env=${encodeURIComponent('["prod","dev"]')}`);
+    await openPage(api, `${secretsPath()}&env=${encodeURIComponent('["prod","dev"]')}`);
     // In the project's order, once each, whatever order the address had.
     expect(api.find('GET', overviewUrl).at(-1)!.query.getAll('env')).toEqual(['dev', 'prod']);
   });
@@ -1538,7 +1574,7 @@ describe('secrets', () => {
     }
     localStorage.setItem('hearthkey.pageSize', '10');
     // Straight onto the panel for a key on the second page, as a reload would.
-    renderApp(api, `${secretsPath()}?key=KEY_25&keyEnv=dev`);
+    renderApp(api, `${secretsPath()}&key=KEY_25&keyEnv=dev`);
 
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByText('KEY_25')).toBeInTheDocument();
@@ -1612,7 +1648,7 @@ describe('secrets, in the address', () => {
 
   it('opens and closes the panel in place, keeping the page and the search', async () => {
     localStorage.setItem('hearthkey.pageSize', '10');
-    renderAppInBrowser(crowded(), `${secretsPath()}?search=A`);
+    renderAppInBrowser(crowded(), `${secretsPath()}&search=A`);
     const user = userEvent.setup();
     const pages = await pagesControl();
     // Every key has an A in it (ALPHA or BETA), and no folder does.
@@ -1661,7 +1697,7 @@ describe('secrets, in the address', () => {
   it('leaves the search and the page behind in another folder', async () => {
     const api = crowded();
     api.folders.push({ path: '/folder-0/inner', updatedAt: at });
-    renderAppInBrowser(api, `${secretsPath()}?search=folder`);
+    renderAppInBrowser(api, `${secretsPath()}&search=folder`);
     await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–5 of 5'));
     expect(box()).toHaveValue('folder');
     const user = userEvent.setup();

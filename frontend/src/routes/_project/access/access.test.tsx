@@ -19,7 +19,7 @@ import {
 import type { FakeApi } from '@/test/harness';
 import type { Rule } from '@/lib/api';
 
-const accessPath = '/projects/homelab/access';
+const accessPath = '/access?project=homelab';
 const membershipsPath = '/api/v1/projects/homelab/memberships';
 
 /** D09's own example document, as the Jellyfin operator role holds it. */
@@ -629,7 +629,7 @@ describe('project access', () => {
       api.access.roles.push({ slug: `custom-${n}`, name: `Custom ${n}`, permissions: [] });
     }
     localStorage.setItem('hearthkey.pageSize', '25');
-    renderApp(api, '/projects/homelab/access?tab=roles');
+    renderApp(api, '/access?project=homelab&tab=roles');
     const user = userEvent.setup();
 
     const pages = await screen.findByRole('navigation', { name: 'Pages' });
@@ -679,8 +679,8 @@ function crowded(count: number) {
 describe('project access, in the address', () => {
   it.each([
     ['users', accessPath],
-    ['identities', `${accessPath}?tab=identities`],
-    ['groups', `${accessPath}?tab=groups`],
+    ['identities', `${accessPath}&tab=identities`],
+    ['groups', `${accessPath}&tab=groups`],
   ])(
     'names the page of %s, so a reload lands on it and Previous and Back work',
     async (_, path) => {
@@ -693,7 +693,7 @@ describe('project access, in the address', () => {
   it('names the page of roles, built-in and custom alike', async () => {
     localStorage.setItem('hearthkey.pageSize', '10');
     // The four built-ins and twenty-one custom roles.
-    await expectPagingByAddress(crowded(21), `${accessPath}?tab=roles`, [
+    await expectPagingByAddress(crowded(21), `${accessPath}&tab=roles`, [
       '1–10 of 25',
       '11–20 of 25',
       '21–25 of 25',
@@ -702,7 +702,7 @@ describe('project access, in the address', () => {
 
   it.each([
     ['users', accessPath, 'Search users', 'Beta'],
-    ['roles', `${accessPath}?tab=roles`, 'Search roles', 'Beta'],
+    ['roles', `${accessPath}&tab=roles`, 'Search roles', 'Beta'],
   ])(
     'keeps the %s search, replacing the entry and dropping the page',
     async (_, path, label, text) => {
@@ -746,13 +746,13 @@ describe('project access, in the address', () => {
 
   it('opens on the filters the address names, ignoring a role the project lacks', async () => {
     const api = crowded(6);
-    const app = renderApp(api, `${accessPath}?search=Alpha&role=viewer`);
+    const app = renderApp(api, `${accessPath}&search=Alpha&role=viewer`);
     await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–3 of 3'));
     expect(screen.getByRole('searchbox', { name: 'Search users' })).toHaveValue('Alpha');
     expect(screen.getByRole('button', { name: 'Viewer' })).toBeInTheDocument();
     app.unmount();
 
-    renderApp(api, `${accessPath}?role=nonesuch`);
+    renderApp(api, `${accessPath}&role=nonesuch`);
     await waitFor(async () => expect(await pagesControl()).toHaveTextContent('1–6 of 6'));
     expect(screen.getByRole('button', { name: 'All roles' })).toBeInTheDocument();
     const asked = api.find('GET', membershipsPath).map((c) => c.query.get('role'));
@@ -762,7 +762,7 @@ describe('project access, in the address', () => {
   it('drops the open tab’s search, filter and page on switching tab, as a new entry', async () => {
     localStorage.setItem('hearthkey.pageSize', '10');
     const api = crowded(25);
-    renderAppInBrowser(api, `${accessPath}?search=Beta&role=member`);
+    renderAppInBrowser(api, `${accessPath}&search=Beta&role=member`);
     const user = userEvent.setup();
     const pages = await pagesControl();
     await waitFor(() => expect(pages).toHaveTextContent('1–10 of 12'));
@@ -788,7 +788,7 @@ describe('project access, in the address', () => {
 
   it('shows the first page for a cursor the server refuses', async () => {
     localStorage.setItem('hearthkey.pageSize', '10');
-    await expectBadCursorDropped(crowded(25), `${accessPath}?tab=groups`, '1–10 of 25');
+    await expectBadCursorDropped(crowded(25), `${accessPath}&tab=groups`, '1–10 of 25');
     expect(addressParams().get('tab')).toBe('groups');
   });
 });

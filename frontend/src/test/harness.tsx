@@ -3427,7 +3427,7 @@ export function storedText(): string {
  * only need "a signed-in page" use it with the defaults.
  */
 export function secretsPath(project = 'homelab', folder = '') {
-  return `/projects/${project}/secrets` + (folder ? `/${folder}` : '');
+  return `/secrets${folder ? `/${folder}` : ''}?project=${project}`;
 }
 
 /** The address of the groups admin page, or one group's by slug. */

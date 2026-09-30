@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
-import { defaultProjects, fakeApi, renderApp, secretsPath } from '@/test/harness';
+import { fakeApi, renderApp, secretsPath } from '@/test/harness';
 
 afterEach(() => localStorage.clear());
 
@@ -27,7 +27,7 @@ describe('route guard', () => {
     });
     const app = renderApp(api, secretsPath());
     await screen.findByText('DB_PASSWORD');
-    expect(app.location().pathname).toBe(secretsPath());
+    expect(app.location().href).toBe(secretsPath());
     expect(screen.getByRole('link', { name: 'Hearthkey home' })).toBeInTheDocument();
   });
 
@@ -42,40 +42,6 @@ describe('route guard', () => {
     const second = renderApp(installed, '/setup');
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(second.location().pathname).toBe('/login');
-  });
-
-  it('opens the only project there is from the old secrets address', async () => {
-    const api = fakeApi({ signedIn: true });
-    const app = renderApp(api, '/secrets');
-    await waitFor(() => expect(app.location().pathname).toBe(secretsPath()));
-  });
-
-  it('opens the project last opened when there are several', async () => {
-    const projects = defaultProjects();
-    projects.push({
-      id: 'p2',
-      name: 'Billing service',
-      slug: 'billing-service',
-      description: '',
-      roles: ['admin'],
-      environments: [{ id: 'e4', name: 'Production', slug: 'prod' }],
-    });
-    const api = fakeApi({ signedIn: true, projects });
-
-    // Nothing remembered and more than one project: the list.
-    const first = renderApp(api, '/secrets');
-    await waitFor(() => expect(first.location().pathname).toBe('/projects'));
-    first.unmount();
-
-    // Opening one remembers it for next time.
-    const second = renderApp(api, '/projects/billing-service/settings');
-    await waitFor(() =>
-      expect(second.location().pathname).toBe('/projects/billing-service/settings'),
-    );
-    second.unmount();
-
-    const third = renderApp(api, '/secrets');
-    await waitFor(() => expect(third.location().pathname).toBe(secretsPath('billing-service')));
   });
 
   it('sends a signed-in visitor away from sign-in', async () => {

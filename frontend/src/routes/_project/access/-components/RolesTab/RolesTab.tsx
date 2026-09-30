@@ -78,8 +78,8 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
 
   const open = (role: Role) =>
     void navigate({
-      to: '/projects/$project/access/roles/$slug',
-      params: { project, slug: role.slug },
+      to: '/access/roles/$slug',
+      params: { slug: role.slug },
     });
 
   const create = useMutation({
@@ -146,8 +146,8 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
                 <TableCell>
                   <p className="flex flex-wrap items-center gap-2">
                     <Link
-                      to="/projects/$project/access/roles/$slug"
-                      params={{ project, slug: role.slug }}
+                      to="/access/roles/$slug"
+                      params={{ slug: role.slug }}
                       className="font-medium underline-offset-2 hover:underline"
                     >
                       <bdi>{role.name}</bdi>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import { redirect, useParams } from '@tanstack/react-router';
+import { redirect, useSearch } from '@tanstack/react-router';
 import { permissionsQueryOptions, projectQueryOptions, projectsQueryOptions } from './api';
 import type { Project } from './api';
 import { can } from './can';
@@ -34,12 +34,15 @@ export function rememberProject(slug: string) {
 /**
  * The page a project opens on: its secrets, at the root folder, every
  * environment shown. A project with no environments yet lands there too, on
- * the table's empty state.
+ * the table's empty state. The project is the `?project=` search parameter of
+ * every page under it, as Google Cloud's console has it, so the path names the
+ * page and the parameter names whose.
  */
 export function projectHome(project: Pick<Project, 'slug'>) {
   return {
-    to: '/projects/$project/secrets/$',
-    params: { project: project.slug, _splat: '' },
+    to: '/secrets/$',
+    params: { _splat: '' },
+    search: { project: project.slug },
   } as const;
 }
 
@@ -52,17 +55,9 @@ export function chooseProject(projects: Project[]): Project | undefined {
   );
 }
 
-/**
- * Where `/` and `/secrets` send someone: into a project when there is an
- * obvious one, else to the list. A fresh instance has no projects at all until
- * an admin creates one.
- */
-export async function landingRedirect(queryClient: QueryClient) {
-  const projects = await queryClient.ensureQueryData(projectsQueryOptions);
-  const project = chooseProject(projects);
-  return redirect(
-    project ? { ...projectHome(project), replace: true } : { to: '/projects', replace: true },
-  );
+/** A `?project=` value as the router hands it over: a non-empty string, else nothing. */
+export function projectParam(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
 /**
@@ -90,14 +85,15 @@ export async function requireProjectAccess(
 }
 
 /**
- * The project the shell should show: the one the route is in, or the one last
- * opened when the page belongs to no project (the project list, identities,
- * the administration pages).
+ * The project the shell should show: the one the address names, or the one
+ * last opened when the page belongs to no project (the project list,
+ * identities, the administration pages) or the address names none.
  */
 export function useProjectContext() {
-  const params = useParams({ strict: false }) as { project?: string };
+  const search = useSearch({ strict: false }) as { project?: unknown };
+  const named = projectParam(search.project);
   const projects = useQuery(projectsQueryOptions).data ?? [];
-  const ref = params.project ?? lastProject() ?? undefined;
+  const ref = named ?? lastProject() ?? undefined;
   const project = ref ? projects.find((p) => p.id === ref || p.slug === ref) : undefined;
-  return { projects, project, inProject: params.project !== undefined };
+  return { projects, project, inProject: named !== undefined };
 }

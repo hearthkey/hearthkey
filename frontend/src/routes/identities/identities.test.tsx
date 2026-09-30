@@ -146,7 +146,7 @@ describe('identities', () => {
     first.unmount();
 
     // The choice is the browser's, so another table, or this one next time, opens with it.
-    renderApp(api, '/projects/homelab/access?tab=roles');
+    renderApp(api, '/access?project=homelab&tab=roles');
     pages = await screen.findByRole('navigation', { name: 'Pages' });
     expect(within(pages).getByRole('combobox', { name: 'Rows per page' })).toHaveTextContent('10');
   });

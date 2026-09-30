@@ -50,15 +50,14 @@ describe('the default error screen', () => {
     expect(await screen.findByRole('heading', { name: 'Projects', level: 1 })).toBeInTheDocument();
   });
 
-  // Every page inside a project loads through the project layout, so that is
-  // the match a project page's failure lands on; it shows the same screen.
+  // A page inside a project shows the same screen. A project that is missing
+  // or out of reach is not this screen at all but the project picker.
   it('adds the way home when the code says the thing is not there', async () => {
     const api = fakeApi({ signedIn: true });
-    api.fails('GET', '/api/v1/projects/homelab', 404, 'project_not_found');
-    renderApp(api, '/projects/homelab/settings');
+    renderApp(api, '/access/roles/nonesuch?project=homelab');
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('No such project, or you are not a member of it.');
+    expect(alert).toHaveTextContent('That role no longer exists.');
     expect(shell()).toBeInTheDocument();
     expectNoLibraryScreen();
     const panel = alert.closest('[data-slot="error-panel"]') as HTMLElement;
