@@ -1268,6 +1268,7 @@
   "shell_project_none": "No project matches.",
   "shell_section_administration": "Administration",
   "shell_section_instance": "Instance",
+  "shell_section_project": "Project",
   "shell_sections": "Sections",
   "shell_server_unreachable": "server unreachable",
   "shell_server_version": "server {version}",

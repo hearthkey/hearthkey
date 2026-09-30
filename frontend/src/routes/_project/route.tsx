@@ -1,5 +1,11 @@
 import { useMemo } from 'react';
-import { Link, Outlet, createFileRoute, retainSearchParams } from '@tanstack/react-router';
+import {
+  Link,
+  Outlet,
+  createFileRoute,
+  redirect,
+  retainSearchParams,
+} from '@tanstack/react-router';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Button, Spinner } from '@/components/primitive';
@@ -12,7 +18,7 @@ import {
 } from '@/lib/api';
 import { requireSession } from '@/lib/guard';
 import { useLeadingCrumb } from '@/lib/header';
-import { projectParam, rememberProject } from '@/lib/project';
+import { forgetProject, projectParam, rememberProject, resumableProject } from '@/lib/project';
 import { useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import { ProjectPicker, ProjectUnavailable } from './-components/ProjectPicker';
@@ -33,9 +39,18 @@ export const Route = createFileRoute('/_project')({
   search: { middlewares: [retainSearchParams(['project'])] },
   beforeLoad: async ({ context, location, search }) => {
     await requireSession(location.href);
-    // No project named, or one the caller cannot open: the page is not shown
-    // at all, and the picker in its place comes back to this same address.
-    if (!search.project) throw new ProjectUnavailable();
+    // No project named: the one last opened, if that was recently, is named
+    // for the page (the sidebar's links name none), else the picker is shown
+    // in its place and comes back to this same address.
+    if (!search.project) {
+      const resume = resumableProject();
+      if (!resume) throw new ProjectUnavailable();
+      throw redirect({
+        to: location.pathname,
+        search: { ...location.search, project: resume },
+        replace: true,
+      });
+    }
     try {
       const [project] = await Promise.all([
         context.queryClient.ensureQueryData(projectQueryOptions(search.project)),
@@ -47,6 +62,8 @@ export const Route = createFileRoute('/_project')({
       // The server answers a project the caller is not in exactly as one that
       // does not exist, so this one code covers both.
       if (e instanceof ApiError && e.code === 'project_not_found') {
+        // Gone, or no longer the caller's: not one to resume either.
+        if (resumableProject() === search.project) forgetProject();
         throw new ProjectUnavailable(search.project);
       }
       throw e;

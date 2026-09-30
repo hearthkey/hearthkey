@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { lastProject, rememberProject, resumeWindowMs } from '@/lib/project';
 import {
   defaultProjects,
   fakeApi,
@@ -180,7 +181,7 @@ describe('the project picker', () => {
   });
 
   it('says which project could not be opened, and lists the last one opened first', async () => {
-    localStorage.setItem('hearthkey.project', 'platform');
+    rememberProject('platform');
     const api = fakeApi({ signedIn: true, projects: threeProjects() });
     const app = renderApp(api, '/project-settings?project=nonesuch');
     const heading = await picker();
@@ -200,6 +201,41 @@ describe('the project picker', () => {
     await picker();
     await userEvent.setup().click(screen.getByRole('button', { name: /Homelab/ }));
     await waitFor(() => expect(app.location().href).toBe(secretsPath('homelab', 'jellyfin')));
+  });
+
+  it('resumes the project last opened, when that was recently, for an address naming none', async () => {
+    rememberProject('billing-service');
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const app = renderAppInBrowser(api, '/access?tab=groups');
+    await waitFor(() => expect(app.location().pathname).toBe('/access'));
+    await waitFor(() =>
+      expect(app.location().search).toEqual({ tab: 'groups', project: 'billing-service' }),
+    );
+    expect(new URLSearchParams(window.location.search).get('project')).toBe('billing-service');
+    expect(await screen.findByRole('tab', { name: /Groups/, selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Choose a project' })).not.toBeInTheDocument();
+  });
+
+  it('asks again once the project last opened was opened too long ago', async () => {
+    const at = Date.now() - resumeWindowMs - 1;
+    localStorage.setItem('hearthkey.project', JSON.stringify({ slug: 'platform', at }));
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const app = renderApp(api, '/secrets');
+    await picker();
+    // Still the likeliest choice, so still first.
+    expect(choices()[0]).toMatch(/^Platform/);
+    await userEvent.setup().click(screen.getByRole('button', { name: /Platform/ }));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('platform')));
+    // Choosing it starts the window again.
+    expect(lastProject()).toBe('platform');
+  });
+
+  it('forgets a remembered project that can no longer be opened', async () => {
+    rememberProject('gone');
+    renderApp(fakeApi({ signedIn: true }), '/secrets');
+    const heading = await picker();
+    expect(heading.closest('section')).toHaveTextContent('There is no project gone you can open.');
+    expect(lastProject()).toBeNull();
   });
 
   it('narrows the list by what is typed', async () => {
@@ -288,6 +324,37 @@ describe('the sidebar', () => {
     const member = fakeApi({ signedIn: true, session: { instanceRole: 'member' } });
     const app = renderApp(member, '/admin/users');
     await waitFor(() => expect(app.location().pathname).toBe('/'));
+  });
+
+  it('links to the pages without naming a project, and keeps the one the address names', async () => {
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const first = renderApp(api, '/identities');
+    let nav = await screen.findByRole('navigation', { name: 'Sections' });
+    // Nothing opened yet: a plain heading over plain links, the picker behind them.
+    expect(within(nav).getByText('Project')).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Secrets' })).toHaveAttribute('href', '/secrets');
+    const user = userEvent.setup();
+    await user.click(within(nav).getByRole('link', { name: 'Secrets' }));
+    expect(await screen.findByRole('heading', { name: 'Choose a project' })).toBeInTheDocument();
+    first.unmount();
+
+    renderApp(api, secretsPath('billing-service'));
+    nav = await screen.findByRole('navigation', { name: 'Sections' });
+    await waitFor(() =>
+      expect(within(nav).getByRole('link', { name: 'Access Control' })).toHaveAttribute(
+        'href',
+        '/access?project=billing-service',
+      ),
+    );
+  });
+
+  it('opens the project last opened from a page outside every project', async () => {
+    rememberProject('billing-service');
+    const api = fakeApi({ signedIn: true, projects: threeProjects() });
+    const app = renderApp(api, '/identities');
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    await userEvent.setup().click(within(nav).getByRole('link', { name: 'Secrets' }));
+    await waitFor(() => expect(app.location().href).toBe(secretsPath('billing-service')));
   });
 
   it('keeps the last project in reach from a page outside every project', async () => {

@@ -10,24 +10,59 @@ import { can } from './can';
  *
  * The last project opened is a per-browser convenience, nothing more: it saves
  * a click for someone who works in one project, and losing it costs a click.
- * It is never a credential and never decides what anyone may see.
+ * It is never a credential and never decides what anyone may see. It is kept
+ * with the time it was last used, and a project page reached without
+ * `?project=` resumes it only while that is recent; after a longer break the
+ * picker asks again, so nobody lands in a project they have long left.
  */
 const storageKey = 'hearthkey.project';
 
-export function lastProject(): string | null {
+/** How long after its last use a project page without `?project=` still resumes it. */
+export const resumeWindowMs = 12 * 60 * 60 * 1000;
+
+/** What `localStorage` holds under the key: the slug and when it was last used. */
+interface RememberedProject {
+  slug: string;
+  at: number;
+}
+
+function remembered(): RememberedProject | null {
   try {
-    return localStorage.getItem(storageKey);
+    const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+    if (typeof value !== 'object' || value === null) return null;
+    const { slug, at } = value as Partial<RememberedProject>;
+    return typeof slug === 'string' && slug !== '' && typeof at === 'number' ? { slug, at } : null;
   } catch {
-    // A private window or blocked site data: there is simply no memory.
+    // A private window or blocked site data, or something else under the key:
+    // there is simply no memory.
     return null;
   }
 }
 
+/** The project last opened, however long ago: for ordering lists, never for opening one. */
+export function lastProject(): string | null {
+  return remembered()?.slug ?? null;
+}
+
+/** The project last opened, while it was opened recently enough to go back into unasked. */
+export function resumableProject(now = Date.now()): string | null {
+  const last = remembered();
+  return last && now - last.at < resumeWindowMs ? last.slug : null;
+}
+
 export function rememberProject(slug: string) {
   try {
-    localStorage.setItem(storageKey, slug);
+    localStorage.setItem(storageKey, JSON.stringify({ slug, at: Date.now() }));
   } catch {
     // As above: remembering is optional.
+  }
+}
+
+export function forgetProject() {
+  try {
+    localStorage.removeItem(storageKey);
+  } catch {
+    // Nothing was remembered, then.
   }
 }
 
@@ -85,15 +120,15 @@ export async function requireProjectAccess(
 }
 
 /**
- * The project the shell should show: the one the address names, or the one
- * last opened when the page belongs to no project (the project list,
- * identities, the administration pages) or the address names none.
+ * The project the shell should show: the one the address names, or the one a
+ * project page without `?project=` would resume, when the page belongs to no
+ * project (the project list, identities, the administration pages).
  */
 export function useProjectContext() {
   const search = useSearch({ strict: false }) as { project?: unknown };
   const named = projectParam(search.project);
   const projects = useQuery(projectsQueryOptions).data ?? [];
-  const ref = named ?? lastProject() ?? undefined;
+  const ref = named ?? resumableProject() ?? undefined;
   const project = ref ? projects.find((p) => p.id === ref || p.slug === ref) : undefined;
   return { projects, project, inProject: named !== undefined };
 }

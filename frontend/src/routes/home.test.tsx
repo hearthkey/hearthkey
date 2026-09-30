@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { rememberProject } from '@/lib/project';
 import { defaultProjects, fakeApi, renderApp, secretsPath } from '@/test/harness';
 
 afterEach(() => localStorage.clear());
@@ -131,7 +132,7 @@ describe('home', () => {
         environments: [{ id: `e-extra-${i}`, name: 'Production', slug: 'prod' }],
       });
     }
-    localStorage.setItem('hearthkey.project', 'service-7');
+    rememberProject('service-7');
     renderApp(fakeApi({ signedIn: true, projects }), '/');
 
     await screen.findByRole('heading', { name: 'Your projects' });

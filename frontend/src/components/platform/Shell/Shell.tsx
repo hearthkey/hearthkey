@@ -152,7 +152,7 @@ function Sidebar({
         )}
       >
         <nav aria-label={m.shell_sections()} className="flex-1 space-y-4 p-3">
-          {project ? <ProjectSection project={project} onNavigate={onClose} /> : null}
+          <ProjectSection project={project} onNavigate={onClose} />
           <NavSection heading={m.shell_section_instance()}>
             <NavItem
               render={
@@ -252,23 +252,32 @@ function Sidebar({
 }
 
 /**
- * The project's own four pages, under its name. On a page outside any project
- * this is the project last opened, so going back is one click. Pages the
- * caller cannot reach are left out once their permissions are known; the
- * server refuses them either way.
+ * The project's own pages, under its name: the project the address names, or
+ * on a page outside any project the one those pages would resume. The links
+ * name no project. Inside one, the project layout keeps it on every link;
+ * outside, the page resumes the project last opened if that was recent, and
+ * asks with the picker otherwise, which is why the section is there even when
+ * no project is. Pages the caller cannot reach in the project shown are left
+ * out once its permissions are known; the server refuses them either way.
  */
-function ProjectSection({ project, onNavigate }: { project: Project; onNavigate: () => void }) {
-  const permissions = useQuery(permissionsQueryOptions(project.slug)).data?.permissions;
+function ProjectSection({
+  project,
+  onNavigate,
+}: {
+  project: Project | undefined;
+  onNavigate: () => void;
+}) {
+  const permissions = useQuery({
+    ...permissionsQueryOptions(project?.slug ?? ''),
+    enabled: project !== undefined,
+  }).data?.permissions;
   const allowed = (subject: string, action: string) =>
     !permissions || can(permissions, subject, action);
-  // Named on every link, since the shell also shows the last project opened
-  // on pages that belong to none.
-  const search = { project: project.slug };
   return (
-    <NavSection heading={<bdi>{project.name}</bdi>}>
+    <NavSection heading={project ? <bdi>{project.name}</bdi> : m.shell_section_project()}>
       <NavItem
         render={
-          <Link to="/secrets/$" params={{ _splat: '' }} search={search} onClick={onNavigate}>
+          <Link to="/secrets/$" params={{ _splat: '' }} onClick={onNavigate}>
             <KeyRoundIcon />
             {m.shell_nav_secrets()}
           </Link>
@@ -278,7 +287,7 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
       {['member', 'identity', 'groups', 'role'].some((subject) => allowed(subject, 'read')) ? (
         <NavItem
           render={
-            <Link to="/access" search={search} onClick={onNavigate}>
+            <Link to="/access" onClick={onNavigate}>
               <ShieldIcon />
               {m.shell_nav_access()}
             </Link>
@@ -288,7 +297,7 @@ function ProjectSection({ project, onNavigate }: { project: Project; onNavigate:
       {allowed('project', 'edit') ? (
         <NavItem
           render={
-            <Link to="/project-settings" search={search} onClick={onNavigate}>
+            <Link to="/project-settings" onClick={onNavigate}>
               <SettingsIcon />
               {m.shell_nav_settings()}
             </Link>
