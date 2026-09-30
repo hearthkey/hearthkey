@@ -67,6 +67,17 @@ describe('the project switcher', () => {
     await waitFor(() => expect(app.location().href).toBe('/access?project=billing-service'));
   });
 
+  it('starts the page again with the chosen project', async () => {
+    const { app, user, menu } = await openSwitcher('/project-settings?project=homelab');
+    expect(screen.getByLabelText('Name')).toHaveValue('Homelab');
+    await user.click(within(menu).getByRole('menuitemradio', { name: /Billing service/ }));
+    await waitFor(() =>
+      expect(app.location().href).toBe('/project-settings?project=billing-service'),
+    );
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Billing service'));
+    expect(screen.getByLabelText('Slug')).toHaveValue('billing-service');
+  });
+
   it("falls back to the project's secrets when the page is not theirs to see", async () => {
     const { app, user, menu } = await openSwitcher('/access?project=homelab');
     await user.click(within(menu).getByRole('menuitemradio', { name: /Platform/ }));
@@ -277,11 +288,12 @@ describe('a project that enforces two-step verification', () => {
 });
 
 describe('the sidebar', () => {
-  it('heads the first section with the project and lists its pages', async () => {
+  it('heads the first section Project, never the name, and lists its pages', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() });
     renderApp(api, secretsPath());
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByText('Homelab')).toBeInTheDocument();
+    expect(within(nav).getByText('Project')).toBeInTheDocument();
+    expect(within(nav).queryByText('Homelab')).not.toBeInTheDocument();
     // Roles are a tab of Access Control, not a page of their own.
     expect(
       within(nav)
@@ -365,7 +377,12 @@ describe('the sidebar', () => {
 
     renderApp(api, '/identities');
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    await waitFor(() => expect(within(nav).getByText('Billing service')).toBeInTheDocument());
+    // Its permissions decide the links, but the heading never names it.
+    await waitFor(() =>
+      expect(within(nav).getByRole('link', { name: 'Settings' })).toBeInTheDocument(),
+    );
+    expect(within(nav).getByText('Project')).toBeInTheDocument();
+    expect(within(nav).queryByText('Billing service')).not.toBeInTheDocument();
     // Outside a project there is no project crumb.
     const crumbs = screen.getByRole('navigation', { name: 'breadcrumb' });
     expect(

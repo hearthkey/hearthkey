@@ -135,5 +135,7 @@ function ProjectLayout() {
   );
   useLeadingCrumb(crumb);
 
-  return <Outlet />;
+  // Choosing another project changes only the search parameter, so the page
+  // would stay mounted with state seeded from the old project; start it anew.
+  return <Outlet key={project.id} />;
 }

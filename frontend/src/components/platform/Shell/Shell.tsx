@@ -252,11 +252,11 @@ function Sidebar({
 }
 
 /**
- * The project's own pages, under its name: the project the address names, or
- * on a page outside any project the one those pages would resume. The links
- * name no project. Inside one, the project layout keeps it on every link;
- * outside, the page resumes the project last opened if that was recent, and
- * asks with the picker otherwise, which is why the section is there even when
+ * The project's own pages, for the project the address names, or on a page
+ * outside any project the one those pages would resume; the top bar names it,
+ * not this section. The links name no project. Inside one, the project layout
+ * keeps it on every link; outside, the page resumes the project last opened if
+ * that was recent, and asks with the picker otherwise, which is why the section is there even when
  * no project is. Pages the caller cannot reach in the project shown are left
  * out once its permissions are known; the server refuses them either way.
  */
@@ -274,7 +274,7 @@ function ProjectSection({
   const allowed = (subject: string, action: string) =>
     !permissions || can(permissions, subject, action);
   return (
-    <NavSection heading={project ? <bdi>{project.name}</bdi> : m.shell_section_project()}>
+    <NavSection heading={m.shell_section_project()}>
       <NavItem
         render={
           <Link to="/secrets/$" params={{ _splat: '' }} onClick={onNavigate}>
