@@ -88,9 +88,20 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
+/**
+ * The dialog's middle, which a long form makes scroll. A scrolling box clips
+ * at its padding edge, so the body reaches 8px into the space around it
+ * and pads itself back by as much: its content stays in line with the header
+ * and footer, and a focus ring or a chosen swatch's ring at its edge is drawn
+ * whole instead of cut off.
+ */
 function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div data-slot="dialog-body" className={cn('min-h-0 min-w-0 flex-1', className)} {...props} />
+    <div
+      data-slot="dialog-body"
+      className={cn('-m-2 min-h-0 min-w-0 flex-1 p-2', className)}
+      {...props}
+    />
   );
 }
 
