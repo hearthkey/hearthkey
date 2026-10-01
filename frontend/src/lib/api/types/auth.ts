@@ -81,6 +81,8 @@ export interface ChangePasswordRequest {
 export interface Me extends SessionUser {
   type: PrincipalType;
   name: string;
+  /** What this session proved when it was made: `pwd`, and whatever second step went with it. */
+  authMethods: string[];
   tokenExpiresAt: string;
 }
 

@@ -3,13 +3,27 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
-import type { FakeApi, FakeProject } from '@/test/harness';
+import type { FakeAccountSession, FakeApi, FakeProject } from '@/test/harness';
 
 const settingsPath = (project = 'homelab') => `/project-settings?project=${project}`;
 
 function openPage(api: FakeApi, project = 'homelab') {
   return renderApp(api, settingsPath(project));
 }
+
+/** The signed-in browser session, having taken an authenticator code after the password. */
+const secondStepSession: FakeAccountSession = {
+  id: 'sess-1',
+  kind: 'browser',
+  label: '',
+  userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
+  createdFrom: '10.0.0.23',
+  authMethods: ['pwd', 'otp'],
+  current: true,
+  createdAt: '2026-09-30T10:00:00.000Z',
+  lastUsedAt: '2026-09-30T10:00:00.000Z',
+  expiresAt: '2026-10-12T10:00:00.000Z',
+};
 
 /** The environments table, scoped so its row text never collides with the
  * dev-only tools panel, which shares the word "Development" with a row. */
@@ -25,7 +39,7 @@ describe('project settings: general', () => {
     const name = await screen.findByLabelText('Name');
     await user.clear(name);
     await user.type(name, 'The Homelab');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await screen.findByText('Saved');
     const [patch] = api.find('PATCH', '/api/v1/projects/homelab');
@@ -39,7 +53,7 @@ describe('project settings: general', () => {
     const colors = await screen.findByRole('radiogroup', { name: 'Color' });
     expect(within(colors).getByRole('radio', { name: 'Teal' })).toBeChecked();
     await user.click(within(colors).getByRole('radio', { name: 'Violet' }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await screen.findByText('Saved');
     const [patch] = api.find('PATCH', '/api/v1/projects/homelab');
@@ -56,18 +70,80 @@ describe('project settings: general', () => {
     const slug = await screen.findByLabelText('Slug');
     await user.clear(slug);
     await user.type(slug, 'the-homelab');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(app.location().href).toBe('/project-settings?project=the-homelab'));
   });
 
-  it('sends nothing, and shows no confirmation, when nothing changed', async () => {
+  it('offers Save and Discard only once something changed', async () => {
     const api = fakeApi({ signedIn: true });
     openPage(api);
     const user = userEvent.setup();
-    await screen.findByLabelText('Name');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const name = await screen.findByLabelText('Name');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    const discard = screen.getByRole('button', { name: 'Discard' });
+    expect(save).toBeDisabled();
+    expect(discard).toBeDisabled();
+
+    await user.type(name, '!');
+    expect(save).toBeEnabled();
+    await user.click(discard);
+    expect(name).toHaveValue('Homelab');
+    expect(save).toBeDisabled();
     expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(0);
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  });
+});
+
+describe('project settings: leaving', () => {
+  it('asks before leaving with unsaved changes, and stays on Cancel', async () => {
+    const api = fakeApi({ signedIn: true });
+    const app = openPage(api);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name'), '!');
+    await user.click(screen.getByRole('link', { name: 'Identities' }));
+
+    const confirm = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(app.location().pathname).toBe('/project-settings');
+    expect(screen.getByLabelText('Name')).toHaveValue('Homelab!');
+  });
+
+  it('leaves without saving once confirmed', async () => {
+    const api = fakeApi({ signedIn: true });
+    const app = openPage(api);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name'), '!');
+    await user.click(screen.getByRole('link', { name: 'Identities' }));
+
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(app.location().pathname).toBe('/identities'));
+    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(0);
+  });
+
+  it('leaves without asking when nothing changed or once saved', async () => {
+    const api = fakeApi({ signedIn: true });
+    const app = openPage(api);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name'), '!');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved');
+    await user.click(screen.getByRole('link', { name: 'Identities' }));
+    await waitFor(() => expect(app.location().pathname).toBe('/identities'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('follows a renamed slug without asking', async () => {
+    const api = fakeApi({ signedIn: true });
+    const app = openPage(api);
+    const user = userEvent.setup();
+    const slug = await screen.findByLabelText('Slug');
+    await user.clear(slug);
+    await user.type(slug, 'the-homelab');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(app.location().href).toBe('/project-settings?project=the-homelab'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 });
 
@@ -211,7 +287,7 @@ describe('project settings: environments', () => {
 });
 
 describe('project settings: adding secrets', () => {
-  it('saves the default environments and the overwrite choice as each changes', async () => {
+  it('saves the default environments and the overwrite choice with the page', async () => {
     const api = fakeApi({ signedIn: true });
     openPage(api);
     const user = userEvent.setup();
@@ -220,19 +296,19 @@ describe('project settings: adding secrets', () => {
 
     await user.click(picker);
     await user.click(await screen.findByRole('option', { name: 'Production' }));
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(1));
-    expect(api.find('PATCH', '/api/v1/projects/homelab')[0].body).toEqual({
-      defaultEnvironments: ['prod'],
-    });
     await user.keyboard('{Escape}');
-
     const overwrite = screen.getByRole('radiogroup', { name: 'When the key is already there' });
     await user.click(within(overwrite).getByRole('radio', { name: /Refuse/ }));
-    await waitFor(() => expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(2));
-    expect(api.find('PATCH', '/api/v1/projects/homelab')[1].body).toEqual({
+    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved');
+    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(1);
+    expect(api.find('PATCH', '/api/v1/projects/homelab')[0].body).toEqual({
+      defaultEnvironments: ['prod'],
       secretOverwrite: 'error',
     });
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Refuse/ })).toBeChecked());
+    expect(screen.getByRole('radio', { name: /Refuse/ })).toBeChecked();
     expect(api.projects[0].defaultEnvironments).toEqual(['prod']);
     expect(api.projects[0].secretOverwrite).toBe('error');
   });
@@ -245,43 +321,45 @@ describe('project settings: security', () => {
     expect(screen.queryByText('Require two-step verification')).not.toBeInTheDocument();
   });
 
-  it('toggles enforceMfa once the server carries the field', async () => {
+  it('saves enforceMfa for a session that took a second step', async () => {
     const projects = defaultProjects();
     projects[0].enforceMfa = false;
-    const api = fakeApi({ signedIn: true, projects });
+    const api = fakeApi({ signedIn: true, projects, account: { sessions: [secondStepSession] } });
     openPage(api);
     const user = userEvent.setup();
     const toggle = await screen.findByRole('switch', { name: 'Require two-step verification' });
+    await waitFor(() => expect(toggle).not.toHaveAttribute('data-disabled'));
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(0);
 
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved');
     const [patch] = api.find('PATCH', '/api/v1/projects/homelab');
     expect(patch.body).toEqual({ enforceMfa: true });
   });
 
-  it('shows why turning it on was refused, and leaves the switch off', async () => {
+  it('disables turning it on, and says why, for a password-only session', async () => {
     const projects = defaultProjects();
     projects[0].enforceMfa = false;
     const api = fakeApi({ signedIn: true, projects });
-    api.fails('PATCH', '/api/v1/projects/homelab', 403, 'mfa_required_for_project');
     openPage(api);
     const user = userEvent.setup();
     const toggle = await screen.findByRole('switch', { name: 'Require two-step verification' });
-    await user.click(toggle);
 
-    await screen.findByText(
-      'This project requires two-step verification, and you signed in with a password only.',
+    expect(toggle).toHaveAttribute('data-disabled');
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle).toHaveAccessibleDescription(
+      'To turn this on, sign in with two-step verification. Set it up on your account.',
     );
-    expect(
-      screen.getByText('Sign in again if you already have a second step, or', { exact: false }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'set one up on your account' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Set it up on your account' })).toHaveAttribute(
       'href',
       '/account#security',
     );
+    await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 });
 

@@ -5,6 +5,7 @@ import type {
   CliLogin,
   LoginRequest,
   LoginResult,
+  Me,
   MfaEnrollmentRequired,
   MfaRequired,
   Session,
@@ -15,6 +16,16 @@ import type {
  * Setup and login both answer with a session. `cookie: true` asks the server
  * to set it as an http-only cookie rather than return the token.
  */
+/** `GET /auth/me`: who this session is and how it signed in. */
+export const meQueryOptions = queryOptions({
+  queryKey: ['auth', 'me'],
+  queryFn: () => api<Me>(`${base}/auth/me`),
+});
+
+/** Whether the session signed in with a second step, not only a password. */
+export const tookSecondStep = (me: Pick<Me, 'authMethods'>) =>
+  me.authMethods.some((method) => method !== 'pwd');
+
 export function setup(input: SetupRequest) {
   return post<Session>(`${base}/setup`, { ...input, cookie: true });
 }

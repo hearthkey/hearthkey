@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, Link, useBlocker, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react';
 import {
   AlertDialog,
@@ -50,9 +50,11 @@ import {
   deleteProject,
   describeError,
   leaveProject,
+  meQueryOptions,
   permissionsQueryOptions,
   projectKey,
   projectQueryOptions,
+  tookSecondStep,
   updateEnvironment,
   updateProject,
 } from '@/lib/api';
@@ -74,32 +76,173 @@ import { m } from '@/paraglide/messages';
 export const Route = createFileRoute('/_project/project-settings')({
   beforeLoad: ({ context }) =>
     requireProjectAccess(context.queryClient, context.project, 'project', 'edit'),
+  // Garnish: how this session signed in only decides whether the two-step
+  // switch is offered, and the server refuses what it must either way.
+  loader: ({ context }) => context.queryClient.prefetchQuery(meQueryOptions),
   component: SettingsPage,
 });
 
 const crumbs: Crumb[] = [{ label: m.shell_nav_settings() }];
 
+/** Everything the page's one Save sends. Environments and the danger zone act
+ * at once, each behind its own dialog, so they are not part of it. */
+interface Draft {
+  name: string;
+  slug: string;
+  description: string;
+  color: ProjectColor;
+  defaultEnvironments: string[];
+  secretOverwrite: SecretOverwrite;
+  enforceMfa?: boolean;
+}
+
+const draftOf = (project: Project): Draft => ({
+  name: project.name,
+  slug: project.slug,
+  description: project.description,
+  color: project.color,
+  defaultEnvironments: project.defaultEnvironments,
+  secretOverwrite: project.secretOverwrite,
+  enforceMfa: project.enforceMfa,
+});
+
+const sameSet = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((slug) => b.includes(slug));
+
+/** The fields the draft changes, which is the whole PATCH body; empty when there is nothing to save. */
+function changesOf(project: Project, draft: Draft): UpdateProjectRequest {
+  const input: UpdateProjectRequest = {};
+  if (draft.name.trim() !== project.name) input.name = draft.name.trim();
+  if (draft.slug.trim() !== project.slug) input.slug = draft.slug.trim();
+  if (draft.description !== project.description) input.description = draft.description;
+  if (draft.color !== project.color) input.color = draft.color;
+  if (!sameSet(draft.defaultEnvironments, project.defaultEnvironments)) {
+    input.defaultEnvironments = draft.defaultEnvironments;
+  }
+  if (draft.secretOverwrite !== project.secretOverwrite) {
+    input.secretOverwrite = draft.secretOverwrite;
+  }
+  if (draft.enforceMfa !== undefined && draft.enforceMfa !== project.enforceMfa) {
+    input.enforceMfa = draft.enforceMfa;
+  }
+  return input;
+}
+
 function SettingsPage() {
   const { project: ref } = Route.useRouteContext();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
   const { data: permissionsData } = useSuspenseQuery(permissionsQueryOptions(ref));
+  const me = useQuery(meQueryOptions).data;
   const permissions = permissionsData.permissions;
 
-  useHeader(crumbs);
+  const [draft, setDraft] = useState(() => draftOf(project));
+  const [saved, setSaved] = useState(false);
+  const changes = useMemo(() => changesOf(project, draft), [project, draft]);
+  const isDirty = Object.keys(changes).length > 0;
+  // Set while a save that renamed the project follows it to its new address,
+  // which is not leaving the page.
+  const following = useRef(false);
+
+  useEffect(() => {
+    following.current = false;
+  }, [project.slug]);
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 4_000);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
+  const save = useMutation({
+    mutationFn: (input: UpdateProjectRequest) => updateProject(project.slug, input),
+    onSuccess: async (updated) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+      ]);
+      setDraft(draftOf(updated));
+      setSaved(true);
+      if (updated.slug !== project.slug) {
+        following.current = true;
+        void navigate({
+          to: '/project-settings',
+          search: { project: updated.slug },
+          replace: true,
+        });
+      }
+    },
+  });
+
+  const edit = (patch: Partial<Draft>) => {
+    setSaved(false);
+    setDraft((current) => ({ ...current, ...patch }));
+  };
+
+  const { reset } = save;
+  const discard = useCallback(() => {
+    reset();
+    setDraft(draftOf(project));
+  }, [reset, project]);
+
+  const blocker = useBlocker({
+    shouldBlockFn: () => isDirty && !following.current,
+    enableBeforeUnload: () => isDirty && !following.current,
+    withResolver: true,
+  });
+
+  const canSave = isDirty && draft.name.trim() !== '';
+  const actions = useMemo(
+    () => (
+      <>
+        <Button variant="ghost" isDisabled={!isDirty || save.isPending} onClick={discard}>
+          {m.project_settings_discard()}
+        </Button>
+        <Button
+          variant="primary"
+          isDisabled={!canSave}
+          isPending={save.isPending}
+          onClick={() => save.mutate(changes)}
+        >
+          {m.project_settings_save()}
+        </Button>
+      </>
+    ),
+    [isDirty, canSave, save, changes, discard],
+  );
+  useHeader(crumbs, actions);
 
   return (
     <section className="max-w-3xl space-y-6">
       <PageHeader title={m.shell_nav_settings()} />
-      <GeneralCard project={project} />
+      <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
+      <FieldNotice>{saved ? m.project_settings_saved() : null}</FieldNotice>
+      <GeneralCard draft={draft} onChange={edit} />
       <EnvironmentsCard
         project={project}
         canCreate={can(permissions, 'environments', 'create')}
         canEdit={can(permissions, 'environments', 'edit')}
         canDelete={can(permissions, 'environments', 'delete')}
       />
-      <SecretsCard project={project} />
-      {project.enforceMfa !== undefined ? <SecurityCard project={project} /> : null}
+      <SecretsCard project={project} draft={draft} onChange={edit} />
+      {draft.enforceMfa !== undefined ? (
+        <SecurityCard
+          project={project}
+          enforceMfa={draft.enforceMfa}
+          onChange={(enforceMfa) => edit({ enforceMfa })}
+          mayTurnOn={me ? tookSecondStep(me) : true}
+        />
+      ) : null}
       <DangerZoneCard project={project} canDelete={can(permissions, 'project', 'delete')} />
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        onOpenChange={(open) => !open && blocker.reset?.()}
+        title={m.project_settings_unsaved_title()}
+        description={m.project_settings_unsaved_description()}
+        confirmLabel={m.project_settings_unsaved_leave()}
+        onConfirm={() => blocker.proceed?.()}
+      />
     </section>
   );
 }
@@ -113,113 +256,56 @@ function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
   );
 }
 
-function GeneralCard({ project }: { project: Project }) {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [name, setName] = useState(project.name);
-  const [slug, setSlug] = useState(project.slug);
-  const [description, setDescription] = useState(project.description);
-  const [color, setColor] = useState<ProjectColor>(project.color);
-  const [saved, setSaved] = useState(false);
+type DraftProps = { draft: Draft; onChange: (patch: Partial<Draft>) => void };
 
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 4_000);
-    return () => clearTimeout(timer);
-  }, [saved]);
-
-  const invalidate = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
-      queryClient.invalidateQueries({ queryKey: ['projects'] }),
-    ]);
-
-  const save = useMutation({
-    mutationFn: () => {
-      const input: UpdateProjectRequest = {};
-      if (name.trim() !== project.name) input.name = name.trim();
-      if (slug.trim() !== project.slug) input.slug = slug.trim();
-      if (description !== project.description) input.description = description;
-      if (color !== project.color) input.color = color;
-      return Object.keys(input).length ? updateProject(project.slug, input) : Promise.resolve(null);
-    },
-    onSuccess: async (updated) => {
-      if (!updated) return;
-      await invalidate();
-      setSaved(true);
-      if (updated.slug !== project.slug) {
-        void navigate({
-          to: '/project-settings',
-          search: { project: updated.slug },
-          replace: true,
-        });
-      }
-    },
-  });
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (name.trim()) save.mutate();
-  }
-
+function GeneralCard({ draft, onChange }: DraftProps) {
   return (
     <Card title={m.project_settings_general_title()}>
-      <form onSubmit={submit} className="space-y-4">
-        <FieldGroup>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="settings-name">{m.project_settings_field_name()}</FieldLabel>
-              <Input
-                id="settings-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="settings-slug">{m.project_settings_field_slug()}</FieldLabel>
-              <Input
-                id="settings-slug"
-                isMono
-                dir="ltr"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                spellCheck={false}
-              />
-            </Field>
-          </div>
+      <FieldGroup>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor="settings-description">
-              {m.project_settings_field_description()}
-            </FieldLabel>
-            <TextArea
-              id="settings-description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
+            <FieldLabel htmlFor="settings-name">{m.project_settings_field_name()}</FieldLabel>
+            <Input
+              id="settings-name"
+              value={draft.name}
+              onChange={(e) => onChange({ name: e.target.value })}
+              required
             />
           </Field>
           <Field>
-            <ProjectColorPicker
-              label={
-                <FieldLabel id="settings-color-label">
-                  {m.project_settings_field_color()}
-                </FieldLabel>
-              }
-              aria-labelledby="settings-color-label"
-              value={color}
-              onValueChange={setColor}
+            <FieldLabel htmlFor="settings-slug">{m.project_settings_field_slug()}</FieldLabel>
+            <Input
+              id="settings-slug"
+              isMono
+              dir="ltr"
+              value={draft.slug}
+              onChange={(e) => onChange({ slug: e.target.value })}
+              spellCheck={false}
             />
           </Field>
-          <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
-          <FieldNotice>{saved ? m.identities_saved() : null}</FieldNotice>
-        </FieldGroup>
-        <div className="flex justify-end">
-          <Button type="submit" variant="primary" isPending={save.isPending}>
-            {m.common_save()}
-          </Button>
         </div>
-      </form>
+        <Field>
+          <FieldLabel htmlFor="settings-description">
+            {m.project_settings_field_description()}
+          </FieldLabel>
+          <TextArea
+            id="settings-description"
+            value={draft.description}
+            onChange={(e) => onChange({ description: e.target.value })}
+            rows={2}
+          />
+        </Field>
+        <Field>
+          <ProjectColorPicker
+            label={
+              <FieldLabel id="settings-color-label">{m.project_settings_field_color()}</FieldLabel>
+            }
+            aria-labelledby="settings-color-label"
+            value={draft.color}
+            onValueChange={(color) => onChange({ color })}
+          />
+        </Field>
+      </FieldGroup>
     </Card>
   );
 }
@@ -665,18 +751,7 @@ function EditEnvironmentForm({
  * environments Add secret starts in, and what an add does to a key that is
  * already there, which the server enforces.
  */
-function SecretsCard({ project }: { project: Project }) {
-  const queryClient = useQueryClient();
-  const save = useMutation({
-    mutationFn: (input: UpdateProjectRequest) => updateProject(project.slug, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
-  });
-  // While a change is in flight the control shows where it is headed; once
-  // it settles, the project's own value is the truth again.
-  const pending = save.isPending ? save.variables : undefined;
-  const defaults = pending?.defaultEnvironments ?? project.defaultEnvironments;
-  const overwrite = pending?.secretOverwrite ?? project.secretOverwrite;
-
+function SecretsCard({ project, draft, onChange }: DraftProps & { project: Project }) {
   const options: { value: SecretOverwrite; title: string; description: string }[] = [
     {
       value: 'error',
@@ -705,16 +780,16 @@ function SecretsCard({ project }: { project: Project }) {
           <EnvironmentPicker
             id="default-environments"
             environments={project.environments}
-            value={defaults}
-            onChange={(defaultEnvironments) => save.mutate({ defaultEnvironments })}
+            value={draft.defaultEnvironments}
+            onChange={(defaultEnvironments) => onChange({ defaultEnvironments })}
           />
           <FieldDescription>{m.project_settings_default_envs_description()}</FieldDescription>
         </Field>
         <Field>
           <RadioGroup<SecretOverwrite>
             aria-labelledby="secret-overwrite-label"
-            value={overwrite}
-            onValueChange={(secretOverwrite) => save.mutate({ secretOverwrite })}
+            value={draft.secretOverwrite}
+            onValueChange={(secretOverwrite) => onChange({ secretOverwrite })}
             className="gap-1.5"
           >
             <FieldLabel id="secret-overwrite-label">
@@ -733,30 +808,27 @@ function SecretsCard({ project }: { project: Project }) {
             </div>
           </RadioGroup>
         </Field>
-        <FieldError>{save.isError ? describeError(save.error) : null}</FieldError>
       </FieldGroup>
     </Card>
   );
 }
 
-function SecurityCard({ project }: { project: Project }) {
-  const queryClient = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: (enforceMfa: boolean) => updateProject(project.slug, { enforceMfa }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKey(project.slug) }),
-  });
-  // While the request is in flight the switch shows where it is headed;
-  // once it settles, the project's own value is the truth again, reverted
-  // by itself if the server refused the change.
-  const checked = toggle.isPending ? (toggle.variables ?? false) : (project.enforceMfa ?? false);
-  // Turning this on would lock the caller's own session out (it would no
-  // longer meet the requirement it is about to set), so the server refuses
-  // with the same code a project that already enforces it answers anywhere
-  // else; the switch reverts on its own, and the hint says the two ways on.
-  const refusedByOwnMfa =
-    toggle.isError &&
-    toggle.error instanceof ApiError &&
-    toggle.error.code === 'mfa_required_for_project';
+function SecurityCard({
+  project,
+  enforceMfa,
+  onChange,
+  mayTurnOn,
+}: {
+  project: Project;
+  enforceMfa: boolean;
+  onChange: (enforceMfa: boolean) => void;
+  mayTurnOn: boolean;
+}) {
+  // Turning this on from a session that took no second step would lock that
+  // session out of the project, so the server refuses it; the switch says so
+  // before anyone tries. (Turning it off needs no such session: one without
+  // a second step could not have opened the page.)
+  const locked = !mayTurnOn && !project.enforceMfa;
 
   return (
     <Card title={m.project_settings_security_title()}>
@@ -764,11 +836,10 @@ function SecurityCard({ project }: { project: Project }) {
         <div>
           <p className="font-medium">{m.project_settings_enforce_mfa_label()}</p>
           <p className="text-sm text-accent">{m.project_settings_enforce_mfa_description()}</p>
-          <FieldError>{toggle.isError ? describeError(toggle.error) : null}</FieldError>
-          {refusedByOwnMfa ? (
-            <p className="mt-1 text-sm text-accent">
+          {locked ? (
+            <p id="enforce-mfa-locked" className="mt-2 text-sm text-accent">
               <Rich
-                text={m.project_settings_enforce_mfa_refused_hint()}
+                text={m.project_settings_enforce_mfa_locked()}
                 tags={{
                   link: (s) => (
                     <Link className="text-primary underline" to="/account" hash="security">
@@ -781,9 +852,11 @@ function SecurityCard({ project }: { project: Project }) {
           ) : null}
         </div>
         <Switch
-          checked={checked}
-          onCheckedChange={(value) => toggle.mutate(value)}
+          checked={enforceMfa}
+          disabled={locked}
+          onCheckedChange={onChange}
           aria-label={m.project_settings_enforce_mfa_label()}
+          aria-describedby={locked ? 'enforce-mfa-locked' : undefined}
         />
       </div>
     </Card>

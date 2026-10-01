@@ -1788,6 +1788,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           ...state.session,
           locale: state.account.locale,
           name: state.session.displayName || `${state.session.firstName} ${state.session.lastName}`,
+          authMethods: state.account.sessions.find((s) => s.current)?.authMethods ?? ['pwd'],
           tokenExpiresAt: now,
         })
       : fail(
