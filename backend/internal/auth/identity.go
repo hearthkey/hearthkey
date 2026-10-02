@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -211,7 +212,7 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, own
 	case err != nil:
 		return Identity{}, "", fmt.Errorf("create identity: %w", err)
 	}
-	s.logIdentity(c, "identity created", i)
+	s.recordIdentity(ctx, c, audit.IdentityCreated, i)
 	return Identity{Identity: i, CreatedBy: c.User, Organization: owner}, secret, nil
 }
 
@@ -240,7 +241,7 @@ func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, ow
 	case err != nil:
 		return Identity{}, fmt.Errorf("update identity: %w", err)
 	}
-	s.logIdentity(c, "identity updated", i)
+	s.recordIdentity(ctx, c, audit.IdentityUpdated, i)
 	return s.identity(ctx, i)
 }
 
@@ -263,7 +264,7 @@ func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UU
 	case err != nil:
 		return Identity{}, "", fmt.Errorf("rotate identity secret: %w", err)
 	}
-	s.logIdentity(c, "identity secret rotated", i)
+	s.recordIdentity(ctx, c, audit.IdentitySecretRotated, i)
 	named, err := s.identity(ctx, i)
 	return named, secret, err
 }
@@ -276,14 +277,14 @@ func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID, ow
 	if err != nil {
 		return err
 	}
-	revoked, err := s.st.DeleteIdentity(ctx, id, f, s.now())
+	gone, _, err := s.st.DeleteIdentity(ctx, id, f, s.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return ErrIdentityNotFound
 	case err != nil:
 		return fmt.Errorf("delete identity: %w", err)
 	}
-	s.log.Info("identity deleted", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(), "identity_id", id, "tokens_revoked", revoked)
+	s.recordIdentity(ctx, c, audit.IdentityDeleted, gone)
 	return nil
 }
 
@@ -402,9 +403,15 @@ func (s *Service) newSecretAndHash(ctx context.Context) (secret, hash string, er
 	return secret, hash, nil
 }
 
-// logIdentity is the audit line for identity changes: who did it, to which
-// identity, and the organization that owns it.
-func (s *Service) logIdentity(c Caller, msg string, i model.Identity) {
-	s.log.Info(msg, "actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(),
-		"identity_id", i.ID, "identity", i.Name, "organization", i.OrganizationID)
+// recordIdentity records a change to an identity through the audit sink: who
+// made it, the identity as its target, and the organization that owns it.
+func (s *Service) recordIdentity(ctx context.Context, c Caller, action string, i model.Identity) {
+	e := audit.Event{
+		Action: action, Actor: c.Principal, ActorName: c.Name(),
+		Target: &model.Principal{Type: model.PrincipalIdentity, ID: i.ID}, At: s.now(),
+	}
+	if i.OrganizationID != nil {
+		e.OrganizationID = *i.OrganizationID
+	}
+	s.audit.Record(ctx, e)
 }

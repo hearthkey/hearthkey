@@ -85,7 +85,7 @@ func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 	}
 	// Deleting the identity takes its member row by cascade, as it takes a
 	// membership.
-	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, IdentityFilter{}, time.Now()); err != nil {
+	if _, _, err := st.DeleteIdentity(ctx, jellyfin.ID, IdentityFilter{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if counts, _ := st.CountGroupMembers(ctx, []uuid.UUID{platform.ID}); counts[platform.ID] != 0 {

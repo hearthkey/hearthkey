@@ -67,7 +67,7 @@ func TestCounts(t *testing.T) {
 	if err != nil || live[model.PrincipalUser] != 2 || live[model.PrincipalIdentity] != 1 {
 		t.Fatalf("live: %v %v", live, err)
 	}
-	if _, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, now); err != nil {
+	if _, _, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, now); err != nil {
 		t.Fatal(err)
 	}
 	live, _ = st.CountLiveTokens(ctx, now)

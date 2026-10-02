@@ -351,7 +351,7 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 	if _, err := st.CreateProjectMembership(ctx, p.ID, identitySubject(jellyfin.ID), []NewRole{{Role: "viewer"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, IdentityFilter{}, time.Now()); err != nil {
+	if _, _, err := st.DeleteIdentity(ctx, jellyfin.ID, IdentityFilter{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if standing, _ := st.ProjectStanding(ctx, p.ID, identity(jellyfin.ID), time.Now()); standing.Member {

@@ -104,6 +104,14 @@ const (
 	// taking every second factor away from somebody who lost them all.
 	UserMFAReset = "user.mfa_reset"
 
+	// Machine identities. Each carries the identity as Target and, for one an
+	// organization owns, that organization as OrganizationID; never the client
+	// secret, which is only ever returned once.
+	IdentityCreated       = "identity.created"
+	IdentityUpdated       = "identity.updated"
+	IdentitySecretRotated = "identity.secret_rotated"
+	IdentityDeleted       = "identity.deleted"
+
 	// A user, an identity or a group changing owner: into an organization or
 	// out of one to the instance. OrganizationID is where it went (zero for
 	// the instance) and FromOrganizationID where it came from; a person or an

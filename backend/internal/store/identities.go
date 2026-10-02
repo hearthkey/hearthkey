@@ -157,35 +157,36 @@ func (s *Store) TouchIdentityLogin(ctx context.Context, id uuid.UUID, at time.Ti
 }
 
 // DeleteIdentity removes an identity f selects and revokes its live tokens in
-// one transaction, so no token outlives its principal. It returns how many
-// tokens were revoked; ErrNotFound if the identity did not exist or f leaves
-// it out.
-func (s *Store) DeleteIdentity(ctx context.Context, id uuid.UUID, f IdentityFilter, at time.Time) (int64, error) {
+// one transaction, so no token outlives its principal. It returns the row as
+// it was and how many tokens were revoked; ErrNotFound if the identity did
+// not exist or f leaves it out.
+func (s *Store) DeleteIdentity(ctx context.Context, id uuid.UUID, f IdentityFilter, at time.Time) (model.Identity, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return 0, wrapErr(err)
+		return model.Identity{}, 0, wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	args := []any{id}
 	pred := f.managedBy(&args)
-	tag, err := tx.Exec(ctx, "DELETE FROM identities WHERE id = $1 AND "+pred, args...)
+	rows, err := tx.Query(ctx, "DELETE FROM identities WHERE id = $1 AND "+pred+" RETURNING "+identityColumns, args...)
 	if err != nil {
-		return 0, wrapErr(err)
+		return model.Identity{}, 0, wrapErr(err)
 	}
-	if tag.RowsAffected() == 0 {
-		return 0, ErrNotFound
+	gone, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Identity])
+	if err != nil {
+		return model.Identity{}, 0, wrapErr(err)
 	}
 	revoked, err := tx.Exec(ctx,
 		"UPDATE access_tokens SET revoked_at = $3 WHERE principal_type = $1 AND principal_id = $2 AND revoked_at IS NULL",
 		model.PrincipalIdentity, id, at)
 	if err != nil {
-		return 0, wrapErr(err)
+		return model.Identity{}, 0, wrapErr(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, wrapErr(err)
+		return model.Identity{}, 0, wrapErr(err)
 	}
-	return revoked.RowsAffected(), nil
+	return gone, revoked.RowsAffected(), nil
 }
 
 // CountIdentities returns how many identities exist, for the metrics gauge.

@@ -89,7 +89,7 @@ func TestIdentityCRUD(t *testing.T) {
 	_, _ = st.InsertAccessToken(ctx, NewAccessToken{TokenHash: []byte("22222222222222222222222222222222"),
 		Principal: model.Principal{Type: model.PrincipalIdentity, ID: ha.ID}, Kind: model.TokenIdentity,
 		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)})
-	revoked, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, time.Now())
+	_, revoked, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, time.Now())
 	if err != nil || revoked != 1 {
 		t.Fatalf("delete: revoked %d, %v", revoked, err)
 	}
@@ -99,7 +99,7 @@ func TestIdentityCRUD(t *testing.T) {
 	if _, err := st.GetIdentity(ctx, jf.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
 	}
-	if _, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, time.Now()); !errors.Is(err, ErrNotFound) {
+	if _, _, err := st.DeleteIdentity(ctx, jf.ID, IdentityFilter{}, time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
 	if list, _, _ = rowsOf(st.ListIdentities(ctx, IdentityFilter{}, "", PageQuery{Limit: 100})); len(list) != 1 || list[0].ID != ha.ID {
@@ -157,7 +157,7 @@ func TestIdentitiesManagedBy(t *testing.T) {
 		if _, err := st.UpdateIdentitySecret(ctx, other.ID, danas, "$x"); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: rotate %v", other.Name, err)
 		}
-		if _, err := st.DeleteIdentity(ctx, other.ID, danas, time.Now()); !errors.Is(err, ErrNotFound) {
+		if _, _, err := st.DeleteIdentity(ctx, other.ID, danas, time.Now()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: delete %v", other.Name, err)
 		}
 		if got, err := st.GetIdentity(ctx, other.ID); err != nil || got.ClientSecretHash == "$x" || got.Name == name {
@@ -170,7 +170,7 @@ func TestIdentitiesManagedBy(t *testing.T) {
 	if got, err := st.GetManagedIdentity(ctx, orphan.ID, IdentityFilter{}); err != nil || got.CreatedByID != nil {
 		t.Fatalf("the administrators' view of one with no creator: %+v %v", got, err)
 	}
-	if _, err := st.DeleteIdentity(ctx, mine.ID, danas, time.Now()); err != nil {
+	if _, _, err := st.DeleteIdentity(ctx, mine.ID, danas, time.Now()); err != nil {
 		t.Fatalf("dana deletes her own: %v", err)
 	}
 }

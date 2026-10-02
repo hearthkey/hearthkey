@@ -10,10 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey-backend/internal/testdb"
 )
 
 func adminCaller(t *testing.T, svc *Service) Caller {
@@ -31,7 +33,8 @@ func adminCaller(t *testing.T, svc *Service) Caller {
 }
 
 func TestIdentityLifecycle(t *testing.T) {
-	svc, _ := newTestService(t)
+	sink := &audit.Memory{}
+	svc := newTestServiceOver(t, store.New(testdb.Open(t)), nil, sink, nil)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
 
@@ -125,6 +128,22 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 	if list, _ := svc.ListIdentities(ctx, admin, "", store.OwnerFilter{}, httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
 		t.Fatalf("list after delete: %+v", list)
+	}
+
+	// Each change went through the audit sink, by the administrator, naming
+	// the identity; an instance-level one names no organization.
+	var actions []string
+	for _, e := range sink.Events {
+		if e.Target == nil || e.Target.Type != model.PrincipalIdentity {
+			continue
+		}
+		if e.Target.ID != jf.ID || e.Actor != admin.Principal || e.OrganizationID != uuid.Nil || e.At.IsZero() {
+			t.Fatalf("event %+v", e)
+		}
+		actions = append(actions, e.Action)
+	}
+	if want := []string{audit.IdentityCreated, audit.IdentityUpdated, audit.IdentitySecretRotated, audit.IdentityDeleted}; !slices.Equal(actions, want) {
+		t.Fatalf("events %v, want %v", actions, want)
 	}
 }
 

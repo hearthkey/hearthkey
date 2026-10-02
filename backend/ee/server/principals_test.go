@@ -552,3 +552,38 @@ func TestDirectoryAndProjectsAroundOwnedPrincipals(t *testing.T) {
 	res = e.call(http.MethodGet, "/api/v1/users?organization=nope", admin.Token, nil, &bad)
 	e.want(res, &bad, http.StatusNotFound, "organization_not_found")
 }
+
+// Every change to an identity an organization owns is an audit event that
+// carries the organization, whichever route made it.
+func TestOwnedIdentityEventsCarryTheOrganization(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	acme := e.organization(admin.Token, "acme")
+	bot, _ := e.identity(admin.Token, "deployer")
+	base := "/api/v1/organizations/acme/identities/" + bot.ID
+	if res := e.call(http.MethodPatch, base, admin.Token, map[string]any{"name": "deployer-2"}, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("rename: %d", res.StatusCode)
+	}
+	if res := e.call(http.MethodPost, base+"/rotate", admin.Token, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("rotate: %d", res.StatusCode)
+	}
+	if res := e.call(http.MethodDelete, base, admin.Token, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete: %d", res.StatusCode)
+	}
+	logs := e.logs.String()
+	for _, action := range []string{"identity.created", "identity.updated", "identity.secret_rotated", "identity.deleted"} {
+		found := false
+		for line := range strings.Lines(logs) {
+			if strings.Contains(line, "msg=audit action="+action+" ") {
+				found = true
+				if !strings.Contains(line, "organization="+acme.ID) || !strings.Contains(line, "target_id="+bot.ID) ||
+					strings.Contains(line, bot.ClientSecret) {
+					t.Fatalf("%s: %s", action, line)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("no %s event in\n%s", action, logs)
+		}
+	}
+}
