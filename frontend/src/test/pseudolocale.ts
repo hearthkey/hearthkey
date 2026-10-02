@@ -1,6 +1,6 @@
 /**
- * The pseudolocale check, for a route test outside `routes/pseudolocale.test.tsx`
- * (the enterprise pages carry their own). Under en-XA every letter the
+ * The pseudolocale check every route's en-XA render ends with
+ * (`routes/pseudolocale.test.tsx`, and the enterprise pages' own tests). Under en-XA every letter the
  * catalogue owns is accented, so a plain English sentence still on screen is
  * a sentence that never reached messages/en.json; prose that arrives through
  * a prop (aria-label, placeholder, title) is read off the DOM as well.
@@ -38,6 +38,8 @@ function readable(): string {
 /** The page shows catalogue text, and none of it is English that escaped. */
 export function expectNoEnglish() {
   const text = readable();
+  // The pseudolocale brackets every message, so a page that shows none of them
+  // rendered nothing and would pass the real check for the wrong reason.
   expect(text).toMatch(/\[[^\]]*[À-ӿ]/);
   const escaped = englishSentences.filter((sentence) => text.includes(sentence));
   expect(escaped).toEqual([]);

@@ -4,8 +4,8 @@
  * the catalogue owns is accented, so a plain English sentence still on screen
  * is a sentence that never reached messages/en.json. This is the check that
  * catches what the lint rule cannot see: prose that arrives through a prop
- * (aria-label, placeholder, title), which is why the scan reads those
- * attributes off the DOM as well as the text.
+ * (aria-label, placeholder, title), which `expectNoEnglish` reads off the DOM
+ * as well as the text.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
@@ -14,47 +14,7 @@ import { m } from '@/paraglide/messages';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, groupsPath, renderApp, secretsPath } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
-import en from '../../messages/en.json';
-
-/** The runs of text a message owns, with its parameters and tags taken out. */
-function literals(message: unknown): string[] {
-  if (typeof message === 'string') return message.split(/\{[^}]*\}|<[^>]*>/);
-  if (Array.isArray(message)) {
-    return message.flatMap((variant: { match: Record<string, string> }) =>
-      Object.values(variant.match).flatMap(literals),
-    );
-  }
-  return [];
-}
-
-/**
- * Every English sentence long enough to be prose rather than a label or a
- * scrap of punctuation. Short words are left out on purpose: "Edit" or "ok"
- * would collide with test data and with the browser's own strings.
- */
-const englishSentences = Object.entries(en)
-  .filter(([key]) => key !== '$schema')
-  .flatMap(([, message]) => literals(message))
-  .map((s) => s.trim())
-  .filter((s) => s.length >= 12 && s.includes(' ') && /^[\x20-\x7e]+$/.test(s));
-
-/** Everything a person can read on the page: its text, and its prose props. */
-function readable(): string {
-  const root = document.body;
-  const attributes = [...root.querySelectorAll('[aria-label],[placeholder],[title]')].flatMap(
-    (el) => ['aria-label', 'placeholder', 'title'].map((name) => el.getAttribute(name) ?? ''),
-  );
-  return [root.textContent ?? '', ...attributes].join('\n');
-}
-
-function expectNoEnglish() {
-  const text = readable();
-  // The pseudolocale brackets every message, so a page that shows none of them
-  // rendered nothing and would pass the real check for the wrong reason.
-  expect(text).toMatch(/\[[^\]]*[À-ӿ]/);
-  const escaped = englishSentences.filter((sentence) => text.includes(sentence));
-  expect(escaped).toEqual([]);
-}
+import { expectNoEnglish } from '@/test/pseudolocale';
 
 const signedIn = () => {
   const api = fakeApi({ signedIn: true });
