@@ -5,7 +5,7 @@ import { PlusIcon } from 'lucide-react';
 import { Button, Spinner } from '@/components/primitive';
 import { GroupFormDialog } from '@/components/platform';
 import { createGroup, groupsQueryOptions } from '@/lib/api';
-import type { Group } from '@/lib/api';
+import type { CreateGroupRequest, Group } from '@/lib/api';
 import { requireInstanceAdmin } from '@/lib/guard';
 import { useLeadingCrumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';
@@ -35,7 +35,7 @@ function AdminGroupsLayout() {
   useLeadingCrumb(useMemo(() => ({ label: m.groups_title() }), []));
 
   const create = useMutation({
-    mutationFn: createGroup,
+    mutationFn: (input: CreateGroupRequest) => createGroup(input),
     onSuccess: async (group: Group) => {
       setCreating(false);
       await queryClient.invalidateQueries({ queryKey: ['groups'] });

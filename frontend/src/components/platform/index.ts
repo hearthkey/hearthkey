@@ -39,3 +39,4 @@ export * from './StatTile';
 export * from './StatusCard';
 export * from './StepUpDialog';
 export * from './TotpSetupSteps';
+export * from './UserAdmin';

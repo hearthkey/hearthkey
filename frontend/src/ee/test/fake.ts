@@ -553,7 +553,7 @@ function handleOrganization(
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
-  return null;
+  return handlePeople(ent, org, method, rest, q, body, may, denied);
 }
 
 /** The open fake's own answer for one project, as `GET /organizations/{org}/projects` lists it. */
@@ -578,4 +578,99 @@ function projectOf(ent: FakeEnterprise, slug: string): Project {
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** `/organizations/{org}/users…`: the organization's own people, then its members from outside. */
+function handlePeople(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  const people = (org.users ??= []);
+  // An instance admin manages every organization's people without joining.
+  const allowed = (verb: string) => may('member', verb) || isInstanceAdmin(ent);
+  if (rest === '/users' && method === 'GET') {
+    if (!allowed('read')) return denied('member', 'read');
+    const status = q.get('status');
+    const external = q.get('external');
+    const rows = people
+      .filter((u) => !status || (u.status ?? 'active') === status)
+      .filter((u) => !external || String(u.external ?? false) === external)
+      .filter((u) => fakeMatches(q.get('search'), u.firstName, u.lastName, u.email))
+      .map((u) => orgUserRow(org, u));
+    // Owned first, then external, each by name.
+    return fakePaged(ent.api, q, 'users', rows, (row) => `${row.external ? 1 : 0}:${row.name}`);
+  }
+  if (rest === '/users' && method === 'POST') {
+    if (!allowed('create')) return denied('member', 'create');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    if (body?.instanceRole !== undefined) {
+      return fakeFail(400, 'field_not_supported', 'no instance role here', {
+        field: 'instanceRole',
+      });
+    }
+    const email = String(body?.email ?? '');
+    if (!email.includes('@')) return fakeFail(400, 'email_invalid', 'not an address');
+    const invited: FakeOrgUser = {
+      id: `u-${people.length + 1}-${org.slug}`,
+      email,
+      firstName: '',
+      lastName: '',
+      status: 'invited',
+      inviteExpiresAt: '2026-09-19T10:00:00.000Z',
+    };
+    people.push(invited);
+    return fakeJson(201, {
+      link: `https://hearthkey.example/invite/hki_${invited.id}`,
+      linkExpiresAt: '2026-09-19T10:00:00.000Z',
+      mailSent: body?.sendMail === true && ent.api.account.mailConfigured,
+      user: orgUserRow(org, invited),
+    });
+  }
+  const one = /^\/users\/([^/:]+)(:[a-z-]+)?$/.exec(rest);
+  if (one) {
+    const person = people.find((u) => u.id === decodeURIComponent(one[1]!));
+    if (!person) return fakeFail(404, 'user_not_found', 'no such user');
+    const verb = method === 'DELETE' ? 'delete' : 'edit';
+    if (!allowed(verb)) return denied('member', verb);
+    // An account that is not the organization's: only the instance changes it.
+    if (person.external) return denied('member', verb);
+    const act = one[2] ?? '';
+    if (act === ':resend-invite' || act === ':reset-password') {
+      return fakeJson(200, {
+        link: `https://hearthkey.example/${act === ':reset-password' ? 'reset-password' : 'invite'}/hk_${person.id}`,
+        linkExpiresAt: '2026-09-19T10:00:00.000Z',
+        mailSent: body?.sendMail === true && ent.api.account.mailConfigured,
+      });
+    }
+    if (act === ':reset-mfa' && method === 'POST') {
+      person.mfa = {};
+      return fakeJson(204);
+    }
+    if (act) return null;
+    if (method === 'GET') return fakeJson(200, orgUserRow(org, person));
+    if (method === 'PATCH') {
+      if (body?.instanceRole !== undefined) {
+        return fakeFail(400, 'field_not_supported', 'no instance role here', {
+          field: 'instanceRole',
+        });
+      }
+      if (body?.status) person.status = body.status;
+      return fakeJson(200, orgUserRow(org, person));
+    }
+    if (method === 'DELETE') {
+      if (q.get('confirm') !== person.email) {
+        return fakeFail(400, 'confirmation_mismatch', 'type the address');
+      }
+      org.users = people.filter((u) => u !== person);
+      return fakeJson(204);
+    }
+  }
+  return null;
 }

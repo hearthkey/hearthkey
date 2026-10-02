@@ -5,3 +5,5 @@
 export * from './types';
 export * from './license';
 export * from './organizations';
+export * from './people';
+export * from './policy';

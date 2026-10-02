@@ -1,3 +1,5 @@
+import type { UserStatus } from '@/lib/api';
+
 /** The organization page's tabs, as the address names them; absent is the first one shown. */
 export const orgTabs = [
   'projects',
@@ -18,6 +20,8 @@ export interface OrgPageAddress {
   tab?: OrgTab;
   search?: string;
   cursor?: string;
+  /** People: the status shown. */
+  status?: UserStatus;
 }
 
 /**

@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, base, post, send } from './client';
 import { fetchPage } from './paging';
+import { adminKey, adminPath } from './scope';
+import type { OrganizationScope } from './scope';
 import type {
   AdminUser,
   DirectoryUserList,
@@ -18,17 +20,23 @@ import type {
  * Administration: users, invitations and password resets. Every route
  * here needs the instance `member` permission, which only an instance admin
  * holds; the route guard keeps this app from ever calling it as anyone else.
+ * With a `scope`, the same calls go to one organization's people (its own,
+ * and the members it has from outside), keyed under it.
  */
 
-const usersPath = (id: string) => `${base}/users/${encodeURIComponent(id)}`;
+const usersPath = (id: string, scope?: OrganizationScope) =>
+  `${adminPath(scope)}/users/${encodeURIComponent(id)}`;
+
+/** Everything about one scope's people, for invalidating after a write. */
+export const usersKey = (scope?: OrganizationScope) => adminKey(scope, 'users');
 
 /** One page of the users table. The server filters, so a match on a later page is never missed. */
-export const userPageQueryOptions = (params: UserFilters & PageAt) =>
+export const userPageQueryOptions = (params: UserFilters & PageAt, scope?: OrganizationScope) =>
   queryOptions({
-    queryKey: ['users', params],
+    queryKey: [...usersKey(scope), params],
     queryFn: () =>
       fetchPage<AdminUser>(
-        `${base}/users`,
+        `${adminPath(scope)}/users`,
         'users',
         { status: params.status, search: params.search },
         params,
@@ -39,38 +47,45 @@ export const userPageQueryOptions = (params: UserFilters & PageAt) =>
  * How many users hold a status (every user when empty): one row asked for,
  * and the count read from `totalCount`, so nothing counts a whole list.
  */
-export const userCountQueryOptions = (status: UserStatus | '' = '') =>
+export const userCountQueryOptions = (status: UserStatus | '' = '', scope?: OrganizationScope) =>
   queryOptions({
-    queryKey: ['users', 'count', status],
+    queryKey: [...usersKey(scope), 'count', status],
     queryFn: () =>
-      fetchPage<AdminUser>(`${base}/users`, 'users', { status }, { limit: 1, cursor: null }).then(
-        (r) => r.totalCount,
-      ),
+      fetchPage<AdminUser>(
+        `${adminPath(scope)}/users`,
+        'users',
+        { status },
+        { limit: 1, cursor: null },
+      ).then((r) => r.totalCount),
   });
 
 export function inviteUser(input: InviteRequest) {
   return post<IssuedInvite>(`${base}/users`, input);
 }
 
-export function resendInvite(id: string, sendMail: boolean) {
-  return post<IssuedLink>(`${usersPath(id)}:resend-invite`, { sendMail });
+export function resendInvite(id: string, sendMail: boolean, scope?: OrganizationScope) {
+  return post<IssuedLink>(`${usersPath(id, scope)}:resend-invite`, { sendMail });
 }
 
-export function sendPasswordReset(id: string, sendMail: boolean) {
-  return post<IssuedLink>(`${usersPath(id)}:reset-password`, { sendMail });
+export function sendPasswordReset(id: string, sendMail: boolean, scope?: OrganizationScope) {
+  return post<IssuedLink>(`${usersPath(id, scope)}:reset-password`, { sendMail });
 }
 
 export function updateUserInstanceRole(id: string, instanceRole: InstanceRole) {
   return send<AdminUser>('PATCH', usersPath(id), { instanceRole });
 }
 
-export function setUserStatus(id: string, status: Exclude<UserStatus, 'invited'>) {
-  return send<AdminUser>('PATCH', usersPath(id), { status });
+export function setUserStatus(
+  id: string,
+  status: Exclude<UserStatus, 'invited'>,
+  scope?: OrganizationScope,
+) {
+  return send<AdminUser>('PATCH', usersPath(id, scope), { status });
 }
 
 /** Anonymises the account; the row stays because history still refers to it. */
-export function deleteUser(id: string, email: string) {
-  return send<void>('DELETE', `${usersPath(id)}?confirm=${encodeURIComponent(email)}`);
+export function deleteUser(id: string, email: string, scope?: OrganizationScope) {
+  return send<void>('DELETE', `${usersPath(id, scope)}?confirm=${encodeURIComponent(email)}`);
 }
 
 export function removeUserPhoto(id: string) {
@@ -78,8 +93,8 @@ export function removeUserPhoto(id: string) {
 }
 
 /** Removes every factor and recovery code and revokes their sessions. */
-export function resetUserMfa(id: string) {
-  return post<void>(`${usersPath(id)}:reset-mfa`);
+export function resetUserMfa(id: string, scope?: OrganizationScope) {
+  return post<void>(`${usersPath(id, scope)}:reset-mfa`);
 }
 
 /**

@@ -1,27 +1,37 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { ConfirmDialog, PageHeader } from '@/components/platform';
-import { meQueryOptions, statusQueryOptions, organizationKey } from '@/lib/api';
+import {
+  meQueryOptions,
+  organizationKey,
+  statusQueryOptions,
+  userCountQueryOptions,
+  userPageQueryOptions,
+} from '@/lib/api';
+import type { UserStatus } from '@/lib/api';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
-import { cursorParam, textParam } from '@/lib/pagination';
-import { useSession } from '@/lib/session';
+import { cursorParam, ensurePage, storedPageSize, textParam } from '@/lib/pagination';
+import { getSession, useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import {
   joinOrganization,
   licenseBannerQueryOptions,
   organizationPermissionsQueryOptions,
+  organizationProjectPageQueryOptions,
   organizationQueryOptions,
   organizationsKey,
 } from '@/ee/api';
 import type { Organization } from '@/ee/api';
 import { LicenseNotice } from '@/ee/components/LicenseNotice';
 import { organizationAbility, orgRoleName } from '@/ee/lib/organization';
+import { openTabOf, shownTabs } from './-components/tabs';
+import { PeopleTab } from './-components/PeopleTab';
 import { ProjectsTab } from './-components/ProjectsTab';
 import { SettingsTab } from './-components/SettingsTab';
 import type { OrgPageAddress, OrgTab } from './-components/address';
@@ -40,10 +50,17 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
     tab: orgTabs.find((t) => t === search.tab),
     search: textParam(search.search),
     cursor: cursorParam(search.cursor),
+    status: userStatuses.find((s) => s === search.status),
   }),
   beforeLoad: ({ location }) => requireSession(location.href),
-  loader: async ({ context, params }) => {
-    await Promise.all([
+  loaderDeps: ({ search }) => ({
+    tab: search.tab,
+    search: search.search,
+    cursor: search.cursor,
+    status: search.status,
+  }),
+  loader: async ({ context, params, deps, location }) => {
+    const [organization, permissions, , me] = await Promise.all([
       context.queryClient.ensureQueryData(organizationQueryOptions(params.org)),
       context.queryClient.ensureQueryData(organizationPermissionsQueryOptions(params.org)),
       context.queryClient.ensureQueryData(statusQueryOptions),
@@ -51,18 +68,49 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
       // Garnish: the banner, read from the list. A failure leaves no banner.
       context.queryClient.prefetchQuery(licenseBannerQueryOptions),
     ]);
+    // The open tab's table, as the address names it, so it paints at once.
+    const shown = shownTabs(
+      permissions.permissions,
+      getSession()?.user.instanceRole === 'admin',
+      organization.isMember,
+      me.organizations.find((o) => o.id === organization.id),
+    );
+    const open = shown.find((t) => t.tab === openTabOf(shown, deps.tab));
+    if (!open || open.needsJoin) return;
+    const scope = { organization: organization.slug };
+    const at = { search: deps.search ?? '', limit: storedPageSize(), cursor: deps.cursor ?? null };
+    const page = (data: Promise<unknown>) => ensurePage(data, location, deps.cursor);
+    switch (open.tab) {
+      case 'projects':
+        await page(
+          context.queryClient.ensureQueryData(
+            organizationProjectPageQueryOptions(organization.slug, at),
+          ),
+        );
+        break;
+      case 'people':
+        await Promise.all([
+          page(
+            context.queryClient.ensureQueryData(
+              userPageQueryOptions({ ...at, status: deps.status ?? '' }, scope),
+            ),
+          ),
+          ...(['active', 'invited', 'disabled'] as const).map((status) =>
+            context.queryClient.ensureQueryData(userCountQueryOptions(status, scope)),
+          ),
+        ]);
+        break;
+    }
   },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: OrganizationPage,
 });
 
+const userStatuses: UserStatus[] = ['active', 'invited', 'disabled'];
+
+/** What a tab is called, and what it draws when it is open. */
 interface TabSpec {
-  tab: OrgTab;
   label: () => string;
-  /** Whether the caller sees it at all. */
-  shown: boolean;
-  /** Shown, but its contents need a membership the caller does not hold. */
-  needsJoin?: boolean;
   render: () => ReactNode;
 }
 
@@ -77,6 +125,13 @@ function OrganizationPage() {
   const isInstanceAdmin = useSession()?.user.instanceRole === 'admin';
   const { may, holds } = organizationAbility(permissions.permissions, isInstanceAdmin);
   const standing = me?.organizations.find((o) => o.id === organization.id);
+  const shown = shownTabs(
+    permissions.permissions,
+    isInstanceAdmin,
+    organization.isMember,
+    standing,
+  );
+  const openTab = openTabOf(shown, address.tab);
 
   const tabAddress = (tab: OrgTab) =>
     tab === openTab
@@ -93,11 +148,9 @@ function OrganizationPage() {
         }
       : { onSearch: () => {}, onCursor: () => {} };
 
-  const tabs: TabSpec[] = [
-    {
-      tab: 'projects',
+  const tabs: Partial<Record<OrgTab, TabSpec>> = {
+    projects: {
       label: () => m.org_tab_projects(),
-      shown: may('organization', 'read'),
       render: () => (
         <ProjectsTab
           organization={organization}
@@ -107,10 +160,26 @@ function OrganizationPage() {
         />
       ),
     },
-    {
-      tab: 'settings',
+    people: {
+      label: () => m.org_tab_people(),
+      render: () => (
+        <PeopleTab
+          organization={organization}
+          may={may}
+          address={{
+            ...tabAddress('people'),
+            status: openTab === 'people' ? address.status : undefined,
+            onStatus: (status) =>
+              void navigate({
+                search: (prev) => ({ ...prev, status, cursor: undefined }),
+                replace: true,
+              }),
+          }}
+        />
+      ),
+    },
+    settings: {
       label: () => m.org_tab_settings(),
-      shown: may('organization', 'edit'),
       render: () => (
         <SettingsTab
           organization={organization}
@@ -119,10 +188,8 @@ function OrganizationPage() {
         />
       ),
     },
-  ];
-  const shown = tabs.filter((t) => t.shown);
-  const openTab: OrgTab | undefined =
-    address.tab && shown.some((t) => t.tab === address.tab) ? address.tab : shown[0]?.tab;
+  };
+  const visible = shown.filter((t) => tabs[t.tab]);
   const setTab = (next: OrgTab) =>
     void navigate({ search: { tab: next === shown[0]?.tab ? undefined : next } });
 
@@ -169,25 +236,41 @@ function OrganizationPage() {
         />
       ) : null}
 
-      {shown.length === 0 ? (
+      {visible.length === 0 ? (
         <p className="text-sm text-accent">{m.org_nothing_shown()}</p>
       ) : (
         <Tabs value={openTab} onValueChange={(value) => setTab(value as OrgTab)}>
           <TabsList>
-            {shown.map((t) => (
+            {visible.map((t) => (
               <TabsTab key={t.tab} value={t.tab}>
-                {t.label()}
+                {tabs[t.tab]!.label()}
               </TabsTab>
             ))}
           </TabsList>
-          {shown.map((t) => (
+          {visible.map((t) => (
             <TabsPanel key={t.tab} value={t.tab}>
-              {t.tab === openTab ? t.render() : null}
+              {t.tab !== openTab ? null : t.needsJoin ? (
+                <JoinPanel organization={organization} />
+              ) : (
+                <Suspense fallback={<Spinner className="text-accent" />}>
+                  {tabs[t.tab]!.render()}
+                </Suspense>
+              )}
             </TabsPanel>
           ))}
         </Tabs>
       )}
     </section>
+  );
+}
+
+/** In place of a tab that needs a membership: why, and the way to one. */
+function JoinPanel({ organization }: { organization: Organization }) {
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border p-6">
+      <p className="max-w-2xl text-sm text-accent">{m.org_join_needed()}</p>
+      <JoinButton organization={organization} />
+    </div>
   );
 }
 

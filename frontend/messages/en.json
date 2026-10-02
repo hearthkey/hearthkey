@@ -1568,5 +1568,9 @@
   "org_settings_delete_description": "Only an empty organization can be deleted: move or delete its projects, people, identities and groups first.",
   "org_settings_delete_title": "Delete <name>{name}</name>?",
   "org_settings_delete_confirm": "Its slug is freed at once. An instance admin can still restore it.",
-  "org_nothing_shown": "Your role here gives you nothing to see on this page. Its projects are where your access is."
+  "org_nothing_shown": "Your role here gives you nothing to see on this page. Its projects are where your access is.",
+  "admin_users_external": "From outside",
+  "admin_users_external_heading": "Members from outside the organization",
+  "org_people_role_label": "Organization role",
+  "org_join_needed": "Its access, roles and policy are managed by its members. As an instance admin you can join it as its admin; that is recorded, and it opens none of its projects."
 }
