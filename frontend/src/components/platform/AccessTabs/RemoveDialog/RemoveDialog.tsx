@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ConfirmDialog } from '@/components/platform';
+import { ConfirmDialog } from '../../ConfirmDialog';
 import { deleteMembership, membershipsKey } from '@/lib/api';
 import type { AccessScope, Membership } from '@/lib/api';
 import { Rich } from '@/lib/i18n';

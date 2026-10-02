@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Organization } from '@/ee/api';
 import { NeedsLicense } from '@/ee/components/LicenseNotice';
+import { RolesTab as SharedRolesTab } from '@/components/platform';
 import { useLicensedGrowth } from '@/ee/lib/organization';
-import { RolesTab as SharedRolesTab } from '@/routes/_project/access/-components/RolesTab';
 import type { OrgTabAddress } from './address';
 
 /**

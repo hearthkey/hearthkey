@@ -47,7 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, PrincipalLabel } from '@/components/platform';
+import { ConfirmDialog, PrincipalLabel, memberName } from '@/components/platform';
 import {
   deleteMembership,
   describeError,
@@ -82,7 +82,6 @@ import type {
 } from '@/ee/api';
 import { NeedsLicense } from '@/ee/components/LicenseNotice';
 import { useLicensedGrowth } from '@/ee/lib/organization';
-import { memberName } from '@/routes/_project/access/-components/members';
 import type { OrgTabAddress } from './address';
 
 /**

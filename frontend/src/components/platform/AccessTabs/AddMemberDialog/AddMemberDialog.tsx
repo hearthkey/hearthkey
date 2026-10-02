@@ -16,7 +16,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@/components/primitive';
-import { RolePicker } from '@/components/platform';
+import { RolePicker } from '../../RolePicker';
 import { createMembership, describeError, membershipsKey } from '@/lib/api';
 import type { AccessScope, MemberKind, Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';

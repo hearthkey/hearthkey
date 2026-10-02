@@ -22,7 +22,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { PrincipalLabel, RoleChips } from '@/components/platform';
+import { PrincipalLabel } from '../../PrincipalLabel';
+import { RoleChips } from '../../RoleChips';
 import {
   directoryUsersQueryOptions,
   membershipPageQueryOptions,

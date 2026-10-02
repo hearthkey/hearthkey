@@ -24,7 +24,7 @@ import {
   Spinner,
   TextArea,
 } from '@/components/primitive';
-import { RuleWords } from '@/components/platform';
+import { RuleWords } from '../../EffectiveAccess';
 import {
   createPrivilege,
   deletePrivilege,

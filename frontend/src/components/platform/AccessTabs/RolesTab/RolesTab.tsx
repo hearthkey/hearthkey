@@ -31,8 +31,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, RoleDialog } from '@/components/platform';
-import type { RoleDraft } from '@/components/platform';
+import { ConfirmDialog } from '../../ConfirmDialog';
+import { RoleDialog } from '../../RoleDialog';
+import type { RoleDraft } from '../../RoleDialog';
 import {
   createRole,
   deleteRole,

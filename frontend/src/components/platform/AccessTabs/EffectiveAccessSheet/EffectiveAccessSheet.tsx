@@ -8,7 +8,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/primitive';
-import { EffectiveAccess, PrincipalLabel, heldRules } from '@/components/platform';
+import { EffectiveAccess, heldRules } from '../../EffectiveAccess';
+import { PrincipalLabel } from '../../PrincipalLabel';
 import { checkPermission, privilegesQueryOptions } from '@/lib/api';
 import type { AccessScope, Membership, PermissionCheckRequest, Role } from '@/lib/api';
 import { Rich } from '@/lib/i18n';

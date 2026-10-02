@@ -16,7 +16,8 @@ import {
   FieldGroup,
   FieldLabel,
 } from '@/components/primitive';
-import { RoleChips, RolePicker } from '@/components/platform';
+import { RoleChips } from '../../RoleChips';
+import { RolePicker } from '../../RolePicker';
 import {
   assignmentSlug,
   describeError,

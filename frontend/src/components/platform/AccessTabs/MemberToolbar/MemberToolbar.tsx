@@ -8,7 +8,7 @@ import {
   Input,
   buttonVariants,
 } from '@/components/primitive';
-import { roleDisplayName } from '@/components/platform';
+import { roleDisplayName } from '../../RoleChips';
 import type { Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 

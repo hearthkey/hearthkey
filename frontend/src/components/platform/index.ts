@@ -1,3 +1,4 @@
+export * from './AccessTabs';
 export * from './AccountCard';
 export * from './AccountMenu';
 export * from './AddGroupMemberDialog';

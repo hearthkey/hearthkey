@@ -30,7 +30,18 @@ import {
   TabsPanel,
   TabsTab,
 } from '@/components/primitive';
-import { RoleChips, RolePicker } from '@/components/platform';
+import {
+  AccessExtensionContext,
+  DurationField,
+  GroupsTab,
+  IdentitiesTab,
+  RoleChips,
+  RolePicker,
+  UsersTab,
+  memberName,
+  roleInput,
+} from '@/components/platform';
+import type { AccessExtension, TabAddress } from '@/components/platform';
 import {
   adminMembershipsQueryOptions,
   assignmentSlug,
@@ -48,14 +59,6 @@ import { Rich } from '@/lib/i18n';
 import { usePageSize } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
-import { DurationField } from '@/routes/_project/access/-components/DurationField';
-import { AccessExtensionContext } from '@/routes/_project/access/-components/extension';
-import type { AccessExtension } from '@/routes/_project/access/-components/extension';
-import { GroupsTab } from '@/routes/_project/access/-components/GroupsTab';
-import { IdentitiesTab } from '@/routes/_project/access/-components/IdentitiesTab';
-import { memberName, roleInput } from '@/routes/_project/access/-components/members';
-import type { TabAddress } from '@/routes/_project/access/-components/members';
-import { UsersTab } from '@/routes/_project/access/-components/UsersTab';
 import { organizationPolicyQueryOptions } from '@/ee/api';
 import type { Organization } from '@/ee/api';
 import { NeedsLicense } from '@/ee/components/LicenseNotice';

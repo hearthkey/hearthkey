@@ -19,12 +19,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/primitive';
-import { MatchedRuleRow, PrincipalLabel } from '@/components/platform';
+import { MatchedRuleRow, PrincipalLabel, memberName } from '@/components/platform';
 import { checkPermission, describeError, rolesQueryOptions } from '@/lib/api';
 import type { Membership, OrganizationScope } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { m } from '@/paraglide/messages';
-import { memberName } from '@/routes/_project/access/-components/members';
 
 /** What can be asked about at an organization, and what each takes. */
 const questions: Record<string, string[]> = {

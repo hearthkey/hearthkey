@@ -26,7 +26,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { IdentityCredentialsPanel, PrincipalLabel, RoleChips } from '@/components/platform';
+import { IdentityCredentialsPanel } from '../../IdentityCredentialsPanel';
+import { PrincipalLabel } from '../../PrincipalLabel';
+import { RoleChips } from '../../RoleChips';
 import {
   createIdentity,
   identitiesKey,

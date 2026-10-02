@@ -26,11 +26,8 @@ import { ensurePage, pagedSearch, storedPageSize, textParam, usePageSize } from 
 import type { PagedSearch } from '@/lib/pagination';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';
-import { GroupsTab } from './-components/GroupsTab';
-import { IdentitiesTab } from './-components/IdentitiesTab';
-import { RolesTab } from './-components/RolesTab';
-import { UsersTab } from './-components/UsersTab';
-import type { TabAddress } from './-components/members';
+import { GroupsTab, IdentitiesTab, RolesTab, UsersTab } from '@/components/platform';
+import type { TabAddress } from '@/components/platform';
 
 /**
  * A tab of members: one kind, and the subject its permissions are keyed by.
