@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
+  identityPageQueryOptions,
   meQueryOptions,
   organizationKey,
   statusQueryOptions,
@@ -31,6 +32,7 @@ import type { Organization } from '@/ee/api';
 import { LicenseNotice } from '@/ee/components/LicenseNotice';
 import { organizationAbility, orgRoleName } from '@/ee/lib/organization';
 import { openTabOf, shownTabs } from './-components/tabs';
+import { IdentitiesTab } from './-components/IdentitiesTab';
 import { PeopleTab } from './-components/PeopleTab';
 import { ProjectsTab } from './-components/ProjectsTab';
 import { SettingsTab } from './-components/SettingsTab';
@@ -99,6 +101,9 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
             context.queryClient.ensureQueryData(userCountQueryOptions(status, scope)),
           ),
         ]);
+        break;
+      case 'identities':
+        await page(context.queryClient.ensureQueryData(identityPageQueryOptions(at, scope)));
         break;
     }
   },
@@ -175,6 +180,17 @@ function OrganizationPage() {
                 replace: true,
               }),
           }}
+        />
+      ),
+    },
+    identities: {
+      label: () => m.org_tab_identities(),
+      render: () => (
+        <IdentitiesTab
+          organization={organization}
+          standing={standing}
+          may={may}
+          address={tabAddress('identities')}
         />
       ),
     },

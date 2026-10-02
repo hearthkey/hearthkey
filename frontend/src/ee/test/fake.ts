@@ -7,6 +7,7 @@
  * licence's features and the caller's organizations.
  */
 import type {
+  Identity,
   OrganizationStanding,
   Privilege,
   Project,
@@ -559,7 +560,12 @@ function handleOrganization(
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
-  return handlePeople(ent, org, method, rest, q, body, may, denied);
+  const scoped = [handlePeople, handleIdentities];
+  for (const handler of scoped) {
+    const answer = handler(ent, org, method, rest, q, body, may, denied);
+    if (answer) return answer;
+  }
+  return null;
 }
 
 /** The open fake's own answer for one project, as `GET /organizations/{org}/projects` lists it. */
@@ -677,6 +683,68 @@ function handlePeople(
       org.users = people.filter((u) => u !== person);
       return fakeJson(204);
     }
+  }
+  return null;
+}
+
+const identityRow = (i: FakeOrgIdentity): Identity => ({
+  id: i.id,
+  name: i.name,
+  clientId: i.clientId ?? `client-${i.id}`,
+  lastLoginAt: i.lastLoginAt ?? null,
+  createdAt: now,
+  updatedAt: now,
+});
+
+/** `/organizations/{org}/identities…`: the identities it owns. */
+function handleIdentities(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  const identities = (org.identities ??= []);
+  const allowed = (verb: string) =>
+    may('identity', verb) || isInstanceAdmin(ent) || standingRow(org).canCreateIdentities;
+  if (rest === '/identities' && method === 'GET') {
+    if (!allowed('read')) return denied('identity', 'read');
+    const rows = identities.filter((i) => fakeMatches(q.get('search'), i.name)).map(identityRow);
+    return fakePaged(ent.api, q, 'identities', rows, (row) => row.name);
+  }
+  if (rest === '/identities' && method === 'POST') {
+    if (!allowed('create')) return denied('identity', 'create');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    const name = String(body?.name ?? '').trim();
+    if (!name) return fakeFail(400, 'identity_name_empty', 'a name is required');
+    if (identities.some((i) => i.name === name)) {
+      return fakeFail(409, 'identity_name_taken', 'that name is taken');
+    }
+    const made: FakeOrgIdentity = { id: `i-${org.slug}-${identities.length + 1}`, name };
+    identities.push(made);
+    return fakeJson(201, { ...identityRow(made), clientSecret: `secret-${made.id}` });
+  }
+  const one = /^\/identities\/([^/]+)(\/rotate)?$/.exec(rest);
+  if (!one) return null;
+  const identity = identities.find((i) => i.id === decodeURIComponent(one[1]!));
+  if (!identity) return fakeFail(404, 'identity_not_found', 'no such identity');
+  if (one[2] && method === 'POST') {
+    if (!allowed('edit')) return denied('identity', 'edit');
+    return fakeJson(200, { ...identityRow(identity), clientSecret: `rotated-${identity.id}` });
+  }
+  if (method === 'PATCH') {
+    if (!allowed('edit')) return denied('identity', 'edit');
+    if (body?.name !== undefined) identity.name = String(body.name);
+    return fakeJson(200, identityRow(identity));
+  }
+  if (method === 'DELETE') {
+    if (!allowed('delete')) return denied('identity', 'delete');
+    org.identities = identities.filter((i) => i !== identity);
+    return fakeJson(204);
   }
   return null;
 }

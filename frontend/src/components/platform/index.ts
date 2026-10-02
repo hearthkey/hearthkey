@@ -13,6 +13,7 @@ export * from './Ember';
 export * from './EnvironmentPicker';
 export * from './FolderPath';
 export * from './GroupFormDialog';
+export * from './IdentityAdmin';
 export * from './IdentityCredentialsPanel';
 export * from './KeyName';
 export * from './Nav';
