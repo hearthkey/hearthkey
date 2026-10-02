@@ -24,7 +24,7 @@ import {
   sameAssignment,
   updateMembershipRoles,
 } from '@/lib/api';
-import type { Membership, Role } from '@/lib/api';
+import type { AccessScope, Membership, Role } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { memberName, roleInput } from '../members';
@@ -36,7 +36,7 @@ export function ChangeRolesDialog({
   isLastAdmin,
   onClose,
 }: {
-  project: string;
+  project: AccessScope;
   membership: Membership;
   roles: Role[];
   isLastAdmin: boolean;

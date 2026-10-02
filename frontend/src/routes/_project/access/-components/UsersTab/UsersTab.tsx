@@ -30,7 +30,7 @@ import {
   permissionsQueryOptions,
   rolesQueryOptions,
 } from '@/lib/api';
-import type { UserRef } from '@/lib/api';
+import type { AccessScope, UserRef } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
@@ -46,6 +46,7 @@ import {
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
+import { membershipRoles, useAccessExtension } from '../extension';
 import { memberName } from '../members';
 import type { TabAddress } from '../members';
 
@@ -55,12 +56,14 @@ export function UsersTab({
   lastAdmin,
   address,
 }: {
-  project: string;
+  project: AccessScope;
   lastAdmin: string | null;
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
+  const extension = useAccessExtension();
+  const roles = membershipRoles(project, useSuspenseQuery(rolesQueryOptions(project)).data);
+  const columns = extension?.columns ?? [];
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';
@@ -90,10 +93,17 @@ export function UsersTab({
         onRole={address.onRole}
       >
         {mayAdd ? (
-          <Button variant="primary" onClick={() => setIsAdding(true)}>
-            <PlusIcon />
-            {m.access_add_user()}
-          </Button>
+          <span className="flex items-center gap-3">
+            {extension?.growthRefusal}
+            <Button
+              variant="primary"
+              isDisabled={!!extension?.growthRefusal}
+              onClick={() => setIsAdding(true)}
+            >
+              <PlusIcon />
+              {m.access_add_user()}
+            </Button>
+          </span>
         ) : null}
       </MemberToolbar>
 
@@ -103,6 +113,9 @@ export function UsersTab({
             <TableHead>{m.access_column_user()}</TableHead>
             <TableHead>{m.access_column_email()}</TableHead>
             <TableHead>{m.access_column_roles()}</TableHead>
+            {columns.map((column) => (
+              <TableHead key={column.key}>{column.header}</TableHead>
+            ))}
             <TableHead>{m.access_column_privileges()}</TableHead>
             <TableHead>{m.access_column_through()}</TableHead>
             <TableHead variant="action" />
@@ -110,11 +123,11 @@ export function UsersTab({
         </TableHeader>
         <TableBody>
           {page.items.length === 0 ? (
-            <TableEmpty colSpan={6}>
+            <TableEmpty colSpan={6 + columns.length}>
               {typed === '' && role === '' ? m.access_empty_users() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            <MemberRows items={page.items} colSpan={6}>
+            <MemberRows items={page.items} colSpan={6 + columns.length}>
               {(membership) => (
                 <TableRow key={membership.id}>
                   <TableCell>
@@ -134,6 +147,9 @@ export function UsersTab({
                   <TableCell>
                     <RoleChips assignments={membership.roles} roles={roles} />
                   </TableCell>
+                  {columns.map((column) => (
+                    <TableCell key={column.key}>{column.cell(membership)}</TableCell>
+                  ))}
                   <PrivilegesCell membership={membership} />
                   <ThroughCell membership={membership} />
                   <ActionsCell
@@ -179,7 +195,7 @@ function DirectoryPicker({
   chosen,
   onChoose,
 }: {
-  project: string;
+  project: AccessScope;
   chosen: Candidate | null;
   onChoose: (candidate: Candidate | null) => void;
 }) {

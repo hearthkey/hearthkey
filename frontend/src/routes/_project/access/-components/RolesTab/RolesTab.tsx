@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
   CopyIcon,
   EyeIcon,
@@ -37,13 +37,14 @@ import {
   createRole,
   deleteRole,
   describeError,
+  isOrganizationScope,
   permissionsQueryOptions,
   projectQueryOptions,
   rolePageQueryOptions,
   rolesKey,
   setRoleHidden,
 } from '@/lib/api';
-import type { Role } from '@/lib/api';
+import type { AccessScope, Role } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import type { TabAddress } from '../members';
@@ -83,11 +84,34 @@ function HiddenBadge({ role, organization }: { role: Role; organization: string 
  * (one a level above hides is locked), and deletes the project's own custom
  * ones.
  */
-export function RolesTab({ project, address }: { project: string; address: TabAddress }) {
+export function RolesTab({
+  project,
+  address,
+  renderLink,
+  onOpen,
+  createRefusal,
+}: {
+  project: AccessScope;
+  address: TabAddress;
+  /**
+   * An organization's roles open in its own editor: the link a role's name
+   * is, and where a click on its row or a new role goes. A project's open at
+   * `/access/roles/$slug`.
+   */
+  renderLink?: (role: Role, className: string, children: ReactNode) => ReactNode;
+  onOpen?: (role: Role) => void;
+  /** Beside New role when making one is off (a lapsed licence): why. */
+  createRefusal?: ReactNode;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const organization = useSuspenseQuery(projectQueryOptions(project)).data.organization;
+  const inOrganization = isOrganizationScope(project);
+  // The project's organization, for naming who hid a role; its layout has read it.
+  const organization = useQuery({
+    ...projectQueryOptions(inOrganization ? '' : project),
+    enabled: !inOrganization,
+  }).data?.organization;
   const may = (action: string) => can(permissions.permissions, 'role', action);
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   // Null when closed; a role when it is being duplicated; "new" for an empty one.
@@ -102,10 +126,13 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
   );
 
   const open = (role: Role) =>
-    void navigate({
-      to: '/access/roles/$slug',
-      params: { slug: role.slug },
-    });
+    onOpen
+      ? onOpen(role)
+      : void navigate({
+          to: '/access/roles/$slug',
+          params: { slug: role.slug },
+        });
+  const linkClass = 'font-medium underline-offset-2 hover:underline';
 
   const create = useMutation({
     mutationFn: (draft: RoleDraft) =>
@@ -144,10 +171,17 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
           className="max-w-56"
         />
         {may('create') ? (
-          <Button variant="primary" className="ms-auto" onClick={() => setCreating('new')}>
-            <PlusIcon />
-            {m.roles_new()}
-          </Button>
+          <span className="ms-auto flex items-center gap-3">
+            {createRefusal}
+            <Button
+              variant="primary"
+              isDisabled={!!createRefusal}
+              onClick={() => setCreating('new')}
+            >
+              <PlusIcon />
+              {m.roles_new()}
+            </Button>
+          </span>
         ) : null}
       </div>
       <FieldError className="mb-2">{hide.isError ? describeError(hide.error) : null}</FieldError>
@@ -170,13 +204,17 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
               <TableRow key={role.slug} onClick={onRow(() => open(role))}>
                 <TableCell>
                   <p className="flex flex-wrap items-center gap-2">
-                    <Link
-                      to="/access/roles/$slug"
-                      params={{ slug: role.slug }}
-                      className="font-medium underline-offset-2 hover:underline"
-                    >
-                      <bdi>{role.name}</bdi>
-                    </Link>
+                    {renderLink ? (
+                      renderLink(role, linkClass, <bdi>{role.name}</bdi>)
+                    ) : (
+                      <Link
+                        to="/access/roles/$slug"
+                        params={{ slug: role.slug }}
+                        className={linkClass}
+                      >
+                        <bdi>{role.name}</bdi>
+                      </Link>
+                    )}
                     {role.hidden ? (
                       <HiddenBadge role={role} organization={organization?.name ?? ''} />
                     ) : null}
@@ -217,10 +255,14 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
                 </TableCell>
                 <RoleActions
                   role={role}
-                  mayCreate={may('create')}
+                  // An organization's own roles are written in its own
+                  // grammar, so they are no start for a project role.
+                  mayCreate={may('create') && !createRefusal && !(inOrganization && role.builtIn)}
                   // Admin cannot be hidden, and one the instance or the
-                  // organization hides is not the project's to show.
+                  // organization hides is not the project's to show. An
+                  // organization hides project roles in its policy instead.
                   mayHide={
+                    !inOrganization &&
                     may('edit') &&
                     role.builtIn &&
                     role.slug !== 'admin' &&

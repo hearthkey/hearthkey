@@ -29,7 +29,10 @@ import {
 import { IdentityCredentialsPanel, PrincipalLabel, RoleChips } from '@/components/platform';
 import {
   createIdentity,
+  identitiesKey,
   identitiesQueryOptions,
+  identityListQueryOptions,
+  isOrganizationScope,
   membershipPageQueryOptions,
   membershipsQueryOptions,
   meQueryOptions,
@@ -37,7 +40,7 @@ import {
   projectQueryOptions,
   rolesQueryOptions,
 } from '@/lib/api';
-import type { IdentityCredentials } from '@/lib/api';
+import type { AccessScope, IdentityCredentials } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import { Rich } from '@/lib/i18n';
@@ -54,6 +57,7 @@ import {
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
+import { membershipRoles, useAccessExtension } from '../extension';
 import { memberName } from '../members';
 import type { TabAddress } from '../members';
 
@@ -63,13 +67,21 @@ export function IdentitiesTab({
   lastAdmin,
   address,
 }: {
-  project: string;
+  project: AccessScope;
   lastAdmin: string | null;
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
-  const owner = useSuspenseQuery(projectQueryOptions(project)).data.organization;
+  const extension = useAccessExtension();
+  const roles = membershipRoles(project, useSuspenseQuery(rolesQueryOptions(project)).data);
+  const columns = extension?.columns ?? [];
+  // The organization a new identity belongs to: the one these memberships
+  // are in, or the project's, which its layout has already read.
+  const projectRow = useQuery({
+    ...projectQueryOptions(isOrganizationScope(project) ? '' : project),
+    enabled: !isOrganizationScope(project),
+  }).data;
+  const owner = extension?.organization ?? projectRow?.organization ?? null;
   const me = useQuery(meQueryOptions).data;
   // A new identity belongs where the project does: to its organization, which
   // must let the caller create one, else wherever the caller may.
@@ -90,6 +102,9 @@ export function IdentitiesTab({
     const credentials = await createIdentity(owner ? { name, organizationId: owner.id } : { name });
     setCreated(credentials);
     await queryClient.invalidateQueries({ queryKey: identitiesQueryOptions.queryKey });
+    if (isOrganizationScope(project)) {
+      await queryClient.invalidateQueries({ queryKey: identitiesKey(project) });
+    }
     return credentials.id;
   }
 
@@ -116,10 +131,17 @@ export function IdentitiesTab({
         onRole={address.onRole}
       >
         {mayAdd ? (
-          <Button variant="primary" onClick={() => setIsAdding(true)}>
-            <PlusIcon />
-            {m.access_add_identity()}
-          </Button>
+          <span className="flex items-center gap-3">
+            {extension?.growthRefusal}
+            <Button
+              variant="primary"
+              isDisabled={!!extension?.growthRefusal}
+              onClick={() => setIsAdding(true)}
+            >
+              <PlusIcon />
+              {m.access_add_identity()}
+            </Button>
+          </span>
         ) : null}
       </MemberToolbar>
 
@@ -128,6 +150,9 @@ export function IdentitiesTab({
           <TableRow>
             <TableHead>{m.access_column_identity()}</TableHead>
             <TableHead>{m.access_column_roles()}</TableHead>
+            {columns.map((column) => (
+              <TableHead key={column.key}>{column.header}</TableHead>
+            ))}
             <TableHead>{m.access_column_privileges()}</TableHead>
             <TableHead>{m.access_column_through()}</TableHead>
             <TableHead variant="action" />
@@ -135,13 +160,13 @@ export function IdentitiesTab({
         </TableHeader>
         <TableBody>
           {page.items.length === 0 ? (
-            <TableEmpty colSpan={5}>
+            <TableEmpty colSpan={5 + columns.length}>
               {typed === '' && role === ''
                 ? m.access_empty_identities()
                 : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            <MemberRows items={page.items} colSpan={5}>
+            <MemberRows items={page.items} colSpan={5 + columns.length}>
               {(membership) => (
                 <TableRow key={membership.id}>
                   <TableCell>
@@ -153,6 +178,9 @@ export function IdentitiesTab({
                   <TableCell>
                     <RoleChips assignments={membership.roles} roles={roles} />
                   </TableCell>
+                  {columns.map((column) => (
+                    <TableCell key={column.key}>{column.cell(membership)}</TableCell>
+                  ))}
                   <PrivilegesCell membership={membership} />
                   <ThroughCell membership={membership} />
                   <ActionsCell
@@ -231,14 +259,17 @@ function IdentityPicker({
   onChoose,
   mayCreate,
 }: {
-  project: string;
+  project: AccessScope;
   chosen: Candidate | null;
   onChoose: (candidate: Candidate | null) => void;
   mayCreate: boolean;
 }) {
   // Who is in already, to leave out: every one of them, not the page on screen.
   const members = useQuery(membershipsQueryOptions(project, 'identity')).data ?? [];
-  const identities = useQuery(identitiesQueryOptions);
+  // An organization offers its own identities; a project, the ones the caller manages.
+  const identities = useQuery(
+    isOrganizationScope(project) ? identityListQueryOptions(project) : identitiesQueryOptions,
+  );
   const [search, setSearch] = useState('');
   const name = search.trim();
   const all = identities.data ?? [];

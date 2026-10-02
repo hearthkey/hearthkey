@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from '@/components/primitive';
 import { describeError, membershipsKey, sameAssignment, updateMembershipRoles } from '@/lib/api';
-import type { Membership, Role } from '@/lib/api';
+import type { AccessScope, Membership, Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
 import { roleInput } from '../members';
@@ -31,7 +31,7 @@ export function GrantDialog({
   roles,
   onClose,
 }: {
-  project: string;
+  project: AccessScope;
   membership: Membership;
   roles: Role[];
   onClose: () => void;

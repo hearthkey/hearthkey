@@ -23,13 +23,15 @@ import {
 } from '@/components/primitive';
 import { PrincipalLabel, RoleChips } from '@/components/platform';
 import {
+  groupListQueryOptions,
   groupsQueryOptions,
+  isOrganizationScope,
   membershipPageQueryOptions,
   membershipsQueryOptions,
   permissionsQueryOptions,
   rolesQueryOptions,
 } from '@/lib/api';
-import type { Group } from '@/lib/api';
+import type { AccessScope, Group } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
@@ -39,6 +41,7 @@ import { ActionsCell, InheritedMark, MemberRows, PrivilegesCell } from '../Membe
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
+import { membershipRoles, useAccessExtension } from '../extension';
 import { memberName } from '../members';
 import type { TabAddress } from '../members';
 
@@ -48,12 +51,14 @@ export function GroupsTab({
   lastAdmin,
   address,
 }: {
-  project: string;
+  project: AccessScope;
   lastAdmin: string | null;
   address: TabAddress;
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
+  const extension = useAccessExtension();
+  const roles = membershipRoles(project, useSuspenseQuery(rolesQueryOptions(project)).data);
+  const columns = extension?.columns ?? [];
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';
@@ -83,10 +88,17 @@ export function GroupsTab({
         onRole={address.onRole}
       >
         {mayAdd ? (
-          <Button variant="primary" onClick={() => setIsAdding(true)}>
-            <PlusIcon />
-            {m.access_add_group()}
-          </Button>
+          <span className="flex items-center gap-3">
+            {extension?.growthRefusal}
+            <Button
+              variant="primary"
+              isDisabled={!!extension?.growthRefusal}
+              onClick={() => setIsAdding(true)}
+            >
+              <PlusIcon />
+              {m.access_add_group()}
+            </Button>
+          </span>
         ) : null}
       </MemberToolbar>
 
@@ -95,17 +107,20 @@ export function GroupsTab({
           <TableRow>
             <TableHead>{m.access_column_group()}</TableHead>
             <TableHead>{m.access_column_roles()}</TableHead>
+            {columns.map((column) => (
+              <TableHead key={column.key}>{column.header}</TableHead>
+            ))}
             <TableHead>{m.access_column_privileges()}</TableHead>
             <TableHead variant="action" />
           </TableRow>
         </TableHeader>
         <TableBody>
           {page.items.length === 0 ? (
-            <TableEmpty colSpan={4}>
+            <TableEmpty colSpan={4 + columns.length}>
               {typed === '' && role === '' ? m.access_empty_groups() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            <MemberRows items={page.items} colSpan={4}>
+            <MemberRows items={page.items} colSpan={4 + columns.length}>
               {(membership) => (
                 <TableRow key={membership.id}>
                   <TableCell>
@@ -122,6 +137,9 @@ export function GroupsTab({
                   <TableCell>
                     <RoleChips assignments={membership.roles} roles={roles} />
                   </TableCell>
+                  {columns.map((column) => (
+                    <TableCell key={column.key}>{column.cell(membership)}</TableCell>
+                  ))}
                   <PrivilegesCell membership={membership} />
                   <ActionsCell
                     membership={membership}
@@ -166,13 +184,16 @@ function GroupPicker({
   chosen,
   onChoose,
 }: {
-  project: string;
+  project: AccessScope;
   chosen: Candidate | null;
   onChoose: (candidate: Candidate | null) => void;
 }) {
   // Who is in already, to leave out: every one of them, not the page on screen.
   const members = useQuery(membershipsQueryOptions(project, 'group')).data ?? [];
-  const groups = useQuery(groupsQueryOptions);
+  // An organization offers its own groups; a project, the instance's.
+  const groups = useQuery(
+    isOrganizationScope(project) ? groupListQueryOptions(project) : groupsQueryOptions,
+  );
   const [search, setSearch] = useState('');
   const offered = (groups.data ?? []).filter(
     (group) => !members.some((member) => member.subject.id === group.id),

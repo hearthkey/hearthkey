@@ -10,7 +10,7 @@ import {
 } from '@/components/primitive';
 import { EffectiveAccess, PrincipalLabel, heldRules } from '@/components/platform';
 import { checkPermission, privilegesQueryOptions } from '@/lib/api';
-import type { Membership, PermissionCheckRequest, Role } from '@/lib/api';
+import type { AccessScope, Membership, PermissionCheckRequest, Role } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { memberName } from '../members';
@@ -23,7 +23,7 @@ export function EffectiveAccessSheet({
   environments,
   onClose,
 }: {
-  project: string;
+  project: AccessScope;
   projectName: string;
   membership: Membership;
   roles: Role[];

@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import { api, post, send } from './client';
 import { fetchAll, fetchPage } from './paging';
 import { projectKey, projectPath } from './projects';
+import { accessKey, accessPath } from './scope';
+import type { AccessScope } from './scope';
 import type {
   Folder,
   Membership,
@@ -14,18 +16,20 @@ import type {
 
 // Roles in one project: the four built-ins the server ships as Go values and
 // the custom roles that are rows. A role is a name and a permission document;
-// the document is always read and written whole.
+// the document is always read and written whole. With an organization as the
+// scope: its three built-in roles, then the custom roles it defines for its
+// projects.
 
-const rolesPath = (project: string) => `${projectPath(project)}/roles`;
+const rolesPath = (project: AccessScope) => `${accessPath(project)}/roles`;
 
-const rolePath = (project: string, slug: string) =>
+const rolePath = (project: AccessScope, slug: string) =>
   `${rolesPath(project)}/${encodeURIComponent(slug)}`;
 
 /** Everything about this project's roles, for invalidating after a write. */
-export const rolesKey = (project: string) => projectKey(project, 'roles');
+export const rolesKey = (project: AccessScope) => accessKey(project, 'roles');
 
 /** Every role, built-ins first, then the custom roles. */
-export const rolesQueryOptions = (project: string) =>
+export const rolesQueryOptions = (project: AccessScope) =>
   queryOptions({
     queryKey: rolesKey(project),
     queryFn: () => fetchAll<Role>(rolesPath(project), 'roles'),
@@ -35,29 +39,29 @@ export const rolesQueryOptions = (project: string) =>
  * One page of the roles table: the built-ins in their fixed order, then the
  * custom roles by slug, one sequence the page cuts wherever it falls.
  */
-export const rolePageQueryOptions = (project: string, params: RoleFilters & PageAt) =>
+export const rolePageQueryOptions = (project: AccessScope, params: RoleFilters & PageAt) =>
   queryOptions({
-    queryKey: projectKey(project, 'roles', params),
+    queryKey: accessKey(project, 'roles', params),
     queryFn: () => fetchPage<Role>(rolesPath(project), 'roles', { search: params.search }, params),
   });
 
-export const roleQueryOptions = (project: string, slug: string) =>
+export const roleQueryOptions = (project: AccessScope, slug: string) =>
   queryOptions({
     queryKey: [...rolesKey(project), slug],
     queryFn: () => api<Role>(rolePath(project, slug)),
   });
 
-export const createRole = (project: string, input: RoleRequest) =>
+export const createRole = (project: AccessScope, input: RoleRequest) =>
   post<Role>(rolesPath(project), input);
 
-export const updateRole = (project: string, slug: string, input: Partial<RoleRequest>) =>
+export const updateRole = (project: AccessScope, slug: string, input: Partial<RoleRequest>) =>
   send<Role>('PATCH', rolePath(project, slug), input);
 
 /** The one field a built-in accepts. Needs `role: edit`; `admin` answers role_cannot_be_hidden. */
-export const setRoleHidden = (project: string, slug: string, hidden: boolean) =>
+export const setRoleHidden = (project: AccessScope, slug: string, hidden: boolean) =>
   send<Role>('PATCH', rolePath(project, slug), { hidden });
 
-export const deleteRole = (project: string, slug: string) =>
+export const deleteRole = (project: AccessScope, slug: string) =>
   send<void>('DELETE', rolePath(project, slug));
 
 // Who holds a role is read off the project's memberships, the shape the
@@ -65,12 +69,12 @@ export const deleteRole = (project: string, slug: string) =>
 const assigneeName = (m: Membership) =>
   m.user?.name ?? m.identity?.name ?? m.group?.name ?? m.subject.id;
 
-export const roleAssigneesQueryOptions = (project: string, slug: string) =>
+export const roleAssigneesQueryOptions = (project: AccessScope, slug: string) =>
   queryOptions({
-    queryKey: projectKey(project, 'role-assignees', slug),
+    queryKey: accessKey(project, 'role-assignees', slug),
     queryFn: async () => {
       const memberships = await fetchAll<Membership>(
-        `${projectPath(project)}/memberships`,
+        `${accessPath(project)}/memberships`,
         'memberships',
       );
       return memberships.flatMap((m) =>

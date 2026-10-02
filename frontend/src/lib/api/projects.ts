@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api, base, post, send } from './client';
 import { fetchAll } from './paging';
+import { accessKey, accessPath } from './scope';
+import type { AccessScope } from './scope';
 import type {
   CreateEnvironmentRequest,
   CreateProjectRequest,
@@ -38,10 +40,11 @@ export const projectQueryOptions = (project: string) =>
     queryFn: () => api<Project>(projectPath(project)),
   });
 
-export const permissionsQueryOptions = (project: string) =>
+/** The caller's own rules in a project, or at an organization (`AccessScope`). */
+export const permissionsQueryOptions = (project: AccessScope) =>
   queryOptions({
-    queryKey: projectKey(project, 'permissions'),
-    queryFn: () => api<ProjectPermissions>(`${projectPath(project)}/permissions`),
+    queryKey: accessKey(project, 'permissions'),
+    queryFn: () => api<ProjectPermissions>(`${accessPath(project)}/permissions`),
   });
 
 /** The slug grammar every slug in this app shares: lowercase

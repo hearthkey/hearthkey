@@ -31,7 +31,7 @@ import {
   membershipsKey,
   privilegesQueryOptions,
 } from '@/lib/api';
-import type { Membership, Privilege, Rule } from '@/lib/api';
+import type { AccessScope, Membership, Privilege, Rule } from '@/lib/api';
 import { durationLeft, shortDate } from '@/lib/format';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
@@ -57,7 +57,7 @@ export function PrivilegesSheet({
   environments,
   onClose,
 }: {
-  project: string;
+  project: AccessScope;
   membership: Membership;
   environments: { slug: string; name: string }[];
   onClose: () => void;

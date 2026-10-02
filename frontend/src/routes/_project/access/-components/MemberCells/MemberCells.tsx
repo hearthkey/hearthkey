@@ -17,6 +17,7 @@ import {
 import type { Membership } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
+import { useAccessExtension } from '../extension';
 import { memberName } from '../members';
 import type { MemberPanel } from '../MemberPanels';
 
@@ -158,8 +159,11 @@ export function ActionsCell({
   mayRemove: boolean;
   onOpen: (panel: MemberPanel) => void;
 }) {
+  const extension = useAccessExtension();
   const mayGrant = mayGrantHere && !membership.inherited;
   const mayRemove = mayRemoveHere && !membership.inherited;
+  // A temporary grant adds a role, which a lapsed licence refuses.
+  const mayGrow = !extension?.growthRefusal;
   const name = memberName(membership);
   const allExpired = membership.roles.length > 0 && membership.roles.every((role) => role.expired);
 
@@ -189,12 +193,22 @@ export function ActionsCell({
                 <DropdownMenuItem onClick={() => onOpen({ mode: 'roles', membership })}>
                   {m.access_menu_change_roles()}
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onOpen({ mode: 'grant', membership })}>
-                  {m.access_menu_grant_temporarily()}
-                </DropdownMenuItem>
+                {mayGrow ? (
+                  <DropdownMenuItem onClick={() => onOpen({ mode: 'grant', membership })}>
+                    {m.access_menu_grant_temporarily()}
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onClick={() => onOpen({ mode: 'privileges', membership })}>
                   {m.access_menu_privileges()}
                 </DropdownMenuItem>
+                {extension?.menu.map((item) => (
+                  <DropdownMenuItem
+                    key={item.key}
+                    onClick={() => onOpen({ mode: 'extension', key: item.key, membership })}
+                  >
+                    {item.label}
+                  </DropdownMenuItem>
+                ))}
               </>
             ) : null}
             <DropdownMenuItem onClick={() => onOpen({ mode: 'effective', membership })}>

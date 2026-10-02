@@ -18,7 +18,7 @@ import {
 } from '@/components/primitive';
 import { RolePicker } from '@/components/platform';
 import { createMembership, describeError, membershipsKey } from '@/lib/api';
-import type { MemberKind, Role } from '@/lib/api';
+import type { AccessScope, MemberKind, Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
 import { roleInput } from '../members';
@@ -45,7 +45,7 @@ export function AddMemberDialog({
   create,
   onClose,
 }: {
-  project: string;
+  project: AccessScope;
   kind: MemberKind;
   title: string;
   roles: Role[];
