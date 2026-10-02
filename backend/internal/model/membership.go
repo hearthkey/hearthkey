@@ -102,8 +102,12 @@ type RoleAssignment struct {
 
 // GroupProject is one project a group reaches, with the roles its membership
 // carries. Expired assignments are included and marked by the service, as they
-// are on a person's membership.
+// are on a person's membership. An inherited one is reached through the
+// organization that owns the project, whose membership of the group carries
+// project roles: Roles are those, and Organization names it.
 type GroupProject struct {
 	Project
-	Roles []RoleAssignment
+	Roles        []RoleAssignment
+	Inherited    bool
+	Organization *OrganizationRef
 }

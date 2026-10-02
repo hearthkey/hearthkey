@@ -36,13 +36,18 @@ type GroupDetailResponse struct {
 	Projects []GroupProjectResponse `json:"projects"`
 }
 
-// GroupProjectResponse is one project a group is attached to, with the roles
-// its membership carries there.
+// GroupProjectResponse is one project a group reaches, with the roles its
+// membership carries there. An inherited one is reached through the
+// organization that owns the project, which Organization names, with the
+// project roles of the group's membership of it; both are false and null on a
+// project the group is attached to itself.
 type GroupProjectResponse struct {
-	ID    string                   `json:"id"`
-	Slug  string                   `json:"slug"`
-	Name  string                   `json:"name"`
-	Roles []RoleAssignmentResponse `json:"roles"`
+	ID           string                   `json:"id"`
+	Slug         string                   `json:"slug"`
+	Name         string                   `json:"name"`
+	Roles        []RoleAssignmentResponse `json:"roles"`
+	Inherited    bool                     `json:"inherited"`
+	Organization *OrganizationRef         `json:"organization"`
 }
 
 // GroupMemberResponse is one principal in a group. Exactly one of user and
@@ -148,19 +153,17 @@ func NewGroupDetailResponse(group auth.GroupDetails, reached []model.GroupProjec
 	return res
 }
 
-// NewGroupProjectResponse renders one project a group reaches. A group's
-// assignment names its role by slug alone, so the custom-role fields stay
-// null.
+// NewGroupProjectResponse renders one project a group reaches, each role as a
+// membership's is rendered, a custom one (the project's or its
+// organization's) named by its id and slug.
 func NewGroupProjectResponse(p model.GroupProject) GroupProjectResponse {
 	res := GroupProjectResponse{
 		ID: p.ID.String(), Slug: p.Slug, Name: p.Name,
-		Roles: make([]RoleAssignmentResponse, 0, len(p.Roles)),
+		Roles:     make([]RoleAssignmentResponse, 0, len(p.Roles)),
+		Inherited: p.Inherited, Organization: NewOrganizationRef(p.Organization),
 	}
 	for _, role := range p.Roles {
-		res.Roles = append(res.Roles, RoleAssignmentResponse{
-			ID: role.ID.String(), Role: role.Role,
-			TemporaryWindowResponse: NewTemporaryWindowResponse(role.Temporary, role.Expired),
-		})
+		res.Roles = append(res.Roles, NewRoleAssignmentResponse(role))
 	}
 	return res
 }

@@ -310,19 +310,36 @@ func (s *Store) GroupsOfUsers(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 	return out, nil
 }
 
-// GroupProjects returns the live projects a group is attached to, in slug
-// order, with the roles each membership carries. It is what "what would this
-// group lose" and "where does this group reach" both ask.
+// GroupProjects returns the live projects a group reaches, with the roles each
+// membership carries there: first the projects it is attached to itself, in
+// slug order, then, marked Inherited and naming the organization, the live
+// projects of every live organization whose membership of the group carries a
+// project role (expired ones included, as a listing shows them), in slug
+// order, each with those project roles. It is what "what would this group
+// lose" and "where does this group reach" both ask.
 func (s *Store) GroupProjects(ctx context.Context, groupID uuid.UUID) ([]model.GroupProject, error) {
 	rows, err := s.pool.Query(ctx,
-		"SELECT m.id AS membership_id, "+projectColumns+" FROM memberships m "+
+		"SELECT m.id AS membership_id, false AS inherited, NULL::uuid AS org_id, NULL::text AS org_slug, NULL::text AS org_name, "+
+			projectColumns+" FROM memberships m "+
 			"JOIN projects p ON p.id = m.project_id AND p.deleted_at IS NULL "+
-			"WHERE m.group_id = $1 ORDER BY p.slug", groupID)
+			"WHERE m.group_id = $1 "+
+			"UNION ALL "+
+			"SELECT m.id AS membership_id, true AS inherited, o.id AS org_id, o.slug AS org_slug, o.name AS org_name, "+
+			projectColumns+" FROM memberships m "+
+			"JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL "+
+			"JOIN projects p ON p.organization_id = o.id AND p.deleted_at IS NULL "+
+			"WHERE m.group_id = $1 AND m.project_id IS NULL AND EXISTS (SELECT 1 FROM membership_roles xr "+
+			"WHERE xr.membership_id = m.id AND xr.target = '"+model.TargetProjects+"') "+
+			"ORDER BY inherited, slug", groupID)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
 	type row struct {
 		MembershipID uuid.UUID
+		Inherited    bool
+		OrgID        *uuid.UUID
+		OrgSlug      *string
+		OrgName      *string
 		model.Project
 	}
 	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
@@ -339,7 +356,22 @@ func (s *Store) GroupProjects(ctx context.Context, groupID uuid.UUID) ([]model.G
 	}
 	out := make([]model.GroupProject, 0, len(list))
 	for _, r := range list {
-		out = append(out, model.GroupProject{Project: r.Project, Roles: roles[r.MembershipID]})
+		gp := model.GroupProject{Project: r.Project, Roles: []model.RoleAssignment{}}
+		if !r.Inherited {
+			gp.Roles = append(gp.Roles, roles[r.MembershipID]...)
+			out = append(out, gp)
+			continue
+		}
+		// An organization membership's own roles govern the organization;
+		// only its project roles reach the project.
+		for _, role := range roles[r.MembershipID] {
+			if role.Target == model.TargetProjects {
+				gp.Roles = append(gp.Roles, role)
+			}
+		}
+		gp.Inherited = true
+		gp.Organization = &model.OrganizationRef{ID: *r.OrgID, Slug: deref(r.OrgSlug), Name: deref(r.OrgName)}
+		out = append(out, gp)
 	}
 	return out, nil
 }

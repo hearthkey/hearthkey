@@ -436,3 +436,73 @@ func TestHomeMembershipsAndPeopleReachedThroughProjectRoles(t *testing.T) {
 		t.Fatalf("home membership not recorded: %s", e.logs.String())
 	}
 }
+
+// GET /groups/{id} lists, after the projects a group is attached to itself,
+// the projects it reaches through an organization's project roles, marked and
+// naming the organization, each with those project roles alone; a project it
+// reaches both ways is listed both ways.
+func TestAGroupListsTheProjectsItInherits(t *testing.T) {
+	e := newEnv(t)
+	ada := e.setup()
+	acme := e.organization(ada.Token, "acme")
+	grace := e.invite(ada.Token, "grace@example.com")
+	platform := e.group(ada.Token, "platform", grace.ID)
+	e.project(ada.Token, "web", &acme.ID)
+	e.project(ada.Token, "api", &acme.ID)
+	e.project(ada.Token, "homelab", nil)
+	for _, p := range []struct{ project, role string }{{"homelab", "viewer"}, {"web", "member"}} {
+		if res := e.call(http.MethodPost, "/api/v1/projects/"+p.project+"/memberships", ada.Token, map[string]any{
+			"subject": map[string]any{"type": "group", "id": platform}, "roles": roleList(p.role),
+		}, nil); res.StatusCode != http.StatusCreated {
+			t.Fatalf("attach to %s: %d", p.project, res.StatusCode)
+		}
+	}
+	detail := func() []api.GroupProjectResponse {
+		t.Helper()
+		var d api.GroupDetailResponse
+		if res := e.call(http.MethodGet, "/api/v1/groups/"+platform, ada.Token, nil, &d); res.StatusCode != http.StatusOK {
+			t.Fatalf("group detail: %d", res.StatusCode)
+		}
+		return d.Projects
+	}
+	// An organization role alone reaches no project.
+	m := e.orgMembership(ada.Token, "acme", map[string]any{"type": "group", "id": platform}, roleList("no-access"), nil)
+	if got := detail(); len(got) != 2 {
+		t.Fatalf("with an organization role alone: %+v", got)
+	}
+	if res := e.call(http.MethodPatch, "/api/v1/organizations/acme/memberships/"+m.ID, ada.Token,
+		map[string]any{"projectRoles": roleList("admin")}, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("give it project roles: %d", res.StatusCode)
+	}
+	got := detail()
+	type row struct {
+		slug, role, org string
+		inherited       bool
+	}
+	var rows []row
+	for _, p := range got {
+		r := row{slug: p.Slug, inherited: p.Inherited}
+		if p.Organization != nil {
+			r.org = p.Organization.Slug
+		}
+		if p.Inherited != (p.Organization != nil) || len(p.Roles) != 1 {
+			t.Fatalf("a row: %+v", p)
+		}
+		r.role = p.Roles[0].Role
+		rows = append(rows, r)
+	}
+	want := []row{
+		{"homelab", "viewer", "", false}, {"web", "member", "", false},
+		{"api", "admin", "acme", true}, {"web", "admin", "acme", true},
+	}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("projects:\n got %+v\nwant %+v", rows, want)
+	}
+	// A deleted project drops out of both lists.
+	if res := e.call(http.MethodDelete, "/api/v1/projects/api?confirm=api", ada.Token, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete api: %d", res.StatusCode)
+	}
+	if got := detail(); len(got) != 3 || got[2].Slug != "web" || !got[2].Inherited {
+		t.Fatalf("after deleting api: %+v", got)
+	}
+}

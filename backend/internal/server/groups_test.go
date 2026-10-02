@@ -101,7 +101,8 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 	if res := s.call(http.MethodGet, "/api/v1/groups/"+platform.ID, admin, nil, &detail); res.StatusCode != http.StatusOK {
 		t.Fatalf("group detail: %d", res.StatusCode)
 	}
-	if detail.MemberCount != 1 || len(detail.Projects) != 1 || detail.Projects[0].Slug != "homelab" {
+	if detail.MemberCount != 1 || len(detail.Projects) != 1 || detail.Projects[0].Slug != "homelab" ||
+		detail.Projects[0].Inherited || detail.Projects[0].Organization != nil {
 		t.Fatalf("what the group reaches: %+v", detail)
 	}
 	if len(detail.Projects[0].Roles) != 1 || detail.Projects[0].Roles[0].Role != "viewer" {
