@@ -84,6 +84,16 @@ const byCode: Record<string, (p: Params) => string> = {
   path_too_long: (p) => m.error_path_too_long({ max: num(p.max, 0) }),
   folder_too_deep: (p) => m.error_folder_too_deep({ max: num(p.max, 32) }),
   setting_invalid: () => m.error_setting_invalid(),
+  // Moving a project out of its organization while principals it owns are
+  // still members carries their counts; every other refusal carries none.
+  principal_out_of_scope: (p) =>
+    typeof p.users === 'number'
+      ? m.error_principal_out_of_scope_members({
+          users: num(p.users, 0),
+          identities: num(p.identities, 0),
+          groups: num(p.groups, 0),
+        })
+      : m.error_principal_out_of_scope(),
   // The challenge between the two steps of a sign-in: burnt by five wrong
   // codes, spent, or expired. One sentence for all of them, as with a dead
   // link, and it says the only way on: start again from the password.
@@ -106,10 +116,15 @@ const byCode: Record<string, (p: Params) => string> = {
   // Raised into a dialog rather than a sentence; the sentence is what shows
   // if a call reaches a page that has no step-up dialog to open.
   step_up_required: () => m.error_step_up_required(),
-  // Every route under a project that enforces it answers this to a session
-  // that signed in with a password alone. The project layout turns it into a
-  // panel that says what to do; this is the sentence anywhere else.
-  mfa_required_for_project: () => m.error_mfa_required_for_project(),
+  // The organization's door: every route under one of its projects answers
+  // these, naming it. `RouteError` turns each into a page of its own that
+  // says what to do; this is the sentence anywhere else.
+  mfa_required_by_organization: (p) =>
+    m.error_mfa_required_by_organization({ organization: str(p.organizationName) }),
+  organization_session_expired: (p) =>
+    m.error_organization_session_expired({ organization: str(p.organizationName) }),
+  organization_token_expired: (p) =>
+    m.error_organization_token_expired({ organization: str(p.organizationName) }),
   secret_not_found: () => m.error_secret_not_found(),
   identity_not_found: () => m.error_identity_not_found(),
   project_not_found: () => m.error_project_not_found(),
@@ -137,6 +152,10 @@ const byCode: Record<string, (p: Params) => string> = {
   // Only a built-in can be hidden, so the slug always has a name to show.
   role_hidden: (p) => m.error_role_hidden({ role: roleName(str(p.role)) }),
   last_admin: () => m.error_last_admin(),
+  membership_inherited: (p) =>
+    m.error_membership_inherited({ organization: str(p.organizationName) }),
+  external_members_not_allowed: (p) =>
+    m.error_external_members_not_allowed({ organization: str(p.organizationName) }),
   cannot_modify_self: () => m.error_cannot_modify_self(),
   role_slug_taken: () => m.error_role_slug_taken(),
   role_slug_reserved: () => m.error_role_slug_reserved(),

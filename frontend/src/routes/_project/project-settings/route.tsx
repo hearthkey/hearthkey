@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { createFileRoute, Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, useBlocker, useNavigate } from '@tanstack/react-router';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, PlusIcon } from 'lucide-react';
 import {
   AlertDialog,
@@ -29,7 +29,6 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
-  Switch,
   Table,
   TableBody,
   TableCell,
@@ -50,11 +49,9 @@ import {
   deleteProject,
   describeError,
   leaveProject,
-  meQueryOptions,
   permissionsQueryOptions,
   projectKey,
   projectQueryOptions,
-  tookSecondStep,
   updateEnvironment,
   updateProject,
 } from '@/lib/api';
@@ -76,9 +73,6 @@ import { m } from '@/paraglide/messages';
 export const Route = createFileRoute('/_project/project-settings')({
   beforeLoad: ({ context }) =>
     requireProjectAccess(context.queryClient, context.project, 'project', 'edit'),
-  // Garnish: how this session signed in only decides whether the two-step
-  // switch is offered, and the server refuses what it must either way.
-  loader: ({ context }) => context.queryClient.prefetchQuery(meQueryOptions),
   component: SettingsPage,
 });
 
@@ -93,7 +87,6 @@ interface Draft {
   color: ProjectColor;
   defaultEnvironments: string[];
   secretOverwrite: SecretOverwrite;
-  enforceMfa?: boolean;
 }
 
 const draftOf = (project: Project): Draft => ({
@@ -103,7 +96,6 @@ const draftOf = (project: Project): Draft => ({
   color: project.color,
   defaultEnvironments: project.defaultEnvironments,
   secretOverwrite: project.secretOverwrite,
-  enforceMfa: project.enforceMfa,
 });
 
 const sameSet = (a: string[], b: string[]) =>
@@ -122,9 +114,6 @@ function changesOf(project: Project, draft: Draft): UpdateProjectRequest {
   if (draft.secretOverwrite !== project.secretOverwrite) {
     input.secretOverwrite = draft.secretOverwrite;
   }
-  if (draft.enforceMfa !== undefined && draft.enforceMfa !== project.enforceMfa) {
-    input.enforceMfa = draft.enforceMfa;
-  }
   return input;
 }
 
@@ -134,7 +123,6 @@ function SettingsPage() {
   const queryClient = useQueryClient();
   const { data: project } = useSuspenseQuery(projectQueryOptions(ref));
   const { data: permissionsData } = useSuspenseQuery(permissionsQueryOptions(ref));
-  const me = useQuery(meQueryOptions).data;
   const permissions = permissionsData.permissions;
 
   const [draft, setDraft] = useState(() => draftOf(project));
@@ -226,14 +214,7 @@ function SettingsPage() {
         canDelete={can(permissions, 'environments', 'delete')}
       />
       <SecretsCard project={project} draft={draft} onChange={edit} />
-      {draft.enforceMfa !== undefined ? (
-        <SecurityCard
-          project={project}
-          enforceMfa={draft.enforceMfa}
-          onChange={(enforceMfa) => edit({ enforceMfa })}
-          mayTurnOn={me ? tookSecondStep(me) : true}
-        />
-      ) : null}
+      <SecurityCard project={project} />
       <DangerZoneCard project={project} canDelete={can(permissions, 'project', 'delete')} />
       <ConfirmDialog
         isOpen={blocker.status === 'blocked'}
@@ -813,51 +794,30 @@ function SecretsCard({ project, draft, onChange }: DraftProps & { project: Proje
   );
 }
 
-function SecurityCard({
-  project,
-  enforceMfa,
-  onChange,
-  mayTurnOn,
-}: {
-  project: Project;
-  enforceMfa: boolean;
-  onChange: (enforceMfa: boolean) => void;
-  mayTurnOn: boolean;
-}) {
-  // Turning this on from a session that took no second step would lock that
-  // session out of the project, so the server refuses it; the switch says so
-  // before anyone tries. (Turning it off needs no such session: one without
-  // a second step could not have opened the page.)
-  const locked = !mayTurnOn && !project.enforceMfa;
-
+/**
+ * Two-step verification is the instance's and the organization's to require,
+ * never a project's, so this only says which level, if any, requires it of
+ * the caller here. Nothing on it can be changed from this page.
+ */
+function SecurityCard({ project }: { project: Project }) {
+  const organization = project.organization?.name ?? '';
   return (
     <Card title={m.project_settings_security_title()}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="font-medium">{m.project_settings_enforce_mfa_label()}</p>
-          <p className="text-sm text-accent">{m.project_settings_enforce_mfa_description()}</p>
-          {locked ? (
-            <p id="enforce-mfa-locked" className="mt-2 text-sm text-accent">
-              <Rich
-                text={m.project_settings_enforce_mfa_locked()}
-                tags={{
-                  link: (s) => (
-                    <Link className="text-primary underline" to="/account" hash="security">
-                      {s}
-                    </Link>
-                  ),
-                }}
-              />
-            </p>
-          ) : null}
-        </div>
-        <Switch
-          checked={enforceMfa}
-          disabled={locked}
-          onCheckedChange={onChange}
-          aria-label={m.project_settings_enforce_mfa_label()}
-          aria-describedby={locked ? 'enforce-mfa-locked' : undefined}
-        />
+      <div>
+        <p className="font-medium">{m.project_settings_mfa_title()}</p>
+        <p className="text-sm text-foreground">
+          {project.mfaRequiredBy === 'organization' ? (
+            <Rich
+              text={m.project_settings_mfa_by_organization({ organization })}
+              tags={{ org: (s) => s }}
+            />
+          ) : project.mfaRequiredBy === 'instance' ? (
+            m.project_settings_mfa_by_instance()
+          ) : (
+            m.project_settings_mfa_by_none()
+          )}
+        </p>
+        <p className="mt-1 text-sm text-accent">{m.project_settings_mfa_note()}</p>
       </div>
     </Card>
   );

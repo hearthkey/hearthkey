@@ -3,27 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { defaultProjects, fakeApi, renderApp } from '@/test/harness';
-import type { FakeAccountSession, FakeApi, FakeProject } from '@/test/harness';
+import type { FakeApi, FakeProject } from '@/test/harness';
 
 const settingsPath = (project = 'homelab') => `/project-settings?project=${project}`;
 
 function openPage(api: FakeApi, project = 'homelab') {
   return renderApp(api, settingsPath(project));
 }
-
-/** The signed-in browser session, having taken an authenticator code after the password. */
-const secondStepSession: FakeAccountSession = {
-  id: 'sess-1',
-  kind: 'browser',
-  label: '',
-  userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
-  createdFrom: '10.0.0.23',
-  authMethods: ['pwd', 'otp'],
-  current: true,
-  createdAt: '2026-09-30T10:00:00.000Z',
-  lastUsedAt: '2026-09-30T10:00:00.000Z',
-  expiresAt: '2026-10-12T10:00:00.000Z',
-};
 
 /** The environments table, scoped so its row text never collides with the
  * dev-only tools panel, which shares the word "Development" with a row. */
@@ -315,51 +301,35 @@ describe('project settings: adding secrets', () => {
 });
 
 describe('project settings: security', () => {
-  it('is absent until the server returns enforceMfa', async () => {
-    openPage(fakeApi({ signedIn: true }));
-    await (await environmentsTable()).findByText('Staging');
-    expect(screen.queryByText('Require two-step verification')).not.toBeInTheDocument();
+  // A project no longer requires two-step verification of anyone: the card
+  // only says which level does, and offers nothing to change.
+  it('has no switch, and says when nothing requires a second step here', async () => {
+    const api = fakeApi({ signedIn: true });
+    openPage(api);
+    expect(await screen.findByText('Not required of you here.')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The instance and the project's organization decide this; a project does not.",
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('saves enforceMfa for a session that took a second step', async () => {
+  it('names the instance when it is the level that requires it', async () => {
     const projects = defaultProjects();
-    projects[0].enforceMfa = false;
-    const api = fakeApi({ signedIn: true, projects, account: { sessions: [secondStepSession] } });
-    openPage(api);
-    const user = userEvent.setup();
-    const toggle = await screen.findByRole('switch', { name: 'Require two-step verification' });
-    await waitFor(() => expect(toggle).not.toHaveAttribute('data-disabled'));
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(api.find('PATCH', '/api/v1/projects/homelab')).toHaveLength(0);
-
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await screen.findByText('Saved');
-    const [patch] = api.find('PATCH', '/api/v1/projects/homelab');
-    expect(patch.body).toEqual({ enforceMfa: true });
+    projects[0].mfaRequiredBy = 'instance';
+    openPage(fakeApi({ signedIn: true, projects }));
+    expect(await screen.findByText('Required of you here by this instance.')).toBeInTheDocument();
   });
 
-  it('disables turning it on, and says why, for a password-only session', async () => {
+  it('names the organization, isolated, when it is the level that requires it', async () => {
     const projects = defaultProjects();
-    projects[0].enforceMfa = false;
-    const api = fakeApi({ signedIn: true, projects });
-    openPage(api);
-    const user = userEvent.setup();
-    const toggle = await screen.findByRole('switch', { name: 'Require two-step verification' });
-
-    expect(toggle).toHaveAttribute('data-disabled');
-    expect(toggle).toHaveAttribute('aria-disabled', 'true');
-    expect(toggle).toHaveAccessibleDescription(
-      'To turn this on, sign in with two-step verification. Set it up on your account.',
-    );
-    expect(screen.getByRole('link', { name: 'Set it up on your account' })).toHaveAttribute(
-      'href',
-      '/account#security',
-    );
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    projects[0].organization = { id: 'o1', slug: 'acme', name: 'Acme' };
+    projects[0].mfaRequiredBy = 'organization';
+    openPage(fakeApi({ signedIn: true, projects }));
+    const line = await screen.findByText(/which owns this project/);
+    expect(line).toHaveTextContent('Required of you here by Acme, which owns this project.');
+    expect(within(line).getByText('Acme').closest('bdi')).not.toBeNull();
   });
 });
 

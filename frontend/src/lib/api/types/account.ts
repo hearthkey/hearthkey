@@ -1,4 +1,5 @@
 import type { InstanceRole, ProjectColor, SessionKind } from './enums';
+import type { OrganizationRef, OrganizationStanding } from './organizations';
 import type { GroupRef, TemporaryGrant } from './refs';
 
 // The signed-in person's own page: profile, sign-in, sessions and their
@@ -20,7 +21,8 @@ export interface AccountUser {
   displayName: string;
   name: string;
   photoUrl: string | null;
-  instanceRole: InstanceRole;
+  /** Null for a user an organization owns. */
+  instanceRole: InstanceRole | null;
   mfa: MfaSummary;
 }
 
@@ -34,8 +36,11 @@ export interface AccountProjectAccess {
   slug: string;
   name: string;
   color: ProjectColor;
+  /** The organization that owns the project; null for an instance-level one. */
+  organization: OrganizationRef | null;
   /** Group slugs the access comes through; empty when it is direct. */
   viaGroups: string[];
+  /** Inherited roles through the project's organization included. */
   roles: AccountRoleAssignment[];
 }
 
@@ -51,6 +56,10 @@ export interface Account {
   passwordChangedAt: string;
   groups: GroupRef[];
   projects: AccountProjectAccess[];
+  /** The organization that owns this account and manages it; null for an instance-level one. */
+  organization: OrganizationRef | null;
+  /** Every organization membership held, directly or through groups. */
+  organizations: OrganizationStanding[];
 }
 
 /** An empty string clears `displayName` or `locale`; omitting a field leaves it as it was. */

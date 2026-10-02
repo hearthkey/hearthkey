@@ -1,14 +1,8 @@
 import { useMemo } from 'react';
-import {
-  Link,
-  Outlet,
-  createFileRoute,
-  redirect,
-  retainSearchParams,
-} from '@tanstack/react-router';
+import { Outlet, createFileRoute, redirect, retainSearchParams } from '@tanstack/react-router';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Button, Spinner } from '@/components/primitive';
+import { Spinner } from '@/components/primitive';
 import { ProjectChip, ProjectMenu, RouteError, useProjectChoice } from '@/components/platform';
 import {
   ApiError,
@@ -20,7 +14,6 @@ import { requireSession } from '@/lib/guard';
 import { useLeadingCrumb } from '@/lib/header';
 import { forgetProject, projectParam, rememberProject, resumableProject } from '@/lib/project';
 import { useSession } from '@/lib/session';
-import { m } from '@/paraglide/messages';
 import { ProjectPicker, ProjectUnavailable } from './-components/ProjectPicker';
 
 /**
@@ -77,34 +70,17 @@ export const Route = createFileRoute('/_project')({
 
 /**
  * Every page inside a project loads through this match, so a failure of any of
- * them lands here. Two are not failures of the page at all. A project that is
- * missing from the address, or not one the caller can open, is a choice still
- * to make, so the picker stands in for the page. And a project that enforces
- * two-step verification answers 403 `mfa_required_for_project` on every route
- * under it to a session that signed in with a password alone, and the way out
- * is a second step on the account rather than a retry. Everything else is the
- * screen the router shows everywhere.
+ * them lands here. A project that is missing from the address, or not one the
+ * caller can open, is not a failure of the page at all but a choice still to
+ * make, so the picker stands in for the page. Everything else is the screen
+ * the router shows everywhere, which also turns a refusal at the project's
+ * organization's door into a page that says how to get through it.
  */
 function ProjectError(props: ErrorComponentProps) {
   if (props.error instanceof ProjectUnavailable) {
     return <ProjectPicker missing={props.error.project} />;
   }
-  if (props.error instanceof ApiError && props.error.code === 'mfa_required_for_project') {
-    return <MfaRequiredPanel />;
-  }
   return <RouteError {...props} />;
-}
-
-function MfaRequiredPanel() {
-  return (
-    <section className="max-w-xl space-y-3 rounded-lg border border-border bg-container p-6">
-      <h1 className="text-[15px] font-semibold">{m.project_mfa_required_title()}</h1>
-      <p className="text-sm leading-relaxed text-accent">{m.project_mfa_required_body()}</p>
-      <Button variant="primary" render={<Link to="/account" hash="security" />}>
-        {m.project_mfa_required_link()}
-      </Button>
-    </section>
-  );
 }
 
 function ProjectLayout() {

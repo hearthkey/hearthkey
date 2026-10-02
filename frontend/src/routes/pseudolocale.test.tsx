@@ -161,9 +161,17 @@ describe('under the pseudolocale, no page shows an English sentence', () => {
     expectNoEnglish();
   });
 
-  it('renders the two-step refusal a project enforces from the catalogue', async () => {
+  it.each([
+    'mfa_required_by_organization',
+    'organization_session_expired',
+    'organization_token_expired',
+  ])("renders the organization door's %s page from the catalogue", async (code) => {
     const api = signedIn();
-    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project');
+    api.fails('GET', '/api/v1/projects/homelab', 403, code, {
+      organizationId: 'o1',
+      organizationSlug: 'acme',
+      organizationName: 'Acme',
+    });
     renderApp(api, '/project-settings?project=homelab');
     await screen.findByRole('heading', { name: anyTitle });
     expectNoEnglish();

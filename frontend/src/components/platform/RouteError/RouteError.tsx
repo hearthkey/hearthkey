@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import type { ErrorComponentProps } from '@tanstack/react-router';
+import { useMutation } from '@tanstack/react-query';
 import { Button, FieldError } from '@/components/primitive';
-import { ApiError, describeError } from '@/lib/api';
+import { ApiError, describeError, logout } from '@/lib/api';
+import { forgetSession } from '@/lib/guard';
 import { useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import { AuthPanel } from '../AuthPanel';
+import { DoorRefusal, doorRefusal } from '../DoorRefusal';
+import type { DoorCode } from '../DoorRefusal';
 
 /**
  * The sentence a failed page shows, and the two ways on from it. No router of
@@ -53,9 +57,16 @@ function ErrorPanel({
  * server's message, and Try again re-runs the loaders (`router.invalidate`).
  * Signed in, the shell is already around this, so the sentence sits where the
  * page would have been; signed out there is no shell and it takes the shape of
- * the sign-in screens.
+ * the sign-in screens. A refusal at an organization's door is not a failure to
+ * retry, so it is a page of its own that names the organization and offers the
+ * fix, signing in again.
  */
 function RouteError({ error }: ErrorComponentProps) {
+  const door = doorRefusal(error);
+  return door ? <DoorPage error={door} /> : <FailedPage error={error} />;
+}
+
+function FailedPage({ error }: { error: unknown }) {
   const router = useRouter();
   const session = useSession();
   const [isRetrying, setRetrying] = useState(false);
@@ -70,6 +81,41 @@ function RouteError({ error }: ErrorComponentProps) {
 
   const panel = <ErrorPanel error={error} onRetry={retry} isRetrying={isRetrying} home={home} />;
   return session ? panel : <AuthPanel title={m.route_error_title()}>{panel}</AuthPanel>;
+}
+
+/**
+ * An organization's door turned this session away: the page is the refusal,
+ * and Sign in again ends this session and comes back to the same address
+ * once a new one exists. Signing out forgets the session only once the
+ * server revoked it (or says it is already gone), as the account menu does.
+ */
+function DoorPage({ error }: { error: ApiError & { code: DoorCode } }) {
+  const navigate = useNavigate();
+  const href = useRouterState({ select: (s) => s.location.href });
+  const signIn = useMutation({
+    mutationFn: async () => {
+      try {
+        await logout();
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e;
+      }
+      forgetSession();
+      await navigate({ to: '/login', search: { redirect: href } });
+    },
+  });
+  return (
+    <DoorRefusal
+      error={error}
+      onSignInAgain={() => signIn.mutate()}
+      isPending={signIn.isPending}
+      failed={signIn.isError}
+      securityLink={(s) => (
+        <Link className="text-primary underline" to="/account" hash="security">
+          {s}
+        </Link>
+      )}
+    />
+  );
 }
 
 /**

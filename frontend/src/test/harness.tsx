@@ -44,6 +44,8 @@ import type {
   IssuedLink,
   MemberKind,
   Membership,
+  OrganizationRef,
+  OrganizationStanding,
   Overview,
   Passkey,
   UserRef,
@@ -112,8 +114,11 @@ export interface FakeProject {
   viaGroups?: string[];
   /** The caller's rules here, when they differ from the ones every project gets. */
   permissions?: Rule[];
-  enforceMfa?: boolean;
-  /** Default false: the session signed in without the second step this project enforces. */
+  /** The organization that owns it; default none (instance-level). */
+  organization?: OrganizationRef | null;
+  /** Default null: the level whose two-step requirement applies to the caller here. */
+  mfaRequiredBy?: Project['mfaRequiredBy'];
+  /** Default false: the session signed in without the second step its organization requires. */
   mfaRequired?: boolean;
   /** Default `warn`: what a PUT with `add` does when the key is there. */
   secretOverwrite?: SecretOverwrite;
@@ -133,6 +138,8 @@ export interface FakeProject {
 export interface FakeInstancePrivilege {
   id: string;
   subject: Subject<InstancePrivilegeKind>;
+  /** Default `project: create`. */
+  permissions?: Rule[];
   /** The range it was granted for, as the create call sent it. */
   temporaryRange?: string | null;
   /** Unset or null: no expiry. */
@@ -176,9 +183,16 @@ export interface FakeSession {
   firstName: string;
   lastName: string;
   displayName: string;
-  instanceRole: InstanceRole;
+  instanceRole: InstanceRole | null;
   photoUrl: string | null;
   canCreateProjects: boolean;
+  /** `/auth/me`'s owner: an organization owns this user. Default none. */
+  organization?: OrganizationRef | null;
+  /** `/auth/me`'s organization memberships. Default none. */
+  organizations?: OrganizationStanding[];
+  /** Default true. False makes `POST /identities` answer `permission_denied`. */
+  canCreateIdentities?: boolean;
+  canCreateOrganizations?: boolean;
 }
 
 export interface FakeInvitation {
@@ -281,6 +295,7 @@ export interface FakeAccountProject {
   name: string;
   /** Default `teal`. */
   color?: ProjectColor;
+  organization?: OrganizationRef | null;
   viaGroups?: string[];
   roles: { role: string; temporaryAccessEndTime?: string | null }[];
 }
@@ -370,6 +385,8 @@ export interface FakeRole {
   permissions: Rule[];
   hidden?: boolean;
   hiddenBy?: HiddenBy | null;
+  /** Set for a custom role the project's organization defines (read-only here). */
+  organization?: OrganizationRef | null;
   /** Who holds it, for the role editor's "Assigned to" tab. */
   assignedTo?: FakeRoleAssignee[];
   /** Which project holds it. Left out, the first one. */
@@ -398,9 +415,23 @@ export interface FakeMembership {
   /** The id of the person, identity or group it belongs to. */
   subjectId: string;
   roles: FakeRoleAssignment[];
-  /** What the principal also holds through groups, as the server resolves it. */
-  viaGroups?: { slug: string; roles: string[] }[];
+  /** What the principal also holds through groups, as the server resolves it;
+   * `organization` when the group reaches the project through its organization. */
+  viaGroups?: { slug: string; roles: string[]; organization?: OrganizationRef | null }[];
   privileges?: FakePrivilege[];
+  /** Makes this an inherited row: an organization membership whose project
+   * roles reach this project. Its `roles` are those project roles. */
+  inheritedFrom?: OrganizationRef;
+  /** An instance-level principal's membership in an organization's project. */
+  external?: boolean;
+}
+
+/** A forbid-only rule list the project's organization binds to everyone in it. */
+export interface FakeGuardrail {
+  /** The organization's slug. */
+  organization: string;
+  slug: string;
+  permissions: Rule[];
 }
 
 export interface FakeAccess {
@@ -408,6 +439,8 @@ export interface FakeAccess {
   groups: FakeGroup[];
   roles: FakeRole[];
   memberships: FakeMembership[];
+  /** Applied to every membership the explainer resolves. Default none. */
+  guardrails?: FakeGuardrail[];
 }
 
 /** An ISO time a number of minutes from now, for a temporary grant's window. */
@@ -490,9 +523,16 @@ export interface FakeApi {
    * rest of the page still answers: `api.fails('GET', '/api/v1/groups')`, with
    * the same full path `find` takes. Defaults to 404 `route_not_found`, which
    * is what a server without that route yet answers. Returns the undo, for a
-   * test that then asks the page to try again.
+   * test that then asks the page to try again. `params` are the error's own,
+   * for a code that names something (an organization's door names it).
    */
-  fails(method: string, path: string, status?: number, code?: string): () => void;
+  fails(
+    method: string,
+    path: string,
+    status?: number,
+    code?: string,
+    params?: Record<string, unknown>,
+  ): () => void;
   /** Find the calls to one method and path. */
   find(method: string, path: string): Call[];
 }
@@ -506,6 +546,10 @@ const user: FakeSession = {
   instanceRole: 'admin',
   photoUrl: null,
   canCreateProjects: true,
+  organization: null,
+  organizations: [],
+  canCreateIdentities: true,
+  canCreateOrganizations: false,
 };
 const now = '2026-09-12T10:00:00.000Z';
 
@@ -802,7 +846,10 @@ function seedFolderPaths(state: FakeApi) {
 /** Builds the fake API. Pass `signedIn: true` for a session the cookie would carry. */
 export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
   /** The routes `fails()` has been told to refuse, and what each answers. */
-  const failures = new Map<string, { status: number; code: string }>();
+  const failures = new Map<
+    string,
+    { status: number; code: string; params?: Record<string, unknown> }
+  >();
   const state: FakeApi = {
     calls: [],
     session: opts.signedIn ? { ...user, ...opts.session } : null,
@@ -882,8 +929,8 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       passkeysAvailable: opts.serverFacts?.passkeysAvailable ?? true,
     },
     outage: false,
-    fails: (method, path, status = 404, code = 'route_not_found') => {
-      failures.set(`${method} ${path}`, { status, code });
+    fails: (method, path, status = 404, code = 'route_not_found', params) => {
+      failures.set(`${method} ${path}`, { status, code, params });
       return () => failures.delete(`${method} ${path}`);
     },
     find: (method, path) => state.calls.filter((c) => c.method === method && c.path === path),
@@ -896,7 +943,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
       // Refused before the dispatcher sees it, so one route can fail while
       // every other one on the page still answers as it would.
       const refusal = failures.get(`${method} ${url.pathname}`);
-      if (refusal) return fail(refusal.status, refusal.code, refusal.code);
+      if (refusal) return fail(refusal.status, refusal.code, refusal.code, refusal.params);
       return handle(state, method, url.pathname, url.searchParams, body);
     },
   };
@@ -1221,7 +1268,8 @@ const selfUserRow = (session: FakeSession): AdminUser => ({
   name: session.displayName || `${session.firstName} ${session.lastName}`.trim(),
   photoUrl: session.photoUrl,
   status: 'active',
-  instanceRole: session.instanceRole,
+  // Only an instance-level user reaches the users page, so the self row is one.
+  instanceRole: session.instanceRole ?? 'member',
   canCreateProjects: session.canCreateProjects,
   mfa: { totp: false, passkeys: 0 },
   groups: [],
@@ -1233,7 +1281,7 @@ const selfUserRow = (session: FakeSession): AdminUser => ({
 
 /** Whether `role` on `id` would leave the instance with no admin at all,
  * counting the synthesised session row alongside `state.users`. */
-function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: InstanceRole): boolean {
+function wouldLeaveNoAdmin(state: FakeApi, id: string, currentRole: InstanceRole | null): boolean {
   if (currentRole !== 'admin') return false;
   const isSessionAdmin = state.session?.instanceRole === 'admin';
   const otherAdmins = state.users.filter(
@@ -1286,9 +1334,8 @@ const projectRow = (p: FakeProject): Project => ({
   slug: p.slug,
   description: p.description,
   color: p.color ?? 'teal',
-  // Absent unless set: the settings page hides the toggle rather than assume
-  // what a response without it means.
-  ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
+  organization: p.organization ?? null,
+  mfaRequiredBy: p.mfaRequiredBy ?? null,
   mfaRequired: p.mfaRequired ?? false,
   secretOverwrite: p.secretOverwrite ?? 'warn',
   defaultEnvironments: p.environments
@@ -1473,7 +1520,51 @@ const privilegeRow = (p: FakePrivilege, membershipId: string): Privilege => ({
   temporaryAccessStartTime: p.endsAt === undefined ? null : now,
   temporaryAccessEndTime: p.endsAt ?? null,
   expired: isExpired(p.endsAt),
+  target: 'scope',
 });
+
+/**
+ * `PATCH /projects/{project}` with `organizationId`: into one of the caller's
+ * organizations where they may create projects, or out with null. A project
+ * in one organization goes to another by way of none. Out is refused, with
+ * the counts, while principals the organization owns are direct members
+ * (`external` false); in, every direct member becomes an external one. The
+ * project's memberships are the one `access.memberships` store.
+ */
+function moveProject(state: FakeApi, found: FakeProject, to: unknown): Response | null {
+  const from = found.organization ?? null;
+  if (to === null) {
+    if (!from) return fail(400, 'nothing_to_change', 'nothing to change');
+    const owned = state.access.memberships.filter((m) => !m.inheritedFrom && !m.external);
+    if (owned.length > 0) {
+      const count = (type: MemberKind) => owned.filter((m) => m.type === type).length;
+      return fail(400, 'principal_out_of_scope', 'members the organization owns remain', {
+        users: count('user'),
+        identities: count('identity'),
+        groups: count('group'),
+      });
+    }
+    found.organization = null;
+    state.access.memberships = state.access.memberships
+      .filter((m) => !m.inheritedFrom)
+      .map((m) => ({ ...m, external: false }));
+    return null;
+  }
+  if (from) {
+    if (from.id === to) return fail(400, 'nothing_to_change', 'nothing to change');
+    return fail(400, 'principal_out_of_scope', 'move the project out of its organization first');
+  }
+  const standing = (state.session?.organizations ?? []).find((o) => o.id === to);
+  if (!standing?.canCreateProjects) {
+    return fail(403, 'permission_denied', 'you do not have permission to do this', {
+      subject: 'project',
+      action: 'create',
+    });
+  }
+  found.organization = { id: standing.id, slug: standing.slug, name: standing.name };
+  for (const m of state.access.memberships) m.external = true;
+  return null;
+}
 
 /** A person as anyone but an instance admin sees them. */
 const userRefRow = (p: FakePerson): UserRef => ({
@@ -1497,6 +1588,8 @@ const roleRow = (r: FakeRole): Role => ({
   assignedCount: r.assignedTo?.length ?? 0,
   hidden: r.hidden ?? false,
   hiddenBy: r.hiddenBy ?? null,
+  scope: r.organization ? 'organization' : 'project',
+  organization: r.organization ?? null,
   createdAt: now,
   updatedAt: now,
 });
@@ -1513,7 +1606,12 @@ function membershipRow(state: FakeApi, m: FakeMembership): Membership {
     group: m.type === 'group' && group ? groupSubjectRow(group) : null,
     roles: m.roles.map((a, i) => roleAssignmentRow(a, m.id, i)),
     privilegeCount: (m.privileges ?? []).length,
-    viaGroups: m.viaGroups ?? [],
+    viaGroups: (m.viaGroups ?? []).map((g) => ({ ...g, organization: g.organization ?? null })),
+    scope: m.inheritedFrom ? 'organization' : 'project',
+    organization: m.inheritedFrom ?? null,
+    inherited: m.inheritedFrom !== undefined,
+    external: m.external ?? false,
+    projectRoles: [],
     createdAt: now,
   };
 }
@@ -1521,7 +1619,7 @@ function membershipRow(state: FakeApi, m: FakeMembership): Membership {
 /** Every rule this membership carries, with where it comes from. */
 function resolvedRules(state: FakeApi, m: FakeMembership) {
   const out: {
-    source: 'role' | 'privilege';
+    source: 'role' | 'privilege' | 'guardrail';
     slug: string;
     via: string;
     ruleIndex: number;
@@ -1533,12 +1631,24 @@ function resolvedRules(state: FakeApi, m: FakeMembership) {
       out.push({ source: 'role', slug, via, ruleIndex, rule });
     }
   };
-  for (const a of m.roles) if (!isExpired(a.endsAt)) fromRole(a.role, 'direct');
-  for (const g of m.viaGroups ?? []) for (const slug of g.roles) fromRole(slug, `group:${g.slug}`);
+  const own = m.inheritedFrom ? `organization:${m.inheritedFrom.slug}` : 'direct';
+  for (const a of m.roles) if (!isExpired(a.endsAt)) fromRole(a.role, own);
+  for (const g of m.viaGroups ?? []) {
+    const via = g.organization
+      ? `organization:${g.organization.slug} group:${g.slug}`
+      : `group:${g.slug}`;
+    for (const slug of g.roles) fromRole(slug, via);
+  }
   for (const p of m.privileges ?? []) {
     if (isExpired(p.endsAt)) continue;
     for (const [ruleIndex, rule] of p.permissions.entries()) {
-      out.push({ source: 'privilege', slug: p.slug, via: 'direct', ruleIndex, rule });
+      out.push({ source: 'privilege', slug: p.slug, via: own, ruleIndex, rule });
+    }
+  }
+  for (const g of state.access.guardrails ?? []) {
+    for (const [ruleIndex, rule] of g.permissions.entries()) {
+      const via = `guardrail:${g.organization}/${g.slug}`;
+      out.push({ source: 'guardrail', slug: g.slug, via, ruleIndex, rule });
     }
   }
   return out;
@@ -1622,7 +1732,9 @@ function handleAccess(
           )
         );
       });
-    return paged(state, q, 'memberships', rows, inOrder);
+    // One sequence: the project's own rows, then the ones its organization grants.
+    const ordered = [...rows.filter((r) => !r.inherited), ...rows.filter((r) => r.inherited)];
+    return paged(state, q, 'memberships', ordered, inOrder);
   }
   if (rest === '/memberships' && method === 'POST') {
     const subject = body.subject ?? {};
@@ -1650,6 +1762,14 @@ function handleAccess(
   if (membership) {
     const found = state.access.memberships.find((m) => m.id === decodeURIComponent(membership[1]));
     if (!found) return fail(404, 'membership_not_found', 'no such membership');
+    // The organization's row is changed in the organization, never here.
+    if (found.inheritedFrom && method !== 'GET') {
+      return fail(409, 'membership_inherited', 'this membership comes from the organization', {
+        organizationId: found.inheritedFrom.id,
+        organizationSlug: found.inheritedFrom.slug,
+        organizationName: found.inheritedFrom.name,
+      });
+    }
 
     if (!membership[2]) {
       if (method === 'PATCH') {
@@ -2081,7 +2201,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       pendingEmail: state.account.pendingEmail,
       passwordChangedAt: state.account.passwordChangedAt,
       groups: state.account.groups,
-      projects: state.account.projects.map((ap) => ({ ...ap, color: ap.color ?? 'teal' })),
+      projects: state.account.projects.map((ap) => ({
+        ...ap,
+        color: ap.color ?? 'teal',
+        organization: ap.organization ?? null,
+      })),
+      organization: me.organization ?? null,
+      organizations: me.organizations ?? [],
     });
     if (p === '/account' && method === 'GET') {
       return json(200, accountBody());
@@ -2463,7 +2589,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         body.slug === undefined &&
         body.description === undefined &&
         body.color === undefined &&
-        body.enforceMfa === undefined &&
+        body.organizationId === undefined &&
         body.secretOverwrite === undefined &&
         body.defaultEnvironments === undefined
       ) {
@@ -2489,7 +2615,10 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         }
         found.color = body.color;
       }
-      if (body.enforceMfa !== undefined) found.enforceMfa = Boolean(body.enforceMfa);
+      if (body.organizationId !== undefined) {
+        const refused = moveProject(state, found, body.organizationId);
+        if (refused) return refused;
+      }
       if (body.secretOverwrite !== undefined) {
         if (!['error', 'warn', 'overwrite'].includes(body.secretOverwrite)) {
           return fail(400, 'setting_invalid', 'not a valid value', { setting: 'secretOverwrite' });
@@ -2942,6 +3071,12 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     return paged(state, q, 'identities', rows.map(identityRow), (i) => `${i.name}\u0000${i.id}`);
   }
   if (p === '/identities' && method === 'POST') {
+    if (state.session?.canCreateIdentities === false) {
+      return fail(403, 'permission_denied', 'you do not have permission to do this', {
+        subject: 'identity',
+        action: 'create',
+      });
+    }
     if (state.identities.some((i) => i.name === body.name)) {
       return fail(409, 'identity_name_taken', 'an identity with that name already exists');
     }
@@ -3196,7 +3331,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       subject: fp.subject,
       user: fp.subject.type === 'user' && directoryUser ? userRefRow(directoryUser) : null,
       group: fp.subject.type === 'group' && group ? groupSubjectRow(group) : null,
-      permissions: [{ subject: 'project', action: ['create'] }],
+      permissions: fp.permissions ?? [{ subject: 'project', action: ['create'] }],
       isTemporary,
       temporaryMode: isTemporary ? 'relative' : '',
       temporaryRange: isTemporary ? (fp.temporaryRange ?? '') : '',
@@ -3234,6 +3369,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     const created: FakeInstancePrivilege = {
       id: `priv-${nextId++}`,
       subject: body.subject,
+      permissions: body.permissions,
       temporaryRange: body.temporaryRange ?? null,
       temporaryAccessEndTime: body.temporaryRange ? '2026-09-27T10:00:00.000Z' : null,
       expired: false,

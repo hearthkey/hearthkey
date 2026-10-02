@@ -32,7 +32,14 @@ describe('the projects list', () => {
 
   it('disables a project the session may not open for want of a second step', async () => {
     const projects = withBilling().map((p) =>
-      p.slug === 'billing-service' ? { ...p, enforceMfa: true, mfaRequired: true } : p,
+      p.slug === 'billing-service'
+        ? {
+            ...p,
+            organization: { id: 'o1', slug: 'acme', name: 'Acme' },
+            mfaRequiredBy: 'organization' as const,
+            mfaRequired: true,
+          }
+        : p,
     );
     renderApp(fakeApi({ signedIn: true, projects }), '/projects');
     await screen.findByText('Billing service');

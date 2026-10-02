@@ -30,6 +30,8 @@ const projectRole = (over: Partial<Role> & { slug: string; name: string }): Role
   assignedCount: 0,
   hidden: false,
   hiddenBy: null,
+  scope: 'project',
+  organization: null,
   createdAt: '',
   updatedAt: '',
   ...over,

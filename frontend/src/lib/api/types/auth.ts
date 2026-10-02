@@ -1,4 +1,5 @@
 import type { CliLoginStatus, InstanceRole, MfaMethod, PrincipalType } from './enums';
+import type { OrganizationRef, OrganizationStanding } from './organizations';
 
 /** The signed-in user as the server describes them. `displayName` is empty
  * unless something set one; `userLabel` is the rule for what to show. */
@@ -8,8 +9,9 @@ export interface SessionUser {
   firstName: string;
   lastName: string;
   displayName: string;
-  /** Instance-wide standing: `admin` sees the Administration section. */
-  instanceRole: InstanceRole;
+  /** Instance-wide standing: `admin` sees the instance's Administration pages.
+   * Null for a user an organization owns, who has none. */
+  instanceRole: InstanceRole | null;
   /** Where to fetch this person's photo, or null when they have none. */
   photoUrl: string | null;
   /** `users.locale`: null until the account page sets one (`applyServerLocale`). */
@@ -84,6 +86,14 @@ export interface Me extends SessionUser {
   /** What this session proved when it was made: `pwd`, and whatever second step went with it. */
   authMethods: string[];
   tokenExpiresAt: string;
+  /** The organization that owns this user or identity; null when it is instance-level. */
+  organization: OrganizationRef | null;
+  /** Every organization membership held, directly or through groups; empty when none. */
+  organizations: OrganizationStanding[];
+  /** The instance's `identity: create`, or any organization's; false for an identity. */
+  canCreateIdentities: boolean;
+  /** The instance's `organization: create` where the feature is licensed; false for an identity. */
+  canCreateOrganizations: boolean;
 }
 
 /**

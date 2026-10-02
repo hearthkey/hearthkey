@@ -1,4 +1,5 @@
 import type { ProjectColor, SecretOverwrite } from './enums';
+import type { OrganizationRef } from './organizations';
 import type { Rule } from './rules';
 
 // Projects and environments.
@@ -18,9 +19,14 @@ export interface Project {
   slug: string;
   description: string;
   color: ProjectColor;
-  /** Absent from a server that does not serve it; the settings page hides the toggle then. */
-  enforceMfa?: boolean;
-  /** This session may not open it: it enforces two-step verification and the sign-in took none. */
+  /** The organization that owns it; null for an instance-level project. */
+  organization: OrganizationRef | null;
+  /**
+   * The level whose two-step verification requirement applies to the caller
+   * here: the project's organization, else the instance, else none.
+   */
+  mfaRequiredBy: 'instance' | 'organization' | null;
+  /** This session may not open it: its organization requires a second step of the caller and the sign-in took none. */
   mfaRequired: boolean;
   /** What adding a key that is already there does. */
   secretOverwrite: SecretOverwrite;
@@ -60,6 +66,8 @@ export interface CreateProjectRequest {
   environments?: CreateEnvironmentRequest[];
   /** An existing project's environment names instead of a list. */
   environmentsFrom?: string;
+  /** The owning organization's id; absent for the caller's own default, null for instance-level. */
+  organizationId?: string | null;
 }
 
 export interface UpdateProjectRequest {
@@ -67,7 +75,12 @@ export interface UpdateProjectRequest {
   slug?: string;
   description?: string;
   color?: ProjectColor;
-  enforceMfa?: boolean;
+  /**
+   * Moves the project into an organization, or out of one with null. A
+   * project in one organization goes to another in two steps, out and then
+   * in; naming another while it has one is refused.
+   */
+  organizationId?: string | null;
   secretOverwrite?: SecretOverwrite;
   /** The whole set; `[]` clears it. */
   defaultEnvironments?: string[];

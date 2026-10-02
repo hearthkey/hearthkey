@@ -1,3 +1,5 @@
+import type { MembershipScope } from './enums';
+import type { OrganizationRef } from './organizations';
 import type { GroupSubject, IdentityRef, UserRef, Subject, TemporaryGrant } from './refs';
 import type { Rule } from './rules';
 
@@ -18,6 +20,8 @@ export interface RoleAssignment extends TemporaryGrant {
 export interface ViaGroup {
   slug: string;
   roles: string[];
+  /** Set when the group's access comes through its membership of the project's organization. */
+  organization: OrganizationRef | null;
 }
 
 export interface Membership {
@@ -30,6 +34,20 @@ export interface Membership {
   privilegeCount: number;
   /** On user and identity rows: what they also hold through groups. */
   viaGroups: ViaGroup[];
+  /** `organization` on a row that attaches to the project's organization rather than the project. */
+  scope: MembershipScope;
+  /** Set when `scope` is `organization`. */
+  organization: OrganizationRef | null;
+  /**
+   * A row the project's organization grants: its id is the organization
+   * membership's, `roles` are that membership's project roles, and the
+   * project's own routes refuse to change it (`membership_inherited`).
+   */
+  inherited: boolean;
+  /** The principal is instance-level and this membership is in an organization or one of its projects. */
+  external: boolean;
+  /** On an organization membership: the project roles it applies in every project the organization owns. */
+  projectRoles: RoleAssignment[];
   createdAt: string;
 }
 
@@ -38,6 +56,8 @@ export interface Privilege extends TemporaryGrant {
   id: string;
   slug: string;
   permissions: Rule[];
+  /** `scope` on every project membership's privilege; `projects` reaches every project an organization owns. */
+  target: 'scope' | 'projects';
 }
 
 /** `GET …/memberships/{id}/privileges`. */
@@ -82,9 +102,14 @@ export interface PermissionCheckRequest {
 /** One rule that matched the question, and where the principal holds it. */
 export interface MatchedRule {
   effect: 'allow' | 'forbid';
-  source: 'role' | 'privilege';
+  /** A guardrail is a forbid-only rule list the project's organization binds to everyone in its projects. */
+  source: 'role' | 'privilege' | 'guardrail';
+  /** The role, privilege or guardrail slug. */
   slug: string;
-  /** `direct`, or `group:<slug>` when it comes through a group. */
+  /**
+   * `direct`, `group:<slug>`, `organization:<slug>`, `organization:<slug>
+   * group:<slug>`, or for a guardrail `guardrail:<organization>/<slug>`.
+   */
   via: string;
   ruleIndex: number;
   rule: Rule;

@@ -5,7 +5,8 @@
 /** Where a person's account stands. Only `active` may sign in. */
 export type UserStatus = 'invited' | 'active' | 'disabled';
 
-/** Instance-wide standing: `admin` sees the Administration section. */
+/** Instance-wide standing: `admin` sees the Administration section. A user an
+ * organization owns has none, which the shapes say with null. */
 export type InstanceRole = 'admin' | 'member';
 
 /** The three kinds of principal a project membership can belong to. */
@@ -30,8 +31,11 @@ export type RequireMfa = 'off' | 'admins' | 'everyone';
 /** The three built-in roles a hide switch applies to; Admin has none. */
 export type HideableRole = 'member' | 'viewer' | 'no-access';
 
-/** Which level hid a built-in role. `instance` is a ceiling a project cannot lift. */
-export type HiddenBy = 'instance' | 'project';
+/** Which level hid a built-in role. `instance` and `organization` are ceilings a project cannot lift. */
+export type HiddenBy = 'instance' | 'organization' | 'project';
+
+/** Where a membership attaches: to the project itself, or to its organization. */
+export type MembershipScope = 'project' | 'organization';
 
 /** Where a group comes from. One a directory owns is read-only here. */
 export type GroupSource = 'local' | 'oidc' | 'scim' | 'ldap';

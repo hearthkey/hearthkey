@@ -6,6 +6,7 @@ export * from './ComingSoon';
 export * from './ConfirmDialog';
 export * from './CopyBox';
 export * from './DeadLinkPanel';
+export * from './DoorRefusal';
 export * from './Devtools';
 export * from './EffectiveAccess';
 export * from './Ember';

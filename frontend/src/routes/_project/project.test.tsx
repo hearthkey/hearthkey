@@ -53,7 +53,14 @@ function threeProjects(): FakeProject[] {
 /** Three projects, Platform one this session may not open for want of a second step. */
 function withLockedPlatform(): FakeProject[] {
   return threeProjects().map((p) =>
-    p.slug === 'platform' ? { ...p, enforceMfa: true, mfaRequired: true } : p,
+    p.slug === 'platform'
+      ? {
+          ...p,
+          organization: { id: 'o1', slug: 'acme', name: 'Acme' },
+          mfaRequiredBy: 'organization' as const,
+          mfaRequired: true,
+        }
+      : p,
   );
 }
 
@@ -295,23 +302,69 @@ describe('the project picker', () => {
   });
 });
 
-describe('a project that enforces two-step verification', () => {
-  // Every route under such a project answers this to a session that signed in
-  // with a password alone, so it lands on the layout, not on one page.
-  it('says what is wrong and points at the account, instead of a generic error', async () => {
+const acme = { organizationId: 'o1', organizationSlug: 'acme', organizationName: 'Acme' };
+
+describe("a refusal at the project's organization's door", () => {
+  // Every route under one of the organization's projects answers these, so
+  // they land on the layout, not on one page; each is fixed by signing in again.
+  it('asks for a sign-in with a second step, naming the organization', async () => {
     const api = fakeApi({ signedIn: true });
-    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_for_project');
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_by_organization', acme);
     renderApp(api, '/project-settings?project=homelab');
 
-    expect(
-      await screen.findByRole('heading', { name: 'This project needs two-step verification' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /security settings/ })).toHaveAttribute(
+    const heading = await screen.findByRole('heading', {
+      name: 'Acme requires two-step verification',
+    });
+    expect(within(heading).getByText('Acme').closest('bdi')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Add one' })).toHaveAttribute(
       'href',
       '/account#security',
     );
     // Not the generic screen: retrying the same sign-in would fail the same way.
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a new sign-in when the session is older than the organization allows', async () => {
+    const api = fakeApi({ signedIn: true });
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'organization_session_expired', acme);
+    renderApp(api, '/project-settings?project=homelab');
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in again to work in Acme' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add one' })).not.toBeInTheDocument();
+  });
+
+  it('asks for a newer sign-in when a token is older than the organization allows', async () => {
+    const api = fakeApi({ signedIn: true });
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'organization_token_expired', acme);
+    renderApp(api, '/project-settings?project=homelab');
+    expect(
+      await screen.findByRole('heading', { name: 'Acme needs a newer sign-in' }),
+    ).toBeInTheDocument();
+  });
+
+  it('signs out and comes back to the same page after signing in again', async () => {
+    const api = fakeApi({ signedIn: true });
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'organization_session_expired', acme);
+    const app = renderApp(api, '/project-settings?project=homelab');
+    await screen.findByRole('heading', { name: 'Sign in again to work in Acme' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign in again' }));
+
+    await waitFor(() => expect(app.location().pathname).toBe('/login'));
+    expect(api.find('POST', '/api/v1/auth/logout')).toHaveLength(1);
+    expect(app.location().search).toEqual({ redirect: '/project-settings?project=homelab' });
+  });
+
+  it('stays signed in, and says so, when signing out fails', async () => {
+    const api = fakeApi({ signedIn: true });
+    api.fails('GET', '/api/v1/projects/homelab', 403, 'mfa_required_by_organization', acme);
+    api.fails('POST', '/api/v1/auth/logout', 503, 'unavailable');
+    const app = renderApp(api, '/project-settings?project=homelab');
+    await screen.findByRole('heading', { name: 'Acme requires two-step verification' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign in again' }));
+
+    expect(await screen.findByText('Signing out did not work. Try again.')).toBeInTheDocument();
+    expect(app.location().pathname).toBe('/project-settings');
   });
 
   it('still shows the generic screen for any other refusal', async () => {
@@ -320,7 +373,7 @@ describe('a project that enforces two-step verification', () => {
     renderApp(api, '/project-settings?project=homelab');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('You are not allowed to do that.');
-    expect(screen.queryByText('This project needs two-step verification')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).not.toBeInTheDocument();
   });
 });
 

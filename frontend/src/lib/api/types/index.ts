@@ -10,6 +10,7 @@
  */
 export * from './enums';
 export * from './refs';
+export * from './organizations';
 export * from './errors';
 export * from './rules';
 export * from './paging';

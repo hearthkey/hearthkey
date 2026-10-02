@@ -16,7 +16,7 @@ import { Example, Stack } from '../gallery/helpers';
 export const story = {
   name: 'Project switcher',
   description:
-    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. A project that requires two-step verification of a session that signed in without it is disabled and says so. "New project" is absent when the caller may not create one.',
+    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. A project whose organization requires two-step verification of a session that signed in without it is disabled and says so. "New project" is absent when the caller may not create one.',
 };
 
 const project = (
@@ -33,7 +33,8 @@ const project = (
   color,
   roles,
   description: '',
-  enforceMfa: mfaRequired,
+  organization: mfaRequired ? { id: 'o1', slug: 'acme', name: 'Acme' } : null,
+  mfaRequiredBy: mfaRequired ? 'organization' : null,
   mfaRequired,
   secretOverwrite: 'warn',
   defaultEnvironments: [],

@@ -75,6 +75,7 @@ export const errorCodes = [
   'photo_type_unsupported',
   'photo_dimensions_too_large',
   'photo_unreadable',
+  'principal_out_of_scope',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -86,7 +87,9 @@ export const errorCodes = [
   'user_session_required',
   'permission_denied',
   'step_up_required',
-  'mfa_required_for_project',
+  'mfa_required_by_organization',
+  'organization_session_expired',
+  'organization_token_expired',
   // 404
   'project_not_found',
   'environment_not_found',
@@ -139,6 +142,8 @@ export const errorCodes = [
   'mfa_method_unavailable',
   'mfa_required_by_policy',
   'passkeys_unavailable',
+  'membership_inherited',
+  'external_members_not_allowed',
   // 413
   'photo_too_large',
   // 429

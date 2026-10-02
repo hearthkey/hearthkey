@@ -1,4 +1,5 @@
-import type { HiddenBy, MemberKind } from './enums';
+import type { HiddenBy, MemberKind, MembershipScope } from './enums';
+import type { OrganizationRef } from './organizations';
 import type { Rule } from './rules';
 
 // Roles in one project: the four built-ins the server ships as Go values and
@@ -17,8 +18,12 @@ export interface Role {
   assignedCount: number;
   /** Built-ins only, and never `admin`: a hidden role is offered in no picker. */
   hidden: boolean;
-  /** Which level hid it. `instance` is a ceiling a project cannot lift. */
+  /** Which level hid it. `instance` and `organization` are ceilings a project cannot lift. */
   hiddenBy: HiddenBy | null;
+  /** `organization` for a custom role the project's organization defines, read-only here. */
+  scope: MembershipScope;
+  /** The organization that defines it; null for the project's own and the built-ins. */
+  organization: OrganizationRef | null;
   createdAt: string;
   updatedAt: string;
 }

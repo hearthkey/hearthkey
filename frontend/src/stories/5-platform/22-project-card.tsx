@@ -12,7 +12,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Project card',
   description:
-    'A project as a card that opens its secrets, on /projects and the home page: name, slug, your roles, its environments and, when access comes through a group, which one. A project that requires two-step verification of a session that signed in without it is dimmed, opens nothing and points at the account.',
+    'A project as a card that opens its secrets, on /projects and the home page: name, slug, your roles, its environments and, when access comes through a group, which one. A project whose organization requires two-step verification of a session that signed in without it is dimmed, opens nothing and points at the account.',
 };
 
 const env = (slug: string, name: string) => ({
@@ -36,6 +36,8 @@ const projects: Project[] = [
     viaGroups: [],
     secretOverwrite: 'warn',
     defaultEnvironments: [],
+    organization: null,
+    mfaRequiredBy: null,
     mfaRequired: false,
     isMember: true,
     deletedAt: null,
@@ -53,6 +55,8 @@ const projects: Project[] = [
     viaGroups: ['finance'],
     secretOverwrite: 'warn',
     defaultEnvironments: [],
+    organization: null,
+    mfaRequiredBy: null,
     mfaRequired: false,
     isMember: false,
     deletedAt: null,
@@ -68,9 +72,10 @@ const projects: Project[] = [
     environments: [env('prod', 'Production')],
     roles: ['member'],
     viaGroups: [],
-    enforceMfa: true,
     secretOverwrite: 'warn',
     defaultEnvironments: [],
+    organization: { id: 'o1', slug: 'acme', name: 'Acme' },
+    mfaRequiredBy: 'organization',
     mfaRequired: true,
     isMember: true,
     deletedAt: null,
