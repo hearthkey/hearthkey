@@ -362,35 +362,42 @@ func TestInheritedRulesAgreeInGoAndSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := authz.Resolve(ctx, grantsAt{w.st, now}, w.project.ID, user(w.dana.ID))
-	if err != nil || !res.Member {
-		t.Fatalf("resolve: %+v %v", res, err)
+	// agree resolves Dana from the store, runs every secret through the
+	// evaluator and through the compiled query, and answers what both select.
+	agree := func(origins int) (authz.Resolution, []string) {
+		t.Helper()
+		res, err := authz.Resolve(ctx, grantsAt{w.st, now}, w.project.ID, user(w.dana.ID))
+		if err != nil || !res.Member {
+			t.Fatalf("resolve: %+v %v", res, err)
+		}
+		if len(res.Origins) != origins {
+			t.Fatalf("origins: %+v", res.Origins)
+		}
+		filter := res.Filter(authz.SubjectSecrets, authz.ActionReadValue)
+		var got, want []string
+		for _, env := range envs {
+			list, _, err := rowsOf(w.st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", PageQuery{Limit: 1000}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range list {
+				got = append(got, scopeRow{Environment: env.Slug, Path: s.Path, Key: s.Key}.String())
+			}
+		}
+		for _, r := range rows {
+			if res.Allowed(authz.SubjectSecrets, authz.ActionReadValue, r.resource()) {
+				want = append(want, r.String())
+			}
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Fatalf("sql and evaluator disagree\n sql %v\n  go %v", got, want)
+		}
+		return res, want
 	}
 	// Both readers, the guard and the privilege, but not the expired viewer.
-	if len(res.Origins) != 4 {
-		t.Fatalf("origins: %+v", res.Origins)
-	}
-	filter := res.Filter(authz.SubjectSecrets, authz.ActionReadValue)
-	var got, want []string
-	for _, env := range envs {
-		list, _, err := rowsOf(w.st.ListSecrets(ctx, env.ID, RuleScope(env.Slug, filter), model.RootPath, true, "", PageQuery{Limit: 1000}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, s := range list {
-			got = append(got, scopeRow{Environment: env.Slug, Path: s.Path, Key: s.Key}.String())
-		}
-	}
-	for _, r := range rows {
-		if res.Allowed(authz.SubjectSecrets, authz.ActionReadValue, r.resource()) {
-			want = append(want, r.String())
-		}
-	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("sql and evaluator disagree\n sql %v\n  go %v", got, want)
-	}
+	res, want := agree(4)
 	// Pinned by hand, so a table that agreed on nothing would not pass: the
 	// project's reader below /jellyfin minus the root key, the
 	// organization's reader in dev /shared, and the privilege's prod TZ in any
@@ -406,5 +413,36 @@ func TestInheritedRulesAgreeInGoAndSQL(t *testing.T) {
 	}
 	if encoded, _ := json.Marshal(res.Rules); len(encoded) == 0 {
 		t.Fatal("no rules")
+	}
+
+	// The organization's guardrails join the same flat list, last, and the
+	// compiled query reads them as the evaluator does: one for people that
+	// forbids the shared folder everywhere, one for people that forbids
+	// prod's API keys by glob, and one for machine identities alone, which
+	// Dana's list never carries.
+	for _, g := range []NewGuardrail{
+		{Slug: "no-shared", AppliesTo: model.GuardrailUsers,
+			Permissions: []byte(`[{"subject":"secrets","inverted":true,"action":["readValue"],"conditions":{"secretPath":"/shared"}}]`)},
+		{Slug: "prod-keys", AppliesTo: model.GuardrailAll,
+			Permissions: []byte(`[{"subject":"secrets","inverted":true,"action":["readValue"],"conditions":{"environment":{"$neq":"dev"},"secretName":{"$glob":"API_*"}}}]`)},
+		{Slug: "machines-off-prod", AppliesTo: model.GuardrailIdentities,
+			Permissions: []byte(`[{"subject":"secrets","inverted":true,"action":["readValue"],"conditions":{"environment":"prod"}}]`)},
+	} {
+		g.OrganizationID, g.Name = w.org.ID, g.Slug
+		if _, err := w.st.CreateGuardrail(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, want = agree(6)
+	if last := res.Origins[len(res.Origins)-1]; last.Source != authz.SourceGuardrail || last.Via != "guardrail:acme/prod-keys" {
+		t.Fatalf("the guardrails are not last: %+v", res.Origins)
+	}
+	expect = []string{
+		"dev:/jellyfin/db:PORT", "dev:/jellyfin:API_KEY", "dev:/jellyfin:DB_PASSWORD",
+		"prod:/:TZ", "prod:/jellyfin/db:PORT", "prod:/jellyfin:DB_PASSWORD",
+	}
+	slices.Sort(expect)
+	if !slices.Equal(want, expect) {
+		t.Fatalf("with guardrails selected %v, want %v", want, expect)
 	}
 }

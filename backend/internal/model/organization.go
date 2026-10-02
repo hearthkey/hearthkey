@@ -166,3 +166,51 @@ func Confine(owner, place *uuid.UUID, instance bool) Placement {
 	}
 	return PlacementOutOfScope
 }
+
+// GuardrailAppliesTo is the kind of principal a guardrail binds.
+type GuardrailAppliesTo string
+
+const (
+	// GuardrailUsers binds people.
+	GuardrailUsers GuardrailAppliesTo = "users"
+	// GuardrailIdentities binds machine identities.
+	GuardrailIdentities GuardrailAppliesTo = "identities"
+	// GuardrailAll binds every principal.
+	GuardrailAll GuardrailAppliesTo = "all"
+)
+
+// Valid reports whether a is one of the three kinds.
+func (a GuardrailAppliesTo) Valid() bool {
+	switch a {
+	case GuardrailUsers, GuardrailIdentities, GuardrailAll:
+		return true
+	}
+	return false
+}
+
+// GuardrailAppliesToPrincipal is the kind a guardrail names to bind a
+// principal of this type: users for a person, identities for a machine.
+func GuardrailAppliesToPrincipal(t PrincipalType) GuardrailAppliesTo {
+	if t == PrincipalIdentity {
+		return GuardrailIdentities
+	}
+	return GuardrailUsers
+}
+
+// Guardrail is a named rule list an organization binds every principal of one
+// kind with in every project it owns. Its rules only ever forbid, which the
+// permission engine checks when the document is written.
+type Guardrail struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Slug           string
+	Name           string
+	Description    string
+	AppliesTo      GuardrailAppliesTo
+	// Permissions is the raw document, exactly as it was written.
+	Permissions []byte
+	// CreatedBy is who created it, nil once that row is gone.
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}

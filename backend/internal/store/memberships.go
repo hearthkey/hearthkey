@@ -505,6 +505,10 @@ const membershipOrder = "m.project_id IS NULL, m.created_at, m.id"
 type projectStandingRow struct {
 	standingRow
 	Privilege *string
+	// Guardrail is the slug of a guardrail the project's organization binds
+	// the principal with, NULL on every other row. A guardrail row is not a
+	// membership, so it never makes anybody a member.
+	Guardrail *string
 }
 
 // projectStanding folds the rows of the resolution query into an
@@ -514,8 +518,19 @@ type projectStandingRow struct {
 // there, and a privilege row only ever adds a grant.
 func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 	roles := make([]standingRow, 0, len(rows))
-	var privileges []authz.Grant
+	var privileges, guardrails []authz.Grant
+	held := 0
 	for _, r := range rows {
+		if r.Guardrail != nil {
+			g, err := grant(*r.Guardrail, "", r.Permissions, nil)
+			if err != nil {
+				return authz.Standing{}, err
+			}
+			g.Organization = deref(r.OrganizationSlug)
+			guardrails = append(guardrails, g)
+			continue
+		}
+		held++
 		if r.Privilege != nil {
 			g, err := grant(*r.Privilege, deref(r.GroupSlug), r.Permissions, r.EndsAt)
 			if err != nil {
@@ -533,8 +548,14 @@ func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 	}
 	// An organization membership that reaches the project with privileges
 	// alone emits no role row, and is a member all the same.
-	out.Member = len(rows) > 0
+	out.Member = held > 0
 	out.Privileges = privileges
+	// A guardrail binds whoever acts in the project; somebody who is not a
+	// member there is told nothing about it, and gets nothing from it.
+	if out.Member {
+		slices.SortFunc(guardrails, func(a, b authz.Grant) int { return strings.Compare(string(a.Slug), string(b.Slug)) })
+		out.Guardrails = guardrails
+	}
 	return out, nil
 }
 
@@ -548,7 +569,9 @@ func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 //
 // It is one query over the memberships the caller holds directly and the ones
 // held by the groups they are in, so their rules are the union of the two and
-// a group that is joined or left takes effect on the next call.
+// a group that is joined or left takes effect on the next call. The same query
+// reads the guardrails the project's organization binds this principal's kind
+// with, so a guardrail written or removed also lands on the next call.
 //
 // A temporary assignment and a temporary privilege are filtered by their
 // windows here, never by a job: the planned cleanup is housekeeping for
@@ -573,14 +596,20 @@ func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p mode
 			"FROM memberships m LEFT JOIN groups g ON g.id = m.group_id LEFT JOIN organizations o ON o.id = m.organization_id "+
 			"WHERE "+reachesProject("$1")+" AND "+held+") "+
 			"SELECT held.group_slug AS group_slug, held.organization_slug AS organization_slug, "+liveRoleColumns+
-			", NULL::text AS privilege FROM held "+
+			", NULL::text AS privilege, NULL::text AS guardrail FROM held "+
 			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND mr.target = held.target AND "+liveRole("$3")+joinCustomRole("$1")+" "+
 			"WHERE held.organization_slug IS NULL OR mr.id IS NOT NULL "+
 			"UNION ALL "+
 			"SELECT held.group_slug AS group_slug, held.organization_slug AS organization_slug, NULL::uuid AS custom_role_id, "+
-			"NULL::text AS role, ap.permissions AS permissions, ap.temporary_access_end_time AS ends_at, ap.slug AS privilege FROM held "+
-			"JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = held.target AND "+livePrivilege("$3"),
-		projectID, p.ID, at)
+			"NULL::text AS role, ap.permissions AS permissions, ap.temporary_access_end_time AS ends_at, ap.slug AS privilege, "+
+			"NULL::text AS guardrail FROM held "+
+			"JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = held.target AND "+livePrivilege("$3")+" "+
+			"UNION ALL "+
+			"SELECT NULL::text AS group_slug, gro.slug AS organization_slug, NULL::uuid AS custom_role_id, NULL::text AS role, "+
+			"gr.permissions AS permissions, NULL::timestamptz AS ends_at, NULL::text AS privilege, gr.slug AS guardrail "+
+			"FROM organization_guardrails gr JOIN organizations gro ON gro.id = gr.organization_id "+
+			"WHERE "+guardrailsBinding("$1", "$4")+" AND EXISTS (SELECT 1 FROM held)",
+		projectID, p.ID, at, string(model.GuardrailAppliesToPrincipal(p.Type)))
 	if err != nil {
 		return authz.Standing{}, wrapErr(err)
 	}
