@@ -1353,5 +1353,38 @@
   "project_settings_mfa_by_instance": "Required of you here by this instance.",
   "project_settings_mfa_by_organization": "Required of you here by <org>{organization}</org>, which owns this project.",
   "project_settings_mfa_by_none": "Not required of you here.",
-  "project_settings_mfa_note": "The instance and the project's organization decide this; a project does not."
+  "project_settings_mfa_note": "The instance and the project's organization decide this; a project does not.",
+  "project_settings_org_title": "Organization",
+  "project_settings_org_label": "Owned by",
+  "project_settings_org_none": "No organization (instance-level)",
+  "project_settings_org_description": "The organization's policy binds everyone in its projects: two-step verification, session limits, hidden roles and guardrails.",
+  "project_settings_move_in_title": "Move <name>{name}</name> into <to>{to}</to>?",
+  "project_settings_move_in_body": "Its members stay, as members from outside the organization. The organization's policy applies from now on, and whoever it gives access to every project reaches this one too.",
+  "project_settings_move_out_title": "Move <name>{name}</name> out of <from>{from}</from>?",
+  "project_settings_move_out_body": "Access that comes from the organization ends and its policy no longer applies. The project becomes instance-level.",
+  "project_settings_move_across_title": "Move <name>{name}</name> from <from>{from}</from> to <to>{to}</to>?",
+  "project_settings_move_across_body": "A project moves between organizations in two steps, out of the first and then into the second, and this takes both. Access that comes from the first ends, and the second's policy applies from now on.",
+  "project_settings_move_owned": [
+    {
+      "declarations": ["input count", "input from", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "This member belongs to <from>{from}</from> and cannot stay in a project outside it, so moving removes its membership first:",
+        "n=other": "These {count} members belong to <from>{from}</from> and cannot stay in a project outside it, so moving removes their memberships first:"
+      }
+    }
+  ],
+  "project_settings_move_owned_list": "Members that moving removes",
+  "project_settings_move_confirm": "Move",
+  "project_settings_move_remove_confirm": [
+    {
+      "declarations": ["input count", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "Remove 1 member and move",
+        "n=other": "Remove {count} members and move"
+      }
+    }
+  ],
+  "project_settings_move_halfway": "The project left <from>{from}</from> but did not join <to>{to}</to>, so it is instance-level now."
 }

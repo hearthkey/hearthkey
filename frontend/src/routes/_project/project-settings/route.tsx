@@ -49,6 +49,7 @@ import {
   deleteProject,
   describeError,
   leaveProject,
+  meQueryOptions,
   permissionsQueryOptions,
   projectKey,
   projectQueryOptions,
@@ -69,10 +70,14 @@ import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { requireProjectAccess } from '@/lib/project';
 import { m } from '@/paraglide/messages';
+import { OrganizationCard } from './-components/OrganizationCard';
 
 export const Route = createFileRoute('/_project/project-settings')({
   beforeLoad: ({ context }) =>
     requireProjectAccess(context.queryClient, context.project, 'project', 'edit'),
+  // Garnish: the caller's organization standings only decide whether the
+  // Organization field is a picker, and the server refuses what it must.
+  loader: ({ context }) => context.queryClient.prefetchQuery(meQueryOptions),
   component: SettingsPage,
 });
 
@@ -214,6 +219,7 @@ function SettingsPage() {
         canDelete={can(permissions, 'environments', 'delete')}
       />
       <SecretsCard project={project} draft={draft} onChange={edit} />
+      <OrganizationCard project={project} />
       <SecurityCard project={project} />
       <DangerZoneCard project={project} canDelete={can(permissions, 'project', 'delete')} />
       <ConfirmDialog

@@ -333,6 +333,176 @@ describe('project settings: security', () => {
   });
 });
 
+const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+const globex = { id: 'o2', slug: 'globex', name: 'Globex' };
+
+/** One organization standing, as `/auth/me` lists it. */
+const standing = (
+  org: typeof acme,
+  over: { admin?: boolean; canCreateProjects?: boolean } = {},
+) => ({
+  ...org,
+  roles: over.admin ? ['admin'] : ['member'],
+  viaGroups: [],
+  owner: false,
+  canCreateProjects: over.canCreateProjects ?? false,
+  canCreateIdentities: false,
+});
+
+function inAcme() {
+  const projects = defaultProjects();
+  projects[0].organization = acme;
+  return projects;
+}
+
+async function chooseOrganization(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole('combobox', { name: 'Owned by' }));
+  await user.click(await screen.findByRole('option', { name }));
+}
+
+describe('project settings: organization', () => {
+  it('only reads for someone who may not move it', async () => {
+    openPage(fakeApi({ signedIn: true, projects: inAcme() }));
+    const card = (await screen.findByRole('heading', { name: 'Organization' })).parentElement!;
+    expect(await within(card).findByText('Acme')).toBeInTheDocument();
+    expect(within(card).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('says an instance-level project has no organization', async () => {
+    openPage(fakeApi({ signedIn: true }));
+    const card = (await screen.findByRole('heading', { name: 'Organization' })).parentElement!;
+    expect(within(card).getByText('No organization (instance-level)')).toBeInTheDocument();
+    expect(within(card).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('moves an instance-level project into an organization the caller may create projects in', async () => {
+    const api = fakeApi({
+      signedIn: true,
+      session: {
+        organizations: [standing(acme, { canCreateProjects: true }), standing(globex)],
+      },
+    });
+    openPage(api);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('combobox', { name: 'Owned by' }));
+    // Globex lets the caller create nothing, so the project cannot go there.
+    expect(screen.queryByRole('option', { name: 'Globex' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'Acme' }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleName('Move Homelab into Acme?');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+    expect(api.find('PATCH', '/api/v1/projects/homelab').map((c) => c.body)).toEqual([
+      { organizationId: 'o1' },
+    ]);
+    expect(api.projects[0].organization).toEqual(acme);
+    // Not part of the page's form: nothing is left to save.
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+  });
+
+  it('removes the members the organization owns before moving out, and keeps the rest', async () => {
+    const api = fakeApi({
+      signedIn: true,
+      projects: inAcme(),
+      session: { organizations: [standing(acme, { admin: true })] },
+      access: {
+        people: [
+          { id: 'u-owned', name: 'Olive Owned', email: 'olive@acme.test' },
+          { id: 'u-ext', name: 'Ezra External', email: 'ezra@example.com' },
+          { id: 'u-inh', name: 'Ines Inherited', email: 'ines@acme.test' },
+        ],
+        memberships: [
+          { id: 'mb-owned', type: 'user', subjectId: 'u-owned', roles: [{ role: 'member' }] },
+          {
+            id: 'mb-ext',
+            type: 'user',
+            subjectId: 'u-ext',
+            roles: [{ role: 'admin' }],
+            external: true,
+          },
+          {
+            id: 'mb-inh',
+            type: 'user',
+            subjectId: 'u-inh',
+            roles: [{ role: 'viewer' }],
+            inheritedFrom: acme,
+          },
+        ],
+      },
+    });
+    openPage(api);
+    const user = userEvent.setup();
+    await chooseOrganization(user, 'No organization (instance-level)');
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleName('Move Homelab out of Acme?');
+    const removed = await within(dialog).findByRole('list', {
+      name: 'Members that moving removes',
+    });
+    const rows = within(removed).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('Olive Owned');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 member and move' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+    expect(api.find('DELETE', '/api/v1/projects/homelab/memberships/mb-owned')).toHaveLength(1);
+    expect(api.find('PATCH', '/api/v1/projects/homelab').map((c) => c.body)).toEqual([
+      { organizationId: null },
+    ]);
+    expect(api.projects[0].organization).toBeNull();
+    expect(api.access.memberships.map((mb) => mb.id)).toEqual(['mb-ext']);
+  });
+
+  it('moves between organizations in two steps, out and then in', async () => {
+    const api = fakeApi({
+      signedIn: true,
+      projects: inAcme(),
+      session: {
+        organizations: [
+          standing(acme, { admin: true }),
+          standing(globex, { canCreateProjects: true }),
+        ],
+      },
+    });
+    openPage(api);
+    const user = userEvent.setup();
+    await chooseOrganization(user, 'Globex');
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveAccessibleName('Move Homelab from Acme to Globex?');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(api.find('PATCH', '/api/v1/projects/homelab').map((c) => c.body)).toEqual([
+      { organizationId: null },
+      { organizationId: 'o2' },
+    ]);
+    expect(api.projects[0].organization).toEqual(globex);
+  });
+
+  it("shows the server's refusal and keeps the dialog open", async () => {
+    const api = fakeApi({
+      signedIn: true,
+      session: { organizations: [standing(acme, { canCreateProjects: true })] },
+    });
+    api.fails('PATCH', '/api/v1/projects/homelab', 409, 'external_members_not_allowed', {
+      organizationId: 'o1',
+      organizationSlug: 'acme',
+      organizationName: 'Acme',
+    });
+    openPage(api);
+    const user = userEvent.setup();
+    await chooseOrganization(user, 'Acme');
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    expect(
+      await within(dialog).findByText('Acme does not allow members from outside it.'),
+    ).toBeInTheDocument();
+    expect(api.projects[0].organization ?? null).toBeNull();
+  });
+});
+
 describe('project settings: danger zone', () => {
   it('disables Leave and names the group for group-only access', async () => {
     const projects = defaultProjects();
