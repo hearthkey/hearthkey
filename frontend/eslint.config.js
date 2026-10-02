@@ -38,7 +38,12 @@ export default defineConfig([
     // TanStack file routes export the Route object next to its component, and
     // library components export their CVA variants and small helpers beside them,
     // and a story exports its name and description beside its component.
-    files: ['src/routes/**/*.tsx', 'src/components/**/*.tsx', 'src/stories/**/*.tsx'],
+    files: [
+      'src/routes/**/*.tsx',
+      'src/components/**/*.tsx',
+      'src/stories/**/*.tsx',
+      'src/ee/**/*.tsx',
+    ],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
@@ -56,8 +61,8 @@ export default defineConfig([
     // punctuation, the internal enum values that reach JSX through a
     // comparison, and the ASCII examples that are deliberately untranslated.
     // An escape is a per-line disable with a reason; there should be very few.
-    files: ['src/routes/**/*.tsx', 'src/components/**/*.tsx'],
-    ignores: ['**/*.test.tsx', 'src/stories/**'],
+    files: ['src/routes/**/*.tsx', 'src/components/**/*.tsx', 'src/ee/**/*.tsx'],
+    ignores: ['**/*.test.tsx', 'src/stories/**', 'src/ee/stories/**'],
     plugins: { react },
     rules: {
       'react/jsx-no-literals': [

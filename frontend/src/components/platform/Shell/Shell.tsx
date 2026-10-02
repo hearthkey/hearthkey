@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BadgeCheckIcon,
   Building2Icon,
   ChevronsUpDownIcon,
   FolderIcon,
@@ -214,6 +215,14 @@ function Sidebar({
                   <Link to="/admin/settings" onClick={onClose}>
                     <ServerCogIcon />
                     {m.shell_nav_instance_settings()}
+                  </Link>
+                }
+              />
+              <NavItem
+                render={
+                  <Link to="/admin/license" onClick={onClose}>
+                    <BadgeCheckIcon />
+                    {m.shell_nav_license()}
                   </Link>
                 }
               />

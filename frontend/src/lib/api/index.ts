@@ -6,6 +6,7 @@
  */
 export * from './types';
 export * from './client';
+export * from './scope';
 export * from './paging';
 export * from './errors';
 export * from './status';

@@ -29,6 +29,7 @@ import { Route as ProjectsIndexRouteImport } from './routes/projects/index';
 import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/index';
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password/$token';
 import { Route as ProjectSecretsSplatRouteRouteImport } from './routes/_project/secrets/$/route';
+import { Route as AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport } from './ee/routes/license/route';
 import { Route as AdminGroupsIndexRouteImport } from './routes/admin/groups/index';
 import { Route as AdminGroupsSlugRouteRouteImport } from './routes/admin/groups/$slug/route';
 import { Route as ProjectAccessRolesSlugRouteRouteImport } from './routes/_project/access_/roles/$slug/route';
@@ -136,6 +137,12 @@ const ProjectSecretsSplatRouteRoute =
     path: '/secrets/$',
     getParentRoute: () => ProjectRouteRoute,
   } as any);
+const AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute =
+  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport.update({
+    id: '/admin/(ee)/license',
+    path: '/admin/license',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 const AdminGroupsIndexRoute = AdminGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -185,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute;
   '/reset-password/': typeof ResetPasswordIndexRoute;
   '/secrets/$': typeof ProjectSecretsSplatRouteRoute;
+  '/admin/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
@@ -210,6 +218,7 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute;
   '/reset-password': typeof ResetPasswordIndexRoute;
   '/secrets/$': typeof ProjectSecretsSplatRouteRoute;
+  '/admin/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups': typeof AdminGroupsIndexRoute;
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
@@ -238,6 +247,7 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute;
   '/reset-password/': typeof ResetPasswordIndexRoute;
   '/_project/secrets/$': typeof ProjectSecretsSplatRouteRoute;
+  '/admin/(ee)/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
   '/_project/access_/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
@@ -266,6 +276,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/reset-password/'
     | '/secrets/$'
+    | '/admin/license'
     | '/admin/groups/$slug'
     | '/admin/groups/'
     | '/access/roles/$slug'
@@ -291,6 +302,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/reset-password'
     | '/secrets/$'
+    | '/admin/license'
     | '/admin/groups/$slug'
     | '/admin/groups'
     | '/access/roles/$slug'
@@ -318,6 +330,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/reset-password/'
     | '/_project/secrets/$'
+    | '/admin/(ee)/license'
     | '/admin/groups/$slug'
     | '/admin/groups/'
     | '/_project/access_/roles/$slug'
@@ -343,6 +356,7 @@ export interface RootRouteChildren {
   InviteIndexRoute: typeof InviteIndexRoute;
   ProjectsIndexRoute: typeof ProjectsIndexRoute;
   ResetPasswordIndexRoute: typeof ResetPasswordIndexRoute;
+  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute;
   AccountEmailConfirmIndexRoute: typeof AccountEmailConfirmIndexRoute;
 }
@@ -489,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectSecretsSplatRouteRouteImport;
       parentRoute: typeof ProjectRouteRoute;
     };
+    '/admin/(ee)/license': {
+      id: '/admin/(ee)/license';
+      path: '/admin/license';
+      fullPath: '/admin/license';
+      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/admin/groups/': {
       id: '/admin/groups/';
       path: '/';
@@ -576,6 +597,8 @@ const rootRouteChildren: RootRouteChildren = {
   InviteIndexRoute: InviteIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   ResetPasswordIndexRoute: ResetPasswordIndexRoute,
+  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute:
+    AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute,
   AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
   AccountEmailConfirmIndexRoute: AccountEmailConfirmIndexRoute,
 };

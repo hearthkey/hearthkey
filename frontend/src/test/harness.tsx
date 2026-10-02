@@ -657,6 +657,9 @@ function parseBody(raw: BodyInit | null | undefined): unknown {
 const fail = (status: number, code: string, message: string, params?: Record<string, unknown>) =>
   json(status, { error: params ? { code, message, params } : { code, message } });
 
+/** For an area's fake built on top of this one (`src/ee/test`): the same answers and paging. */
+export { fail as fakeFail, json as fakeJson, paged as fakePaged, matchesSearch as fakeMatches };
+
 /** The fake server's key policy: a colon is set to warn, so it must be acknowledged. */
 const keyWarnings = (key: string): ErrorBody[] =>
   key.includes(':')
@@ -1899,6 +1902,9 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       publicUrl: state.serverFacts.publicUrl,
       mailConfigured: state.account.mailConfigured,
       passkeysAvailable: state.serverFacts.passkeysAvailable,
+      // A community server: no licence, so no licensed feature.
+      licensed: false,
+      features: { organizations: false },
     });
   }
   if (p === '/auth/me') {
