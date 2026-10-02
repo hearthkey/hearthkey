@@ -238,13 +238,15 @@ function AccessPage() {
   // Users and groups are separate tabs, each showing a page, so this is worked
   // out here across both kinds, from every member who holds `admin` (asked
   // for with `role=admin`, every page of it), never from a page on screen.
-  // That query also returns people who hold it only through a group; the
-  // direct, standing assignment is what counts.
+  // That query also returns people who hold it only through a group, and the
+  // rows the organization grants; the direct, standing assignment is what
+  // counts.
   const lastAdmin = useMemo(() => {
     const direct = admins
       .flatMap((list) => list.data)
       .filter(
         (member) =>
+          !member.inherited &&
           member.subject.type !== 'identity' &&
           (member.subject.type !== 'group' || (member.group?.memberCount ?? 0) > 0) &&
           member.roles.some(

@@ -35,7 +35,7 @@ import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { ActionsCell, PrivilegesCell } from '../MemberCells';
+import { ActionsCell, InheritedMark, MemberRows, PrivilegesCell } from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
@@ -105,29 +105,34 @@ export function GroupsTab({
               {typed === '' && role === '' ? m.access_empty_groups() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            page.items.map((membership) => (
-              <TableRow key={membership.id}>
-                <TableCell>
-                  <PrincipalLabel
-                    kind="group"
-                    name={memberName(membership)}
-                    slug={membership.group?.slug}
-                    memberCount={membership.group?.memberCount}
+            <MemberRows items={page.items} colSpan={4}>
+              {(membership) => (
+                <TableRow key={membership.id}>
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      <PrincipalLabel
+                        kind="group"
+                        name={memberName(membership)}
+                        slug={membership.group?.slug}
+                        memberCount={membership.group?.memberCount}
+                      />
+                      <InheritedMark membership={membership} />
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <RoleChips assignments={membership.roles} roles={roles} />
+                  </TableCell>
+                  <PrivilegesCell membership={membership} />
+                  <ActionsCell
+                    membership={membership}
+                    isLastAdmin={membership.id === lastAdmin}
+                    mayGrant={may('grant-privileges')}
+                    mayRemove={may('delete')}
+                    onOpen={setPanel}
                   />
-                </TableCell>
-                <TableCell>
-                  <RoleChips assignments={membership.roles} roles={roles} />
-                </TableCell>
-                <PrivilegesCell membership={membership} />
-                <ActionsCell
-                  membership={membership}
-                  isLastAdmin={membership.id === lastAdmin}
-                  mayGrant={may('grant-privileges')}
-                  mayRemove={may('delete')}
-                  onOpen={setPanel}
-                />
-              </TableRow>
-            ))
+                </TableRow>
+              )}
+            </MemberRows>
           )}
         </TableBody>
       </Table>

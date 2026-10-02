@@ -1,5 +1,8 @@
+import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import { MoreHorizontalIcon } from 'lucide-react';
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +12,7 @@ import {
   DropdownMenuTrigger,
   IconButton,
   TableCell,
+  TableRow,
 } from '@/components/primitive';
 import type { Membership } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
@@ -29,17 +33,48 @@ export function PrivilegesCell({ membership }: { membership: Membership }) {
   );
 }
 
-/** How a user or an identity holds its access: through which groups, and directly. */
+const ltr = (inner: string) => <span dir="ltr">{inner}</span>;
+
+/**
+ * How a user or an identity holds its access: through which groups (a group
+ * that reaches the project through its organization says so), and directly,
+ * or, on a row the organization grants, through the organization.
+ */
 export function ThroughCell({ membership }: { membership: Membership }) {
+  const own =
+    membership.roles.length === 0
+      ? []
+      : membership.inherited && membership.organization
+        ? [
+            <Rich
+              key="organization"
+              text={m.access_through_organization({
+                organization: membership.organization.slug,
+              })}
+              tags={{ name: ltr }}
+            />,
+          ]
+        : [m.access_through_direct()];
   const through = [
-    ...membership.viaGroups.map((group) => (
-      <Rich
-        key={group.slug}
-        text={m.access_through_group({ slug: group.slug })}
-        tags={{ name: (inner) => <span dir="ltr">{inner}</span> }}
-      />
-    )),
-    ...(membership.roles.length > 0 ? [m.access_through_direct()] : []),
+    ...membership.viaGroups.map((group) =>
+      group.organization ? (
+        <Rich
+          key={group.slug}
+          text={m.access_through_organization_group({
+            organization: group.organization.slug,
+            slug: group.slug,
+          })}
+          tags={{ org: ltr, name: ltr }}
+        />
+      ) : (
+        <Rich
+          key={group.slug}
+          text={m.access_through_group({ slug: group.slug })}
+          tags={{ name: ltr }}
+        />
+      ),
+    ),
+    ...own,
   ];
 
   return (
@@ -59,14 +94,62 @@ export function ThroughCell({ membership }: { membership: Membership }) {
 }
 
 /**
+ * A tab's rows, the ones the project's organization grants after the
+ * project's own (the server sends them in that order, on whatever page they
+ * fall), headed where they start by the organization they come from.
+ */
+export function MemberRows({
+  items,
+  colSpan,
+  children,
+}: {
+  items: Membership[];
+  colSpan: number;
+  children: (membership: Membership) => ReactNode;
+}) {
+  return items.map((membership, index) => (
+    <Fragment key={membership.id}>
+      {membership.inherited && !items[index - 1]?.inherited ? (
+        <InheritedHeading membership={membership} colSpan={colSpan} />
+      ) : null}
+      {children(membership)}
+    </Fragment>
+  ));
+}
+
+function InheritedHeading({ membership, colSpan }: { membership: Membership; colSpan: number }) {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableCell colSpan={colSpan} className="bg-foreground/[0.03]">
+        <p className="font-medium">
+          <Rich
+            text={m.access_inherited_heading({
+              organization: membership.organization?.name ?? '',
+            })}
+            tags={{ org: (inner) => inner }}
+          />
+        </p>
+        <p className="text-sm whitespace-normal text-accent">{m.access_inherited_note()}</p>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** The mark a row the organization grants carries beside its name. */
+export function InheritedMark({ membership }: { membership: Membership }) {
+  return membership.inherited ? <Badge variant="shaded">{m.access_inherited_badge()}</Badge> : null;
+}
+
+/**
  * A row's last cell: its menu, or only Remove when every grant it carries has
- * run out, since the row is then a leftover record.
+ * run out, since the row is then a leftover record. A row the organization
+ * grants is read-only here, so its menu only explains it.
  */
 export function ActionsCell({
   membership,
   isLastAdmin,
-  mayGrant,
-  mayRemove,
+  mayGrant: mayGrantHere,
+  mayRemove: mayRemoveHere,
   onOpen,
 }: {
   membership: Membership;
@@ -75,6 +158,8 @@ export function ActionsCell({
   mayRemove: boolean;
   onOpen: (panel: MemberPanel) => void;
 }) {
+  const mayGrant = mayGrantHere && !membership.inherited;
+  const mayRemove = mayRemoveHere && !membership.inherited;
   const name = memberName(membership);
   const allExpired = membership.roles.length > 0 && membership.roles.every((role) => role.expired);
 

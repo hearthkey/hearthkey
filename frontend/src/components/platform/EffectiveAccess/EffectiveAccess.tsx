@@ -32,7 +32,10 @@ import { RuleWords, actionWords } from './RuleWords';
  * Everything the principal's rules say, gathered the way the server gathers
  * them: the roles held directly, the roles held through each group, then the
  * additional privileges. Expired grants are left out, as the resolution query
- * leaves them out.
+ * leaves them out. A row the project's organization grants holds its roles
+ * through that organization, and a group may reach the project the same way;
+ * the organization's guardrails are the server's to add, so only a checked
+ * answer shows them.
  */
 export function heldRules(
   membership: Membership,
@@ -53,11 +56,18 @@ export function heldRules(
       });
     }
   };
+  const own =
+    membership.inherited && membership.organization
+      ? `organization:${membership.organization.slug}`
+      : 'direct';
   for (const assignment of membership.roles) {
-    if (!assignment.expired) fromRole(assignmentSlug(assignment), 'direct');
+    if (!assignment.expired) fromRole(assignmentSlug(assignment), own);
   }
   for (const group of membership.viaGroups) {
-    for (const slug of group.roles) fromRole(slug, `group:${group.slug}`);
+    const via = group.organization
+      ? `organization:${group.organization.slug} group:${group.slug}`
+      : `group:${group.slug}`;
+    for (const slug of group.roles) fromRole(slug, via);
   }
   for (const privilege of privileges) {
     if (privilege.expired) continue;
@@ -66,7 +76,7 @@ export function heldRules(
         effect: rule.inverted ? 'forbid' : 'allow',
         source: 'privilege',
         slug: privilege.slug,
-        via: 'direct',
+        via: own,
         ruleIndex,
         rule,
       });
@@ -253,9 +263,68 @@ function Count({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** One rule, with the role it is in and how the principal holds that role. */
+/** Where a matched rule comes from, read out of the server's `via`. */
+type Via =
+  | { kind: 'direct' }
+  | { kind: 'group'; group: string }
+  | { kind: 'organization'; organization: string; group: string | null }
+  | { kind: 'guardrail'; organization: string };
+
+/**
+ * `direct`, `group:<slug>`, `organization:<slug>`, `organization:<slug>
+ * group:<slug>`, or `guardrail:<organization>/<slug>`. Anything else is shown
+ * as direct rather than guessed at.
+ */
+function readVia(via: string): Via {
+  const guardrail = /^guardrail:([^/]+)\//.exec(via);
+  if (guardrail) return { kind: 'guardrail', organization: guardrail[1] };
+  const organization = /^organization:(\S+)(?: group:(\S+))?$/.exec(via);
+  if (organization) {
+    return { kind: 'organization', organization: organization[1], group: organization[2] ?? null };
+  }
+  if (via.startsWith('group:')) return { kind: 'group', group: via.slice('group:'.length) };
+  return { kind: 'direct' };
+}
+
+const ltr = (inner: string) => <span dir="ltr">{inner}</span>;
+
+function ViaWords({ via }: { via: Via }) {
+  switch (via.kind) {
+    case 'group':
+      return <Rich text={m.access_effective_via_group({ slug: via.group })} tags={{ name: ltr }} />;
+    case 'organization':
+      return via.group ? (
+        <Rich
+          text={m.access_effective_via_organization_group({
+            organization: via.organization,
+            slug: via.group,
+          })}
+          tags={{ org: ltr, name: ltr }}
+        />
+      ) : (
+        <Rich
+          text={m.access_effective_via_organization({ organization: via.organization })}
+          tags={{ name: ltr }}
+        />
+      );
+    case 'guardrail':
+      return (
+        <Rich
+          text={m.access_effective_via_guardrail({ organization: via.organization })}
+          tags={{ name: ltr }}
+        />
+      );
+    case 'direct':
+      return m.access_effective_via_direct();
+  }
+}
+
+/**
+ * One rule, with what it is in (a role, an additional privilege, or one of
+ * the organization's guardrails) and how the principal comes to hold it.
+ */
 function RuleRow({ matched, roles }: { matched: MatchedRule; roles: Role[] }) {
-  const group = matched.via.startsWith('group:') ? matched.via.slice('group:'.length) : null;
+  const via = readVia(matched.via);
   return (
     <li className="flex gap-2">
       <Badge variant={matched.effect === 'allow' ? 'success' : 'danger'} className="mt-0.5">
@@ -264,21 +333,16 @@ function RuleRow({ matched, roles }: { matched: MatchedRule; roles: Role[] }) {
       <div className="min-w-0 text-sm">
         <div className="flex flex-wrap items-center gap-x-2">
           <bdi className="font-medium">
-            {matched.source === 'privilege' ? matched.slug : roleDisplayName(matched.slug, roles)}
+            {matched.source === 'role' ? roleDisplayName(matched.slug, roles) : matched.slug}
           </bdi>
           <span className="text-accent">
             {matched.source === 'privilege' ? (
-              <span>{m.access_effective_source_privilege()}</span>
+              <span>{m.access_effective_source_privilege()} </span>
+            ) : matched.source === 'guardrail' ? (
+              <span>{m.access_effective_source_guardrail()} </span>
             ) : null}
             <span>
-              {group ? (
-                <Rich
-                  text={m.access_effective_via_group({ slug: group })}
-                  tags={{ name: (inner) => <span dir="ltr">{inner}</span> }}
-                />
-              ) : (
-                m.access_effective_via_direct()
-              )}
+              <ViaWords via={via} />
             </span>
             <span className="text-muted"> · </span>
             <span>{m.access_effective_rule_index({ index: matched.ruleIndex + 1 })}</span>

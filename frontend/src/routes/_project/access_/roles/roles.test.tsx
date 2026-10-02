@@ -8,6 +8,7 @@ import type { Rule } from '@/lib/api';
 import {
   addressParams,
   builtInRoles,
+  defaultProjects,
   fakeApi,
   historyGo,
   renderApp,
@@ -170,13 +171,45 @@ describe('the Roles tab', () => {
     }
   });
 
+  it('locks a role the organization hides, naming it, and lists its own roles read-only', async () => {
+    const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+    const projects = defaultProjects();
+    projects[0].organization = acme;
+    const api = withRoles({ projects });
+    const member = api.access.roles.find((r) => r.slug === 'member')!;
+    member.hidden = true;
+    member.hiddenBy = 'organization';
+    api.access.roles.push({
+      slug: 'platform-reader',
+      name: 'Platform reader',
+      permissions: [],
+      organization: acme,
+    });
+    const { user } = await openRoles(api);
+    const developer = await waitFor(() => rowOf('Developer'));
+    expect(developer).toHaveTextContent('Hidden by Acme');
+    let menu = await openMenu(user, 'Developer');
+    expect(within(menu).queryByRole('menuitem', { name: /in this project/ })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    expect(rowOf('Platform reader')).toHaveTextContent('From Acme');
+    menu = await openMenu(user, 'Platform reader');
+    expect(within(menu).queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Duplicate as custom role' }),
+    ).toBeInTheDocument();
+  });
+
   it('hides a built-in role with one PATCH, and shows it again', async () => {
     const { api, user } = await openRoles();
     let menu = await openMenu(user, 'Developer');
     await user.click(within(menu).getByRole('menuitem', { name: 'Hide in this project' }));
     await waitFor(() => expect(api.find('PATCH', `${rolesApi}/member`)).toHaveLength(1));
     expect(api.find('PATCH', `${rolesApi}/member`)[0].body).toEqual({ hidden: true });
-    expect(await within(rowOf('Developer')).findByText('Hidden')).toBeInTheDocument();
+    expect(
+      await within(rowOf('Developer')).findByText('Hidden in this project'),
+    ).toBeInTheDocument();
 
     menu = await openMenu(user, 'Developer');
     await user.click(within(menu).getByRole('menuitem', { name: 'Show in this project' }));
@@ -429,6 +462,24 @@ describe('the role editor', () => {
     expect(screen.queryByRole('button', { name: 'Add rule' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Duplicate as custom role' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it("opens an organization's role read-only, naming the organization", async () => {
+    const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+    const api = withRoles();
+    api.access.roles.push({
+      slug: 'platform-reader',
+      name: 'Platform reader',
+      permissions: [],
+      organization: acme,
+    });
+    await openEditor(api, 'platform-reader');
+    expect(screen.getByLabelText('Name')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument();
+    expect(screen.getByText(/read-only here; change it in the organization/)).toHaveTextContent(
+      'This role belongs to the organization Acme',
+    );
+    expect(screen.getByRole('button', { name: 'Duplicate as custom role' })).toBeInTheDocument();
   });
 
   it('gives a built-in role no count on its Assigned to tab', async () => {

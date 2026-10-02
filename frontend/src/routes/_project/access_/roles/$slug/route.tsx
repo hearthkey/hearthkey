@@ -45,6 +45,7 @@ import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { requireProjectAccess } from '@/lib/project';
 import { formatDocument, newRule, parseDocument, subjectSpec, actionsOf } from '@/lib/permissions';
+import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
 /**
@@ -106,7 +107,10 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
   const { data: role } = useSuspenseQuery(roleQueryOptions(project, slug));
   const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project));
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
-  const mayEdit = !role.builtIn && can(permissions.permissions, 'role', 'edit');
+  // An organization's role is read here and changed in the organization.
+  const fromOrganization = role.scope === 'organization';
+  const mayEdit =
+    !role.builtIn && !fromOrganization && can(permissions.permissions, 'role', 'edit');
   const mayCreate = can(permissions.permissions, 'role', 'create');
 
   const environments = useMemo(
@@ -210,7 +214,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
   );
   const actions = useMemo(() => {
     if (!mayEdit) {
-      return mayCreate && role.builtIn ? (
+      return mayCreate && (role.builtIn || fromOrganization) ? (
         <Button onClick={() => setIsDuplicating(true)}>
           <CopyIcon />
           {m.roles_duplicate()}
@@ -232,7 +236,7 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
         </Button>
       </>
     );
-  }, [mayEdit, mayCreate, role.builtIn, isDirty, canSave, save, discard]);
+  }, [mayEdit, mayCreate, role.builtIn, fromOrganization, isDirty, canSave, save, discard]);
   useHeader(crumbs, actions);
 
   // Leaving the JSON tab by the address (Back, a link) rather than its own
@@ -286,6 +290,13 @@ function RoleEditor({ project, slug }: { project: string; slug: string }) {
 
       {role.builtIn ? (
         <p className="max-w-3xl text-sm leading-relaxed text-accent">{m.roles_built_in_note()}</p>
+      ) : fromOrganization ? (
+        <p className="max-w-3xl text-sm leading-relaxed text-accent">
+          <Rich
+            text={m.roles_organization_note({ organization: role.organization?.name ?? '' })}
+            tags={{ org: (s) => s }}
+          />
+        </p>
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

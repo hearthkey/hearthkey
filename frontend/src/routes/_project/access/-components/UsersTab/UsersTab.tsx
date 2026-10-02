@@ -36,7 +36,13 @@ import { usePagination, useSearchBox } from '@/lib/pagination';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { ActionsCell, PrivilegesCell, ThroughCell } from '../MemberCells';
+import {
+  ActionsCell,
+  InheritedMark,
+  MemberRows,
+  PrivilegesCell,
+  ThroughCell,
+} from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
@@ -108,33 +114,38 @@ export function UsersTab({
               {typed === '' && role === '' ? m.access_empty_users() : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            page.items.map((membership) => (
-              <TableRow key={membership.id}>
-                <TableCell>
-                  <PrincipalLabel
-                    kind="user"
-                    name={memberName(membership)}
-                    photoUrl={membership.user?.photoUrl}
-                    status={membership.user?.status}
+            <MemberRows items={page.items} colSpan={6}>
+              {(membership) => (
+                <TableRow key={membership.id}>
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      <PrincipalLabel
+                        kind="user"
+                        name={memberName(membership)}
+                        photoUrl={membership.user?.photoUrl}
+                        status={membership.user?.status}
+                      />
+                      <InheritedMark membership={membership} />
+                    </span>
+                  </TableCell>
+                  <TableCell dir="ltr" className="text-accent">
+                    {membership.user?.email}
+                  </TableCell>
+                  <TableCell>
+                    <RoleChips assignments={membership.roles} roles={roles} />
+                  </TableCell>
+                  <PrivilegesCell membership={membership} />
+                  <ThroughCell membership={membership} />
+                  <ActionsCell
+                    membership={membership}
+                    isLastAdmin={membership.id === lastAdmin}
+                    mayGrant={may('grant-privileges')}
+                    mayRemove={may('delete')}
+                    onOpen={setPanel}
                   />
-                </TableCell>
-                <TableCell dir="ltr" className="text-accent">
-                  {membership.user?.email}
-                </TableCell>
-                <TableCell>
-                  <RoleChips assignments={membership.roles} roles={roles} />
-                </TableCell>
-                <PrivilegesCell membership={membership} />
-                <ThroughCell membership={membership} />
-                <ActionsCell
-                  membership={membership}
-                  isLastAdmin={membership.id === lastAdmin}
-                  mayGrant={may('grant-privileges')}
-                  mayRemove={may('delete')}
-                  onOpen={setPanel}
-                />
-              </TableRow>
-            ))
+                </TableRow>
+              )}
+            </MemberRows>
           )}
         </TableBody>
       </Table>

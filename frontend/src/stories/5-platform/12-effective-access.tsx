@@ -6,7 +6,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Effective access',
   description:
-    "The permissions:check call as a question and an answer. Viewer allows reading everywhere, the Jellyfin operator's third rule forbids reading a *_ROOT_* name, and forbid wins.",
+    "The permissions:check call as a question and an answer, naming where each rule comes from: directly, through a group, through the project's organization (alone or with one of its groups), or one of the organization's forbid-only guardrails. In the first, Viewer allows reading everywhere, the Jellyfin operator's third rule forbids reading a *_ROOT_* name, and forbid wins. In the second, the project belongs to Acme: Viewer comes through Acme's group platform and Acme's prod-human-only guardrail forbids the read.",
 };
 
 const viewerRules: Rule[] = [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }];
@@ -93,11 +93,55 @@ const denied: PermissionCheck = {
   matched: [held[0], held[3]],
 };
 
+/** The same principal in a project Acme owns. */
+const inAcme: MatchedRule[] = [
+  { ...held[0], via: 'organization:acme group:platform' },
+  { ...held[1], via: 'organization:acme' },
+];
+
+const guarded: PermissionCheck = {
+  allowed: false,
+  reason: 'forbidden',
+  matched: [
+    inAcme[0],
+    {
+      effect: 'forbid',
+      source: 'guardrail',
+      slug: 'prod-human-only',
+      via: 'guardrail:acme/prod-human-only',
+      ruleIndex: 0,
+      rule: {
+        subject: 'secrets',
+        inverted: true,
+        action: ['readValue'],
+        conditions: { environment: 'prod' },
+      },
+    },
+  ],
+};
+
 export default function EffectiveAccessStory() {
+  return (
+    <>
+      <Checked label="Sam Whitfield, in Homelab" rules={held} result={denied} />
+      <Checked label="Sam Whitfield, in an Acme project" rules={inAcme} result={guarded} />
+    </>
+  );
+}
+
+function Checked({
+  label,
+  rules,
+  result,
+}: {
+  label: string;
+  rules: MatchedRule[];
+  result: PermissionCheck;
+}) {
   const [answer, setAnswer] = useState<PermissionCheck | null>(null);
   const [pending, setPending] = useState(false);
   return (
-    <Example label="Sam Whitfield, in Homelab" note="type an address and press Check">
+    <Example label={label} note="type an address and press Check">
       <div className="max-w-lg">
         <EffectiveAccess
           environments={[
@@ -106,7 +150,7 @@ export default function EffectiveAccessStory() {
             { slug: 'prod', name: 'Production' },
           ]}
           roles={roles}
-          rules={held}
+          rules={rules}
           counts={{ roles: 2, privileges: 1 }}
           isPending={pending}
           answer={answer}
@@ -115,7 +159,7 @@ export default function EffectiveAccessStory() {
             setAnswer(null);
             setTimeout(() => {
               setPending(false);
-              setAnswer(denied);
+              setAnswer(result);
             }, 400);
           }}
         />

@@ -1091,7 +1091,6 @@
   ],
   "roles_glob_matches_none": "Matches no folder in this project right now.",
   "roles_grant_warning": "People with this role can give anyone any access in this project, including themselves. That makes them administrators of it.",
-  "roles_hidden_badge": "Hidden",
   "roles_hidden_by_instance": "Hidden for the whole instance",
   "roles_hide_in_project": "Hide in this project",
   "roles_json_hint": "The document the server stores. This tab and the Rules tab edit the same thing.",
@@ -1386,5 +1385,18 @@
       }
     }
   ],
-  "project_settings_move_halfway": "The project left <from>{from}</from> but did not join <to>{to}</to>, so it is instance-level now."
+  "project_settings_move_halfway": "The project left <from>{from}</from> but did not join <to>{to}</to>, so it is instance-level now.",
+  "access_effective_via_organization": "through organization <name>{organization}</name>",
+  "access_effective_via_organization_group": "through organization <org>{organization}</org>, group <name>{slug}</name>",
+  "access_effective_source_guardrail": "guardrail",
+  "access_effective_via_guardrail": "of organization <name>{organization}</name>",
+  "access_through_organization": "Organization <name>{organization}</name>",
+  "access_through_organization_group": "Organization <org>{organization}</org>, group <name>{slug}</name>",
+  "access_inherited_heading": "From <org>{organization}</org>",
+  "access_inherited_note": "The organization gives these in every project it owns. They are read-only here; change them in the organization.",
+  "access_inherited_badge": "Inherited",
+  "roles_hidden_by_project": "Hidden in this project",
+  "roles_hidden_by_organization": "Hidden by <org>{organization}</org>",
+  "roles_organization_badge": "From <org>{organization}</org>",
+  "roles_organization_note": "This role belongs to the organization <org>{organization}</org>, which can use it in every project it owns. It is read-only here; change it in the organization."
 }

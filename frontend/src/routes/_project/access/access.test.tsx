@@ -676,6 +676,123 @@ function crowded(count: number) {
   return api;
 }
 
+const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+
+/** The seeded project, owned by Acme, which also grants two rows of its own. */
+function inAcme() {
+  const api = seeded();
+  api.projects[0].organization = acme;
+  api.access.people.push({ id: 'u6', name: 'Olga Orgwide', email: 'olga@acme.test' });
+  api.access.groups.push({ id: 'g2', slug: 'auditors', name: 'Auditors', memberCount: 2 });
+  api.access.memberships.push(
+    {
+      id: 'org-mb-1',
+      type: 'user',
+      subjectId: 'u6',
+      roles: [{ role: 'viewer' }],
+      inheritedFrom: acme,
+    },
+    {
+      id: 'org-mb-2',
+      type: 'group',
+      subjectId: 'g2',
+      roles: [{ role: 'viewer' }],
+      inheritedFrom: acme,
+    },
+  );
+  const sam = api.access.memberships.find((mb) => mb.id === 'mb-3')!;
+  sam.viaGroups = [{ slug: 'platform', roles: ['viewer'], organization: acme }];
+  return api;
+}
+
+describe('project access, inherited from the organization', () => {
+  it("lists the organization's rows after the project's own, under a heading, marked", async () => {
+    await openPage(inAcme());
+    const rows = screen.getAllByRole('row').map((row) => row.textContent ?? '');
+    const heading = rows.findIndex((text) => text.startsWith('From Acme'));
+    expect(heading).toBeGreaterThan(rows.findIndex((text) => text.includes('Priya Raman')));
+    expect(rows[heading + 1]).toContain('Olga Orgwide');
+    expect(within(rowFor('Olga Orgwide')).getByText('Inherited')).toBeInTheDocument();
+    expect(within(rowFor('Erik Steinke')).queryByText('Inherited')).not.toBeInTheDocument();
+    // VIA names the organization, and the group a member's access comes through there.
+    expect(within(rowFor('Olga Orgwide')).getByText(/^Organization/)).toHaveTextContent(
+      'Organization acme',
+    );
+    expect(within(rowFor('Sam Whitfield')).getByText(/group/)).toHaveTextContent(
+      'Organization acme, group platform',
+    );
+  });
+
+  it('offers nothing but effective access on an inherited row', async () => {
+    const api = inAcme();
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Olga Orgwide');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Effective access']);
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('tab', { name: /Groups/ }));
+    await screen.findByText('Auditors');
+    expect(screen.getAllByRole('row').some((row) => row.textContent?.startsWith('From Acme'))).toBe(
+      true,
+    );
+    const groupMenu = await openRowMenu(user, 'Auditors');
+    expect(within(groupMenu).queryByRole('menuitem', { name: 'Remove' })).not.toBeInTheDocument();
+  });
+
+  it('names the organization, its group and its guardrails in a checked answer', async () => {
+    const api = inAcme();
+    api.access.guardrails = [
+      {
+        organization: 'acme',
+        slug: 'prod-human-only',
+        permissions: [
+          {
+            subject: 'secrets',
+            inverted: true,
+            action: ['readValue'],
+            conditions: { environment: 'prod' },
+          },
+        ],
+      },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Olga Orgwide');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Effective access' }));
+    const sheet = await screen.findByRole('dialog');
+    await user.click(within(sheet).getByLabelText('Environment'));
+    await user.click(await screen.findByRole('option', { name: 'prod' }));
+    await user.type(within(sheet).getByLabelText('Address'), '/media/API_KEY');
+    await user.click(within(sheet).getByRole('button', { name: 'Check' }));
+
+    expect(await within(sheet).findByRole('status')).toHaveTextContent('Denied');
+    // The allow, held through the organization, and the guardrail that beat it.
+    const held = within(sheet).getByText('Viewer').closest('li') as HTMLElement;
+    expect(held).toHaveTextContent('through organization acme');
+    const guardrail = within(sheet).getByText('prod-human-only').closest('li') as HTMLElement;
+    expect(guardrail).toHaveTextContent('guardrail of organization acme');
+    expect(within(guardrail).getByText('Forbid')).toBeInTheDocument();
+  });
+
+  it('leaves the organization’s rows out of the last-admin check', async () => {
+    const api = inAcme();
+    api.access.memberships.find((mb) => mb.id === 'org-mb-1')!.roles = [{ role: 'admin' }];
+    await openPage(api);
+    const user = userEvent.setup();
+    // Erik is still the project's only admin of its own.
+    const menu = await openRowMenu(user, 'Erik Steinke');
+    expect(within(menu).getByRole('menuitem', { name: 'Remove' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+});
+
 describe('project access, in the address', () => {
   it.each([
     ['users', accessPath],

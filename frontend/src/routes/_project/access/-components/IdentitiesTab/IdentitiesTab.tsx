@@ -42,7 +42,13 @@ import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 import { AddMemberDialog } from '../AddMemberDialog';
 import type { Candidate } from '../AddMemberDialog';
-import { ActionsCell, PrivilegesCell, ThroughCell } from '../MemberCells';
+import {
+  ActionsCell,
+  InheritedMark,
+  MemberRows,
+  PrivilegesCell,
+  ThroughCell,
+} from '../MemberCells';
 import { MemberPanels } from '../MemberPanels';
 import type { MemberPanel } from '../MemberPanels';
 import { MemberToolbar } from '../MemberToolbar';
@@ -126,25 +132,30 @@ export function IdentitiesTab({
                 : m.access_empty_filtered()}
             </TableEmpty>
           ) : (
-            page.items.map((membership) => (
-              <TableRow key={membership.id}>
-                <TableCell>
-                  <PrincipalLabel kind="identity" name={memberName(membership)} />
-                </TableCell>
-                <TableCell>
-                  <RoleChips assignments={membership.roles} roles={roles} />
-                </TableCell>
-                <PrivilegesCell membership={membership} />
-                <ThroughCell membership={membership} />
-                <ActionsCell
-                  membership={membership}
-                  isLastAdmin={membership.id === lastAdmin}
-                  mayGrant={may('grant-privileges')}
-                  mayRemove={may('delete')}
-                  onOpen={setPanel}
-                />
-              </TableRow>
-            ))
+            <MemberRows items={page.items} colSpan={5}>
+              {(membership) => (
+                <TableRow key={membership.id}>
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      <PrincipalLabel kind="identity" name={memberName(membership)} />
+                      <InheritedMark membership={membership} />
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <RoleChips assignments={membership.roles} roles={roles} />
+                  </TableCell>
+                  <PrivilegesCell membership={membership} />
+                  <ThroughCell membership={membership} />
+                  <ActionsCell
+                    membership={membership}
+                    isLastAdmin={membership.id === lastAdmin}
+                    mayGrant={may('grant-privileges')}
+                    mayRemove={may('delete')}
+                    onOpen={setPanel}
+                  />
+                </TableRow>
+              )}
+            </MemberRows>
           )}
         </TableBody>
       </Table>

@@ -6,6 +6,7 @@ import {
   CopyIcon,
   EyeIcon,
   EyeOffIcon,
+  LockIcon,
   MoreHorizontalIcon,
   PlusIcon,
   Trash2Icon,
@@ -37,6 +38,7 @@ import {
   deleteRole,
   describeError,
   permissionsQueryOptions,
+  projectQueryOptions,
   rolePageQueryOptions,
   rolesKey,
   setRoleHidden,
@@ -54,15 +56,38 @@ const onRow = (open: () => void) => (event: MouseEvent) => {
 };
 
 /**
- * The project's roles, built-in and custom, in one table. A row opens the
- * role's editor, which is read-only for a built-in one; the row menu
- * duplicates, hides or shows a built-in role in this project's pickers, and
- * deletes a custom one.
+ * Which level hid a built-in role, as its badge says it. One the instance or
+ * the project's organization hides is locked here, and says by whom.
+ */
+function HiddenBadge({ role, organization }: { role: Role; organization: string }) {
+  if (role.hiddenBy === 'instance' || role.hiddenBy === 'organization') {
+    return (
+      <Badge variant="outline">
+        <LockIcon />
+        {role.hiddenBy === 'instance' ? (
+          m.roles_hidden_by_instance()
+        ) : (
+          <Rich text={m.roles_hidden_by_organization({ organization })} tags={{ org: (s) => s }} />
+        )}
+      </Badge>
+    );
+  }
+  return <Badge variant="outline">{m.roles_hidden_by_project()}</Badge>;
+}
+
+/**
+ * The project's roles, built-in and custom, in one table, the custom roles
+ * the project's organization defines last. A row opens the role's editor,
+ * which is read-only for a built-in one and for an organization's; the row
+ * menu duplicates, hides or shows a built-in role in this project's pickers
+ * (one a level above hides is locked), and deletes the project's own custom
+ * ones.
  */
 export function RolesTab({ project, address }: { project: string; address: TabAddress }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
+  const organization = useSuspenseQuery(projectQueryOptions(project)).data.organization;
   const may = (action: string) => can(permissions.permissions, 'role', action);
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   // Null when closed; a role when it is being duplicated; "new" for an empty one.
@@ -153,11 +178,7 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
                       <bdi>{role.name}</bdi>
                     </Link>
                     {role.hidden ? (
-                      <Badge variant="outline">
-                        {role.hiddenBy === 'instance'
-                          ? m.roles_hidden_by_instance()
-                          : m.roles_hidden_badge()}
-                      </Badge>
+                      <HiddenBadge role={role} organization={organization?.name ?? ''} />
                     ) : null}
                   </p>
                   {role.description ? (
@@ -172,25 +193,41 @@ export function RolesTab({ project, address }: { project: string; address: TabAd
                   </Badge>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-label">
-                  {role.builtIn ? m.roles_built_in_badge() : m.roles_custom_badge()}
+                  {role.builtIn ? (
+                    m.roles_built_in_badge()
+                  ) : role.scope === 'organization' ? (
+                    <Rich
+                      text={m.roles_organization_badge({
+                        organization: role.organization?.name ?? '',
+                      })}
+                      tags={{ org: (s) => s }}
+                    />
+                  ) : (
+                    m.roles_custom_badge()
+                  )}
                 </TableCell>
                 {/* A built-in role lives in code, not a row, so the server
-                    counts no memberships for it: no count rather than a 0. */}
+                    counts no memberships for it: no count rather than a 0.
+                    An organization's role is counted across its projects,
+                    which is the organization's to show. */}
                 <TableCell className="whitespace-nowrap text-label">
-                  {role.builtIn ? null : m.roles_assigned_count({ count: role.assignedCount })}
+                  {role.builtIn || role.scope === 'organization'
+                    ? null
+                    : m.roles_assigned_count({ count: role.assignedCount })}
                 </TableCell>
                 <RoleActions
                   role={role}
                   mayCreate={may('create')}
-                  // Admin cannot be hidden, and one the instance hides is not
-                  // the project's to show.
+                  // Admin cannot be hidden, and one the instance or the
+                  // organization hides is not the project's to show.
                   mayHide={
                     may('edit') &&
                     role.builtIn &&
                     role.slug !== 'admin' &&
-                    role.hiddenBy !== 'instance'
+                    role.hiddenBy !== 'instance' &&
+                    role.hiddenBy !== 'organization'
                   }
-                  mayDelete={may('delete') && !role.builtIn}
+                  mayDelete={may('delete') && !role.builtIn && role.scope !== 'organization'}
                   onDuplicate={() => setCreating(role)}
                   onHide={(hidden) => hide.mutate({ role, hidden })}
                   onDelete={() => setDeleting(role)}
