@@ -161,8 +161,12 @@ type Identity struct {
 	// ClientSecretHash is the Argon2id hash of the current client secret.
 	ClientSecretHash string `json:"-"`
 	LastLoginAt      *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// CreatedByID is the person who made it, who manages it beside the
+	// instance administrators; nil for one made before that was recorded,
+	// which the administrators alone manage.
+	CreatedByID *uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // TokenKind says how a token came about, which is what the account page

@@ -218,8 +218,13 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 // me describes the calling principal.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
-	canCreateProjects, err := s.users.CanCreateProjects(r.Context(), c.Principal)
-	if err != nil {
+	var can api.MeCapabilities
+	var err error
+	if can.CanCreateProjects, err = s.users.CanCreateProjects(r.Context(), c.Principal); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if can.CanCreateIdentities, err = s.auth.CanCreateIdentities(r.Context(), c.Principal); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
@@ -232,7 +237,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.JSON(w, http.StatusOK, api.NewMeResponse(c, canCreateProjects, role))
+	httpx.JSON(w, http.StatusOK, api.NewMeResponse(c, can, role))
 }
 
 // changePassword replaces the caller's password and revokes their other sessions.

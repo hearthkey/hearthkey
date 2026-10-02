@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
@@ -120,7 +122,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	if err := svc.DeleteIdentity(ctx, admin, jf.ID); !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
-	if list, _ := svc.ListIdentities(ctx, "", httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
+	if list, _ := svc.ListIdentities(ctx, admin, "", httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
 		t.Fatalf("list after delete: %+v", list)
 	}
 }
@@ -187,5 +189,107 @@ func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
 		if got := timeLogin(id); got < wrong/4 {
 			t.Errorf("%s %s is much faster than a wrong secret %s", name, got, wrong)
 		}
+	}
+}
+
+// Making a machine identity is the instance permission identity: create: an
+// administrator holds it, a member is refused until granted it, and once
+// granted manages the identities they made and no others, while the
+// administrators manage every one, the ones nobody is recorded as making
+// included.
+func TestCreatingIdentitiesIsAGrant(t *testing.T) {
+	f := newTestUsers(t, "log")
+	ctx := context.Background()
+	danaRow := f.accept(t, "dana@example.com", memberPassword)
+	dana := Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: danaRow.ID}, User: &danaRow}
+	ernaRow := f.accept(t, "erna@example.com", memberPassword)
+	erna := Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: ernaRow.ID}, User: &ernaRow}
+
+	if _, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot"); !errors.Is(err, authz.ErrPermissionDenied) {
+		t.Fatalf("a member with no grant: %v", err)
+	}
+	if ok, err := f.auth.CanCreateIdentities(ctx, dana.Principal); err != nil || ok {
+		t.Fatalf("a member's answer: %v %v", ok, err)
+	}
+	if d, err := f.users.Get(ctx, danaRow.ID); err != nil || d.CanCreateIdentities {
+		t.Fatalf("a member's details: %+v %v", d, err)
+	}
+
+	// The administrator's own, and one made before makers were recorded.
+	adminBot, _, err := f.auth.CreateIdentity(ctx, f.admin, "admins-bot")
+	if err != nil || adminBot.CreatedBy == nil || adminBot.CreatedBy.ID != f.admin.User.ID {
+		t.Fatalf("the administrator's: %+v %v", adminBot, err)
+	}
+	old, err := f.st.CreateIdentity(ctx, "old-bot", "$h", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, who := range []Caller{dana, erna} {
+		if _, err := f.users.GrantInstancePrivilege(ctx, f.admin, InstancePrivilegeInput{
+			SubjectType: "user", SubjectID: who.User.ID.String(),
+			Permissions: json.RawMessage(`[{"subject": "identity", "action": ["create"]}]`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := f.auth.CanCreateIdentities(ctx, dana.Principal); err != nil || !ok {
+		t.Fatalf("after the grant: %v %v", ok, err)
+	}
+	if d, err := f.users.Get(ctx, danaRow.ID); err != nil || !d.CanCreateIdentities || d.CanCreateProjects {
+		t.Fatalf("details after the grant: %+v %v", d, err)
+	}
+	mine, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot")
+	if err != nil || mine.CreatedByID == nil || *mine.CreatedByID != danaRow.ID {
+		t.Fatalf("granted: %+v %v", mine, err)
+	}
+	ernas, _, err := f.auth.CreateIdentity(ctx, erna, "ernas-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Dana manages hers and nothing else; the others are not found.
+	list, err := f.auth.ListIdentities(ctx, dana, "", httpx.Page{Limit: 10})
+	if err != nil || len(list.Rows) != 1 || list.Rows[0].ID != mine.ID || list.Total != 1 {
+		t.Fatalf("dana's listing: %+v %v", list, err)
+	}
+	if list.Rows[0].CreatedBy == nil || list.Rows[0].CreatedBy.ID != danaRow.ID {
+		t.Fatalf("the maker is not named: %+v", list.Rows[0])
+	}
+	name := "taken-over"
+	for _, other := range []uuid.UUID{adminBot.ID, old.ID, ernas.ID} {
+		if _, err := f.auth.GetIdentity(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+			t.Errorf("get %s: %v", other, err)
+		}
+		if _, err := f.auth.UpdateIdentity(ctx, dana, other, &name); !errors.Is(err, ErrIdentityNotFound) {
+			t.Errorf("rename %s: %v", other, err)
+		}
+		if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+			t.Errorf("rotate %s: %v", other, err)
+		}
+		if err := f.auth.DeleteIdentity(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+			t.Errorf("delete %s: %v", other, err)
+		}
+	}
+	if _, err := f.auth.UpdateIdentity(ctx, dana, mine.ID, &name); err != nil {
+		t.Fatalf("renaming her own: %v", err)
+	}
+	if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, mine.ID); err != nil {
+		t.Fatalf("rotating her own: %v", err)
+	}
+
+	// The administrator manages every one, the unrecorded one included.
+	all, err := f.auth.ListIdentities(ctx, f.admin, "", httpx.Page{Limit: 10})
+	if err != nil || all.Total != 4 {
+		t.Fatalf("the administrator's listing: %+v %v", all, err)
+	}
+	if got, err := f.auth.GetIdentity(ctx, f.admin, old.ID); err != nil || got.CreatedBy != nil {
+		t.Fatalf("the unrecorded one: %+v %v", got, err)
+	}
+	if err := f.auth.DeleteIdentity(ctx, f.admin, mine.ID); err != nil {
+		t.Fatalf("the administrator deleting dana's: %v", err)
+	}
+	if err := f.auth.DeleteIdentity(ctx, erna, ernas.ID); err != nil {
+		t.Fatalf("erna deleting hers: %v", err)
 	}
 }

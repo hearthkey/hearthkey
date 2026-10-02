@@ -27,6 +27,8 @@ func TestValidateInstanceDocumentAccepts(t *testing.T) {
 		`[{"subject": "project", "action": ["create"]}]`,
 		`[{"subject": "project", "action": "create"}]`,
 		`[{"subject": "project", "action": ["create"], "inverted": false}]`,
+		`[{"subject": "identity", "action": ["create"]}]`,
+		`[{"subject": "organization", "action": ["create"]}]`,
 	} {
 		d, err := parseDocument(t, raw)
 		if err != nil {
@@ -49,6 +51,9 @@ func TestValidateInstanceDocumentRefuses(t *testing.T) {
 		{"another action", `[{"subject": "project", "action": ["delete"]}]`, 0, InvalidNotGrantable},
 		{"one action too many", `[{"subject": "project", "action": ["create", "delete"]}]`, 0, InvalidNotGrantable},
 		{"another subject", `[{"subject": "member", "action": ["create"]}]`, 0, InvalidNotGrantable},
+		{"another identity action", `[{"subject": "identity", "action": ["delete"]}]`, 0, InvalidNotGrantable},
+		{"another organization action", `[{"subject": "organization", "action": ["edit"]}]`, 0, InvalidNotGrantable},
+		{"two grantable permissions in one grant", `[{"subject": "project", "action": ["create"]}, {"subject": "identity", "action": ["create"]}]`, 1, InvalidNotGrantable},
 		{"a subject this server does not have", `[{"subject": "certificates", "action": ["create"]}]`, 0, InvalidNotGrantable},
 		{"inverted", `[{"subject": "project", "action": ["create"], "inverted": true}]`, 0, InvalidInverted},
 		{"conditions", `[{"subject": "project", "action": ["create"], "conditions": {}}]`, 0, InvalidConditions},
@@ -170,5 +175,56 @@ func TestGrantsProjectCreation(t *testing.T) {
 	}
 	if GrantableInstancePermission(SubjectProject, ActionDelete) {
 		t.Error("project: delete is grantable")
+	}
+}
+
+// Who may create a machine identity: the same rule as projects, for its own
+// permission, so a grant of one is not a grant of the other.
+func TestCanCreateIdentities(t *testing.T) {
+	identities := mustDocument(t, `[{"subject": "identity", "action": ["create"]}]`)
+	projects := mustDocument(t, `[{"subject": "project", "action": ["create"]}]`)
+	forbid := mustDocument(t, `[{"subject": "identity", "action": ["create"], "inverted": true}]`)
+	user := model.Principal{Type: model.PrincipalUser, ID: uuid.New()}
+
+	for _, tc := range []struct {
+		name    string
+		caller  model.Principal
+		holds   standing
+		allowed bool
+	}{
+		{"an administrator", user, standing{role: InstanceAdmin}, true},
+		{"a member with nothing", user, standing{role: InstanceMember}, false},
+		{"a member granted identity: create", user, standing{role: InstanceMember, privileges: []Document{identities}}, true},
+		{"a member granted only project: create", user, standing{role: InstanceMember, privileges: []Document{projects}}, false},
+		{"a forbid rule, which wins", user, standing{role: InstanceMember, privileges: []Document{identities, forbid}}, false},
+		{"an identity", model.Principal{Type: model.PrincipalIdentity, ID: uuid.New()},
+			standing{role: InstanceAdmin, privileges: []Document{identities}}, false},
+	} {
+		got, err := CanCreateIdentities(context.Background(), tc.holds, tc.caller)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got != tc.allowed {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.allowed)
+		}
+		if tc.caller.Type == model.PrincipalUser && GrantsIdentityCreation(tc.holds.role, tc.holds.privileges) != tc.allowed {
+			t.Errorf("%s: GrantsIdentityCreation disagrees with CanCreateIdentities", tc.name)
+		}
+	}
+	if GrantsProjectCreation(InstanceMember, []Document{identities}) {
+		t.Error("a grant of identity: create created projects")
+	}
+}
+
+// Only an administrator manages every identity; anybody else manages the ones
+// they created, which is the store's predicate, not this.
+func TestManagesEveryIdentity(t *testing.T) {
+	if !ManagesEveryIdentity(InstanceAdmin) {
+		t.Error("an administrator does not manage every identity")
+	}
+	for _, role := range []InstanceRole{InstanceMember, ""} {
+		if ManagesEveryIdentity(role) {
+			t.Errorf("%q manages every identity", role)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -38,107 +39,184 @@ func newClientSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// ListIdentities returns one page of identities in name order whose name
-// contains search, and how many identities that is across every page.
-func (s *Service) ListIdentities(ctx context.Context, search string, page httpx.Page) (httpx.Listing[model.Identity], error) {
-	got, err := s.st.ListIdentities(ctx, search, store.PageAt(page.After, page.Limit))
-	if err != nil {
-		return httpx.Listing[model.Identity]{}, fmt.Errorf("list identities: %w", err)
-	}
-	return httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.IdentityCursorKey), nil
+// Identity is a machine identity as the routes serve it: the row, and the
+// person who made it, named, nil when nobody is recorded or their row is gone.
+type Identity struct {
+	model.Identity
+	CreatedBy *model.User
 }
 
-// GetIdentity returns one identity by id.
-func (s *Service) GetIdentity(ctx context.Context, id uuid.UUID) (model.Identity, error) {
-	i, err := s.st.GetIdentity(ctx, id)
+// Who manages an identity: the person who made it, and every instance
+// administrator, who also manages the ones whose maker is unknown. Making one
+// is the instance permission identity: create, which administrators hold and
+// anybody else may be granted. Which identities a caller manages is a filter
+// in every query that reads or writes one, so one they do not manage is not
+// found, exactly as one that does not exist, and nothing is fetched to be
+// thrown away.
+
+// identityFilter is the identities this caller manages. It is asked on every
+// call and cached nowhere, so becoming or ceasing to be an administrator takes
+// effect on the next one. An identity manages no identities.
+func (s *Service) identityFilter(ctx context.Context, c Caller) (store.IdentityFilter, error) {
+	if c.User == nil {
+		return store.IdentityFilter{}, ErrForbidden
+	}
+	role, err := s.st.InstanceRole(ctx, c.User.ID, s.now())
+	if err != nil {
+		return store.IdentityFilter{}, fmt.Errorf("instance role: %w", err)
+	}
+	if authz.ManagesEveryIdentity(authz.InstanceRole(role)) {
+		return store.IdentityFilter{}, nil
+	}
+	id := c.User.ID
+	return store.IdentityFilter{ManagedBy: &id}, nil
+}
+
+// InstanceStanding is where a user stands on the instance itself, for the
+// instance questions internal/authz answers. The expiry of a temporary grant
+// is filtered in the query behind it.
+func (s *Service) InstanceStanding(ctx context.Context, userID uuid.UUID) (authz.InstanceRole, []authz.Document, error) {
+	return instanceStanding(ctx, s.st, userID, s.now())
+}
+
+// CanCreateIdentities answers, for one caller, whether they may make a
+// machine identity. The rule is authz's; this only reads.
+func (s *Service) CanCreateIdentities(ctx context.Context, caller model.Principal) (bool, error) {
+	return authz.CanCreateIdentities(ctx, s, caller)
+}
+
+// ListIdentities returns one page of the identities this caller manages, in
+// name order, whose name contains search, and how many that is across every
+// page.
+func (s *Service) ListIdentities(ctx context.Context, c Caller, search string, page httpx.Page) (httpx.Listing[Identity], error) {
+	f, err := s.identityFilter(ctx, c)
+	if err != nil {
+		return httpx.Listing[Identity]{}, err
+	}
+	got, err := s.st.ListIdentities(ctx, f, search, store.PageAt(page.After, page.Limit))
+	if err != nil {
+		return httpx.Listing[Identity]{}, fmt.Errorf("list identities: %w", err)
+	}
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.IdentityCursorKey)
+	list, err := s.identities(ctx, l.Rows)
+	if err != nil {
+		return httpx.Listing[Identity]{}, err
+	}
+	return httpx.ListingOf(l, list), nil
+}
+
+// GetIdentity returns one identity this caller manages.
+func (s *Service) GetIdentity(ctx context.Context, c Caller, id uuid.UUID) (Identity, error) {
+	f, err := s.identityFilter(ctx, c)
+	if err != nil {
+		return Identity{}, err
+	}
+	i, err := s.st.GetManagedIdentity(ctx, id, f)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Identity{}, ErrIdentityNotFound
+		return Identity{}, ErrIdentityNotFound
 	case err != nil:
-		return model.Identity{}, fmt.Errorf("get identity: %w", err)
+		return Identity{}, fmt.Errorf("get identity: %w", err)
 	}
-	return i, nil
+	return s.identity(ctx, i)
 }
 
-// CreateIdentity creates an identity and returns its client secret, the only
-// time the secret is available in clear. Only its Argon2id hash is stored.
-func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (model.Identity, string, error) {
-	if !c.IsUser() {
-		return model.Identity{}, "", ErrForbidden
+// CreateIdentity creates an identity made by the caller and returns its
+// client secret, the only time the secret is available in clear. Only its
+// Argon2id hash is stored. It needs identity: create on the instance.
+func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (Identity, string, error) {
+	if c.User == nil {
+		return Identity{}, "", ErrForbidden
 	}
-	name, err := model.NormalizeIdentityName(name)
+	allowed, err := s.CanCreateIdentities(ctx, c.Principal)
 	if err != nil {
-		return model.Identity{}, "", err
+		return Identity{}, "", fmt.Errorf("may create identities: %w", err)
+	}
+	if !allowed {
+		s.log.Warn("instance permission denied", "user", c.User.ID,
+			"subject", authz.SubjectIdentity, "action", authz.ActionCreate)
+		return Identity{}, "", authz.Denied(authz.SubjectIdentity, authz.ActionCreate)
+	}
+	name, err = model.NormalizeIdentityName(name)
+	if err != nil {
+		return Identity{}, "", err
 	}
 	secret, hash, err := s.newSecretAndHash(ctx)
 	if err != nil {
-		return model.Identity{}, "", err
+		return Identity{}, "", err
 	}
-	i, err := s.st.CreateIdentity(ctx, name, hash)
+	maker := c.User.ID
+	i, err := s.st.CreateIdentity(ctx, name, hash, &maker)
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return model.Identity{}, "", ErrIdentityNameTaken
+		return Identity{}, "", ErrIdentityNameTaken
 	case err != nil:
-		return model.Identity{}, "", fmt.Errorf("create identity: %w", err)
+		return Identity{}, "", fmt.Errorf("create identity: %w", err)
 	}
 	s.logIdentity(c, "identity created", i)
-	return i, secret, nil
+	return Identity{Identity: i, CreatedBy: c.User}, secret, nil
 }
 
-// UpdateIdentity renames an identity; a nil name leaves it alone. What the
-// identity may do is its project memberships' answer, resolved on every
-// request, so a change of access lands on its next one.
-func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, name *string) (model.Identity, error) {
-	if !c.IsUser() {
-		return model.Identity{}, ErrForbidden
+// UpdateIdentity renames an identity the caller manages; a nil name leaves it
+// alone. What the identity may do is its project memberships' answer,
+// resolved on every request, so a change of access lands on its next one.
+func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, name *string) (Identity, error) {
+	f, err := s.identityFilter(ctx, c)
+	if err != nil {
+		return Identity{}, err
 	}
 	if name != nil {
 		n, err := model.NormalizeIdentityName(*name)
 		if err != nil {
-			return model.Identity{}, err
+			return Identity{}, err
 		}
 		name = &n
 	}
-	i, err := s.st.UpdateIdentity(ctx, id, name)
+	i, err := s.st.UpdateIdentity(ctx, id, f, name)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Identity{}, ErrIdentityNotFound
+		return Identity{}, ErrIdentityNotFound
 	case errors.Is(err, store.ErrConflict):
-		return model.Identity{}, ErrIdentityNameTaken
+		return Identity{}, ErrIdentityNameTaken
 	case err != nil:
-		return model.Identity{}, fmt.Errorf("update identity: %w", err)
+		return Identity{}, fmt.Errorf("update identity: %w", err)
 	}
 	s.logIdentity(c, "identity updated", i)
-	return i, nil
+	return s.identity(ctx, i)
 }
 
-// RotateIdentitySecret issues a new client secret. The old one stops working
-// at once; tokens already issued live out their hour.
-func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UUID) (model.Identity, string, error) {
-	if !c.IsUser() {
-		return model.Identity{}, "", ErrForbidden
+// RotateIdentitySecret issues a new client secret for an identity the caller
+// manages. The old one stops working at once; tokens already issued live out
+// their hour.
+func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UUID) (Identity, string, error) {
+	f, err := s.identityFilter(ctx, c)
+	if err != nil {
+		return Identity{}, "", err
 	}
 	secret, hash, err := s.newSecretAndHash(ctx)
 	if err != nil {
-		return model.Identity{}, "", err
+		return Identity{}, "", err
 	}
-	i, err := s.st.UpdateIdentitySecret(ctx, id, hash)
+	i, err := s.st.UpdateIdentitySecret(ctx, id, f, hash)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Identity{}, "", ErrIdentityNotFound
+		return Identity{}, "", ErrIdentityNotFound
 	case err != nil:
-		return model.Identity{}, "", fmt.Errorf("rotate identity secret: %w", err)
+		return Identity{}, "", fmt.Errorf("rotate identity secret: %w", err)
 	}
 	s.logIdentity(c, "identity secret rotated", i)
-	return i, secret, nil
+	named, err := s.identity(ctx, i)
+	return named, secret, err
 }
 
-// DeleteIdentity removes an identity and revokes its tokens.
+// DeleteIdentity removes an identity the caller manages and revokes its
+// tokens.
 func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID) error {
-	if !c.IsUser() {
-		return ErrForbidden
+	f, err := s.identityFilter(ctx, c)
+	if err != nil {
+		return err
 	}
-	revoked, err := s.st.DeleteIdentity(ctx, id, s.now())
+	revoked, err := s.st.DeleteIdentity(ctx, id, f, s.now())
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return ErrIdentityNotFound
@@ -147,6 +225,45 @@ func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID) er
 	}
 	s.log.Info("identity deleted", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(), "identity_id", id, "tokens_revoked", revoked)
 	return nil
+}
+
+// identity names the maker of one identity.
+func (s *Service) identity(ctx context.Context, i model.Identity) (Identity, error) {
+	list, err := s.identities(ctx, []model.Identity{i})
+	if err != nil {
+		return Identity{}, err
+	}
+	return list[0], nil
+}
+
+// identities names the makers of a page of identities in one query rather
+// than one per row.
+func (s *Service) identities(ctx context.Context, rows []model.Identity) ([]Identity, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, i := range rows {
+		if i.CreatedByID != nil {
+			ids = append(ids, *i.CreatedByID)
+		}
+	}
+	people, err := s.st.GetUsersByID(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("name identity makers: %w", err)
+	}
+	byID := make(map[uuid.UUID]model.User, len(people))
+	for _, p := range people {
+		byID[p.ID] = p
+	}
+	list := make([]Identity, 0, len(rows))
+	for _, i := range rows {
+		named := Identity{Identity: i}
+		if i.CreatedByID != nil {
+			if maker, ok := byID[*i.CreatedByID]; ok {
+				named.CreatedBy = &maker
+			}
+		}
+		list = append(list, named)
+	}
+	return list, nil
 }
 
 // IdentityLogin exchanges a client id and secret for a fixed-life token.

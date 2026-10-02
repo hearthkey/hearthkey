@@ -21,7 +21,8 @@ const (
 	// SubjectMember is the user memberships of the project.
 	SubjectMember Subject = "member"
 	// SubjectIdentity is the identity memberships of the project. Creating
-	// identities themselves is an instance permission, not this.
+	// identities themselves is the instance permission of the same name
+	// (instance.go), which no project document grants.
 	SubjectIdentity Subject = "identity"
 	// SubjectGroups is the group memberships of the project.
 	SubjectGroups Subject = "groups"

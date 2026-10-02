@@ -50,7 +50,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatalf("list: %+v", listed)
 	}
 	fields := slices.Sorted(maps.Keys(listed.Identities[0]))
-	if strings.Join(fields, ",") != "clientId,createdAt,id,lastLoginAt,name,updatedAt" {
+	if strings.Join(fields, ",") != "clientId,createdAt,createdBy,id,lastLoginAt,name,updatedAt" {
 		t.Fatalf("identity fields: %v", fields)
 	}
 	var one api.IdentityResponse
@@ -204,4 +204,81 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 	}
 	res = s.call(http.MethodGet, dev+"/secrets/jellyfin/DB_PASSWORD", itok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
+}
+
+// Making a machine identity is a grant: a member without identity: create is
+// refused naming it, a member granted it makes one and manages only their
+// own, and the administrator manages every one. /auth/me and /account carry
+// the resolved answer so a client offers the button rather than working the
+// rule out.
+func TestCreatingAnIdentityIsAGrantOverHTTP(t *testing.T) {
+	s := newDBServer(t)
+	admin := s.setup().Token
+	id, member := s.member(admin)
+	var bad httpx.ErrorResponse
+
+	var me api.MeResponse
+	s.call(http.MethodGet, "/api/v1/auth/me", admin, nil, &me)
+	if !me.CanCreateIdentities {
+		t.Fatalf("the administrator's me: %+v", me)
+	}
+	s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &me)
+	if me.CanCreateIdentities {
+		t.Fatalf("the member's me before the grant: %+v", me)
+	}
+	res := s.call(http.MethodPost, "/api/v1/identities", member, api.IdentityRequest{Name: "danas-bot"}, &bad)
+	errorCode(t, res, &bad, http.StatusForbidden, "permission_denied")
+	if bad.Error.Params["subject"] != "identity" || bad.Error.Params["action"] != "create" {
+		t.Fatalf("params %+v", bad.Error.Params)
+	}
+
+	var adminBot api.IdentityCreatedResponse
+	s.call(http.MethodPost, "/api/v1/identities", admin, api.IdentityRequest{Name: "admins-bot"}, &adminBot)
+	if adminBot.CreatedBy == nil || adminBot.CreatedBy.Name != "Ada Lovelace" {
+		t.Fatalf("the administrator's: %+v", adminBot)
+	}
+
+	s.grant(admin, id, map[string]any{"permissions": []map[string]any{{"subject": "identity", "action": []string{"create"}}}})
+	s.call(http.MethodGet, "/api/v1/auth/me", member, nil, &me)
+	if !me.CanCreateIdentities || me.CanCreateProjects {
+		t.Fatalf("the member's me after the grant: %+v", me)
+	}
+	var account api.AccountResponse
+	s.call(http.MethodGet, "/api/v1/account", member, nil, &account)
+	if !account.User.CanCreateIdentities {
+		t.Fatalf("the member's account after the grant: %+v", account.User)
+	}
+
+	var mine api.IdentityCreatedResponse
+	res = s.call(http.MethodPost, "/api/v1/identities", member, api.IdentityRequest{Name: "danas-bot"}, &mine)
+	if res.StatusCode != http.StatusCreated || mine.CreatedBy == nil || mine.CreatedBy.ID != id {
+		t.Fatalf("granted: %d %+v", res.StatusCode, mine)
+	}
+
+	var list api.IdentityListResponse
+	s.call(http.MethodGet, "/api/v1/identities", member, nil, &list)
+	if len(list.Identities) != 1 || list.Identities[0].ID != mine.ID || list.TotalCount != 1 {
+		t.Fatalf("the member's listing: %+v", list)
+	}
+	name := "taken-over"
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/identities/" + adminBot.ID},
+		{http.MethodPatch, "/api/v1/identities/" + adminBot.ID},
+		{http.MethodPost, "/api/v1/identities/" + adminBot.ID + "/rotate"},
+		{http.MethodDelete, "/api/v1/identities/" + adminBot.ID},
+	} {
+		res := s.call(tc.method, tc.path, member, api.PatchIdentityRequest{Name: &name}, &bad)
+		errorCode(t, res, &bad, http.StatusNotFound, "identity_not_found")
+	}
+	if res := s.call(http.MethodPost, "/api/v1/identities/"+mine.ID+"/rotate", member, nil, nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("rotating their own: %d", res.StatusCode)
+	}
+
+	s.call(http.MethodGet, "/api/v1/identities", admin, nil, &list)
+	if list.TotalCount != 2 {
+		t.Fatalf("the administrator's listing: %+v", list)
+	}
+	if res := s.call(http.MethodDelete, "/api/v1/identities/"+mine.ID, admin, nil, nil); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("the administrator deleting the member's: %d", res.StatusCode)
+	}
 }

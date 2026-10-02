@@ -16,21 +16,30 @@ import (
 // privilege*: a rule document, in the same format a role carries, attached to
 // one holder and optionally to a window of time.
 //
-// Exactly one permission is grantable today, creating projects, so the
-// grammar below is deliberately narrow: a document that says anything else is
-// refused on the way in rather than stored and ignored, which keeps the table
-// unchanged when more permissions become grantable. The vocabulary is the same
-// as a project document's one level up — at instance level the subject
-// "project" is this instance's projects, and "create" is making one — which is
-// why an instance rule is not evaluated against the project subject table,
-// where "project" means one project and takes edit and delete.
+// Three permissions are grantable — creating projects, creating machine
+// identities and creating organizations — so the grammar below is deliberately
+// narrow: a document that says anything else is refused on the way in rather
+// than stored and ignored, which keeps the table unchanged when more
+// permissions become grantable. The vocabulary is the same as a project
+// document's one level up — at instance level the subject "project" is this
+// instance's projects and "identity" its machine identities, and "create" is
+// making one — which is why an instance rule is not evaluated against the
+// project subject table, where "project" means one project and takes edit and
+// delete, and "identity" means the identity memberships of that project.
+
+// SubjectOrganization is the instance's organizations. It is an instance
+// subject only: nothing inside a project is about an organization, so it is
+// not in the project subject table.
+const SubjectOrganization Subject = "organization"
 
 // grantableInstancePermissions is what an instance privilege may carry. It is
 // not the whole list of instance permissions: an administrator holds those by
 // being one, and custom instance roles, which would need to name the rest, are
 // out of scope.
 var grantableInstancePermissions = map[Subject][]Action{
-	SubjectProject: {ActionCreate},
+	SubjectProject:      {ActionCreate},
+	SubjectIdentity:     {ActionCreate},
+	SubjectOrganization: {ActionCreate},
 }
 
 // GrantableInstancePermission reports whether this subject and action can be
@@ -61,7 +70,8 @@ func ValidateInstanceDocument(d Document) error {
 		// Nothing to grant: the rule that is missing is the first one.
 		return invalid(0, InvalidNotGrantable)
 	case len(d) > 1:
-		// One permission is grantable, so a second rule cannot be.
+		// A grant is one permission, so a second rule cannot be part of it;
+		// a second permission is a second grant.
 		return invalid(1, InvalidNotGrantable)
 	}
 	return nil
@@ -108,6 +118,41 @@ type InstanceGrants interface {
 // here is remembered between calls, so a grant and a revocation both take
 // effect on the caller's next request.
 func CanCreateProjects(ctx context.Context, g InstanceGrants, caller model.Principal) (bool, error) {
+	return canInstance(ctx, g, caller, SubjectProject, ActionCreate)
+}
+
+// GrantsProjectCreation is the same verdict from a standing that has already
+// been read: what a listing of people uses, so that it asks the database once
+// rather than once per person. The rule is in one place either way.
+func GrantsProjectCreation(role InstanceRole, privileges []Document) bool {
+	return GrantsInstancePermission(role, privileges, SubjectProject, ActionCreate)
+}
+
+// CanCreateIdentities reports whether this caller may create a machine
+// identity: an instance administrator, or the holder of a live instance
+// privilege granting identity: create. An identity never may, for the reason
+// it may not create a project. It is CanCreateProjects' rule for the other
+// permission, and nothing is cached either.
+func CanCreateIdentities(ctx context.Context, g InstanceGrants, caller model.Principal) (bool, error) {
+	return canInstance(ctx, g, caller, SubjectIdentity, ActionCreate)
+}
+
+// GrantsIdentityCreation is CanCreateIdentities from a standing already read.
+func GrantsIdentityCreation(role InstanceRole, privileges []Document) bool {
+	return GrantsInstancePermission(role, privileges, SubjectIdentity, ActionCreate)
+}
+
+// ManagesEveryIdentity reports whether a user holding this instance role
+// manages every machine identity — renames, rotates and deletes it — rather
+// than only the ones they created. An instance administrator does, which is
+// also who manages an identity whose creator is unknown or gone.
+func ManagesEveryIdentity(role InstanceRole) bool {
+	return role == InstanceAdmin
+}
+
+// canInstance asks storage where a user stands and answers one grantable
+// instance permission from it.
+func canInstance(ctx context.Context, g InstanceGrants, caller model.Principal, subject Subject, action Action) (bool, error) {
 	if caller.Type != model.PrincipalUser {
 		return false, nil
 	}
@@ -115,13 +160,13 @@ func CanCreateProjects(ctx context.Context, g InstanceGrants, caller model.Princ
 	if err != nil {
 		return false, err
 	}
-	return GrantsProjectCreation(role, privileges), nil
+	return GrantsInstancePermission(role, privileges, subject, action), nil
 }
 
-// GrantsProjectCreation is the same verdict from a standing that has already
-// been read: what a listing of people uses, so that it asks the database once
-// rather than once per person. The rule is in one place either way.
-func GrantsProjectCreation(role InstanceRole, privileges []Document) bool {
+// GrantsInstancePermission is the one rule for a grantable instance
+// permission: an administrator holds every one, and anybody else holds one
+// when a grant in force allows it and none forbids it.
+func GrantsInstancePermission(role InstanceRole, privileges []Document, subject Subject, action Action) bool {
 	if role == InstanceAdmin {
 		return true
 	}
@@ -132,7 +177,7 @@ func GrantsProjectCreation(role InstanceRole, privileges []Document) bool {
 	for _, d := range privileges {
 		rules = append(rules, d...)
 	}
-	return grantsInstance(rules, SubjectProject, ActionCreate)
+	return grantsInstance(rules, subject, action)
 }
 
 // grantsInstance reports whether one document allows this instance permission:

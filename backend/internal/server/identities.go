@@ -9,6 +9,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
@@ -34,17 +35,17 @@ func (s *Server) identityLogin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// listIdentities answers with one page of identities in name order, narrowed
-// by ?search= over the name.
+// listIdentities answers with one page of the identities the caller manages,
+// in name order, narrowed by ?search= over the name.
 func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	list, err := s.auth.ListIdentities(r.Context(), r.URL.Query().Get("search"), page)
-	if err != nil {
-		s.internalError(w, r, err)
+	c, _ := auth.CallerFrom(r.Context())
+	list, err := s.auth.ListIdentities(r.Context(), c, r.URL.Query().Get("search"), page)
+	if s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityListResponse(list))
@@ -80,7 +81,8 @@ func (s *Server) getIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	i, err := s.auth.GetIdentity(r.Context(), id)
+	c, _ := auth.CallerFrom(r.Context())
+	i, err := s.auth.GetIdentity(r.Context(), c, id)
 	if s.identityError(w, r, err) {
 		return
 	}
@@ -144,7 +146,7 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, auth.ErrIdentityNameTaken):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrForbidden):
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, model.ErrIdentityNameEmpty), errors.Is(err, model.ErrIdentityNameTooLong), errors.Is(err, model.ErrIdentityNameInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)

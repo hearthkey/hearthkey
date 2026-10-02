@@ -175,7 +175,7 @@ func TestSchemaConstraints(t *testing.T) {
 		mustQuery(t, sqlDB, "SELECT string_agg(column_name, ',' ORDER BY column_name)"+
 			" FROM information_schema.columns WHERE table_schema = current_schema()"+
 			" AND table_name = 'identities'", &columns)
-		if columns != "client_id,client_secret_hash,created_at,id,last_login_at,name,updated_at" {
+		if columns != "client_id,client_secret_hash,created_at,created_by,id,last_login_at,name,updated_at" {
 			t.Errorf("identities columns: %s", columns)
 		}
 	})

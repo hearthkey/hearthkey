@@ -5,7 +5,6 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // IdentityResponse is a machine identity as the API returns it. The client
@@ -15,13 +14,16 @@ type IdentityResponse struct {
 	Name        string      `json:"name"`
 	ClientID    string      `json:"clientId"`
 	LastLoginAt *httpx.Time `json:"lastLoginAt"`
-	CreatedAt   httpx.Time  `json:"createdAt"`
-	UpdatedAt   httpx.Time  `json:"updatedAt"`
+	// CreatedBy is the person who made it, who manages it beside the
+	// instance administrators; null when nobody is recorded.
+	CreatedBy *UserRef   `json:"createdBy"`
+	CreatedAt httpx.Time `json:"createdAt"`
+	UpdatedAt httpx.Time `json:"updatedAt"`
 }
 
 // NewIdentityResponse renders a machine identity, never its secret.
-func NewIdentityResponse(i model.Identity) IdentityResponse {
-	return IdentityResponse{
+func NewIdentityResponse(i auth.Identity) IdentityResponse {
+	res := IdentityResponse{
 		ID:          i.ID.String(),
 		Name:        i.Name,
 		ClientID:    i.ClientID.String(),
@@ -29,6 +31,11 @@ func NewIdentityResponse(i model.Identity) IdentityResponse {
 		CreatedAt:   httpx.NewTime(i.CreatedAt),
 		UpdatedAt:   httpx.NewTime(i.UpdatedAt),
 	}
+	if i.CreatedBy != nil {
+		ref := NewUserRef(*i.CreatedBy)
+		res.CreatedBy = &ref
+	}
+	return res
 }
 
 // IdentityCreatedResponse is returned by create and rotate: the identity plus
@@ -74,12 +81,12 @@ type PatchIdentityRequest struct {
 
 // NewIdentityCreatedResponse renders an identity with the client secret that
 // was just made for it.
-func NewIdentityCreatedResponse(i model.Identity, secret string) IdentityCreatedResponse {
+func NewIdentityCreatedResponse(i auth.Identity, secret string) IdentityCreatedResponse {
 	return IdentityCreatedResponse{IdentityResponse: NewIdentityResponse(i), ClientSecret: secret}
 }
 
 // NewIdentityListResponse renders one page of identities.
-func NewIdentityListResponse(list httpx.Listing[model.Identity]) IdentityListResponse {
+func NewIdentityListResponse(list httpx.Listing[auth.Identity]) IdentityListResponse {
 	res := IdentityListResponse{Identities: make([]IdentityResponse, 0, len(list.Rows)), PageInfo: list.Info()}
 	for _, i := range list.Rows {
 		res.Identities = append(res.Identities, NewIdentityResponse(i))

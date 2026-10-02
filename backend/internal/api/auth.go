@@ -70,6 +70,10 @@ type MeResponse struct {
 	// create a project, so a client offers the control rather than working the
 	// rule out. Always false for an identity.
 	CanCreateProjects bool `json:"canCreateProjects"`
+	// CanCreateIdentities is the same answer for making machine identities,
+	// which a client asks before offering the control. Always false for an
+	// identity.
+	CanCreateIdentities bool `json:"canCreateIdentities"`
 	// AuthMethods is what this session proved when it was made: "pwd", and
 	// whatever second step went with it. Always present.
 	AuthMethods    []string   `json:"authMethods"`
@@ -140,17 +144,24 @@ type ResetPasswordRequest struct {
 	NewPassword string `json:"newPassword"`
 }
 
-// NewMeResponse describes the calling principal. canCreateProjects is the
-// resolved answer for them and role the instance role a user holds, empty for
-// an identity.
-func NewMeResponse(c auth.Caller, canCreateProjects bool, role authz.InstanceRole) MeResponse {
+// MeCapabilities is what the caller may do on the instance, resolved by
+// internal/authz before the response is built.
+type MeCapabilities struct {
+	CanCreateProjects   bool
+	CanCreateIdentities bool
+}
+
+// NewMeResponse describes the calling principal. can is the resolved answers
+// for them and role the instance role a user holds, empty for an identity.
+func NewMeResponse(c auth.Caller, can MeCapabilities, role authz.InstanceRole) MeResponse {
 	res := MeResponse{
-		Type:              c.Principal.Type,
-		ID:                c.Principal.ID.String(),
-		Name:              c.Name(),
-		CanCreateProjects: canCreateProjects,
-		AuthMethods:       c.Token.AuthMethods.Strings(),
-		TokenExpiresAt:    httpx.NewTime(c.Token.ExpiresAt),
+		Type:                c.Principal.Type,
+		ID:                  c.Principal.ID.String(),
+		Name:                c.Name(),
+		CanCreateProjects:   can.CanCreateProjects,
+		CanCreateIdentities: can.CanCreateIdentities,
+		AuthMethods:         c.Token.AuthMethods.Strings(),
+		TokenExpiresAt:      httpx.NewTime(c.Token.ExpiresAt),
 	}
 	switch {
 	case c.User != nil:

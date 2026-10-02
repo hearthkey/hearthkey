@@ -24,6 +24,8 @@ type AdminUserResponse struct {
 	// CanCreateProjects is the resolved answer, so no client evaluates the
 	// rule: today that is exactly the administrators.
 	CanCreateProjects bool `json:"canCreateProjects"`
+	// CanCreateIdentities is the same answer for making machine identities.
+	CanCreateIdentities bool `json:"canCreateIdentities"`
 	// MFA is what they have set up for two-step verification: whether there
 	// is an authenticator and how many passkeys, never anything about either.
 	MFA MFASummaryResponse `json:"mfa"`
@@ -74,16 +76,17 @@ func NewAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 	return AdminUserResponse{
 		ID: d.ID.String(), Email: d.Email,
 		FirstName: d.FirstName, LastName: d.LastName, DisplayName: d.DisplayName,
-		Name:              d.Name(),
-		PhotoURL:          photoURL(d.ID, d.PhotoVersion),
-		Status:            string(d.Status),
-		InstanceRole:      d.InstanceRole,
-		CanCreateProjects: d.CanCreateProjects,
-		MFA:               MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
-		Groups:            NewGroupRefs(d.Groups),
-		InviteExpiresAt:   httpx.NewTimePtr(d.InviteExpiresAt),
-		LastLoginAt:       httpx.NewTimePtr(d.LastLoginAt),
-		CreatedAt:         httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
+		Name:                d.Name(),
+		PhotoURL:            photoURL(d.ID, d.PhotoVersion),
+		Status:              string(d.Status),
+		InstanceRole:        d.InstanceRole,
+		CanCreateProjects:   d.CanCreateProjects,
+		CanCreateIdentities: d.CanCreateIdentities,
+		MFA:                 MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
+		Groups:              NewGroupRefs(d.Groups),
+		InviteExpiresAt:     httpx.NewTimePtr(d.InviteExpiresAt),
+		LastLoginAt:         httpx.NewTimePtr(d.LastLoginAt),
+		CreatedAt:           httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
 	}
 }
 

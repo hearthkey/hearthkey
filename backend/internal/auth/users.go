@@ -106,6 +106,8 @@ type UserDetails struct {
 	// create a project: their instance role, or a grant of theirs that is in
 	// force. It is resolved here so that no client evaluates the rule itself.
 	CanCreateProjects bool
+	// CanCreateIdentities is the same answer for making machine identities.
+	CanCreateIdentities bool
 	// TOTP says whether they have a confirmed authenticator and Passkeys how
 	// many credentials they registered, which is what an administrator's list
 	// shows as their second factors. Neither says anything about the factor
@@ -156,6 +158,7 @@ func (u *Users) resolved(ctx context.Context, rows []model.UserWithRole) ([]User
 			return nil, err
 		}
 		d.CanCreateProjects = authz.GrantsProjectCreation(authz.InstanceRole(d.InstanceRole), docs)
+		d.CanCreateIdentities = authz.GrantsIdentityCreation(authz.InstanceRole(d.InstanceRole), docs)
 		d.TOTP = totp[row.ID]
 		d.Passkeys = passkeys[row.ID]
 		d.Groups = groups[row.ID]

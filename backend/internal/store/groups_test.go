@@ -27,7 +27,7 @@ func groupSlugs(list []model.Group) []string {
 func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h")
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 	}
 	// Deleting the identity takes its member row by cascade, as it takes a
 	// membership.
-	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, time.Now()); err != nil {
+	if _, err := st.DeleteIdentity(ctx, jellyfin.ID, IdentityFilter{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if counts, _ := st.CountGroupMembers(ctx, []uuid.UUID{platform.ID}); counts[platform.ID] != 0 {
@@ -294,7 +294,7 @@ func TestAGroupCountsAsAnAdministratorOnlyWithAnActiveUser(t *testing.T) {
 	if n, err := st.CountProjectRoleHolders(ctx, p.ID, "admin", uuid.Nil); err != nil || n != 0 {
 		t.Fatalf("holders with an empty group: %d %v", n, err)
 	}
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h")
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

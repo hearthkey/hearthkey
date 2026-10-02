@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -75,7 +76,13 @@ type InstancePrivilegeFilter struct {
 // It is what internal/authz asks, and the expiry filter is in the query behind
 // it rather than here.
 func (u *Users) InstanceStanding(ctx context.Context, userID uuid.UUID) (authz.InstanceRole, []authz.Document, error) {
-	role, raw, err := u.st.InstanceStanding(ctx, userID, u.now())
+	return instanceStanding(ctx, u.st, userID, u.now())
+}
+
+// instanceStanding reads one user's instance standing at a moment and decodes
+// the documents once, for Users and Service alike.
+func instanceStanding(ctx context.Context, st *store.Store, userID uuid.UUID, at time.Time) (authz.InstanceRole, []authz.Document, error) {
+	role, raw, err := st.InstanceStanding(ctx, userID, at)
 	if err != nil {
 		return "", nil, fmt.Errorf("instance standing: %w", err)
 	}
@@ -127,8 +134,8 @@ func (u *Users) InstancePrivileges(ctx context.Context, q InstancePrivilegeFilte
 // GrantInstancePrivilege gives one user or one group an instance permission,
 // optionally for a limited time. Granting to an administrator is allowed and
 // changes nothing until they stop being one; a grant a group holds reaches its
-// user members, and never its identities, because creating a project is a
-// user-session route.
+// user members, and never its identities, because creating a project or an
+// identity is a user-session route.
 func (u *Users) GrantInstancePrivilege(ctx context.Context, c Caller, in InstancePrivilegeInput) (InstancePrivilege, error) {
 	if c.User == nil {
 		return InstancePrivilege{}, ErrForbidden
