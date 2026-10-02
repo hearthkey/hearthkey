@@ -5,7 +5,6 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import {
   Badge,
   Button,
-  CopyButton,
   Field,
   FieldDescription,
   FieldError,
@@ -35,7 +34,8 @@ import { LicenseStateBadge } from '@/ee/components/LicenseNotice';
  * The licence page, for instance admins in every edition: it is how a key is
  * entered in the first place. What the lease says, what the last check-in
  * sent and what came of it, and the key itself, which is written here and
- * never read back.
+ * never read back. Checking in with no key asks nothing of anyone: the
+ * server answers that it is a community server.
  */
 export const Route = createFileRoute('/admin/(ee)/license')({
   beforeLoad: ({ location }) => requireInstanceAdmin(location.href),
@@ -136,6 +136,14 @@ function StateCard() {
             <p className="text-xs text-accent">{m.license_lease_hint()}</p>
           ) : null}
         </dd>
+        {license.revokedAt ? (
+          <>
+            <dt className="text-accent">{m.license_revoked_label()}</dt>
+            <dd>
+              <DateValue iso={license.revokedAt} />
+            </dd>
+          </>
+        ) : null}
         {license.graceEndsAt ? (
           <>
             <dt className="text-accent">
@@ -148,15 +156,6 @@ function StateCard() {
             </dd>
           </>
         ) : null}
-        <dt className="text-accent">{m.license_instance_id_label()}</dt>
-        <dd>
-          <span className="inline-flex items-center gap-1">
-            <code dir="ltr" className="font-mono text-[13px]">
-              {license.instanceId}
-            </code>
-            <CopyButton value={license.instanceId} />
-          </span>
-        </dd>
       </dl>
     </Card>
   );
@@ -168,7 +167,16 @@ const outcomeWords: Record<CheckInOutcome, () => string> = {
   bound_elsewhere: () => m.license_outcome_bound_elsewhere(),
   invalid: () => m.license_outcome_invalid(),
   unreachable: () => m.license_outcome_unreachable(),
-  lease_rejected: () => m.license_outcome_lease_rejected(),
+  lease_refused: () => m.license_outcome_lease_refused(),
+};
+
+/** What a check-in that did not succeed means, and what to do about it. */
+const outcomeSentence: Record<Exclude<CheckInOutcome, 'ok'>, () => string> = {
+  revoked: () => m.license_outcome_revoked_description(),
+  bound_elsewhere: () => describeCode('license_bound_elsewhere'),
+  invalid: () => describeCode('license_invalid'),
+  unreachable: () => describeCode('license_service_unreachable'),
+  lease_refused: () => m.license_outcome_lease_refused_description(),
 };
 
 function CheckInCard() {
@@ -194,7 +202,9 @@ function CheckInCard() {
               {timeAgo(last.at)}
             </time>
           </p>
-          {last.errorCode ? <p className="text-accent">{describeCode(last.errorCode)}</p> : null}
+          {last.outcome !== 'ok' ? (
+            <p className="text-accent">{outcomeSentence[last.outcome]()}</p>
+          ) : null}
           <div>
             <h3 className="mb-2 text-xs font-medium tracking-wide text-accent">
               {m.license_counts_heading()}
@@ -214,16 +224,9 @@ function CheckInCard() {
       )}
       <p className="mt-4 text-xs text-accent">{m.license_check_in_sends()}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button
-          isDisabled={license.source === 'none'}
-          isPending={checkIn.isPending}
-          onClick={() => checkIn.mutate()}
-        >
+        <Button isPending={checkIn.isPending} onClick={() => checkIn.mutate()}>
           {m.license_check_in_now()}
         </Button>
-        {license.source === 'none' ? (
-          <span className="text-sm text-accent">{m.license_check_in_needs_key()}</span>
-        ) : null}
       </div>
       <FieldError className="mt-2">
         {checkIn.isError ? describeError(checkIn.error) : null}
@@ -258,7 +261,11 @@ function KeyCard() {
     if (key.trim()) save.mutate();
   }
 
-  if (license.source === 'environment') {
+  // A community server holds no key; any other state came from one, whether
+  // it is still in force or not.
+  const hasKey = license.state !== 'community';
+
+  if (license.keyFromEnvironment) {
     return (
       <Card heading={m.license_key_heading()}>
         <p className="text-sm text-accent">
@@ -276,7 +283,7 @@ function KeyCard() {
       <form onSubmit={submit} className="space-y-3">
         <Field>
           <FieldLabel htmlFor="license-key">
-            {license.source === 'stored' ? m.license_key_replace_label() : m.license_key_label()}
+            {hasKey ? m.license_key_replace_label() : m.license_key_label()}
           </FieldLabel>
           <Input
             id="license-key"
@@ -298,7 +305,7 @@ function KeyCard() {
           >
             {m.license_key_save()}
           </Button>
-          {license.source === 'stored' ? (
+          {hasKey ? (
             <Button variant="danger" onClick={() => setIsRemoving(true)}>
               {m.license_key_remove()}
             </Button>

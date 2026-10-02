@@ -23,7 +23,7 @@ export type LicenseState = 'community' | 'licensed' | 'grace' | 'lapsed';
 
 /** What the last check-in with the licence service came to. */
 export type CheckInOutcome =
-  'ok' | 'revoked' | 'bound_elsewhere' | 'invalid' | 'unreachable' | 'lease_rejected';
+  'ok' | 'revoked' | 'bound_elsewhere' | 'invalid' | 'unreachable' | 'lease_refused';
 
 /** The three counts a check-in sends, exactly as sent. */
 export interface CheckInCounts {
@@ -35,22 +35,23 @@ export interface CheckInCounts {
 export interface LastCheckIn {
   at: string;
   outcome: CheckInOutcome;
-  /** The error code the attempt produced, if any. */
-  errorCode: string | null;
   counts: CheckInCounts;
 }
 
 /** `GET /instance/license`. The key itself is never sent back. */
 export interface License {
   state: LicenseState;
-  /** `environment` is `HEARTHKEY_LICENSE_KEY`: the page cannot change or remove it. */
-  source: 'none' | 'stored' | 'environment';
-  instanceId: string;
-  licenseId: string | null;
+  /** Licensed or in grace: the same as `/status`. */
+  licensed: boolean;
   features: { organizations: boolean };
+  /** `HEARTHKEY_LICENSE_KEY` is set: the page cannot change or remove the key. */
+  keyFromEnvironment: boolean;
+  licenseId: string | null;
   subscriptionEndsAt: string | null;
   leaseIssuedAt: string | null;
   leaseValidUntil: string | null;
+  /** When the licence service revoked the key; grace starts then. */
+  revokedAt: string | null;
   /** Set in grace, and once lapsed (when the grace ended). */
   graceEndsAt: string | null;
   lastCheckIn: LastCheckIn | null;

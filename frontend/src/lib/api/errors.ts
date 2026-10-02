@@ -209,7 +209,7 @@ const byCode: Record<string, (p: Params) => string> = {
             groups: num(p.groups, 0),
           }),
   license_bound_elsewhere: () => m.error_license_bound_elsewhere(),
-  license_set_by_environment: () => m.error_license_set_by_environment(),
+  license_read_only: () => m.error_license_read_only(),
   guardrail_allows: (p) => m.error_guardrail_allows({ rule: num(p.index, 0) + 1 }),
   license_invalid: () => m.error_license_invalid(),
   policy_exceeds_instance: (p) =>

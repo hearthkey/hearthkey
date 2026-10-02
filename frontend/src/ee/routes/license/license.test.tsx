@@ -28,7 +28,6 @@ describe('the licence page', () => {
     expect(screen.getByText('lic_acme_2026')).toBeInTheDocument();
     expect(screen.getByText('On')).toBeInTheDocument();
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
-    expect(screen.getByText('7f0c2c1e-0000-4000-8000-000000000001')).toHaveAttribute('dir', 'ltr');
     const counts = screen.getByRole('heading', { name: 'What it sent' }).parentElement!;
     expect(within(counts).getByText('Active people').nextElementSibling).toHaveTextContent('12');
     expect(within(counts).getByText('Machine identities').nextElementSibling).toHaveTextContent(
@@ -61,7 +60,7 @@ describe('the licence page', () => {
   it('enters a key, checks it at once, and keeps it nowhere in the browser', async () => {
     const { api } = await openPage({ license: communityLicense() });
     expect(screen.getByText('No licence')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check in now' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Remove key' })).not.toBeInTheDocument();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText('Licence key'), 'hk_lic_secret');
     await user.click(screen.getByRole('button', { name: 'Save key' }));
@@ -93,7 +92,7 @@ describe('the licence page', () => {
   });
 
   it('shows a key set by the environment and offers no way to change it', async () => {
-    await openPage({ license: { source: 'environment' } });
+    await openPage({ license: { keyFromEnvironment: true } });
     expect(screen.getByText('HEARTHKEY_LICENSE_KEY')).toBeInTheDocument();
     expect(screen.queryByLabelText(/licence key/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove key' })).not.toBeInTheDocument();
@@ -125,12 +124,12 @@ describe('the licence page under the pseudolocale', () => {
     const { api } = setUp({
       license: {
         state: 'grace',
-        source: 'environment',
+        keyFromEnvironment: true,
+        revokedAt: '2026-09-11T09:00:00.000Z',
         graceEndsAt: '2026-10-12T09:00:00.000Z',
         lastCheckIn: {
           at: '2026-09-12T09:00:00.000Z',
-          outcome: 'unreachable',
-          errorCode: 'license_service_unreachable',
+          outcome: 'revoked',
           counts: { organizations: 1, activePeople: 4, identities: 0 },
         },
       },

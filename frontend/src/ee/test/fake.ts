@@ -145,18 +145,18 @@ export const orgRoleDocuments: Record<OrgRole, Rule[]> = {
 /** A licence in force: what most tests of the organization pages run under. */
 export const licensedLicense = (): License => ({
   state: 'licensed',
-  source: 'stored',
-  instanceId: '7f0c2c1e-0000-4000-8000-000000000001',
-  licenseId: 'lic_acme_2026',
+  licensed: true,
   features: { organizations: true },
+  keyFromEnvironment: false,
+  licenseId: 'lic_acme_2026',
   subscriptionEndsAt: '2027-09-01T00:00:00.000Z',
   leaseIssuedAt: '2026-09-12T09:00:00.000Z',
   leaseValidUntil: '2026-09-19T09:00:00.000Z',
+  revokedAt: null,
   graceEndsAt: null,
   lastCheckIn: {
     at: '2026-09-12T09:00:00.000Z',
     outcome: 'ok',
-    errorCode: null,
     counts: { organizations: 1, activePeople: 12, identities: 3 },
   },
 });
@@ -164,13 +164,14 @@ export const licensedLicense = (): License => ({
 /** No key at all: a community server. */
 export const communityLicense = (): License => ({
   state: 'community',
-  source: 'none',
-  instanceId: '7f0c2c1e-0000-4000-8000-000000000001',
-  licenseId: null,
+  licensed: false,
   features: { organizations: false },
+  keyFromEnvironment: false,
+  licenseId: null,
   subscriptionEndsAt: null,
   leaseIssuedAt: null,
   leaseValidUntil: null,
+  revokedAt: null,
   graceEndsAt: null,
   lastCheckIn: null,
 });
@@ -305,20 +306,19 @@ function handle(
   if (path === '/instance/license') {
     if (!isInstanceAdmin(ent)) return fakeFail(403, 'permission_denied', 'instance admins only');
     if (method === 'GET') return fakeJson(200, ent.license);
-    if (ent.license.source === 'environment') {
-      return fakeFail(409, 'license_set_by_environment', 'the key comes from the environment');
+    if (ent.license.keyFromEnvironment) {
+      return fakeFail(409, 'license_read_only', 'the key comes from the environment');
     }
     if (method === 'PUT') {
       const key = String(body?.key ?? '');
       if (!key.startsWith('hk_lic_')) return fakeFail(400, 'license_invalid', 'invalid key');
-      ent.license = { ...licensedLicense(), instanceId: ent.license.instanceId };
+      ent.license = licensedLicense();
       return fakeJson(200, ent.license);
     }
     if (method === 'DELETE') {
       const hadOrganizations = ent.organizations.some((o) => !o.deleted);
       ent.license = {
         ...communityLicense(),
-        instanceId: ent.license.instanceId,
         state: hadOrganizations ? 'lapsed' : 'community',
       };
       return fakeJson(204);
@@ -326,12 +326,13 @@ function handle(
   }
   if (path === '/instance/license:check-in' && method === 'POST') {
     if (!isInstanceAdmin(ent)) return fakeFail(403, 'permission_denied', 'instance admins only');
+    // No key: a community server, and nothing is contacted.
+    if (ent.license.state === 'community') return fakeJson(200, ent.license);
     ent.license = {
       ...ent.license,
       lastCheckIn: {
         at: now,
         outcome: 'ok',
-        errorCode: null,
         counts: {
           organizations: ent.organizations.filter((o) => !o.deleted).length,
           activePeople: 12,

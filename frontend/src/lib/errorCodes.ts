@@ -153,7 +153,7 @@ export const errorCodes = [
   'organization_not_empty',
   'principal_has_outside_access',
   'license_bound_elsewhere',
-  'license_set_by_environment',
+  'license_read_only',
   // 413
   'photo_too_large',
   // 429
