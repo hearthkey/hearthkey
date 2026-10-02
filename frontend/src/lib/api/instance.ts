@@ -33,14 +33,32 @@ export const instancePrivilegesQueryOptions = queryOptions({
   queryFn: () => fetchAll<InstancePrivilege>(`${base}/instance/privileges`, 'privileges'),
 });
 
-/** The only document the server accepts today: create a project. */
-const createProjectDocument: Rule[] = [{ subject: 'project', action: ['create'] }];
+/**
+ * What an instance privilege can let someone create; the server accepts a
+ * `create` rule on these subjects and nothing else.
+ */
+export const instanceGrantSubjects = ['project', 'identity', 'organization'] as const;
 
-export function createInstancePrivilege(
-  input: Omit<CreateInstancePrivilegeRequest, 'permissions'>,
-) {
-  const body: CreateInstancePrivilegeRequest = { ...input, permissions: createProjectDocument };
-  return post<InstancePrivilege>(`${base}/instance/privileges`, body);
+export type InstanceGrantSubject = (typeof instanceGrantSubjects)[number];
+
+/** The document that lets its holder create each of `subjects`. */
+export const instanceGrantDocument = (subjects: InstanceGrantSubject[]): Rule[] =>
+  subjects.map((subject) => ({ subject, action: ['create'] }));
+
+/** The subjects a privilege's document lets its holder create, in the order above. */
+export function instanceGrantsOf(permissions: Rule[]): InstanceGrantSubject[] {
+  return instanceGrantSubjects.filter((subject) =>
+    permissions.some(
+      (rule) =>
+        !rule.inverted &&
+        rule.subject === subject &&
+        (Array.isArray(rule.action) ? rule.action : [rule.action]).includes('create'),
+    ),
+  );
+}
+
+export function createInstancePrivilege(input: CreateInstancePrivilegeRequest) {
+  return post<InstancePrivilege>(`${base}/instance/privileges`, input);
 }
 
 export function deleteInstancePrivilege(id: string) {

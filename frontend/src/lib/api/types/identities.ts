@@ -21,6 +21,8 @@ export interface IdentityFilters {
 
 export interface CreateIdentityRequest {
   name: string;
+  /** The organization to own it; absent for the caller's own default (an owned user's organization, else the instance). */
+  organizationId?: string | null;
 }
 
 export interface UpdateIdentityRequest {

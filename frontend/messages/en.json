@@ -286,7 +286,7 @@
   "admin_projects_add_search_hint": "Type to search.",
   "admin_projects_add_search_label": "Search by name or email",
   "admin_projects_add_submit": "Add",
-  "admin_projects_add_title": "Let someone create projects",
+  "admin_projects_add_title": "Grant an instance privilege",
   "admin_projects_add_type_group": "Group",
   "admin_projects_add_type_person": "Person",
   "admin_projects_column_admins": "Admins",
@@ -307,7 +307,7 @@
   "admin_projects_privilege_empty": "Nobody besides instance admins, yet.",
   "admin_projects_privilege_expired": "Expired",
   "admin_projects_privilege_group_badge": "Group",
-  "admin_projects_privilege_heading": "Who can create projects",
+  "admin_projects_privilege_heading": "Instance privileges",
   "admin_projects_privilege_member_count": [
     {
       "declarations": ["input count", "local n = count: plural"],
@@ -318,7 +318,7 @@
       }
     }
   ],
-  "admin_projects_privilege_remove_confirm_description": "They keep any projects they already made or joined. They can be added again later.",
+  "admin_projects_privilege_remove_confirm_description": "They keep whatever they already made or joined. They can be granted it again later.",
   "admin_projects_privilege_remove_confirm_title": "Remove <name>{name}</name>?",
   "admin_projects_privilege_until": "Until {date}",
   "admin_projects_restore_button": "Restore",
@@ -1401,5 +1401,9 @@
   "roles_organization_note": "This role belongs to the organization <org>{organization}</org>, which can use it in every project it owns. It is read-only here; change it in the organization.",
   "shell_project_group_instance": "No organization",
   "account_page_managed_by": "Managed by <org>{organization}</org>.",
-  "account_page_managed_by_note": "This account belongs to the organization: its administrators can change or disable it, as the instance's can."
+  "account_page_managed_by_note": "This account belongs to the organization: its administrators can change or disable it, as the instance's can.",
+  "admin_projects_add_grants_label": "May create",
+  "admin_projects_grant_project": "Projects",
+  "admin_projects_grant_identity": "Machine identities",
+  "admin_projects_grant_organization": "Organizations"
 }

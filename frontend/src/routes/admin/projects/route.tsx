@@ -5,6 +5,7 @@ import { PlusIcon } from 'lucide-react';
 import {
   Badge,
   Button,
+  Checkbox,
   Dialog,
   DialogBody,
   DialogContent,
@@ -35,12 +36,20 @@ import {
   describeError,
   directoryUsersQueryOptions,
   groupsQueryOptions,
+  instanceGrantDocument,
+  instanceGrantSubjects,
+  instanceGrantsOf,
   instancePrivilegesQueryOptions,
   joinProject,
   projectQueryOptions,
   restoreProject,
 } from '@/lib/api';
-import type { AdminProject, InstancePrivilege, InstancePrivilegeKind } from '@/lib/api';
+import type {
+  AdminProject,
+  InstanceGrantSubject,
+  InstancePrivilege,
+  InstancePrivilegeKind,
+} from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { shortDate } from '@/lib/format';
 import { requireInstanceAdmin } from '@/lib/guard';
@@ -268,6 +277,18 @@ function RestoreDialog({
   );
 }
 
+/** What an instance privilege lets its holder create, in words. */
+function grantLabel(subject: InstanceGrantSubject): string {
+  switch (subject) {
+    case 'project':
+      return m.admin_projects_grant_project();
+    case 'identity':
+      return m.admin_projects_grant_identity();
+    case 'organization':
+      return m.admin_projects_grant_organization();
+  }
+}
+
 function privilegeName(privilege: InstancePrivilege): string {
   return privilege.user?.name ?? privilege.group?.name ?? '';
 }
@@ -367,6 +388,13 @@ function PrivilegeRow({
       </TableCell>
       <TableCell className="text-label">
         <span className="flex flex-wrap items-center gap-2">
+          <span className="flex flex-wrap gap-1">
+            {instanceGrantsOf(privilege.permissions).map((subject) => (
+              <Badge key={subject} variant="outline">
+                {grantLabel(subject)}
+              </Badge>
+            ))}
+          </span>
           {isGroup && privilege.group ? (
             <span>
               {m.admin_projects_privilege_member_count({ count: privilege.group.memberCount })}
@@ -424,6 +452,7 @@ function AddPrivilegeDialog({
     name: string;
   } | null>(null);
   const [duration, setDuration] = useState<DurationChoice>('forever');
+  const [grants, setGrants] = useState<InstanceGrantSubject[]>(['project']);
 
   const search = useQuery({ ...directoryUsersQueryOptions(query), enabled: isOpen });
   const groups = useQuery({ ...groupsQueryOptions, enabled: isOpen });
@@ -436,6 +465,7 @@ function AddPrivilegeDialog({
       if (!selected) throw new Error('nothing selected');
       return createInstancePrivilege({
         subject: { type: selected.type, id: selected.id },
+        permissions: instanceGrantDocument(grants),
         temporaryRange: duration === 'forever' ? undefined : duration,
       });
     },
@@ -452,6 +482,7 @@ function AddPrivilegeDialog({
     setGroupFilter('');
     setSelected(null);
     setDuration('forever');
+    setGrants(['project']);
   }
 
   function close(open: boolean) {
@@ -577,6 +608,33 @@ function AddPrivilegeDialog({
           )}
 
           <Field>
+            <FieldLabel id="privilege-grants-label">
+              {m.admin_projects_add_grants_label()}
+            </FieldLabel>
+            <div
+              role="group"
+              aria-labelledby="privilege-grants-label"
+              className="flex flex-wrap gap-x-4 gap-y-2"
+            >
+              {instanceGrantSubjects.map((subject) => (
+                <Checkbox
+                  key={subject}
+                  checked={grants.includes(subject)}
+                  onCheckedChange={(checked) =>
+                    setGrants((current) =>
+                      instanceGrantSubjects.filter((s) =>
+                        s === subject ? checked : current.includes(s),
+                      ),
+                    )
+                  }
+                >
+                  {grantLabel(subject)}
+                </Checkbox>
+              ))}
+            </div>
+          </Field>
+
+          <Field>
             <RadioGroup<DurationChoice>
               aria-labelledby="privilege-duration-label"
               value={duration}
@@ -605,7 +663,7 @@ function AddPrivilegeDialog({
           </Button>
           <Button
             variant="primary"
-            isDisabled={!selected}
+            isDisabled={!selected || grants.length === 0}
             isPending={create.isPending}
             onClick={() => create.mutate()}
           >

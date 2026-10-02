@@ -32,7 +32,9 @@ import {
   identitiesQueryOptions,
   membershipPageQueryOptions,
   membershipsQueryOptions,
+  meQueryOptions,
   permissionsQueryOptions,
+  projectQueryOptions,
   rolesQueryOptions,
 } from '@/lib/api';
 import type { IdentityCredentials } from '@/lib/api';
@@ -67,6 +69,13 @@ export function IdentitiesTab({
 }) {
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const { data: roles } = useSuspenseQuery(rolesQueryOptions(project));
+  const owner = useSuspenseQuery(projectQueryOptions(project)).data.organization;
+  const me = useQuery(meQueryOptions).data;
+  // A new identity belongs where the project does: to its organization, which
+  // must let the caller create one, else wherever the caller may.
+  const mayCreateIdentity = owner
+    ? (me?.organizations.find((o) => o.id === owner.id)?.canCreateIdentities ?? false)
+    : (me?.canCreateIdentities ?? false);
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';
@@ -78,7 +87,7 @@ export function IdentitiesTab({
   const [created, setCreated] = useState<IdentityCredentials | null>(null);
 
   async function create(name: string) {
-    const credentials = await createIdentity({ name });
+    const credentials = await createIdentity(owner ? { name, organizationId: owner.id } : { name });
     setCreated(credentials);
     await queryClient.invalidateQueries({ queryKey: identitiesQueryOptions.queryKey });
     return credentials.id;
@@ -168,9 +177,14 @@ export function IdentitiesTab({
           title={m.access_add_identity_title()}
           roles={roles}
           picker={(chosen, onChoose) => (
-            <IdentityPicker project={project} chosen={chosen} onChoose={onChoose} />
+            <IdentityPicker
+              project={project}
+              chosen={chosen}
+              onChoose={onChoose}
+              mayCreate={mayCreateIdentity}
+            />
           )}
-          create={create}
+          create={mayCreateIdentity ? create : undefined}
           onClose={() => setIsAdding(false)}
         />
       ) : null}
@@ -207,17 +221,20 @@ export function IdentitiesTab({
 }
 
 /**
- * The instance's identities that are not members yet, or a new one by the name
- * typed, made when the dialog adds it.
+ * The identities the caller manages that are not members yet, or, for
+ * whoever may create one, a new one by the name typed, made when the dialog
+ * adds it.
  */
 function IdentityPicker({
   project,
   chosen,
   onChoose,
+  mayCreate,
 }: {
   project: string;
   chosen: Candidate | null;
   onChoose: (candidate: Candidate | null) => void;
+  mayCreate: boolean;
 }) {
   // Who is in already, to leave out: every one of them, not the page on screen.
   const members = useQuery(membershipsQueryOptions(project, 'identity')).data ?? [];
@@ -229,7 +246,7 @@ function IdentityPicker({
     .filter((identity) => !members.some((member) => member.subject.id === identity.id))
     .map((identity) => ({ id: identity.id, name: identity.name }));
   const fresh: Candidate | null =
-    name && !identities.isPending && !all.some((identity) => identity.name === name)
+    mayCreate && name && !identities.isPending && !all.some((identity) => identity.name === name)
       ? { id: '', name, isNew: true }
       : null;
 

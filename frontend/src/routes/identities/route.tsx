@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PlusIcon } from 'lucide-react';
 import {
   Badge,
@@ -34,6 +34,7 @@ import {
   deleteIdentity,
   describeError,
   identityPageQueryOptions,
+  meQueryOptions,
   rotateIdentity,
   updateIdentity,
 } from '@/lib/api';
@@ -59,18 +60,25 @@ export const Route = createFileRoute('/identities')({
   beforeLoad: ({ location }) => requireSession(location.href),
   loaderDeps: ({ search }) => ({ search: search.search, cursor: search.cursor }),
   // The page the address names, at the size this browser last chose, so it paints at once.
-  loader: ({ context, deps, location }) =>
-    ensurePage(
-      context.queryClient.ensureQueryData(
-        identityPageQueryOptions({
-          search: deps.search ?? '',
-          limit: storedPageSize(),
-          cursor: deps.cursor ?? null,
-        }),
+  // Beside it, garnish: whether this caller may create one at all.
+  // A failed read of it leaves the button out; it never fails the page.
+  loader: async ({ context, deps, location }) => {
+    const [page] = await Promise.all([
+      ensurePage(
+        context.queryClient.ensureQueryData(
+          identityPageQueryOptions({
+            search: deps.search ?? '',
+            limit: storedPageSize(),
+            cursor: deps.cursor ?? null,
+          }),
+        ),
+        location,
+        deps.cursor,
       ),
-      location,
-      deps.cursor,
-    ),
+      context.queryClient.prefetchQuery(meQueryOptions),
+    ]);
+    return page;
+  },
   pendingComponent: () => <Spinner className="text-accent" />,
   component: IdentitiesPage,
 });
@@ -100,6 +108,9 @@ function IdentitiesPage() {
     (d) => d.items.length,
   );
   const [panel, setPanel] = useState<PanelState>(null);
+  // Creating one needs `identity: create`, which the server resolves; until
+  // it has said so the button is left out rather than offered and refused.
+  const canCreate = useQuery(meQueryOptions).data?.canCreateIdentities ?? false;
   const closePanel = useCallback(() => setPanel(null), []);
   const showCredentials = (creds: IdentityCredentials, why: 'created' | 'rotated') =>
     setPanel({ mode: 'credentials', creds, why });
@@ -117,10 +128,12 @@ function IdentitiesPage() {
           aria-label={m.identities_search()}
           className="max-w-56"
         />
-        <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
-          <PlusIcon />
-          {m.identities_new()}
-        </Button>
+        {canCreate ? (
+          <Button variant="primary" className="ms-auto" onClick={() => setPanel({ mode: 'new' })}>
+            <PlusIcon />
+            {m.identities_new()}
+          </Button>
+        ) : null}
       </div>
 
       <Table>

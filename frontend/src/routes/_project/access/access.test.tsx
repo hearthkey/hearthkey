@@ -407,6 +407,48 @@ describe('project access', () => {
     expect(await screen.findByText('backup-bot')).toBeInTheDocument();
   });
 
+  it('offers no new identity to someone who may not create one', async () => {
+    const api = seeded();
+    api.session!.canCreateIdentities = false;
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /Identity/ }), 'backup-bot');
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Create/ })).toBeNull());
+  });
+
+  it("makes a new identity in the project's organization, when it lets the caller", async () => {
+    const api = seeded();
+    const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+    api.projects[0].organization = acme;
+    api.session!.organizations = [
+      {
+        ...acme,
+        roles: ['member'],
+        viaGroups: [],
+        owner: false,
+        canCreateProjects: false,
+        canCreateIdentities: true,
+      },
+    ];
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /Identity/ }), 'backup-bot');
+    await user.click(await screen.findByRole('option', { name: /Create backup-bot/ }));
+    await pickRole(user, dialog, 'Viewer');
+    await user.click(within(dialog).getByRole('button', { name: 'Add to project' }));
+    await screen.findByRole('dialog', { name: /backup-bot is ready/ });
+    expect(api.find('POST', '/api/v1/identities')[0].body).toEqual({
+      name: 'backup-bot',
+      organizationId: 'o1',
+    });
+  });
+
   it('adds the identity it made on a retry rather than making another', async () => {
     const api = seeded();
     await openPage(api);

@@ -42,6 +42,15 @@ describe('identities', () => {
     expect(screen.queryByText('May read')).not.toBeInTheDocument();
   });
 
+  it('offers New identity only to someone who may create one', async () => {
+    const api = seeded();
+    api.session!.canCreateIdentities = false;
+    await openPage(api);
+    expect(screen.queryByRole('button', { name: 'New identity' })).not.toBeInTheDocument();
+    // The list is still there to read and manage.
+    expect(screen.getByText('jellyfin')).toBeInTheDocument();
+  });
+
   it('creates an identity and shows its secret once', async () => {
     const api = seeded();
     await openPage(api);

@@ -130,6 +130,40 @@ describe('admin.projects: who can create projects', () => {
     });
   });
 
+  it('grants identity and organization creation too, and lists what each grant allows', async () => {
+    const api = fakeApi({
+      signedIn: true,
+      access: { people: [{ id: 'u2', name: 'Dana Okafor', email: 'dana@example.com' }] },
+    });
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Add…' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Search by name or email'), 'dana');
+    await user.click(await within(dialog).findByText('Dana Okafor'));
+    const grants = within(dialog).getByRole('group', { name: 'May create' });
+    await user.click(within(grants).getByRole('checkbox', { name: 'Projects' }));
+    // With nothing to grant there is nothing to add.
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled();
+    await user.click(within(grants).getByRole('checkbox', { name: 'Machine identities' }));
+    await user.click(within(grants).getByRole('checkbox', { name: 'Organizations' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const [post] = api.find('POST', '/api/v1/instance/privileges');
+    expect(post.body).toEqual({
+      subject: { type: 'user', id: 'u2' },
+      permissions: [
+        { subject: 'identity', action: ['create'] },
+        { subject: 'organization', action: ['create'] },
+      ],
+    });
+    const row = (await screen.findByText('Dana Okafor')).closest('tr')!;
+    expect(within(row).getByText('Machine identities')).toBeInTheDocument();
+    expect(within(row).getByText('Organizations')).toBeInTheDocument();
+    expect(within(row).queryByText('Projects')).not.toBeInTheDocument();
+  });
+
   it('grants a duration when one is chosen', async () => {
     const api = fakeApi({
       signedIn: true,
