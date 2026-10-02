@@ -18,7 +18,7 @@ import (
 // A group holds users and identities and never another group: there is no
 // column for one, which is where "groups do not nest" is enforced.
 
-const groupColumns = "g.id, g.name, g.slug, g.description, g.source, g.external_id, g.created_at, g.updated_at"
+const groupColumns = "g.id, g.name, g.slug, g.description, g.source, g.external_id, g.organization_id, g.created_at, g.updated_at"
 
 const groupMemberColumns = "gm.id, gm.group_id, gm.user_id, gm.identity_id, gm.created_at"
 
@@ -42,11 +42,13 @@ func (m GroupMember) Principal() model.Principal {
 	return model.Principal{}
 }
 
-// NewGroup is a group to write.
+// NewGroup is a group to write. OrganizationID is the organization that owns
+// it, nil for an instance-level one.
 type NewGroup struct {
-	Name        string
-	Slug        string
-	Description string
+	Name           string
+	Slug           string
+	Description    string
+	OrganizationID *uuid.UUID
 }
 
 // GroupPatch changes a group. A nil field is left alone.
@@ -67,8 +69,8 @@ func GroupMemberCursorKey(m GroupMember) string { return timeCursorKey(m.Created
 // CreateGroup inserts a group. A taken slug is ErrConflict.
 func (s *Store) CreateGroup(ctx context.Context, in NewGroup) (model.Group, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO groups AS g (name, slug, description) VALUES ($1, $2, $3) RETURNING "+groupColumns,
-		in.Name, in.Slug, in.Description)
+		"INSERT INTO groups AS g (name, slug, description, organization_id) VALUES ($1, $2, $3, $4) RETURNING "+groupColumns,
+		in.Name, in.Slug, in.Description, in.OrganizationID)
 	if err != nil {
 		return model.Group{}, wrapErr(err)
 	}
@@ -111,11 +113,11 @@ func (s *Store) GetGroupsByID(ctx context.Context, ids []uuid.UUID) ([]model.Gro
 	return list, wrapErr(err)
 }
 
-// ListGroups returns one page of groups in slug order whose name or slug contains search (every group when it is
-// empty), and how many groups that is across every page.
-func (s *Store) ListGroups(ctx context.Context, search string, page PageQuery) (Paged[model.Group], error) {
+// ListGroups returns one page of groups in slug order narrowed by the filter,
+// and how many groups that is across every page.
+func (s *Store) ListGroups(ctx context.Context, f GroupFilter, page PageQuery) (Paged[model.Group], error) {
 	l := newListing("groups g")
-	l.where(searchAny(search, &l.args, "g.name", "g.slug"))
+	l.where(searchAny(f.Search, &l.args, "g.name", "g.slug"), f.Owner.predicate("g.organization_id", &l.args))
 	return listPage(ctx, s, l, columns(groupColumns), "g.slug", afterOne("g.slug", page.After), page, pgx.RowToStructByName[model.Group])
 }
 
@@ -168,7 +170,8 @@ func (s *Store) ListGroupMembers(ctx context.Context, groupID uuid.UUID, search 
 }
 
 // AddGroupMember puts one principal in a group. ErrConflict when they are
-// already in it.
+// already in it; principal_out_of_scope or external_members_not_allowed when
+// confinement refuses it.
 func (s *Store) AddGroupMember(ctx context.Context, groupID uuid.UUID, p model.Principal) (GroupMember, error) {
 	var user, identity *uuid.UUID
 	switch p.Type {
@@ -179,14 +182,25 @@ func (s *Store) AddGroupMember(ctx context.Context, groupID uuid.UUID, p model.P
 	default:
 		return GroupMember{}, ErrNotFound
 	}
-	rows, err := s.pool.Query(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return GroupMember{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := confine(ctx, tx, GroupPlace(groupID), model.PrincipalSubject(p)); err != nil {
+		return GroupMember{}, err
+	}
+	rows, err := tx.Query(ctx,
 		"INSERT INTO group_members AS gm (group_id, user_id, identity_id) VALUES ($1, $2, $3) RETURNING "+groupMemberColumns,
 		groupID, user, identity)
 	if err != nil {
 		return GroupMember{}, wrapErr(err)
 	}
 	m, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[GroupMember])
-	return m, wrapErr(err)
+	if err != nil {
+		return GroupMember{}, wrapErr(err)
+	}
+	return m, wrapErr(tx.Commit(ctx))
 }
 
 // GetGroupMember reads one member row of a group. An id from another group is

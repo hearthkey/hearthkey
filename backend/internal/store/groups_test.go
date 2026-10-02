@@ -27,7 +27,7 @@ func groupSlugs(list []model.Group) []string {
 func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 	st, by := projectsFixture(t)
 	ctx := context.Background()
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestAGroupCountsAsAnAdministratorOnlyWithAnActiveUser(t *testing.T) {
 	if n, err := st.CountProjectRoleHolders(ctx, p.ID, "admin", uuid.Nil); err != nil || n != 0 {
 		t.Fatalf("holders with an empty group: %d %v", n, err)
 	}
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

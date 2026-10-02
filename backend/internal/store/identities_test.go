@@ -21,17 +21,17 @@ func TestIdentityCRUD(t *testing.T) {
 		t.Fatalf("empty list: %v %v", list, err)
 	}
 
-	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h1", nil)
+	jf, err := st.CreateIdentity(ctx, "jellyfin", "$h1", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if jf.Name != "jellyfin" || jf.ClientID == uuid.Nil || jf.ClientSecretHash != "$h1" || jf.LastLoginAt != nil {
 		t.Fatalf("created %+v", jf)
 	}
-	if _, err := st.CreateIdentity(ctx, "jellyfin", "$h2", nil); !errors.Is(err, ErrConflict) {
+	if _, err := st.CreateIdentity(ctx, "jellyfin", "$h2", nil, nil); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate name: %v", err)
 	}
-	ha, err := st.CreateIdentity(ctx, "homeassistant", "$h3", nil)
+	ha, err := st.CreateIdentity(ctx, "homeassistant", "$h3", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,18 +121,18 @@ func TestIdentitiesManagedBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := st.CreateIdentity(ctx, "danas-bot", "$h1", &dana.ID)
+	mine, err := st.CreateIdentity(ctx, "danas-bot", "$h1", &dana.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if mine.CreatedByID == nil || *mine.CreatedByID != dana.ID {
 		t.Fatalf("created by %v, want %s", mine.CreatedByID, dana.ID)
 	}
-	theirs, err := st.CreateIdentity(ctx, "admins-bot", "$h2", &admin.ID)
+	theirs, err := st.CreateIdentity(ctx, "admins-bot", "$h2", &admin.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	orphan, err := st.CreateIdentity(ctx, "old-bot", "$h3", nil)
+	orphan, err := st.CreateIdentity(ctx, "old-bot", "$h3", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

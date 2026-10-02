@@ -78,6 +78,9 @@ func (s *Store) SetInstanceRole(ctx context.Context, userID uuid.UUID, role stri
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := confine(ctx, tx, InstancePlace(), personSubject(userID)); err != nil {
+		return err
+	}
 	var membershipID uuid.UUID
 	err = tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, user_id) VALUES (NULL, $1) "+
@@ -108,6 +111,9 @@ func (s *Store) SetGroupInstanceRole(ctx context.Context, groupID uuid.UUID, rol
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if err := confine(ctx, tx, InstancePlace(), model.GroupSubject(groupID)); err != nil {
+		return err
+	}
 	var membershipID uuid.UUID
 	err = tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, group_id) VALUES (NULL, $1) "+
@@ -154,9 +160,17 @@ func (s *Store) CountActiveUsersWithInstanceRole(ctx context.Context, role strin
 	return n, wrapErr(err)
 }
 
+// personSubject names a user as the subject of a write.
+func personSubject(id uuid.UUID) model.Subject {
+	return model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: id})
+}
+
 // insertInstanceMembership creates a user's instance membership with one
 // role, inside the caller's transaction.
 func insertInstanceMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, role string) error {
+	if err := confine(ctx, tx, InstancePlace(), personSubject(userID)); err != nil {
+		return err
+	}
 	var membershipID uuid.UUID
 	if err := tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, user_id) VALUES (NULL, $1) RETURNING id", userID).Scan(&membershipID); err != nil {
@@ -749,6 +763,9 @@ func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID
 		group = &subject.ID
 	default:
 		return uuid.Nil, ErrNotFound
+	}
+	if err := confine(ctx, tx, ProjectPlace(projectID), subject); err != nil {
+		return uuid.Nil, err
 	}
 	if err := tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, user_id, identity_id, group_id) VALUES ($1, $2, $3, $4) RETURNING id",

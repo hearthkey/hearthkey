@@ -68,7 +68,7 @@ func TestUserPhotos(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].PhotoVersion == nil || *list[0].PhotoVersion != first.Version() {
 		t.Fatalf("version in a listing: %+v %v", list, err)
 	}
-	found, err := st.SearchUsers(ctx, "admin@example.com", 10, time.Now())
+	found, err := st.SearchUsers(ctx, "admin@example.com", 10, time.Now(), DirectoryScope{Everyone: true})
 	if err != nil || len(found) != 1 || found[0].PhotoVersion == nil {
 		t.Fatalf("version in the directory: %+v %v", found, err)
 	}

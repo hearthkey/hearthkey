@@ -90,7 +90,7 @@ type GroupPatch struct {
 // Groups returns one page of groups in slug order whose name or slug
 // contains search, and how many groups that is across every page.
 func (u *Users) Groups(ctx context.Context, search string, page httpx.Page) (httpx.Listing[GroupDetails], error) {
-	got, err := u.st.ListGroups(ctx, search, store.PageAt(page.After, page.Limit))
+	got, err := u.st.ListGroups(ctx, store.GroupFilter{Search: search}, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[GroupDetails]{}, fmt.Errorf("list groups: %w", err)
 	}

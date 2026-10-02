@@ -104,8 +104,12 @@ type User struct {
 	// photo. Every user shape carries a photoUrl, so every query that reads a
 	// user reads it (store.photoVersionExpr).
 	PhotoVersion *string `json:"-"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// OrganizationID is the organization that owns the account, nil for an
+	// instance-level one. It is set when the account is made and changed only
+	// by a transfer.
+	OrganizationID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // CanSignIn reports whether this row could authenticate at all: active, with
@@ -165,8 +169,11 @@ type Identity struct {
 	// instance administrators; nil for one made before that was recorded,
 	// which the administrators alone manage.
 	CreatedByID *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// OrganizationID is the organization that owns it, nil for an
+	// instance-level one; set when it is made and changed only by a transfer.
+	OrganizationID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // TokenKind says how a token came about, which is what the account page

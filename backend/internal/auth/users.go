@@ -253,7 +253,7 @@ func (u *Users) Directory(ctx context.Context, query string) ([]UserDetails, err
 	if query == "" {
 		return []UserDetails{}, nil
 	}
-	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit, u.now())
+	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit, u.now(), store.DirectoryScope{Everyone: true})
 	if err != nil {
 		return nil, fmt.Errorf("search users: %w", err)
 	}

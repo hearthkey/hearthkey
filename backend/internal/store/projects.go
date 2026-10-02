@@ -267,17 +267,68 @@ func (s *Store) CountProjects(ctx context.Context) (int, error) {
 
 // SetProjectOrganization moves a live project into an organization, or out of
 // one with a nil organization, and answers with the row as it now stands.
-// ErrNotFound when the project is gone or deleted. Whether the move is allowed
-// is settled before the call.
+// ErrNotFound when the project is gone or deleted. Whether the caller may move
+// it is settled before the call; whether its members may come along is
+// confinement's, asked again here with the project locked, so a membership
+// written beside the move cannot slip through: out is refused with
+// principal_out_of_scope (counted by kind) while principals an organization
+// owns are direct members, and in is refused while a member is owned by
+// another organization, or is instance-level and the organization keeps
+// external members out.
 func (s *Store) SetProjectOrganization(ctx context.Context, id uuid.UUID, organization *uuid.UUID) (model.Project, error) {
-	rows, err := s.pool.Query(ctx,
-		"UPDATE projects AS p SET organization_id = $2 WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var found uuid.UUID
+	if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", id).Scan(&found); err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	if organization == nil {
+		owned, err := countOwnedMembers(ctx, tx, id)
+		if err != nil {
+			return model.Project{}, err
+		}
+		if !owned.None() {
+			return model.Project{}, model.ErrPrincipalOutOfScope.With(owned.Params())
+		}
+	} else if err := admitMembers(ctx, tx, id, *organization); err != nil {
+		return model.Project{}, err
+	}
+	rows, err := tx.Query(ctx,
+		"UPDATE projects AS p SET organization_id = $2 WHERE p.id = $1 RETURNING "+projectColumns,
 		id, organization)
 	if err != nil {
 		return model.Project{}, wrapErr(err)
 	}
 	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
-	return p, wrapErr(err)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	return p, wrapErr(tx.Commit(ctx))
+}
+
+// admitMembers is confinement for a project moving into an organization: each
+// direct member must be the organization's own, or instance-level while it
+// takes external members.
+func admitMembers(ctx context.Context, tx pgx.Tx, project, org uuid.UUID) error {
+	var elsewhere, external int
+	if err := tx.QueryRow(ctx,
+		"SELECT count(*) FILTER (WHERE owner IS NOT NULL AND owner <> $2), count(*) FILTER (WHERE owner IS NULL) FROM ("+
+			"SELECT COALESCE(u.organization_id, i.organization_id, g.organization_id) AS owner FROM memberships m "+
+			"LEFT JOIN users u ON u.id = m.user_id LEFT JOIN identities i ON i.id = m.identity_id "+
+			"LEFT JOIN groups g ON g.id = m.group_id WHERE m.project_id = $1) members", project, org).Scan(&elsewhere, &external); err != nil {
+		return wrapErr(err)
+	}
+	if elsewhere > 0 {
+		return model.ErrPrincipalOutOfScope
+	}
+	if external == 0 {
+		return nil
+	}
+	_, err := judge(ctx, tx, nil, &org, false)
+	return err
 }
 
 // ProjectOrganization returns the organization that owns a project, deleted

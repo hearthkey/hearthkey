@@ -42,6 +42,9 @@ type Group struct {
 	// ExternalID is the directory's own identifier for a synced group, nil
 	// for a local one.
 	ExternalID *string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// OrganizationID is the organization that owns it, nil for an
+	// instance-level one; set when it is made and changed only by a transfer.
+	OrganizationID *uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }

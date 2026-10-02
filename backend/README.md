@@ -678,7 +678,7 @@ It prints no credential, because there is none to print: the password still work
 | 400 | `photo_dimensions_too_large` | a photo must be at most 8192 pixels on a side | `max` |
 | 400 | `photo_unreadable` | the image could not be decoded |  |
 | 400 | `license_invalid` | the licence key was not accepted |  |
-| 400 | `principal_out_of_scope` | that would reach outside the scope it belongs to | `users`, `identities`, `groups`, the counts of the organization's own principals that are direct members, on a project move out of an organization; none on a move straight between organizations |
+| 400 | `principal_out_of_scope` | that would reach outside the scope it belongs to | `users`, `identities`, `groups`, the counts of the organization's own principals that are direct members, on a project move out of an organization; `members`, the count of its organization's own principals, on a group transferred out to the instance; none otherwise (a principal an organization owns given anything outside it, an instance-level group given one of them, anything moved straight from one organization to another) |
 | 400 | `policy_exceeds_instance` | an organization may not allow longer than the instance does | `setting`, `max` (the instance's ceiling, in seconds) |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
@@ -746,6 +746,7 @@ It prints no credential, because there is none to print: the password still work
 | 409 | `organization_slug_taken` | an organization with that slug already exists |  |
 | 409 | `organization_not_empty` | the organization still owns projects, people, identities or groups | `projects`, `users`, `identities`, `groups` (counts) |
 | 409 | `external_members_not_allowed` | this organization does not allow members from outside it | `organizationId`, `organizationSlug`, `organizationName` |
+| 409 | `principal_has_outside_access` | the principal still has access outside that organization | `memberships`, `privileges`, `groups` (counts), `instanceAdmin` (whether they hold the instance's admin role); `members` (count) on a group |
 | 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
 | 502 | `license_service_unreachable` | the licence service could not be reached or gave no usable answer |  |

@@ -248,14 +248,14 @@ func TestListAndSearchUsers(t *testing.T) {
 		t.Fatalf("invite expiry: %+v %v", row, err)
 	}
 
-	found, err := st.SearchUsers(ctx, "Dan", 10, time.Now())
+	found, err := st.SearchUsers(ctx, "Dan", 10, time.Now(), DirectoryScope{Everyone: true})
 	if err != nil || len(found) != 1 || found[0].ID != dana.ID {
 		t.Fatalf("search by prefix: %+v %v", found, err)
 	}
-	if found, _ := st.SearchUsers(ctx, "ADMIN@example.com", 10, time.Now()); len(found) != 1 {
+	if found, _ := st.SearchUsers(ctx, "ADMIN@example.com", 10, time.Now(), DirectoryScope{Everyone: true}); len(found) != 1 {
 		t.Fatalf("search by exact address: %+v", found)
 	}
-	if found, _ := st.SearchUsers(ctx, "okafor@example.com", 10, time.Now()); len(found) != 0 {
+	if found, _ := st.SearchUsers(ctx, "okafor@example.com", 10, time.Now(), DirectoryScope{Everyone: true}); len(found) != 0 {
 		t.Fatalf("search must not match a partial address: %+v", found)
 	}
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -138,6 +139,45 @@ func (s *Store) CreateOrganization(ctx context.Context, in NewOrganization) (mod
 		return model.Organization{}, wrapErr(err)
 	}
 	return org, nil
+}
+
+// ErrEmailConflict is returned by CreateOrganizationInviting when the address
+// of the administrator it invites already has an account, which a slug
+// conflict on the same call must not be mistaken for.
+var ErrEmailConflict = errors.New("store: email conflict")
+
+// CreateOrganizationInviting is CreateOrganization whose first administrator
+// is a person invited by address: the organization, the invited account it
+// owns and its admin membership are one transaction, so neither exists
+// without the other. A taken slug is ErrConflict and a taken address
+// ErrEmailConflict.
+func (s *Store) CreateOrganizationInviting(ctx context.Context, in NewOrganization, email string, invitedBy uuid.UUID) (model.Organization, model.User, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Organization{}, model.User{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx,
+		"INSERT INTO organizations AS o (name, slug, description, created_by) VALUES ($1, $2, $3, $4) RETURNING "+organizationColumns,
+		in.Name, in.Slug, in.Description, in.CreatedBy)
+	if err != nil {
+		return model.Organization{}, model.User{}, wrapErr(err)
+	}
+	org, err := pgx.CollectExactlyOneRow(rows, scanOrganization)
+	if err != nil {
+		return model.Organization{}, model.User{}, wrapErr(err)
+	}
+	u, err := insertOwnedUser(ctx, tx, email, org.ID, in.AdminRole, invitedBy)
+	switch {
+	case errors.Is(err, ErrConflict):
+		return model.Organization{}, model.User{}, ErrEmailConflict
+	case err != nil:
+		return model.Organization{}, model.User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Organization{}, model.User{}, wrapErr(err)
+	}
+	return org, u, nil
 }
 
 // GetOrganization looks an organization up by id or slug. A slug can never be
@@ -381,6 +421,9 @@ func insertOrganizationMembership(ctx context.Context, tx pgx.Tx, orgID uuid.UUI
 	user, identity, group, ok := subjectColumns(subject)
 	if !ok {
 		return uuid.Nil, ErrNotFound
+	}
+	if err := confine(ctx, tx, OrganizationPlace(orgID), subject); err != nil {
+		return uuid.Nil, err
 	}
 	var id uuid.UUID
 	if err := tx.QueryRow(ctx,
@@ -696,10 +739,11 @@ func (s *Store) organizationPolicies(ctx context.Context, p model.Principal, whe
 }
 
 // instanceLevelPrincipal is the predicate "the principal of membership m is
-// instance-level": owned by no organization. No principal can be owned by one
-// yet, so it holds for every membership; it is named once here so that the
-// two counts below narrow together when ownership arrives.
-const instanceLevelPrincipal = "TRUE"
+// instance-level": owned by no organization. It is named once here so that
+// the two counts below narrow together.
+const instanceLevelPrincipal = "COALESCE((SELECT ou.organization_id FROM users ou WHERE ou.id = m.user_id), " +
+	"(SELECT oi.organization_id FROM identities oi WHERE oi.id = m.identity_id), " +
+	"(SELECT og.organization_id FROM groups og WHERE og.id = m.group_id)) IS NULL"
 
 // CountExternalMemberships counts the memberships instance-level principals
 // hold in an organization or in one of its live projects: its external

@@ -146,7 +146,7 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (Id
 		return Identity{}, "", err
 	}
 	maker := c.User.ID
-	i, err := s.st.CreateIdentity(ctx, name, hash, &maker)
+	i, err := s.st.CreateIdentity(ctx, name, hash, &maker, nil)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return Identity{}, "", ErrIdentityNameTaken

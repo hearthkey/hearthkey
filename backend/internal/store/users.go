@@ -14,7 +14,7 @@ import (
 )
 
 const userColumns = "u.id, u.email, u.password_hash, u.first_name, u.last_name, u.display_name, " +
-	"u.status, u.locale, u.password_changed_at, u.last_login_at, u.invited_by, u.disabled_at, u.created_at, u.updated_at, " +
+	"u.status, u.locale, u.password_changed_at, u.last_login_at, u.invited_by, u.disabled_at, u.organization_id, u.created_at, u.updated_at, " +
 	photoVersionExpr + " AS photo_version"
 
 // photoVersionExpr is the version string in a user's photoUrl: the first four
@@ -69,6 +69,9 @@ type UserFilter struct {
 	Role   string
 	// Search matches a substring of the email or of any of the names.
 	Search string
+	// Owner keeps the people one organization owns, or the instance-level
+	// ones.
+	Owner OwnerFilter
 }
 
 // UserCursorKey is the sort key a user listing pages on. Emails are unique,
@@ -174,6 +177,46 @@ func (s *Store) CreateInvitedUser(ctx context.Context, email, role string, invit
 	return u, nil
 }
 
+// CreateOwnedUser inserts a person an organization owns who has not signed in
+// yet: status invited, the organization on the row, and their home membership
+// of it carrying role, all in one transaction. They get no instance
+// membership: an owned person holds nothing on the instance. ErrConflict when
+// the address is taken.
+func (s *Store) CreateOwnedUser(ctx context.Context, email string, org uuid.UUID, role string, invitedBy uuid.UUID) (model.User, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	u, err := insertOwnedUser(ctx, tx, email, org, role, invitedBy)
+	if err != nil {
+		return model.User{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	return u, nil
+}
+
+// insertOwnedUser writes an invited person an organization owns and their
+// home membership, inside the caller's transaction.
+func insertOwnedUser(ctx context.Context, tx pgx.Tx, email string, org uuid.UUID, role string, invitedBy uuid.UUID) (model.User, error) {
+	rows, err := tx.Query(ctx,
+		"INSERT INTO users AS u (email, first_name, last_name, status, invited_by, organization_id) VALUES ($1, '', '', $2, $3, $4) RETURNING "+userColumns,
+		email, model.UserInvited, invitedBy, org)
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.User])
+	if err != nil {
+		return model.User{}, wrapErr(err)
+	}
+	if _, err := insertOrganizationMembership(ctx, tx, org, personSubject(u.ID), []NewRole{{Role: role}}); err != nil {
+		return model.User{}, err
+	}
+	return u, nil
+}
+
 // GetUserByEmail looks a user up by exact (lowercased) email.
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (model.User, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+userColumns+" FROM users u WHERE u.email = $1", email)
@@ -230,7 +273,8 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at 
 	if f.Role != "" {
 		l.where(instanceRoleExpr(l.bind(at)) + " = " + l.bind(f.Role))
 	}
-	l.where(searchAny(f.Search, &l.args, "u.email", "u.first_name", "u.last_name", "u.display_name"))
+	l.where(searchAny(f.Search, &l.args, "u.email", "u.first_name", "u.last_name", "u.display_name"),
+		f.Owner.predicate("u.organization_id", &l.args))
 	sel := func(args *[]any) string {
 		*args = append(*args, at)
 		return userWithRoleColumns(fmt.Sprintf("$%d", len(*args)))
@@ -240,13 +284,16 @@ func (s *Store) ListUsers(ctx context.Context, f UserFilter, page PageQuery, at 
 }
 
 // SearchUsers is the directory lookup: at most limit users whose name starts
-// with the query or whose email is exactly it, active and invited alike.
-func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at time.Time) ([]model.UserWithRole, error) {
+// with the query or whose email is exactly it, active and invited alike, among
+// the people scope lets the caller find. The scope is a predicate in the
+// query, so nobody outside it is ever fetched.
+func (s *Store) SearchUsers(ctx context.Context, query string, limit int, at time.Time, scope DirectoryScope) ([]model.UserWithRole, error) {
+	args := []any{model.UserDisabled, strings.ToLower(query), escapeLike(query) + "%", limit, at}
+	pred := scope.predicate(&args)
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+userWithRoleColumns("$5")+" FROM users u WHERE u.status <> $1 AND ("+
 			"u.email = $2 OR u.first_name ILIKE $3 ESCAPE '\\' OR u.last_name ILIKE $3 ESCAPE '\\' OR u.display_name ILIKE $3 ESCAPE '\\') "+
-			"ORDER BY u.email LIMIT $4",
-		model.UserDisabled, strings.ToLower(query), escapeLike(query)+"%", limit, at)
+			"AND "+pred+" ORDER BY u.email LIMIT $4", args...)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -373,7 +420,9 @@ func (s *Store) EnableUser(ctx context.Context, id uuid.UUID) (model.User, error
 // versions and audit lines point at it, but everything identifying goes. The
 // address is replaced with an unroutable placeholder, the names and the hash
 // are cleared, memberships, single-use links and the profile photo are
-// removed and every token is revoked, all in one transaction.
+// removed and every token is revoked, all in one transaction. The
+// organization that owned them lets go of the row too: a tombstone holds
+// nothing, and it must not keep the organization from being emptied.
 func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmail string, at time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -383,7 +432,7 @@ func (s *Store) AnonymiseUser(ctx context.Context, id uuid.UUID, placeholderEmai
 
 	tag, err := tx.Exec(ctx,
 		"UPDATE users SET email = $2, first_name = '', last_name = '', display_name = '', password_hash = NULL, "+
-			"password_changed_at = NULL, locale = NULL, status = $3, disabled_at = $4, invited_by = NULL WHERE id = $1",
+			"password_changed_at = NULL, locale = NULL, status = $3, disabled_at = $4, invited_by = NULL, organization_id = NULL WHERE id = $1",
 		id, placeholderEmail, model.UserDisabled, at)
 	if err != nil {
 		return wrapErr(err)

@@ -220,7 +220,7 @@ func TestCreatingIdentitiesIsAGrant(t *testing.T) {
 	if err != nil || adminBot.CreatedBy == nil || adminBot.CreatedBy.ID != f.admin.User.ID {
 		t.Fatalf("the administrator's: %+v %v", adminBot, err)
 	}
-	old, err := f.st.CreateIdentity(ctx, "old-bot", "$h", nil)
+	old, err := f.st.CreateIdentity(ctx, "old-bot", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

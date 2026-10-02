@@ -34,15 +34,16 @@ var (
 	// groups.
 	ErrNotEmpty = apierr.New("organization_not_empty", "the organization still owns projects, people, identities or groups")
 	// ErrPrincipalOutOfScope answers a write that would reach past the scope a
-	// principal or a project belongs to: moving a project out of an
-	// organization while its own principals are members (counted in params),
-	// or straight from one organization to another, which is two moves.
-	ErrPrincipalOutOfScope = apierr.New("principal_out_of_scope", "that would reach outside the scope it belongs to")
+	// principal or a project belongs to. The confinement rule that raises it
+	// is open code in internal/model, asked by the store on every write.
+	ErrPrincipalOutOfScope = model.ErrPrincipalOutOfScope
 	// ErrExternalMembersNotAllowed answers a write that would bring an
 	// instance-level principal into an organization whose policy keeps them
 	// out. Its params name the organization.
-	ErrExternalMembersNotAllowed = apierr.New("external_members_not_allowed",
-		"this organization does not allow members from outside it")
+	ErrExternalMembersNotAllowed = model.ErrExternalMembersNotAllowed
+	// ErrPrincipalHasOutsideAccess answers a transfer into an organization of
+	// a principal that still reaches something outside it.
+	ErrPrincipalHasOutsideAccess = model.ErrPrincipalHasOutsideAccess
 	// ErrPolicyExceedsInstance answers a policy duration longer than the
 	// instance's own: an organization may shorten a lifetime, never lengthen
 	// it. Its params name the setting and the ceiling in seconds.

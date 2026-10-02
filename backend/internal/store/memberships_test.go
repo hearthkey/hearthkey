@@ -126,7 +126,7 @@ func TestListingMembershipsByKind(t *testing.T) {
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
 
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 	}
 
 	// Neither is an identity, however much it is granted.
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 	billing, _ := newProject(t, st, by, "billing")
 	newProject(t, st, by, "unreachable")
 
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := newProject(t, st, admin.ID, "homelab")
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil)
+	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

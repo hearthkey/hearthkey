@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
 // RequireMFA is a two-step requirement: nobody, the administrators of the level
@@ -100,4 +102,67 @@ type OrganizationCounts struct {
 // Empty reports whether it owns nothing.
 func (c OrganizationCounts) Empty() bool {
 	return c.Projects == 0 && c.Users == 0 && c.Identities == 0 && c.Groups == 0
+}
+
+// Params names the organization in a refusal's params, the three fields every
+// code that names an organization carries.
+func (o OrganizationRef) Params() map[string]any {
+	return map[string]any{"organizationId": o.ID.String(), "organizationSlug": o.Slug, "organizationName": o.Name}
+}
+
+var (
+	// ErrPrincipalOutOfScope answers a write that would reach past the scope a
+	// principal or a project belongs to: a principal an organization owns
+	// given a membership, a privilege or a group outside it, an instance-level
+	// group given a member an organization owns, a project moved out of an
+	// organization while its own principals are members, or anything moved
+	// straight from one organization to another, which is two moves.
+	ErrPrincipalOutOfScope = apierr.New("principal_out_of_scope", "that would reach outside the scope it belongs to")
+	// ErrExternalMembersNotAllowed answers a write that would bring an
+	// instance-level principal into an organization whose policy keeps them
+	// out. Its params name the organization.
+	ErrExternalMembersNotAllowed = apierr.New("external_members_not_allowed",
+		"this organization does not allow members from outside it")
+	// ErrPrincipalHasOutsideAccess answers transferring a principal into an
+	// organization while it still reaches something outside it. Its params
+	// count what is in the way.
+	ErrPrincipalHasOutsideAccess = apierr.New("principal_has_outside_access",
+		"the principal still has access outside that organization")
+)
+
+// Placement is how a principal stands at the place a write would attach it:
+// a membership, a privilege, or a seat in a group.
+type Placement int
+
+const (
+	// PlacementInside is a principal of the place's own scope: an
+	// instance-level principal on the instance or on something instance-level,
+	// or an organization's own principal in that organization.
+	PlacementInside Placement = iota
+	// PlacementExternal is an instance-level principal attached inside an
+	// organization: allowed while the organization's policy takes external
+	// members.
+	PlacementExternal
+	// PlacementOutOfScope is a principal an organization owns attached
+	// anywhere outside that organization. It is never allowed.
+	PlacementOutOfScope
+)
+
+// Confine is the confinement rule. owner is the organization that owns the
+// principal, nil for an instance-level one; place is the organization that
+// owns where it would be attached — the organization itself, the project's,
+// the group's — nil for something instance-level; instance says the place is
+// the instance itself, an instance membership or privilege, which only an
+// instance-level principal may hold. internal/store asks it on every write
+// that attaches a principal, in the write's own transaction.
+func Confine(owner, place *uuid.UUID, instance bool) Placement {
+	switch {
+	case owner == nil && (instance || place == nil):
+		return PlacementInside
+	case owner == nil:
+		return PlacementExternal
+	case !instance && place != nil && *place == *owner:
+		return PlacementInside
+	}
+	return PlacementOutOfScope
 }

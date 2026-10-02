@@ -11,23 +11,36 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const identityColumns = "id, name, client_id, client_secret_hash, last_login_at, created_by AS created_by_id, created_at, updated_at" //nolint:gosec // column list, not a credential
+const identityColumns = "id, name, client_id, client_secret_hash, last_login_at, created_by AS created_by_id, organization_id, created_at, updated_at" //nolint:gosec // column list, not a credential
 
 // IdentityFilter narrows identities to the ones somebody manages. ManagedBy
 // nil is every identity, which is what an instance administrator manages;
-// otherwise it is the ones that person created. Who manages what is decided by
+// otherwise it is the ones that person created and every one owned by an
+// organization in Organizations, where they hold the identity permission the
+// call needs. Owner then narrows to one owner. Who manages what is decided by
 // the caller from internal/authz; this is only the predicate.
 type IdentityFilter struct {
-	ManagedBy *uuid.UUID
+	ManagedBy     *uuid.UUID
+	Organizations []uuid.UUID
+	Owner         OwnerFilter
 }
 
-// managedBy is the predicate for an IdentityFilter, binding its value: every
-// row when it is nil, else the rows that person created. A row whose creator
-// is unknown matches only the first, so the administrators alone manage it.
+// managedBy is the predicate for an IdentityFilter, binding its values: every
+// row when ManagedBy is nil, else the rows that person created and the rows
+// owned by the organizations named. A row whose creator is unknown and that
+// no organization owns matches only the first, so the administrators alone
+// manage it.
 func (f IdentityFilter) managedBy(args *[]any) string {
 	*args = append(*args, f.ManagedBy)
 	n := len(*args)
-	return fmt.Sprintf("($%d::uuid IS NULL OR created_by = $%d)", n, n)
+	orgs := f.Organizations
+	if orgs == nil {
+		orgs = []uuid.UUID{}
+	}
+	*args = append(*args, orgs)
+	m := len(*args)
+	return fmt.Sprintf("($%d::uuid IS NULL OR created_by = $%d OR organization_id = ANY($%d::uuid[])) AND %s",
+		n, n, m, f.Owner.predicate("organization_id", args))
 }
 
 // GetIdentity looks an identity up by id.
@@ -94,11 +107,12 @@ func (s *Store) GetIdentitiesByID(ctx context.Context, ids []uuid.UUID) ([]model
 }
 
 // CreateIdentity inserts an identity made by createdBy (nil when nobody is
-// recorded); the database assigns its client id. A taken name is ErrConflict.
-func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string, createdBy *uuid.UUID) (model.Identity, error) {
+// recorded) and owned by owner (nil for an instance-level one); the database
+// assigns its client id. A taken name is ErrConflict.
+func (s *Store) CreateIdentity(ctx context.Context, name, secretHash string, createdBy, owner *uuid.UUID) (model.Identity, error) {
 	rows, err := s.pool.Query(ctx,
-		"INSERT INTO identities (name, client_secret_hash, created_by) VALUES ($1, $2, $3) RETURNING "+identityColumns,
-		name, secretHash, createdBy)
+		"INSERT INTO identities (name, client_secret_hash, created_by, organization_id) VALUES ($1, $2, $3, $4) RETURNING "+identityColumns,
+		name, secretHash, createdBy, owner)
 	if err != nil {
 		return model.Identity{}, wrapErr(err)
 	}

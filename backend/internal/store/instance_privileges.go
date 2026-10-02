@@ -95,7 +95,16 @@ func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivi
 	default:
 		user = &in.Holder.ID
 	}
-	rows, err := s.pool.Query(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.InstancePrivilege{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Only an instance-level user or group holds anything on the instance.
+	if err := confine(ctx, tx, InstancePlace(), in.Holder); err != nil {
+		return model.InstancePrivilege{}, err
+	}
+	rows, err := tx.Query(ctx,
 		"INSERT INTO instance_privileges AS ip (user_id, group_id, permissions, is_temporary, temporary_mode, temporary_range, "+
 			"temporary_access_start_time, temporary_access_end_time, created_by) "+
 			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+instancePrivilegeColumns,
@@ -104,7 +113,10 @@ func (s *Store) CreateInstancePrivilege(ctx context.Context, in NewInstancePrivi
 		return model.InstancePrivilege{}, wrapErr(err)
 	}
 	p, err := pgx.CollectExactlyOneRow(rows, scanAs(instancePrivilegeRow.privilege))
-	return p, wrapErr(err)
+	if err != nil {
+		return model.InstancePrivilege{}, wrapErr(err)
+	}
+	return p, wrapErr(tx.Commit(ctx))
 }
 
 // DeleteInstancePrivilege removes one grant and returns what it removed, so
