@@ -304,6 +304,56 @@ describe("an organization's projects", () => {
   });
 });
 
+describe("an organization's tabs", () => {
+  it('shows an admin every tab but the audit log, which is reserved', async () => {
+    await openOrganization('/admin/organizations/acme');
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
+    expect(tabs).toEqual([
+      'Projects',
+      'People',
+      'Identities',
+      'Groups',
+      'Access',
+      'Roles',
+      'Policy',
+      'Settings',
+    ]);
+  });
+
+  it('shows the audit tab, reserved, to whoever may read the audit log', async () => {
+    const user = userEvent.setup();
+    await openOrganization('/admin/organizations/acme', {
+      organizations: [
+        acme({
+          permissions: [
+            { subject: 'organization', action: ['read'] },
+            { subject: 'audit-logs', action: ['read'] },
+          ],
+        }),
+      ],
+    });
+    await user.click(screen.getByRole('tab', { name: 'Audit' }));
+    expect(await screen.findByText(/arrives in a later release/)).toBeInTheDocument();
+  });
+
+  it('shows an instance admin who has not joined what they manage, and a way to join for the rest', async () => {
+    await openOrganization('/admin/organizations/acme', {
+      organizations: [acme({ roles: [] })],
+    });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Projects',
+      'People',
+      'Identities',
+      'Groups',
+      'Access',
+      'Roles',
+      'Policy',
+      'Settings',
+    ]);
+    expect(screen.getByRole('button', { name: 'Join as admin' })).toBeInTheDocument();
+  });
+});
+
 describe("an organization's settings", () => {
   it('renames it and follows a new slug', async () => {
     const { api, app } = await openOrganization('/admin/organizations/acme?tab=settings');

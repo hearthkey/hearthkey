@@ -1687,5 +1687,6 @@
   "org_guardrail_applies_all": "Everyone",
   "org_guardrail_intro": "Every rule here forbids, in every project the organization owns, for whomever it binds.",
   "org_guardrail_save": "Save guardrail",
-  "org_guardrail_saved": "Saved."
+  "org_guardrail_saved": "Saved.",
+  "org_audit_reserved": "The organization's audit log arrives in a later release. Nothing is shown here yet."
 }

@@ -326,6 +326,12 @@ function OrganizationPage() {
         />
       ),
     },
+    // Reserved for the audit log: shown only to someone who holds
+    // `audit-logs: read`, which nobody can until the log exists.
+    audit: {
+      label: () => m.org_tab_audit(),
+      render: () => <p className="text-sm text-accent">{m.org_audit_reserved()}</p>,
+    },
     settings: {
       label: () => m.org_tab_settings(),
       render: () => (
