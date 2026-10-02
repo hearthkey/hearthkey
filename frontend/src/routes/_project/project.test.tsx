@@ -453,6 +453,30 @@ describe('the sidebar', () => {
     expect(within(nav).getByText('Instance')).toBeInTheDocument();
   });
 
+  it("shows a user an organization owns that organization, and none of the instance's pages", async () => {
+    const owned = fakeApi({
+      signedIn: true,
+      session: { instanceRole: null, organization: { id: 'o1', slug: 'acme', name: 'Acme' } },
+    });
+    renderApp(owned, secretsPath());
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    const link = await within(nav).findByRole('link', { name: 'Acme' });
+    expect(link).toHaveAttribute('href', '/organizations/acme');
+    expect(within(nav).getByText('Administration')).toBeInTheDocument();
+    for (const page of ['Users', 'Groups', 'All projects', 'Instance settings']) {
+      expect(within(nav).queryByRole('link', { name: page })).not.toBeInTheDocument();
+    }
+  });
+
+  it('turns a user an organization owns away from an instance administration address', async () => {
+    const owned = fakeApi({
+      signedIn: true,
+      session: { instanceRole: null, organization: { id: 'o1', slug: 'acme', name: 'Acme' } },
+    });
+    const app = renderApp(owned, '/admin/settings');
+    await waitFor(() => expect(app.location().pathname).toBe('/'));
+  });
+
   it('turns a non-admin away from an administration address', async () => {
     const member = fakeApi({ signedIn: true, session: { instanceRole: 'member' } });
     const app = renderApp(member, '/admin/users');

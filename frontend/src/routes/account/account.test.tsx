@@ -85,6 +85,21 @@ describe('account page', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
+  it('says which organization manages an owned account, and nothing for an instance-level one', async () => {
+    const owned = fakeApi({
+      signedIn: true,
+      session: { instanceRole: null, organization: { id: 'o1', slug: 'acme', name: 'Acme' } },
+    });
+    const first = await openPage(owned);
+    const line = await screen.findByText(/^Managed by/);
+    expect(line.closest('p')).toHaveTextContent(/^Managed by Acme\./);
+    expect(within(line.closest('p')!).getByText('Acme').closest('bdi')).not.toBeNull();
+    first.unmount();
+
+    await openPage(fakeApi({ signedIn: true }));
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+
   it('shows all six sections as in-page anchors', async () => {
     await openPage(fakeApi({ signedIn: true }));
     const anchors: Record<string, string> = {

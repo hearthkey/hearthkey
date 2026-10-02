@@ -1,4 +1,5 @@
 import {
+  Building2Icon,
   FolderIcon,
   IdCardIcon,
   KeyRoundIcon,
@@ -15,7 +16,7 @@ import { Example, Row } from '../gallery/helpers';
 export const story = {
   name: 'Navigation sections',
   description:
-    'The left navigation\'s three sections: the project\'s own pages under its name as plain text, then Instance, then Administration for instance admins only. A row marks itself with data-status="active" when its route is the one on screen; here that is set by hand.',
+    "The left navigation's three sections: the project's own pages under its name as plain text, then Instance, then Administration: the instance's pages for an instance admin, or, for a user an organization owns, that organization alone (its name isolated). A row marks itself with data-status=\"active\" when its route is the one on screen; here that is set by hand.",
 };
 
 function ProjectSection({ heading }: { heading: string }) {
@@ -74,6 +75,14 @@ export default function NavSectionsStory() {
         </nav>
         <nav aria-label="Sections, right to left" className="w-56 space-y-4">
           <ProjectSection heading="مشروع الشبكة" />
+        </nav>
+        <nav aria-label="Sections, owned by an organization" className="w-56 space-y-4">
+          <NavSection heading="Administration">
+            <NavItem href="#">
+              <Building2Icon />
+              <bdi className="truncate">Acme</bdi>
+            </NavItem>
+          </NavSection>
         </nav>
       </Row>
     </Example>

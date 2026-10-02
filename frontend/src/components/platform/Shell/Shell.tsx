@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Building2Icon,
   ChevronsUpDownIcon,
   FolderIcon,
   HouseIcon,
@@ -30,7 +31,7 @@ import {
 import { Ember } from '../Ember';
 import { NavItem, NavSection, navItemVariants } from '../Nav';
 import { cn } from '@/lib/cn';
-import { permissionsQueryOptions, statusQueryOptions } from '@/lib/api';
+import { meQueryOptions, permissionsQueryOptions, statusQueryOptions } from '@/lib/api';
 import type { Project, Session } from '@/lib/api';
 import { can } from '@/lib/can';
 import { useHeaderState } from '@/lib/header';
@@ -133,6 +134,9 @@ function Sidebar({
   onClose: () => void;
 }) {
   const status = useQuery(statusQueryOptions);
+  // Which organization owns this user, if one does; until it is known the
+  // section is simply not drawn.
+  const owner = useQuery(meQueryOptions).data?.organization ?? null;
   const { project } = useProjectContext();
   return (
     <>
@@ -214,6 +218,20 @@ function Sidebar({
                 }
               />
             </NavSection>
+          ) : owner ? (
+            // A user an organization owns administers nothing of the
+            // instance's, so this section is their organization alone. Its
+            // pages are an enterprise addition, reached by address.
+            <NavSection heading={m.shell_section_administration()}>
+              <NavItem
+                render={
+                  <a href={organizationHref(owner.slug)} onClick={onClose}>
+                    <Building2Icon />
+                    <bdi className="truncate">{owner.name}</bdi>
+                  </a>
+                }
+              />
+            </NavSection>
           ) : null}
         </nav>
         {import.meta.env.DEV ? (
@@ -250,6 +268,9 @@ function Sidebar({
     </>
   );
 }
+
+/** Where an organization's own pages are. */
+const organizationHref = (slug: string) => `/organizations/${encodeURIComponent(slug)}`;
 
 /**
  * The project's own pages, for the project the address names, or on a page

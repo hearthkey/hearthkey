@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
+  Building2Icon,
   ClockIcon,
   KeyRoundIcon,
   LifeBuoyIcon,
@@ -158,6 +159,20 @@ function AccountPage() {
         ))}
       </nav>
       <div className="min-w-0 space-y-6">
+        {account.organization ? (
+          // An organization owns this account: its admins manage it, beside
+          // the instance's, which is worth saying before anything is changed.
+          <p className="flex items-start gap-2 rounded-lg border border-border bg-container px-4 py-3 text-sm">
+            <Building2Icon className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            <span>
+              <Rich
+                text={m.account_page_managed_by({ organization: account.organization.name })}
+                tags={{ org: (s) => <span className="font-medium">{s}</span> }}
+              />{' '}
+              <span className="text-accent">{m.account_page_managed_by_note()}</span>
+            </span>
+          </p>
+        ) : null}
         <ProfileCard account={account} />
         <SignInCard account={account} mailConfigured={mailConfigured} />
         <SecurityCard />

@@ -1399,5 +1399,7 @@
   "roles_hidden_by_organization": "Hidden by <org>{organization}</org>",
   "roles_organization_badge": "From <org>{organization}</org>",
   "roles_organization_note": "This role belongs to the organization <org>{organization}</org>, which can use it in every project it owns. It is read-only here; change it in the organization.",
-  "shell_project_group_instance": "No organization"
+  "shell_project_group_instance": "No organization",
+  "account_page_managed_by": "Managed by <org>{organization}</org>.",
+  "account_page_managed_by_note": "This account belongs to the organization: its administrators can change or disable it, as the instance's can."
 }
