@@ -386,30 +386,6 @@ func (s *Store) CountOrganizations(ctx context.Context) (int, error) {
 	return n, wrapErr(err)
 }
 
-// CountOrganizationProjects returns how many live projects each organization
-// named owns. One with none is left out of the map.
-func (s *Store) CountOrganizationProjects(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
-	out := map[uuid.UUID]int{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := s.pool.Query(ctx,
-		"SELECT organization_id, count(*) FROM projects WHERE organization_id = ANY($1) AND deleted_at IS NULL GROUP BY organization_id", ids)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id uuid.UUID
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, wrapErr(err)
-		}
-		out[id] = n
-	}
-	return out, wrapErr(rows.Err())
-}
-
 // An organization membership is the same memberships row with the
 // organization in place of a project: one principal attached to one
 // organization, carrying organization roles. It never reaches into a project

@@ -101,7 +101,7 @@ func TestOrganizationLifecycle(t *testing.T) {
 	if _, err := st.SetProjectOrganization(ctx, p.ID, &other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if counts, err := st.CountOrganizationProjects(ctx, []uuid.UUID{other.ID, acme.ID}); err != nil || counts[other.ID] != 1 || counts[acme.ID] != 0 {
+	if counts, err := st.CountOwned(ctx, []uuid.UUID{other.ID, acme.ID}); err != nil || counts[other.ID] != (model.OrganizationCounts{Projects: 1}) || !counts[acme.ID].Empty() {
 		t.Fatalf("counts: %v %v", counts, err)
 	}
 	if _, err := st.PurgeOrganization(ctx, other.ID); !errors.Is(err, ErrNotFound) {
