@@ -3,7 +3,7 @@ import type { Project } from './projects';
 import type { GroupSubject, UserRef, Subject, TemporaryGrant } from './refs';
 import type { Rule } from './rules';
 
-// Instance-wide administration (P2 §6, §8): the two-step verification
+// Instance-wide administration: the two-step verification
 // requirement, which built-in roles are hidden everywhere, who besides an
 // instance admin may create a project, and the admin's view of every project.
 
@@ -21,7 +21,7 @@ export type UpdateInstanceSettingsRequest = Partial<
   Pick<InstanceSettings, 'requireMfa' | 'hiddenBuiltInRoles'>
 >;
 
-/** Who besides an instance admin may create a project (D03, D04, P2 §8). */
+/** Who besides an instance admin may create a project. */
 export interface InstancePrivilege extends TemporaryGrant {
   id: string;
   subject: Subject<InstancePrivilegeKind>;

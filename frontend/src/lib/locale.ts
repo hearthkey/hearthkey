@@ -22,7 +22,7 @@ function isLocale(value: string): value is Locale {
 /**
  * Applied once a session is restored (`guard.ts`): `users.locale` on the
  * server wins over whatever a previous visitor left in this browser's
- * `localStorage` (D05). `reload: false` updates the strategy's storage
+ * `localStorage`. `reload: false` updates the strategy's storage
  * without navigating, which is right here because this runs before the route
  * tree has rendered anything for `getLocale()` to have gotten wrong yet.
  * A locale this build does not ship, or none recorded server-side, changes

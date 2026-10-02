@@ -131,7 +131,7 @@ import { m } from '@/paraglide/messages';
 
 /**
  * What the address says about the page beyond the folder: the table's page
- * and search text (`cursor`, `search`, P2 §9), the environments shown and the
+ * and search text (`cursor`, `search`), the environments shown and the
  * key whose panel is open.
  */
 interface SecretsSearch extends PagedSearch {
@@ -937,7 +937,7 @@ function EnvironmentRow({
   const at = { environment: env.slug, secretPath: where.path, secretName: secretKey };
   const mayRead = can(rules, 'secrets', 'readValue', at);
   const mayEdit = can(rules, 'secrets', 'edit', at);
-  // Moving is a delete here and a create there (D08), as in the panel.
+  // Moving is a delete here and a create there, as in the panel.
   const mayDelete = can(rules, 'secrets', 'delete', at);
   const [value, setValue] = useState<string | null>(null);
   // The rules said yes but the server kept the value back.
@@ -1581,7 +1581,7 @@ function SecretForm({
   });
   // The environment a new key's last write failed in, to name it beside the error.
   const [failedIn, setFailedIn] = useState<string | null>(null);
-  // Moving a key is checked as a delete here and a create there (D08), and
+  // Moving a key is checked as a delete here and a create there, and
   // deleting one is the same check, so both are offered to whoever may take
   // this key away from this folder of this environment. There is no Rename:
   // the server has no route for it.

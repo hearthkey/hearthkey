@@ -22,7 +22,7 @@ import type { Rule } from '@/lib/api';
 const accessPath = '/access?project=homelab';
 const membershipsPath = '/api/v1/projects/homelab/memberships';
 
-/** D09's own example document, as the Jellyfin operator role holds it. */
+/** An example document, as the Jellyfin operator role holds it. */
 const operatorRules: Rule[] = [
   {
     subject: 'secrets',
@@ -44,7 +44,7 @@ const operatorRules: Rule[] = [
 ];
 
 /**
- * The project M3.1 draws: an admin, a temporary developer, someone who holds a
+ * The project: an admin, a temporary developer, someone who holds a
  * role through a group, a disabled person and an expired grant.
  */
 function seeded() {
@@ -511,7 +511,7 @@ describe('project access', () => {
     expect(within(roles).getByText(/no longer offered/)).toBeInTheDocument();
   });
 
-  it('renders the D09 example as Denied, naming the forbid rule', async () => {
+  it('renders the example as Denied, naming the forbid rule', async () => {
     const api = seeded();
     await openPage(api);
     const user = userEvent.setup();

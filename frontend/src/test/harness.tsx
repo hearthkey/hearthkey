@@ -129,7 +129,7 @@ export interface FakeProject {
   admins?: string[];
 }
 
-/** Who besides an instance admin may create a project (P2 §8). */
+/** Who besides an instance admin may create a project. */
 export interface FakeInstancePrivilege {
   id: string;
   subject: Subject<InstancePrivilegeKind>;
@@ -209,7 +209,7 @@ export interface FakeAccountSession {
   expiresAt: string;
 }
 
-/** One registered passkey, as `GET /account/mfa` lists it (`TF-12`). */
+/** One registered passkey, as `GET /account/mfa` lists it. */
 export interface FakePasskey {
   id: string;
   name: string;
@@ -221,14 +221,14 @@ export interface FakePasskey {
 }
 
 /**
- * Two-step verification (D06, P2 §6): what the Security card on `/account`
+ * Two-step verification: what the Security card on `/account`
  * reads, and what the routes that add or remove a factor change. Its defaults
  * come from `account.mfa`, so a fixture that only wants the two-step badge
  * keeps working and gets a card that agrees with it.
  */
 /**
- * The half-finished sign-in between the password step and the second one
- * (D06): a token that is not a session and cannot be presented as one. It is
+ * The half-finished sign-in between the password step and the second one:
+ * a token that is not a session and cannot be presented as one. It is
  * created by `/auth/login` or by accepting an invitation, spent by the call
  * that succeeds, and burnt by five wrong codes.
  */
@@ -286,7 +286,7 @@ export interface FakeAccountProject {
 }
 
 /** `/account`'s own state: the fields `users.locale`, `mail_configured` and the
- * rest of D05 add beside the session fields every area already carries. */
+ * rest of the account page add beside the session fields every area already carries. */
 export interface FakeAccountState {
   locale: string | null;
   mailConfigured: boolean;
@@ -298,7 +298,7 @@ export interface FakeAccountState {
   projects: FakeAccountProject[];
   sessions: FakeAccountSession[];
   /** A `photo_*` code `PUT /account/photo` answers instead of accepting the
-   * bytes, for the refusals only the server can make (`TF-11`). */
+   * bytes, for the refusals only the server can make. */
   photoUploadError: string | null;
 }
 
@@ -345,7 +345,7 @@ export interface FakeGroupReach {
   roles: FakeGroupRole[];
 }
 
-/** A group, for the `/admin/groups` page (`TF-08`) and for picking one on
+/** A group, for the `/admin/groups` page and for picking one on
  * another admin page (invitations). `members` is the list that page edits; a
  * fixture that only needs a count gives `memberCount` instead. */
 export interface FakeGroup {
@@ -424,7 +424,7 @@ export interface FakeRoleAssignee {
   expired?: boolean;
 }
 
-/** Someone besides the signed-in session, as `/admin/users` (`TF-07`) lists
+/** Someone besides the signed-in session, as `/admin/users` lists
  * them. The signed-in user is always in the list too, synthesised from
  * `session`, the way a real instance always includes the caller. */
 export interface FakeUser {
@@ -462,17 +462,17 @@ export interface FakeApi {
   invitations: FakeInvitation[];
   passwordResets: FakePasswordReset[];
   account: FakeAccountState;
-  /** Two-step verification, its own area since `TF-12` (D06, P2 §6). */
+  /** Two-step verification, its own area. */
   mfa: FakeMfaState;
   access: FakeAccess;
   /** The folders the first project has, for the role editor's glob fields. */
   folderPaths: string[];
   /** Administration: users beyond the signed-in one, and the instance's own
-   * two-step policy and hidden built-in project roles (`TF-07`). */
+   * two-step policy and hidden built-in project roles. */
   users: FakeUser[];
   /**
    * The most rows any list answers in one page, whatever `limit` asks for;
-   * null for the contract's own (`limit`, default 100, at most 1000). Lets a
+   * null for the server's own (`limit`, default 100, at most 1000). Lets a
    * test see a whole-list read follow `nextCursor` without a thousand rows.
    */
   pageCap: number | null;
@@ -523,7 +523,7 @@ export const adminPermissions: Rule[] = [
 ];
 
 /**
- * The four roles the server ships, with the documents D09 gives them. A test
+ * The four roles the server ships, with their documents. A test
  * that needs a custom role adds it to this list.
  */
 export const builtInRoles = (): FakeRole[] => [
@@ -601,8 +601,8 @@ function json(status: number, body?: unknown) {
 }
 
 /**
- * Every call but the photo upload sends JSON. That one sends the image bytes
- * (P2 §4), which are recorded as the `Blob` they are so a test can assert on
+ * Every call but the photo upload sends JSON. That one sends the image bytes,
+ * which are recorded as the `Blob` they are so a test can assert on
  * their type and size rather than on a string that would not parse.
  */
 function parseBody(raw: BodyInit | null | undefined): unknown {
@@ -654,7 +654,7 @@ export const fakeRecoveryCodes = () =>
 
 /**
  * `GET /account` carries a two-step summary of its own (the `mfa` field of
- * P2 §3's user shape) and `GET /account/mfa` carries the detail. They are the
+ * the user shape) and `GET /account/mfa` carries the detail. They are the
  * same fact, so the summary is kept from the one store rather than set twice.
  */
 function syncMfaSummary(state: FakeApi) {
@@ -662,8 +662,8 @@ function syncMfaSummary(state: FakeApi) {
 }
 
 /**
- * What the password step answers when a session is not the whole answer
- * (P2 §6): `mfaRequired` for an account that has a factor, `mfaEnrollmentRequired`
+ * What the password step answers when a session is not the whole answer:
+ * `mfaRequired` for an account that has a factor, `mfaEnrollmentRequired`
  * where policy asks for one and the account has none, and null when the
  * session is the answer. Either way it creates the challenge and sets nothing
  * else: no session exists until the step that finishes it.
@@ -690,7 +690,7 @@ function loginResult(
     session: who,
     password,
   };
-  // Strongest first, and never a method the account has not got (D06).
+  // Strongest first, and never a method the account has not got.
   const methods: string[] = [];
   if (state.mfa.passkeysAvailable && (!hasFactor || state.mfa.passkeys.length > 0)) {
     methods.push('passkey');
@@ -907,7 +907,7 @@ export function fakeApi(opts: FakeApiOptions = {}): FakeApi {
 }
 
 /**
- * P2 §9's paging over rows a handler has already filtered and put in order:
+ * Paging over rows a handler has already filtered and put in order:
  * `limit` (default 100, at most 1000, else 400 `limit_invalid`), a keyset
  * cursor that names a row's sort key and the filters it was issued under
  * (400 `cursor_invalid` with any other filters, or when it is not one),
@@ -1007,7 +1007,7 @@ interface FakeCursorAt {
   start?: boolean;
 }
 
-/** Where one page starts and how long it is, or the refusal §9 names. */
+/** Where one page starts and how long it is, or the refusal for a bad one. */
 function pageWindow(
   state: FakeApi,
   q: URLSearchParams,
@@ -1286,7 +1286,7 @@ const projectRow = (p: FakeProject): Project => ({
   slug: p.slug,
   description: p.description,
   color: p.color ?? 'teal',
-  // Absent until TB-15, like the real TB-01: the settings page hides the
+  // Absent unless set, like on an older server: the settings page hides the
   // toggle rather than assume what an older response's silence means.
   ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
   mfaRequired: p.mfaRequired ?? false,
@@ -1315,7 +1315,7 @@ const adminProjectRow = (p: FakeProject): AdminProject => ({
   })),
 });
 
-/** The design leaves the maximum up to the server; the fake picks one so
+/** The maximum is up to the server; the fake picks one so
  * `too_many_environments` can be exercised. */
 const maxEnvironments = 20;
 
@@ -1331,7 +1331,7 @@ const fakeSlugify = (name: string) =>
 /**
  * The overview's response: what is directly in `path`, across every
  * environment of `project`, filtered the way the server's scoped queries
- * filter it (D07). The folders are the project's own tree, every one the
+ * filter it. The folders are the project's own tree, every one the
  * caller may read, with a count per environment: 0 where an environment holds
  * nothing there, null where the caller has no access to it. The keys are those
  * at the path in any environment, present, missing, or null where the caller
@@ -1405,7 +1405,7 @@ function overviewRow(
 }
 
 /**
- * `secrets:overview` as P2 §9 pages it: `search` narrows folders by name and
+ * `secrets:overview` as the server pages it: `search` narrows folders by name and
  * keys by key; `env` (repeatable, slugs the project lacks ignored) keeps a key
  * only where one of those environments holds it, and leaves folder rows alone;
  * the folders come first, by name, then the keys, one sequence cut into pages,
@@ -1712,9 +1712,9 @@ function handleAccess(
 }
 
 /**
- * The validation a permission document gets here: the design's condition
- * operators and nothing else, since an unknown one would silently widen a
- * rule. Unknown subjects and actions are kept, as D09 says.
+ * The validation a permission document gets here: the condition
+ * operators it knows and nothing else, since an unknown one would silently widen a
+ * rule. Unknown subjects and actions are kept.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function invalidRule(permissions: any): { index: number; reason: string } | null {
@@ -1750,7 +1750,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           'a bearer token or session cookie is required, or the one given is invalid, expired or revoked',
         );
   /**
-   * Step-up (D06, P2 §6): adding or removing a factor, making new recovery
+   * Step-up: adding or removing a factor, making new recovery
    * codes and changing the password or the email are refused until the
    * session has re-proved itself. `mfa.stepUpRequired` is what puts a test
    * outside that window; signing in never counts, as on the server.
@@ -1824,7 +1824,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (body.email !== user.email || body.password !== state.password) {
       return fail(401, 'invalid_credentials', 'the credentials are incorrect');
     }
-    // One of three shapes (P2 §6). A second step or a required set-up sets no
+    // One of three shapes. A second step or a required set-up sets no
     // cookie and no session: only the call that finishes it does.
     const pending = loginResult(state, user, state.password);
     if (pending) return json(200, pending);
@@ -1832,7 +1832,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     return json(200, session());
   }
   // The second step, and the set-up a server that requires two-step
-  // verification asks for inside the sign-in (D06, P2 §6). None of these is
+  // verification asks for inside the sign-in. None of these is
   // behind a session: each carries the `mfaToken` the password step answered
   // with, and the one that succeeds is what makes the session.
   if (p.startsWith('/auth/mfa/') || p === '/auth/passkey' || p === '/auth/passkey/options') {
@@ -1987,7 +1987,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
 
   // Signed-out links: reachable with no session, and never distinguish why a
-  // token fails (D04, M7.2), so every reason answers the one code for its kind.
+  // token fails, so every reason answers the one code for its kind.
   const invitation = /^\/invitations\/([^/]+?)(:accept)?$/.exec(p);
   if (invitation) {
     const token = decodeURIComponent(invitation[1]);
@@ -2023,7 +2023,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         instanceRole: 'member',
         canCreateProjects: false,
       };
-      // Accepting answers a login result like any other (P2 §3), so a server
+      // Accepting answers a login result like any other, so a server
       // that requires a second factor asks for it here too.
       const pending = loginResult(state, joined, body.password, invite.mfaEnrollmentRequired);
       if (pending) return json(200, pending);
@@ -2044,7 +2044,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     state.password = body.newPassword;
     return json(204);
   }
-  // Reachable signed in or not (D05): the link goes to whichever browser has
+  // Reachable signed in or not: the link goes to whichever browser has
   // the new address's inbox open, which may not be the one with the session.
   if (p === '/account/email:confirm' && method === 'POST') {
     if (!state.account.pendingEmail || body.token !== state.account.pendingEmailToken) {
@@ -2058,7 +2058,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   const denied = needSession();
   if (denied) return denied;
 
-  // The caller's own record and everything on /account (D05). Every route
+  // The caller's own record and everything on /account. Every route
   // here answers about `state.session`, which the check above guarantees.
   if (p.startsWith('/account')) {
     const me = state.session;
@@ -2074,7 +2074,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       instanceRole: me.instanceRole,
       mfa: state.account.mfa,
     });
-    // GET and PATCH answer the same shape (P2 §4).
+    // GET and PATCH answer the same shape.
     const accountBody = () => ({
       user: accountUser(),
       locale: state.account.locale,
@@ -2094,7 +2094,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       return json(200, accountBody());
     }
     if (p === '/account/photo' && method === 'PUT') {
-      // The one route that takes bytes rather than JSON (P2 §4). Only the
+      // The one route that takes bytes rather than JSON. Only the
       // server can tell that they are not an image it decodes, so a test that
       // wants that answer sets `account.photoUploadError`.
       const refused = state.account.photoUploadError;
@@ -2149,7 +2149,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     }
 
     // Two-step verification: the Security card and everything that changes a
-    // factor (D06, P2 §6). The ten recovery codes are handed out when the
+    // factor. The ten recovery codes are handed out when the
     // first factor lands and never again, so a test can prove they came from
     // the one response the dialog holds.
     const hasFactor = () => state.mfa.totp !== null || state.mfa.passkeys.length > 0;
@@ -2695,7 +2695,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       }
     }
 
-    // `secrets:overview` (D07), the secrets page's table: keys and folders directly in one path, compared
+    // `secrets:overview`, the secrets page's table: keys and folders directly in one path, compared
     // across every environment, filtered by the same permission document a
     // real describeSecret check would use. Never a value.
     if (rest === '/secrets:overview' && method === 'GET') {
@@ -2778,7 +2778,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         const version = Number(q.get('version') ?? existing.versions.length);
         return json(200, {
           ...secretRow(existing, where),
-          // A value the caller may not read is left out, as the contract says.
+          // A value the caller may not read is left out.
           value: existing.hidden ? undefined : existing.versions[version - 1],
           version,
           currentVersion: existing.versions.length,
@@ -2937,7 +2937,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
 
   if (p === '/identities' && method === 'GET') {
-    // By name, then id, which is what the cursor names (P2 §9).
+    // By name, then id, which is what the cursor names.
     const rows = state.identities.filter((i) => matchesSearch(q.get('search'), i.name));
     return paged(state, q, 'identities', rows.map(identityRow), (i) => `${i.name}\u0000${i.id}`);
   }
@@ -2972,7 +2972,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
   }
 
   // Administration: users, invitations by another name, groups (read) and
-  // the instance's two-step policy and hidden built-in roles (TF-07).
+  // the instance's two-step policy and hidden built-in roles.
   if (p === '/users' && method === 'GET') {
     const rows = state.session
       ? [selfUserRow(state.session), ...state.users.map((u) => userRow(u, state.access.groups))]
@@ -3472,7 +3472,7 @@ export async function historyGo(delta = -1) {
 }
 
 /**
- * A table's paging by its address (P2 §9), on a browser history, for a table
+ * A table's paging by its address, on a browser history, for a table
  * of three pages whose ranges are `ranges`: Next pushes an entry naming the
  * page with `cursor`; a reload onto the third page's address shows its rows,
  * and Previous walks back from there without the cursors a visit collected,

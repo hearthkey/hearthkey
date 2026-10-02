@@ -9,7 +9,7 @@ interface OrDividerProps extends Omit<React.ComponentProps<'div'>, 'children'> {
 
 /**
  * A rule with a word in the middle, between one way of proving who you are
- * and another (M6.3, M7.1). The step-up dialog and the sign-in page draw the
+ * and another. The step-up dialog and the sign-in page draw the
  * same one, so it lives here rather than in either of them.
  */
 function OrDivider({ label, className, ...props }: OrDividerProps) {

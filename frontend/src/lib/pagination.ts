@@ -7,10 +7,10 @@ import { ApiError } from './api/client';
 import type { PageAt, PageInfo } from './api/types';
 
 /**
- * Tables page on the server (P2 §9): each page is one request for `limit`
+ * Tables page on the server: each page is one request for `limit`
  * rows from a cursor, with the table's filters sent along, so a filter is
  * honest about rows on pages not fetched yet. A table's state is its route's
- * address (P2 §9, "The web UI's addresses"): `cursor` names the page (absent
+ * address: `cursor` names the page (absent
  * on the first), `search` the search text and each filter its query name, and
  * the answer's `offset` and `prevCursor` give the range shown and the way
  * back, so a reload or a link lands on the same rows.

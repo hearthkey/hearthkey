@@ -1,6 +1,6 @@
 /**
  * Reads a stored `User-Agent` string into a browser name and an operating
- * system, for the sessions table (M5.2): a short "Browser on OS" line with
+ * system, for the sessions table: a short "Browser on OS" line with
  * the raw string kept in a tooltip for whoever wants it. This only extracts
  * the two names; the sentence they go into is a catalogue message (`account.tsx`),
  * since "Firefox" and "Linux" are names, not English prose, but the word for

@@ -4,7 +4,7 @@ import { m } from '@/paraglide/messages';
 import { OtpInput } from '../OtpInput';
 import { QrCode } from '../QrCode';
 
-/** The base32 secret in groups of four, as M6.1 shows it, so it can be read
+/** The base32 secret in groups of four, so it can be read
  * aloud and typed by hand. */
 const groupSecret = (secret: string) => secret.replace(/(.{4})(?=.)/g, '$1 ');
 
@@ -12,7 +12,7 @@ interface TotpSetupStepsProps {
   /**
    * The secret and its `otpauth://` URI, straight from the mutation that
    * asked for them. It is shown once and held in the caller's own state: it
-   * is never a query, never storage and never a URL (D06).
+   * is never a query, never storage and never a URL.
    */
   setup: TotpSetup;
   code: string;
@@ -25,7 +25,7 @@ interface TotpSetupStepsProps {
 }
 
 /**
- * The two steps of setting up an authenticator (M6.1): the QR code and the
+ * The two steps of setting up an authenticator: the QR code and the
  * key to scan, then the six digits it shows. The account page's dialog and
  * the required set-up inside signing in are the same two steps, so they are
  * written once here; each caller supplies its own title and its own button.

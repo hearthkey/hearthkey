@@ -883,7 +883,7 @@ function LeaveRow({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
   // A person whose access is only through a group leaves it there instead
-  // (D03); the last admin cannot leave at all, which the server also refuses.
+  // instead; the last admin cannot leave at all, which the server also refuses.
   const group = project.viaGroups[0];
 
   const leave = useMutation({

@@ -44,7 +44,7 @@ export const permissionsQueryOptions = (project: string) =>
     queryFn: () => api<ProjectPermissions>(`${projectPath(project)}/permissions`),
   });
 
-/** The slug grammar every slug in this design shares (D03, D07): lowercase
+/** The slug grammar every slug in this app shares: lowercase
  * letters, digits and hyphens, not starting or ending with one. Whether it
  * reads as a UUID is a server-side check this pattern cannot make. */
 export const slugPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;

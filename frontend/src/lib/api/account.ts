@@ -11,7 +11,7 @@ import type {
   UpdateAccountRequest,
 } from './types';
 
-// The signed-in person's own page (D05): profile, sign-in, sessions,
+// The signed-in person's own page: profile, sign-in, sessions,
 // preferences and their own read-only access. Security (two-step
 // verification, passkeys, recovery codes) is `mfa.ts`.
 
@@ -22,7 +22,7 @@ export const accountQueryOptions = queryOptions({
   queryFn: () => api<Account>(`${base}/account`),
 });
 
-/** Returns the same shape as `GET /account` (P2 §4). An empty string clears
+/** Returns the same shape as `GET /account`. An empty string clears
  * `displayName` or `locale`; omitting a field leaves it as it was. */
 export function updateAccount(input: UpdateAccountRequest) {
   return send<Account>('PATCH', `${base}/account`, input);
@@ -37,7 +37,7 @@ export function updateAccount(input: UpdateAccountRequest) {
  *
  * The answer carries the new `photoUrl`, whose query string is the photo's
  * hash: a changed photo is a changed URL, which is how an immutably cached
- * image is replaced (D05).
+ * image is replaced.
  */
 export function uploadAccountPhoto(photo: Blob) {
   const type = (photoTypes as readonly string[]).includes(photo.type)
@@ -73,7 +73,7 @@ export const accountSessionsQueryOptions = queryOptions({
 
 /** Revoking the caller's own current session is allowed (it signs this
  * device out); the page never offers that button, since Sign out already
- * does it (D05, M5.2). */
+ * does it. */
 export function revokeSession(id: string) {
   return send<void>('DELETE', `${base}/account/sessions/${encodeURIComponent(id)}`);
 }

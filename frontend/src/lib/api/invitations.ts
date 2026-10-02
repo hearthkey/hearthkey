@@ -12,7 +12,7 @@ export function getInvitation(token: string) {
 }
 
 /**
- * A login result, exactly as `/auth/login` answers one (§6): a session when
+ * A login result, exactly as `/auth/login` answers one: a session when
  * the server has nothing more to ask, or the step the account must take
  * first. The three shapes and their guards live in `auth.ts`, and the panels
  * that finish the last two are shared with `/login`.

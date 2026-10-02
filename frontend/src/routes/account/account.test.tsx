@@ -173,7 +173,7 @@ describe('account page', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Save photo' }));
 
       await waitFor(() => expect(api.find('PUT', '/api/v1/account/photo')).toHaveLength(1));
-      // The one call in the app whose body is bytes rather than JSON (P2 §4).
+      // The one call in the app whose body is bytes rather than JSON.
       const [call] = api.find('PUT', '/api/v1/account/photo');
       expect(call!.body).toBeInstanceOf(Blob);
       expect((call!.body as Blob).type).toBe('image/jpeg');

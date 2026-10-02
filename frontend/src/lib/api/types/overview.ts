@@ -1,6 +1,6 @@
 import type { PageInfo } from './paging';
 
-// What keys exist where (D07), compared across every environment of one
+// What keys exist where, compared across every environment of one
 // project, one folder at a time: the secrets page's table. Names only: no
 // value ever crosses environments in this call, which is why every field here
 // is a boolean, a count or null, never a secret's contents.
@@ -32,7 +32,7 @@ export interface OverviewKey {
 }
 
 /**
- * One page of one folder's rows (P2 §9): the folders first, by name, then the
+ * One page of one folder's rows: the folders first, by name, then the
  * keys, by key, one page holding either or both. `environments` is still every
  * environment of the project, and each row still covers all of them.
  */

@@ -54,7 +54,7 @@ import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/identities')({
-  // The table's page and search text are the address (P2 §9).
+  // The table's page and search text are the address.
   validateSearch: (search: Record<string, unknown>): PagedSearch => pagedSearch(search),
   beforeLoad: ({ location }) => requireSession(location.href),
   loaderDeps: ({ search }) => ({ search: search.search, cursor: search.cursor }),

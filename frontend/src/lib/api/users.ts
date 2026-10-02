@@ -15,7 +15,7 @@ import type {
 } from './types';
 
 /**
- * Administration: users, invitations and password resets (D04). Every route
+ * Administration: users, invitations and password resets. Every route
  * here needs the instance `member` permission, which only an instance admin
  * holds; the route guard keeps this app from ever calling it as anyone else.
  */
@@ -77,7 +77,7 @@ export function removeUserPhoto(id: string) {
   return send<void>('DELETE', `${usersPath(id)}/photo`);
 }
 
-/** Removes every factor and recovery code and revokes their sessions (D06). */
+/** Removes every factor and recovery code and revokes their sessions. */
 export function resetUserMfa(id: string) {
   return post<void>(`${usersPath(id)}:reset-mfa`);
 }
@@ -116,8 +116,8 @@ export function mfaRequiredByPolicy(
 
 /**
  * The project roles a person can be invited into, in the order offered.
- * Custom roles need the project roles list (`TF-06`'s roles editor); D15
- * says a built-in the instance hides is left out of every picker, `admin`
+ * Custom roles need the project roles list, which this client does not read
+ * yet; a built-in the instance hides is left out of every picker, `admin`
  * excepted, since it can never be hidden.
  */
 export const assignableProjectRoles = ['admin', 'member', 'viewer'] as const;

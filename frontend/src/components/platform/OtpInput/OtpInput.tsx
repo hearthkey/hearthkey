@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 interface OtpInputProps extends Omit<React.ComponentProps<'input'>, 'value' | 'onChange'> {
   value: string;
   onChange: (value: string) => void;
-  /** How many digits. Six everywhere in this design (D06). */
+  /** How many digits. Six everywhere in this app. */
   length?: number;
   /** Called once the last cell is filled, so a form can submit itself. */
   onComplete?: (value: string) => void;
@@ -13,7 +13,7 @@ interface OtpInputProps extends Omit<React.ComponentProps<'input'>, 'value' | 'o
 }
 
 /**
- * A one-time code, drawn as cells and typed into one real input (M6.1): paste,
+ * A one-time code, drawn as cells and typed into one real input: paste,
  * a password manager's autofill and a phone's "from Messages" suggestion all
  * work, which none of them do against six inputs that swallow each other's
  * keystrokes.

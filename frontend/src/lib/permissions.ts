@@ -3,7 +3,7 @@
  * each one takes, and which conditions may narrow it.
  *
  * `can.ts` evaluates a document; this file is what an editor needs to *write*
- * one. The table is the design's, not the server's: a document may name
+ * one. The table is this client's, not the server's: a document may name
  * subjects and actions this build has never heard of (a role imported from
  * elsewhere), and those are kept exactly as they arrived rather than edited.
  */
@@ -100,7 +100,7 @@ export function readText(condition: Condition | undefined): ReadableCondition {
   return { kind: 'unsupported' };
 }
 
-/** A set of values back into a condition. One value is a bare string, as D09 writes it. */
+/** A set of values back into a condition. One value is a bare string. */
 export function writeValues(values: string[]): Condition | undefined {
   if (values.length === 0) return undefined;
   if (values.length === 1) return values[0];

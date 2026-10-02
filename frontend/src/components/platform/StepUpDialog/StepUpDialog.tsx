@@ -29,7 +29,7 @@ import { OrDivider } from '../OrDivider';
 import { OtpInput } from '../OtpInput';
 
 /**
- * Step-up (D06, M6.3). Adding or removing a factor, making new recovery
+ * Step-up. Adding or removing a factor, making new recovery
  * codes, and changing the password or the email all need the session to have
  * re-proved itself in the last ten minutes; signing in does not count. The
  * server answers 403 `step_up_required`, this provider raises one dialog, and

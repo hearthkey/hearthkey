@@ -62,7 +62,7 @@ export function GroupsTab({
 
   const may = (action: string) => can(permissions.permissions, 'groups', action);
   // Giving someone a role is a grant, so adding a member needs both the
-  // create action and grant-privileges (D09, D10).
+  // create action and grant-privileges.
   const mayAdd = may('create') && may('grant-privileges');
   // The server narrows by the search text and the role, a role held
   // through a group included, so a match on a later page is never missed.

@@ -3,7 +3,7 @@ import type { RoleAssignment } from './access';
 import type { IdentityRef, UserRef, Principal } from './refs';
 
 // Groups: instance-level sets of users and identities that join projects as
-// one (D10).
+// one.
 
 export interface Group {
   id: string;

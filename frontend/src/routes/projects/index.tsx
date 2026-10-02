@@ -193,8 +193,8 @@ function Segmented<T extends string>({
 /**
  * `permission_denied` from the create call has one cause here, unlike
  * everywhere else the code is used: the caller is not an instance admin and
- * holds no live instance privilege letting them create a project (D03, P2
- * §1). Worded from that, rather than the generic sentence.
+ * holds no live instance privilege letting them create a project.
+ * Worded from that, rather than the generic sentence.
  */
 function describeCreateError(error: unknown): string {
   if (error instanceof ApiError && error.code === 'permission_denied') {

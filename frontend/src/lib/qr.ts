@@ -1,7 +1,7 @@
 /**
  * A QR code encoder, byte mode, written here rather than taken from a package:
- * the account page draws the authenticator's `otpauth://` URI itself (D06,
- * M6.1) so the server never renders a secret into an image, and this repository
+ * the account page draws the authenticator's `otpauth://` URI itself so the
+ * server never renders a secret into an image, and this repository
  * takes no new dependency for it.
  *
  * ISO/IEC 18004. Only what that one job needs: byte mode (so any UTF-8 text),

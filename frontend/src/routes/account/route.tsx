@@ -120,7 +120,7 @@ export const Route = createFileRoute('/account')({
 
 const crumbs: Crumb[] = [{ label: m.account_page_title() }];
 
-/** Every card gets a message pair; the label is what the mock (M5.2) calls
+/** Every card gets a message pair; the label is what the page calls
  * this in-page anchor, kept plain text since it points nowhere but down. */
 const sections = [
   { id: 'profile', label: m.account_page_nav_profile },
@@ -132,8 +132,8 @@ const sections = [
 ] as const;
 
 /**
- * `/account`: the six sections of D05 on one page, each saving on its own
- * (M5.2). The left column is in-page anchors, not navigation, so it is a
+ * `/account`: the six sections on one page, each saving on its own.
+ * The left column is in-page anchors, not navigation, so it is a
  * plain list of `<a href="#…">`, not the router's `Link`.
  */
 function AccountPage() {
@@ -184,7 +184,7 @@ function ProfileCard({ account }: { account: Account }) {
   const fileInput = useRef<HTMLInputElement>(null);
   // The picture waiting in the cropper, and the refusal this browser made on
   // its own (too big, or a type the server does not decode) before anything
-  // was sent. A server refusal shows inside the cropper instead (M5.3).
+  // was sent. A server refusal shows inside the cropper instead.
   const [cropping, setCropping] = useState<File | null>(null);
   const [refusedCode, setRefusedCode] = useState<string | null>(null);
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -258,7 +258,7 @@ function ProfileCard({ account }: { account: Account }) {
   return (
     <AccountCard id="profile" title={m.account_page_profile_title()}>
       <div className="flex flex-wrap items-start gap-4">
-        {/* Dropping a file on the picture opens the cropper too (M5.3). The
+        {/* Dropping a file on the picture opens the cropper too. The
             buttons beside it are what a keyboard uses, so the drop area needs
             no focus of its own. */}
         <div
@@ -458,7 +458,7 @@ function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
 
   // The current password is asked for here as well, and is a different thing
   // from stepping up: one proves this change, the other proves the session
-  // (D06). A server that wants both asks for both, and the dialog obliges.
+  // A server that wants both asks for both, and the dialog obliges.
   const change = useMutation({
     mutationFn: () =>
       stepUp.run(m.account_page_step_up_change_email(), () =>
@@ -529,7 +529,7 @@ function EmailDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
 }
 
 /**
- * Password change, moved here from the account menu's dialog (D05): same
+ * Password change, moved here from the account menu's dialog: same
  * behaviour, its fields dropped on every close.
  */
 function PasswordDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
@@ -671,7 +671,7 @@ function failureOf(...mutations: { error: unknown }[]): string | null {
 }
 
 /**
- * What a passkey attempt that did not work says (M6.2). A prompt the person
+ * What a passkey attempt that did not work says. A prompt the person
  * dismissed, one that timed out and the server's own
  * `passkey_registration_failed` are the same sentence: nothing was added, and
  * the code is never shown raw.
@@ -684,7 +684,7 @@ function passkeyFailure(error: unknown): string | null {
 }
 
 /** One row of the Security card: an icon, a title with a line under it, and
- * whatever control belongs to it (M5.2). */
+ * whatever control belongs to it. */
 function SecurityRow({
   icon: Icon,
   title,
@@ -716,7 +716,7 @@ function SecurityRow({
 }
 
 /**
- * Two-step verification, passkeys and recovery codes (D06, M5.2). Every write
+ * Two-step verification, passkeys and recovery codes. Every write
  * here goes through `stepUp.run`, so a server that wants the session to
  * re-prove itself raises one dialog and the action finishes by itself.
  *
@@ -736,7 +736,7 @@ function SecurityCard() {
   const [makingCodes, setMakingCodes] = useState(false);
   // Shown once, then gone: never written to storage, a URL or the cache.
   const [codes, setCodes] = useState<string[] | null>(null);
-  // Set by a sign-in with a recovery code, which lands here (M7.1). It is
+  // Set by a sign-in with a recovery code, which lands here. It is
   // held in memory for the one page load that follows that sign-in.
   const recoveryCodesLeft = useRecoveryNotice();
 
@@ -790,7 +790,7 @@ function SecurityCard() {
         title={m.account_security_authenticator()}
         action={
           mfa.totp ? (
-            // M5.2 draws this one "danger ghost"; the library has no such
+            // This one could be a "danger ghost"; the library has no such
             // variant and every other destructive button in the app is
             // `danger`, so it is that rather than a second look for one row.
             <Button variant="danger" size="sm" onClick={() => setRemovingTotp(true)}>
@@ -964,7 +964,7 @@ function SecurityCard() {
 }
 
 /**
- * Setting up an authenticator (M6.1). The secret arrives once, lives in this
+ * Setting up an authenticator. The secret arrives once, lives in this
  * component's state while the dialog is open and is dropped with it; the QR
  * code is drawn here from the URI, so the secret never becomes an image the
  * server rendered.
@@ -1071,7 +1071,7 @@ function TotpDialog({
 }
 
 /**
- * Adding a passkey (M6.2): the browser's own sheet, then a name. A cancelled
+ * Adding a passkey: the browser's own sheet, then a name. A cancelled
  * or timed-out prompt says so in plain words; `passkey_registration_failed` is
  * never shown raw.
  */

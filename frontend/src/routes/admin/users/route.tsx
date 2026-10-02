@@ -406,7 +406,7 @@ function StatusBadge({ user }: { user: AdminUser }) {
 }
 
 /** "None" is highlighted only while the instance's two-step policy currently
- * requires it of this person (D06 enforcement); otherwise it is a plain dash,
+ * requires it of this person; otherwise it is a plain dash,
  * which is also what an unread policy leaves. */
 function TwoStepSummary({ user, policy }: { user: AdminUser; policy?: InstanceSettings }) {
   if (user.status !== 'active') return <span className="text-muted">{m.common_dash()}</span>;

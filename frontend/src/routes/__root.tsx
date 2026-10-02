@@ -57,7 +57,7 @@ function RootLayout() {
     }
   }, [session, isPublic, location.href, navigate]);
 
-  // The step-up dialog (D06, M6.3) sits above every page: any mutation
+  // The step-up dialog sits above every page: any mutation
   // anywhere that is refused with `step_up_required` raises this one dialog
   // and runs again by itself once the person has proved who they are.
   if (session && !isPublic) {

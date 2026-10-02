@@ -85,7 +85,7 @@ const firstPage = (project: string, kind: MemberKind, limit: number) =>
   membershipPageQueryOptions(project, kind, { search: '', role: '', limit, cursor: null });
 
 /**
- * What the address says: the open tab, and that tab's table (P2 §9): its page,
+ * What the address says: the open tab, and that tab's table: its page,
  * its search text and, on a tab of members, its role filter. They belong to
  * the open tab; switching tab drops them.
  */

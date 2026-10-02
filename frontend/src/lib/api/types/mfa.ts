@@ -1,6 +1,6 @@
 import type { Session } from './auth';
 
-// Two-step verification, passkeys, recovery codes and step-up (D06, P2 §6).
+// Two-step verification, passkeys, recovery codes and step-up.
 // A secret in one of these answers is shown once and never cached.
 
 /** One registered passkey. `synced` is the credential's backup state: true

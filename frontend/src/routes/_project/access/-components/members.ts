@@ -20,7 +20,7 @@ export function roleInput(slug: string, roles: Role[], range: string): RoleAssig
 }
 
 /**
- * The open tab's part of the page's address (P2 §9): its search text, its role
+ * The open tab's part of the page's address: its search text, its role
  * filter and its page, and how to change each. A tab that is not open gets
  * none of them, since the parameters belong to the tab that is.
  */

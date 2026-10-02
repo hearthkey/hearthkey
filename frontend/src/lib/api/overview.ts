@@ -4,7 +4,7 @@ import { maxLimit, maxPages, pageQuery } from './paging';
 import { projectKey, projectPath } from './projects';
 import type { Overview, OverviewFilters, OverviewKey, PageAt } from './types';
 
-// What keys exist where (D07), compared across every environment of one
+// What keys exist where, compared across every environment of one
 // project, one folder at a time: the secrets page's table. Names only: no
 // value ever crosses environments in this call, which is why every field here
 // is a boolean, a count or null, never a secret's contents.

@@ -17,7 +17,7 @@ import {
 } from './permissions';
 
 describe('the subject table', () => {
-  it('knows the subjects D09 names and nothing else', () => {
+  it('knows its subjects and nothing else', () => {
     expect(isKnownSubject('secrets')).toBe(true);
     expect(isKnownSubject('audit-logs')).toBe(true);
     expect(isKnownSubject('certificates')).toBe(false);
@@ -81,7 +81,7 @@ describe('reading a condition', () => {
 });
 
 describe('writing a condition', () => {
-  it('writes one value bare and several with $in, as D09 does', () => {
+  it('writes one value bare and several with $in', () => {
     expect(writeValues([])).toBeUndefined();
     expect(writeValues(['dev'])).toBe('dev');
     expect(writeValues(['dev', 'staging'])).toEqual({ $in: ['dev', 'staging'] });

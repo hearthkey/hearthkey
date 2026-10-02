@@ -24,11 +24,11 @@ import { getLocale, setLocale } from '@/paraglide/runtime';
 import type { Locale } from '@/paraglide/runtime';
 
 /**
- * The account menu (M5.1): the photo, a link to the page and to its Security
+ * The account menu: the photo, a link to the page and to its Security
  * section with a two-step badge, the language picker kept for speed, and
  * sign-out. Everything else that used to live here (change password, sign
  * out everywhere, server status) has a fuller home on `/account` now, or has
- * simply gone (D05).
+ * simply gone.
  */
 export function AccountMenu({ session }: { session: Session }) {
   const [retrying, setRetrying] = useState(false);

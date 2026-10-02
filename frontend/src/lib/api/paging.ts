@@ -1,7 +1,7 @@
 import { api } from './client';
 import type { Page, PageAt, PageInfo } from './types';
 
-// Paging (P2 §9). Every list route answers one page at a time: `limit` rows
+// Paging. Every list route answers one page at a time: `limit` rows
 // (default 100, at most 1000) from an opaque `cursor`, with the `nextCursor`
 // to ask for next (null on the last page) and the `totalCount` of rows the
 // same query holds across every page. A cursor is good only with the filters

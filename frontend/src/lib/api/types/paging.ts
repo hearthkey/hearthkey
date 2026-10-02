@@ -1,4 +1,4 @@
-// Paging (P2 §9): the shapes every list route's answer shares. `paging.ts`
+// Paging: the shapes every list route's answer shares. `paging.ts`
 // beside this folder reads them.
 
 /** Where one page starts, and how many rows it holds. */

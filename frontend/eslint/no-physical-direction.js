@@ -13,9 +13,8 @@
  */
 
 /**
- * The physical utilities, as the design's table names them: the first group
- * always takes a value, the second is complete on its own (`text-left`,
- * `border-r`) or takes one (`border-l-2`).
+ * The physical utilities: the first group always takes a value, the second is
+ * complete on its own (`text-left`, `border-r`) or takes one (`border-l-2`).
  */
 const PHYSICAL =
   /^-?(?:(ml|mr|pl|pr|left|right|inset-[lr])-|(text-left|text-right|border-[lr]|rounded-[lr])(?:-|$))/;
@@ -26,7 +25,7 @@ const VARIANTS = /^(?:[^:[\]]|\[[^\]]*\])*:/;
 /**
  * Centring a fixed element is symmetric: `left-1/2` with `-translate-x-1/2`
  * puts a dialog in the middle of the viewport in either direction, and there
- * is no logical spelling of the transform half. The design keeps it.
+ * is no logical spelling of the transform half. It is allowed.
  */
 const SYMMETRIC = /^-?(left|right)-1\/2$/;
 

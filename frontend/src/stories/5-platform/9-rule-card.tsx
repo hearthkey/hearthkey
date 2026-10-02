@@ -38,7 +38,7 @@ export default function RuleCardStory() {
 
   return (
     <>
-      <Example label="Editable" note="The three cards the mockup draws, live.">
+      <Example label="Editable" note="Three example cards, live.">
         <ul className="flex flex-col gap-3">
           {rules.map((rule, index) => (
             <RuleCard

@@ -50,7 +50,7 @@ import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
 export const Route = createFileRoute('/admin/groups/$slug')({
-  // The members table's page and search text are the address (P2 §9).
+  // The members table's page and search text are the address.
   validateSearch: (search: Record<string, unknown>): PagedSearch => pagedSearch(search),
   loaderDeps: ({ search }) => ({ search: search.search, cursor: search.cursor }),
   loader: async ({ context, params, deps, location }) => {

@@ -39,7 +39,7 @@ export type GroupSource = 'local' | 'oidc' | 'scim' | 'ldap';
 /**
  * How the account may finish signing in: a passkey, a code from an
  * authenticator, or one of the ten recovery codes. The server names them in
- * the order it prefers, strongest first (P2 §6), and never names one the
+ * the order it prefers, strongest first, and never names one the
  * account has not got.
  */
 export type MfaMethod = 'passkey' | 'totp' | 'recovery';

@@ -18,7 +18,7 @@ export interface AccountCardProps {
 }
 
 /**
- * One section of the account page (M5.2): a titled card that saves itself,
+ * One section of the account page: a titled card that saves itself,
  * with no page-level save. Every section on `/account` is one of these.
  */
 export function AccountCard({

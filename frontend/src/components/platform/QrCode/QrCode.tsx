@@ -32,7 +32,7 @@ function pathFor(modules: readonly (readonly boolean[])[], offset: number): stri
 }
 
 /**
- * A QR code drawn in the browser (D06, M6.1): the server sends the
+ * A QR code drawn in the browser: the server sends the
  * `otpauth://` URI and never renders the secret into an image, so the secret
  * is never a URL anything could log or cache.
  *

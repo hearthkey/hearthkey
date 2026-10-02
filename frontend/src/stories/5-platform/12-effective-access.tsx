@@ -6,7 +6,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Effective access',
   description:
-    "The permissions:check call as a question and an answer. This is D09's own example: Viewer allows reading everywhere, the Jellyfin operator's third rule forbids reading a *_ROOT_* name, and forbid wins.",
+    "The permissions:check call as a question and an answer. Viewer allows reading everywhere, the Jellyfin operator's third rule forbids reading a *_ROOT_* name, and forbid wins.",
 };
 
 const viewerRules: Rule[] = [{ subject: 'secrets', action: ['describeSecret', 'readValue'] }];

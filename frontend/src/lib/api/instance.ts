@@ -12,11 +12,11 @@ import type {
   UpdateInstanceSettingsRequest,
 } from './types';
 
-// Instance-wide administration (P2 §6, §8): the two-step verification
+// Instance-wide administration: the two-step verification
 // requirement, which built-in roles are hidden everywhere, who besides an
 // instance admin may create a project, and the admin's view of every
-// project. One area file for the whole of /admin/settings and /admin/projects
-// (TF-09): they are one task and share these instance-admin-only routes.
+// project. One area file for the whole of /admin/settings and /admin/projects:
+// they share these instance-admin-only routes.
 
 export const instanceSettingsQueryOptions = queryOptions({
   queryKey: ['instance-settings'],
@@ -33,7 +33,7 @@ export const instancePrivilegesQueryOptions = queryOptions({
   queryFn: () => fetchAll<InstancePrivilege>(`${base}/instance/privileges`, 'privileges'),
 });
 
-/** The only document the server accepts today (P2 §8): create a project. */
+/** The only document the server accepts today: create a project. */
 const createProjectDocument: Rule[] = [{ subject: 'project', action: ['create'] }];
 
 export function createInstancePrivilege(
@@ -47,7 +47,7 @@ export function deleteInstancePrivilege(id: string) {
   return send<void>('DELETE', `${base}/instance/privileges/${encodeURIComponent(id)}`);
 }
 
-/** Every project, including deleted ones. Instance admin only (P2 §1, ?all=true). */
+/** Every project, including deleted ones. Instance admin only (`?all=true`). */
 export const allProjectsQueryOptions = queryOptions({
   queryKey: ['projects', 'all'],
   queryFn: () => fetchAll<AdminProject>(`${base}/projects`, 'projects', { all: 'true' }),

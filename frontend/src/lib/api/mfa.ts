@@ -23,7 +23,7 @@ import type {
 } from './types';
 
 /**
- * Two-step verification, passkeys, recovery codes and step-up (D06, P2 §6):
+ * Two-step verification, passkeys, recovery codes and step-up:
  * everything the Security card on `/account` reads and writes, and the
  * second step and required set-up the sign-in page finishes with.
  *
@@ -90,7 +90,7 @@ export function regenerateRecoveryCodes() {
 }
 
 // The second step of a sign-in, and the set-up a server that requires two-step
-// verification asks a person to do inside it (P2 §6). Every one of these
+// verification asks a person to do inside it. Every one of these
 // carries the `mfaToken` the password step answered with: it is not a session,
 // it is spent by the call that succeeds, and five wrong codes burn it — after
 // which every one of them answers 400 `mfa_token_invalid` and the person
@@ -122,7 +122,7 @@ export function mfaPasskey(input: MfaPasskeyRequest) {
 /**
  * Signing in with a passkey alone: no email, no password, no second step. A
  * discoverable credential with user verification is possession plus a
- * biometric or a PIN, so it is the whole sign-in (D06). The `challengeId` is
+ * biometric or a PIN, so it is the whole sign-in. The `challengeId` is
  * the counterpart of an `mfaToken` and answers `mfa_token_invalid` when it is
  * unknown, spent or expired.
  */

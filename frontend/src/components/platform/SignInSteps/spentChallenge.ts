@@ -3,13 +3,13 @@ import { m } from '@/paraglide/messages';
 
 /**
  * Whether a failure means the half-finished sign-in is over, and the sentence
- * to say on the way back to the password step (M7.1). Null for anything the
+ * to say on the way back to the password step. Null for anything the
  * panel can show and let the person try again.
  *
  * Two answers mean it: the fifth wrong code, which the server reports as a
  * wrong code with no attempts left, and `mfa_token_invalid`, which is a
- * challenge that is already spent, expired or burnt. The first is what M7.1
- * words as "Too many attempts"; the second can be any of the three and gets
+ * challenge that is already spent, expired or burnt. The first is worded
+ * as "Too many attempts"; the second can be any of the three and gets
  * the one sentence the catalogue gives that code.
  */
 export function spentChallenge(error: unknown): string | null {

@@ -22,7 +22,7 @@ interface RecoveryCodesDialogProps {
    * The ten codes, or null when there is nothing to show. They are held by
    * the caller in component state and shown once: they are never in the query
    * cache, never in storage, never in a URL, and the server will not send
-   * them again (D06, M6.1).
+   * them again.
    */
   codes: string[] | null;
   /** Clears the caller's copy of the codes and closes the dialog. */
@@ -83,7 +83,7 @@ function print(codes: string[]) {
 }
 
 /**
- * The ten recovery codes, shown once (M6.1). It cannot be dismissed by the
+ * The ten recovery codes, shown once. It cannot be dismissed by the
  * backdrop, and Done waits for the person to say they have saved them;
  * closing any other way asks first, because the codes do not come back.
  */

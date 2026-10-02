@@ -28,7 +28,7 @@ export interface AddGroupMemberDialogProps {
 }
 
 /**
- * A group's members are added from two places at once (D10, M4.3): the
+ * A group's members are added from two places at once: the
  * instance's user directory, searched by name or email, and the identities
  * that are not already in the group. Each row adds itself; there is no
  * separate "select, then submit" step. The caller keys this component (a

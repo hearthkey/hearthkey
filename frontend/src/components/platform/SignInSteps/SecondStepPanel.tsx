@@ -31,21 +31,21 @@ export interface SecondStepDone {
 
 export interface SecondStepPanelProps {
   /** The challenge, with its `mfaToken`. It is held by the page in component
-   * state and reaches no URL, no history entry and no storage (D06). */
+   * state and reaches no URL, no history entry and no storage. */
   challenge: MfaRequired;
   /** The address the password went in under, shown above the code field. */
   email: string;
   /**
    * Back to the first step. `message` is the sentence to show there: the
    * challenge is gone, either because the person said "not you?" or because
-   * five wrong codes burnt it (M7.1).
+   * five wrong codes burnt it.
    */
   onRestart: (message?: string) => void;
   onSignedIn: (done: SecondStepDone) => void;
 }
 
 /**
- * The second step of a sign-in (D06, M7.1). It opens on the strongest method
+ * The second step of a sign-in. It opens on the strongest method
  * the account has — the browser's own passkey prompt at once where there is
  * one, otherwise the code field — and the others are a switch away.
  *

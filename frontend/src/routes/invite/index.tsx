@@ -78,7 +78,7 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   // Where accepting has got to. Accepting answers a login result exactly as
-  // signing in does (P2 §3), so the step it may ask for next is the very
+  // signing in does, so the step it may ask for next is the very
   // panel `/login` uses, with the challenge in this component's state.
   const [after, setAfter] = useState<After | null>(null);
 

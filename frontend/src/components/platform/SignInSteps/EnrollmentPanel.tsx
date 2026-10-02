@@ -43,7 +43,7 @@ export interface EnrollmentPanelProps {
   onSignedIn: (session: Session) => void;
 }
 
-/** One of the two ways to set up a factor, as M7.1 draws them: an icon, a
+/** One of the two ways to set up a factor: an icon, a
  * name with a line under it, and a chevron. */
 function Choice({
   icon: ChoiceIcon,
@@ -79,7 +79,7 @@ function Choice({
 
 /**
  * The set-up a server that requires two-step verification asks for inside the
- * sign-in (D06, M7.1). There is no session yet: the account chooses a factor,
+ * sign-in. There is no session yet: the account chooses a factor,
  * sets it up against the `/auth/mfa/enroll/*` routes with the challenge the
  * password step answered with, and the call that turns it on hands over both
  * the session and the ten recovery codes — which are shown once, here, before

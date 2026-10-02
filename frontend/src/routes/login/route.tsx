@@ -60,7 +60,7 @@ export const Route = createFileRoute('/login')({
 /**
  * Where a sign-in has got to. The `mfaToken` of a challenge lives here, in
  * this component's state, and nowhere else: not in the URL, not in a history
- * entry or its state, not in storage and not in a query cache (D06). Leaving
+ * entry or its state, not in storage and not in a query cache. Leaving
  * the page loses it, which is correct — the password step is a cheap thing to
  * repeat and the challenge is worth five minutes at most.
  */
@@ -115,7 +115,7 @@ function LoginPage() {
   const passkeysOffered = facts.passkeysAvailable && webauthnAvailable();
 
   /**
-   * Passkey autofill (D06, M7.1): the browser offers a saved passkey in the
+   * Passkey autofill: the browser offers a saved passkey in the
    * autofill list of the email field, which is why that field is marked
    * `autocomplete="username webauthn"`. The call sits waiting for the person
    * to pick one and is abandoned when this form goes away; a browser without
@@ -158,7 +158,7 @@ function LoginPage() {
     signIn.mutate({ email, password });
   }
 
-  /** Back to the password, with the sentence saying why (M7.1). */
+  /** Back to the password, with the sentence saying why. */
   function restart(message?: string) {
     setStep({ at: 'credentials' });
     setRestarted(message ?? null);
@@ -167,7 +167,7 @@ function LoginPage() {
   /**
    * A recovery code lands on Account › Security instead of wherever the
    * person was going: they have just spent one of ten single-use codes, and
-   * the thing to do about it is set a factor up again (M7.1).
+   * the thing to do about it is set a factor up again.
    */
   function afterSecondStep(done: SecondStepDone) {
     if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session);
@@ -242,7 +242,7 @@ function LoginPage() {
                 </Link>
               ) : (
                 // No SMTP, so there is no link to send: the way back in is an
-                // administrator with a fresh one (D04).
+                // administrator with a fresh one.
                 <span className="text-xs text-accent">{m.login_forgot_unavailable()}</span>
               )}
             </div>

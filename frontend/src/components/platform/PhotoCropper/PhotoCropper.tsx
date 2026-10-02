@@ -32,7 +32,7 @@ import { m } from '@/paraglide/messages';
 /** The side of the crop window, in CSS pixels. It fits a phone-width dialog. */
 const viewport = 256;
 
-/** The three sizes an avatar is drawn at, largest first (M5.3). */
+/** The three sizes an avatar is drawn at, largest first. */
 const previewSizes = [56, 32, 24] as const;
 
 export interface PhotoCropperProps {
@@ -53,7 +53,7 @@ export interface PhotoCropperProps {
 }
 
 /**
- * The square crop of a photo, drawn to a canvas only when it is saved (M5.3).
+ * The square crop of a photo, drawn to a canvas only when it is saved.
  * Nothing here is a dependency: the picture is an `<img>` moved by a
  * transform, and the crop is one `drawImage` into an off-screen canvas.
  *

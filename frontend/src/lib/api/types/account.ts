@@ -1,7 +1,7 @@
 import type { InstanceRole, ProjectColor, SessionKind } from './enums';
 import type { GroupRef, TemporaryGrant } from './refs';
 
-// The signed-in person's own page (D05): profile, sign-in, sessions and their
+// The signed-in person's own page: profile, sign-in, sessions and their
 // own read-only access.
 
 /** Whether a user has an authenticator and how many passkeys, never anything about either. */
@@ -11,7 +11,7 @@ export interface MfaSummary {
 }
 
 /** The caller's own record, a trimmed projection of the admin `User` shape
- * (P2 §3) to the fields this page shows. */
+ * (as `GET /users` returns it) to the fields this page shows. */
 export interface AccountUser {
   id: string;
   email: string;
@@ -76,7 +76,7 @@ export interface PendingEmailChange {
   pendingEmail: PendingEmail;
 }
 
-/** One live session, browser or CLI (P2 §4). */
+/** One live session, browser or CLI. */
 export interface AccountSession {
   id: string;
   kind: SessionKind;

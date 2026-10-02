@@ -1,5 +1,5 @@
 /**
- * The picture a person uploads for themselves (D05, M5.3).
+ * The picture a person uploads for themselves.
  *
  * Nothing here is a security check. The server sniffs the bytes rather than
  * believing a content type, refuses anything over 5 MiB or 8,192 pixels on a
@@ -10,7 +10,7 @@
  * too big before it is read at all.
  */
 
-/** `http.MaxBytesReader` caps the request body here (D05, P2 §4). */
+/** `http.MaxBytesReader` caps the request body here. */
 export const photoMaxBytes = 5 * 1024 * 1024;
 
 /**

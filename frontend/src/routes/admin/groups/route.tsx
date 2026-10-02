@@ -11,9 +11,9 @@ import { useLeadingCrumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';
 
 /**
- * The two-pane shell (M4.3): a list of groups with their member counts at the
+ * The two-pane shell: a list of groups with their member counts at the
  * left, and the selected group's page as the outlet. Managing groups is a
- * flat instance-admin permission (D10) with nothing finer to hide with
+ * flat instance-admin permission with nothing finer to hide with
  * `can()`, so the route guard is the whole story.
  */
 export const Route = createFileRoute('/admin/groups')({

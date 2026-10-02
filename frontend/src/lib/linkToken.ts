@@ -21,7 +21,7 @@ export type LinkKind = 'invitation' | 'password-reset' | 'email-change';
  *
  * Module scope, never storage: a reload starts with empty slots, so a reloaded
  * page shows the dead-link panel and the person opens the mail again. That is
- * the intended trade (D04, M7.2) and the reason a token cannot be recovered
+ * the intended trade and the reason a token cannot be recovered
  * from a browser that merely has the URL.
  */
 const held = new Map<LinkKind, string>();

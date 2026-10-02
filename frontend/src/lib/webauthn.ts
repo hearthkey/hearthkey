@@ -1,5 +1,5 @@
 /**
- * WebAuthn, as much of it as the browser is willing to do itself (D06, P2 §6).
+ * WebAuthn, as much of it as the browser is willing to do itself.
  *
  * The wire format either way is the standard JSON serialisation with
  * base64url fields, which a current browser converts for us:
@@ -174,7 +174,7 @@ export async function createCredential(optionsJson: unknown): Promise<unknown> {
 /**
  * Asserts an existing credential, for signing in or for stepping up.
  *
- * `mediation: 'conditional'` is passkey autofill (D06, M7.1): the browser
+ * `mediation: 'conditional'` is passkey autofill: the browser
  * shows no prompt of its own and offers the saved passkey in the autofill
  * list of the field marked `autocomplete="username webauthn"` instead. It
  * resolves only if the person picks one, so the call is left running while
@@ -219,7 +219,7 @@ export async function conditionalMediationAvailable(): Promise<boolean> {
 
 /**
  * Whether the new credential is one that follows its owner between devices
- * (M6.2's "Synced") or stays on the one it was made on ("This device only"),
+ * ("Synced") or stays on the one it was made on ("This device only"),
  * or null when the browser did not say.
  *
  * It is the backup-state flag of the authenticator data: the fifth bit of the
@@ -242,7 +242,7 @@ export function credentialSynced(credentialJson: unknown): boolean | null {
 }
 
 /**
- * The name to suggest for a new passkey (M6.2). Attestation is asked for as
+ * The name to suggest for a new passkey. Attestation is asked for as
  * `none`, so the AAGUID that would name the authenticator model is zeroed and
  * the browser has nothing to recognise it by; what it does say is whether the
  * credential was made by this device, which is the one useful suggestion left.

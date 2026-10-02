@@ -18,7 +18,7 @@ export interface Project {
   slug: string;
   description: string;
   color: ProjectColor;
-  /** Absent until TB-15 serves it; the settings page hides the toggle then. */
+  /** Absent from a server that does not serve it; the settings page hides the toggle then. */
   enforceMfa?: boolean;
   /** This session may not open it: it enforces two-step verification and the sign-in took none. */
   mfaRequired: boolean;

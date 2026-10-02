@@ -15,7 +15,7 @@ import type {
 
 /**
  * Groups: instance-level sets of users and identities that join projects as
- * one (D10). Managing a group is a flat instance-admin permission with no
+ * one. Managing a group is a flat instance-admin permission with no
  * finer grain, so this page hides nothing with `can()`; the route itself is
  * reached only by an instance admin (`requireInstanceAdmin`).
  */

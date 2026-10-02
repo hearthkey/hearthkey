@@ -2,7 +2,7 @@ import type { MfaSummary } from './account';
 import type { InstanceRole, UserStatus } from './enums';
 import type { GroupRef, UserRef } from './refs';
 
-// Administration: users, invitations and password resets (D04), as only an
+// Administration: users, invitations and password resets, as only an
 // instance admin sees them.
 
 export interface AdminUser {

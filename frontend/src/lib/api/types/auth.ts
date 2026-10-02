@@ -58,7 +58,7 @@ export interface MfaRequired {
 }
 
 /** Policy requires a second factor and this account has none: it sets one up
- * inside the sign-in and receives its session at the end of that (D06). */
+ * inside the sign-in and receives its session at the end of that. */
 export interface MfaEnrollmentRequired {
   mfaEnrollmentRequired: true;
   mfaToken: string;
@@ -67,7 +67,7 @@ export interface MfaEnrollmentRequired {
 }
 
 /**
- * One of the three shapes `POST /auth/login` answers with (P2 §6), and the
+ * One of the three shapes `POST /auth/login` answers with, and the
  * same three `POST /invitations/{token}:accept` answers with, which is why
  * both pages share the panels that finish them.
  */
