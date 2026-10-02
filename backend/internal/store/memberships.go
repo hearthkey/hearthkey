@@ -13,8 +13,8 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// Memberships attach a principal to a scope: a project, or, with a NULL
-// project, the instance itself. Only the instance scope is written here; the
+// Memberships attach a principal to a scope: a project, an organization, or,
+// with neither, the instance itself. Only the instance scope is written here; the
 // project scope arrives with project memberships. No role vocabulary lives in
 // this package: every role is a string the caller (internal/authz, through
 // the service) chose.
@@ -32,6 +32,13 @@ func liveRole(at string) string {
 		" AND mr.temporary_access_end_time > " + at + "))"
 }
 
+// instanceScope is the predicate "this membership m is on the instance
+// itself": neither a project's nor an organization's. Both scope columns are
+// NULL there, and an organization membership has a NULL project too, so asking
+// about the project column alone would read an organization role as an
+// instance one.
+const instanceScope = "m.project_id IS NULL AND m.organization_id IS NULL"
+
 // InstanceRole returns the instance role in force for a user at at, or the
 // empty string when they hold none. A role a group of theirs carries applies
 // to them, so this is their own membership's or that group's, whichever sorts
@@ -42,7 +49,7 @@ func (s *Store) InstanceRole(ctx context.Context, userID uuid.UUID, at time.Time
 		"SELECT COALESCE(("+
 			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"WHERE (m.user_id = $1 OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = $1)) "+
-			"AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
+			"AND "+instanceScope+" AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
 		userID, at).Scan(&role)
 	return role, wrapErr(err)
 }
@@ -57,7 +64,7 @@ func (s *Store) OwnInstanceRole(ctx context.Context, userID uuid.UUID, at time.T
 	err := s.pool.QueryRow(ctx,
 		"SELECT COALESCE(("+
 			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.user_id = $1 AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
+			"WHERE m.user_id = $1 AND "+instanceScope+" AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '')",
 		userID, at).Scan(&role)
 	return role, wrapErr(err)
 }
@@ -74,7 +81,7 @@ func (s *Store) SetInstanceRole(ctx context.Context, userID uuid.UUID, role stri
 	var membershipID uuid.UUID
 	err = tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, user_id) VALUES (NULL, $1) "+
-			"ON CONFLICT (project_id, user_id) WHERE user_id IS NOT NULL "+
+			"ON CONFLICT (project_id, organization_id, user_id) WHERE user_id IS NOT NULL "+
 			"DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id",
 		userID).Scan(&membershipID)
 	if err != nil {
@@ -104,7 +111,7 @@ func (s *Store) SetGroupInstanceRole(ctx context.Context, groupID uuid.UUID, rol
 	var membershipID uuid.UUID
 	err = tx.QueryRow(ctx,
 		"INSERT INTO memberships (project_id, group_id) VALUES (NULL, $1) "+
-			"ON CONFLICT (project_id, group_id) WHERE group_id IS NOT NULL "+
+			"ON CONFLICT (project_id, organization_id, group_id) WHERE group_id IS NOT NULL "+
 			"DO UPDATE SET group_id = EXCLUDED.group_id RETURNING id",
 		groupID).Scan(&membershipID)
 	if err != nil {
@@ -124,7 +131,7 @@ func (s *Store) SetGroupInstanceRole(ctx context.Context, groupID uuid.UUID, rol
 // ClearGroupInstanceRole takes a group's instance role away, membership row
 // and all, which is what setting it to none means.
 func (s *Store) ClearGroupInstanceRole(ctx context.Context, groupID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, "DELETE FROM memberships WHERE project_id IS NULL AND group_id = $1", groupID)
+	_, err := s.pool.Exec(ctx, "DELETE FROM memberships WHERE project_id IS NULL AND organization_id IS NULL AND group_id = $1", groupID)
 	return wrapErr(err)
 }
 
@@ -142,7 +149,7 @@ func (s *Store) CountActiveUsersWithInstanceRole(ctx context.Context, role strin
 		"SELECT count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"JOIN users u ON u.id = m.user_id "+
-			"WHERE m.project_id IS NULL AND mr.role = $1 AND u.status = 'active' AND u.id <> $2 AND "+liveRole("$3"),
+			"WHERE "+instanceScope+" AND mr.role = $1 AND u.status = 'active' AND u.id <> $2 AND "+liveRole("$3"),
 		role, excluding, at).Scan(&n)
 	return n, wrapErr(err)
 }
@@ -165,7 +172,7 @@ func insertInstanceMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 // service — and nothing here decides who may write one; that is settled before
 // the call.
 
-const membershipColumns = "m.id, m.project_id, m.user_id, m.identity_id, m.group_id, m.created_at"
+const membershipColumns = "m.id, m.project_id, m.organization_id, m.user_id, m.identity_id, m.group_id, m.created_at"
 
 const membershipRoleColumns = "mr.id, mr.membership_id, mr.role, mr.custom_role_id, cr.slug AS custom_role_slug, " +
 	"mr.is_temporary, mr.temporary_mode, " +
@@ -201,17 +208,18 @@ func (r membershipRoleRow) assignment() model.RoleAssignment {
 // membershipRow is the flat shape pgx scans a membership into; the roles are
 // read for the whole page in a second query and filled in afterwards.
 type membershipRow struct {
-	ID         uuid.UUID
-	ProjectID  *uuid.UUID
-	UserID     *uuid.UUID
-	IdentityID *uuid.UUID
-	GroupID    *uuid.UUID
-	CreatedAt  time.Time
+	ID             uuid.UUID
+	ProjectID      *uuid.UUID
+	OrganizationID *uuid.UUID
+	UserID         *uuid.UUID
+	IdentityID     *uuid.UUID
+	GroupID        *uuid.UUID
+	CreatedAt      time.Time
 }
 
 func (r membershipRow) membership() model.Membership {
 	return model.Membership{
-		ID: r.ID, ProjectID: r.ProjectID, UserID: r.UserID, IdentityID: r.IdentityID,
+		ID: r.ID, ProjectID: r.ProjectID, OrganizationID: r.OrganizationID, UserID: r.UserID, IdentityID: r.IdentityID,
 		GroupID: r.GroupID, CreatedAt: r.CreatedAt,
 	}
 }

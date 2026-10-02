@@ -1,8 +1,11 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -11,7 +14,9 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -64,55 +69,131 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.JSON(w, http.StatusOK, api.NewProjectListResponse(list, roles, wantAdmins, admins, c))
+	doors, err := s.projectDoors(r.Context(), c, list.Rows)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, api.NewProjectListResponse(list, roles, wantAdmins, admins, doors))
 }
 
-// requireProjectCreation refuses a caller who may not create a project. The
-// question is asked of internal/authz on every request and nothing is cached,
-// so a grant and a revocation both take effect at once; an identity never
-// passes, as on any user-session route.
-func (s *Server) requireProjectCreation(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, ok := auth.CallerFrom(r.Context())
-		if !ok || c.User == nil {
-			httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
-			return
+// projectDoors is what the two-step requirements that bind each project come
+// to for the caller: the organization's, read for every organization on the
+// page in one call, and otherwise the instance's, read once. A machine
+// identity is never required to take a second step, so it is told of none.
+func (s *Server) projectDoors(ctx context.Context, c auth.Caller, list []projects.Project) (map[uuid.UUID]api.ProjectDoor, error) {
+	out := make(map[uuid.UUID]api.ProjectDoor, len(list))
+	if c.Principal.Type != model.PrincipalUser {
+		return out, nil
+	}
+	var orgs []uuid.UUID
+	for _, p := range list {
+		if p.OrganizationID != nil && !slices.Contains(orgs, *p.OrganizationID) {
+			orgs = append(orgs, *p.OrganizationID)
 		}
-		allowed, err := s.users.CanCreateProjects(r.Context(), c.Principal)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
+	}
+	policies := map[uuid.UUID]authz.DoorPolicy{}
+	if len(orgs) > 0 {
+		var err error
+		if policies, err = s.orgs.DoorPolicies(ctx, c.Principal, orgs); err != nil {
+			return nil, fmt.Errorf("organization door: %w", err)
 		}
-		if !allowed {
-			s.log.Warn("instance permission denied", "user", c.User.ID,
-				"subject", authz.SubjectProject, "action", authz.ActionCreate)
-			httpx.Fail(w, http.StatusForbidden, authz.Denied(authz.SubjectProject, authz.ActionCreate))
-			return
+	}
+	var instance *bool
+	for _, p := range list {
+		var policy authz.DoorPolicy
+		if p.OrganizationID != nil {
+			policy = policies[*p.OrganizationID]
 		}
-		next.ServeHTTP(w, r)
-	})
+		if policy.RequiresMfa {
+			out[p.ID] = api.ProjectDoor{RequiredBy: api.MFARequiredByOrganization, Refused: policy.Refusal(c.Token) != nil}
+			continue
+		}
+		if instance == nil {
+			required, err := s.auth.InstanceRequiresMFA(ctx, c.Principal)
+			if err != nil {
+				return nil, err
+			}
+			instance = &required
+		}
+		if *instance {
+			out[p.ID] = api.ProjectDoor{RequiredBy: api.MFARequiredByInstance}
+		}
+	}
+	return out, nil
 }
 
+// projectDoor is projectDoors for one project.
+func (s *Server) projectDoor(ctx context.Context, c auth.Caller, p projects.Project) (api.ProjectDoor, error) {
+	doors, err := s.projectDoors(ctx, c, []projects.Project{p})
+	if err != nil {
+		return api.ProjectDoor{}, err
+	}
+	return doors[p.ID], nil
+}
+
+// writeProject answers with one project, its door worked out for the caller.
+func (s *Server) writeProject(w http.ResponseWriter, r *http.Request, status int, p projects.Project, standing authz.Standing, member bool, c auth.Caller) {
+	door, err := s.projectDoor(r.Context(), c, p)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	httpx.JSON(w, status, api.NewProjectResponse(p, standing, member, door))
+}
+
+// mayCreateInstanceProjects refuses a caller who may not create an
+// instance-level project, writing the refusal itself. The question is asked of
+// internal/authz on every request and nothing is cached, so a grant and a
+// revocation both take effect at once; an identity never passes, as on any
+// user-session route.
+func (s *Server) mayCreateInstanceProjects(w http.ResponseWriter, r *http.Request, c auth.Caller) bool {
+	allowed, err := s.users.CanCreateProjects(r.Context(), c.Principal)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	if !allowed {
+		s.log.Warn("instance permission denied", "user", c.Principal.ID,
+			"subject", authz.SubjectProject, "action", authz.ActionCreate)
+		httpx.Fail(w, http.StatusForbidden, authz.Denied(authz.SubjectProject, authz.ActionCreate))
+		return false
+	}
+	return true
+}
+
+// createProject makes a project at the instance, which needs the instance's
+// project: create, or in the organization the request names, which needs that
+// organization's and a licence that lets organizations grow.
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	var req api.ProjectRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
+	c, _ := auth.CallerFrom(r.Context())
 	in := projects.ProjectInput{
 		Name: req.Name, Slug: req.Slug, Description: req.Description, Color: req.Color, EnvironmentsFrom: req.EnvironmentsFrom,
 	}
 	for _, e := range req.Environments {
 		in.Environments = append(in.Environments, store.NewEnvironment{Name: e.Name, Slug: e.Slug})
 	}
-	c, _ := auth.CallerFrom(r.Context())
+	if req.OrganizationID != nil {
+		org, err := s.orgs.PlaceProject(r.Context(), c, *req.OrganizationID)
+		if s.projectError(w, r, err) {
+			return
+		}
+		in.Organization = &org
+	} else if !s.mayCreateInstanceProjects(w, r, c) {
+		return
+	}
 	p, err := s.projects.Create(r.Context(), c, in)
 	if s.projectError(w, r, err) {
 		return
 	}
 	noteProject(r.Context(), p.Slug, "")
 	// The creator is the project's first administrator, written with it.
-	httpx.JSON(w, http.StatusCreated, api.NewProjectResponse(p, authz.Standing{Member: true, Roles: []authz.RoleSlug{authz.RoleAdmin}}, true, c))
+	s.writeProject(w, r, http.StatusCreated, p, authz.Standing{Member: true, Roles: []authz.RoleSlug{authz.RoleAdmin}}, true, c)
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +205,7 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	if s.projectError(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, api.NewProjectResponse(p, perm.rules.Standing(), true, perm.caller))
+	s.writeProject(w, r, http.StatusOK, p, perm.rules.Standing(), true, perm.caller)
 }
 
 func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
@@ -140,29 +221,44 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.Name == nil && req.Slug == nil && req.Description == nil && req.EnforceMFA == nil &&
-		req.SecretOverwrite == nil && req.DefaultEnvironments == nil && req.Color == nil {
+	settings := req.Name != nil || req.Slug != nil || req.Description != nil ||
+		req.SecretOverwrite != nil || req.DefaultEnvironments != nil || req.Color != nil
+	if !settings && !req.OrganizationID.Set {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	// Turning the requirement on from a session it would refuse would lock the
-	// caller out of the project at once, turning it off again included, so it
-	// is refused with the answer that session would get on its next request.
-	// Turning it off, or asking for what is already set, never is.
-	if req.EnforceMFA != nil && *req.EnforceMFA && authz.MfaRequired(true, perm.caller.Token) {
-		httpx.Fail(w, http.StatusForbidden, authz.ErrMfaRequiredForProject)
-		return
+	// A move is judged before anything changes, so a refused one leaves the
+	// rest of the request undone too: the organization layer says whether the
+	// caller may take the project out of where it is and into where it goes.
+	if req.OrganizationID.Set {
+		if err := s.orgs.MoveProject(r.Context(), perm.caller, perm.project, req.OrganizationID.Value); s.projectError(w, r, err) {
+			return
+		}
 	}
-	p, err := s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
-		projects.ProjectPatch{
-			Name: req.Name, Slug: req.Slug, Description: req.Description, EnforceMFA: req.EnforceMFA,
-			SecretOverwrite: req.SecretOverwrite, DefaultEnvironments: req.DefaultEnvironments, Color: req.Color,
-		})
-	if s.projectError(w, r, err) {
-		return
+	var (
+		p   projects.Project
+		err error
+	)
+	if settings {
+		p, err = s.projects.Patch(r.Context(), perm.caller, perm.project.ID.String(),
+			projects.ProjectPatch{
+				Name: req.Name, Slug: req.Slug, Description: req.Description,
+				SecretOverwrite: req.SecretOverwrite, DefaultEnvironments: req.DefaultEnvironments, Color: req.Color,
+			})
+		if s.projectError(w, r, err) {
+			return
+		}
+	} else {
+		p = projects.Project{Project: perm.project}
+	}
+	if req.OrganizationID.Set {
+		p, err = s.projects.SetOrganization(r.Context(), perm.caller, p.Project, req.OrganizationID.Value)
+		if s.projectError(w, r, err) {
+			return
+		}
 	}
 	noteProject(r.Context(), p.Slug, "")
-	httpx.JSON(w, http.StatusOK, api.NewProjectResponse(p, perm.rules.Standing(), true, perm.caller))
+	s.writeProject(w, r, http.StatusOK, p, perm.rules.Standing(), true, perm.caller)
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +298,7 @@ func (s *Server) restoreProject(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, api.NewProjectResponse(p, roles, member, c))
+	s.writeProject(w, r, http.StatusOK, p, roles, member, c)
 }
 
 func (s *Server) purgeProject(w http.ResponseWriter, r *http.Request) {
@@ -286,11 +382,16 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, projects.ErrEnvironmentNotFound):
+	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, projects.ErrEnvironmentNotFound),
+		errors.Is(err, organizations.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken),
-		errors.Is(err, projects.ErrEnvironmentSlugInUse):
+		errors.Is(err, projects.ErrEnvironmentSlugInUse), errors.Is(err, organizations.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
+		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.Is(err, organizations.ErrPrincipalOutOfScope):
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case errors.Is(err, model.ErrConfirmationMismatch), errors.Is(err, projects.ErrTooManyEnvironments),
 		errors.Is(err, model.ErrSlugInvalid), errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong),
 		errors.Is(err, model.ErrNameInvalid), errors.Is(err, model.ErrDescriptionTooLong), errors.Is(err, auth.ErrSettingInvalid):

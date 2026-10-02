@@ -24,6 +24,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/photos"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/secrets"
@@ -43,6 +44,7 @@ type Server struct {
 	photos    *photos.Service
 	mail      *mail.Mailer
 	license   license.Manager
+	orgs      organizations.Layer
 	metrics   Metrics // what the middleware cannot count; nil when off
 	log       *slog.Logger
 	started   time.Time
@@ -74,6 +76,22 @@ type Options struct {
 	// licence page. Nil is license.Community, which holds no licence and
 	// contacts nothing; main wires in the implementation that does.
 	License license.Manager
+	// Organizations is what the open server asks of the organization layer:
+	// the door at an organization's projects, what organizations require at
+	// sign-in, and whether a project may be placed in or moved out of one.
+	// Nil is organizations.Community, which has none.
+	Organizations organizations.Layer
+	// Extensions mount routes the open server does not define, inside the
+	// authenticated group, lending them the Host: the enterprise tree's
+	// organization routes. Nil mounts nothing.
+	Extensions []Extension
+}
+
+// Extension is a set of routes plugged into the router from outside the open
+// packages. Mount is called once, while the router is built, inside the group
+// every authenticated route sits in, so a request it serves has a caller.
+type Extension interface {
+	Mount(r chi.Router, host Host)
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -89,7 +107,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if opts.License == nil {
 		opts.License = license.Community{}
 	}
-	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, license: opts.License, log: log, started: time.Now()}
+	if opts.Organizations == nil {
+		opts.Organizations = organizations.Community{}
+	}
+	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, license: opts.License, orgs: opts.Organizations, log: log, started: time.Now()}
 	// Guarded rather than assigned straight across: a nil *metrics.Metrics in
 	// an interface field is not a nil interface.
 	if opts.Metrics != nil {
@@ -97,6 +118,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	}
 	if pool != nil {
 		st := store.New(pool)
+		// Every event about something inside a project an organization owns
+		// carries that organization, whichever service recorded it.
+		opts.Audit = audit.WithProjectOrganizations(opts.Audit, st.ProjectOrganization)
 		// A passkey is bound to an origin, so what this server can host comes
 		// from the configured URLs and nothing a request carries. With no
 		// public HTTPS origin the relying party is the zero value, passkeys
@@ -108,6 +132,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 			log.Info("passkeys", "rp_id", rp.ID, "origins", rp.Origins)
 		}
 		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp, cfg.SetupToken())
+		s.auth.UseOrganizations(opts.Organizations)
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
@@ -358,10 +383,12 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 					// an instance administrator alone may call.
 					authed.Group(func(pr chi.Router) {
 						pr.Get("/projects", s.listProjects)
-						// Creating a project is an instance permission: an
-						// administrator holds it, and so does whoever was
-						// granted it as an instance privilege.
-						pr.With(requireUser, s.requireProjectCreation).Post("/projects", s.createProject)
+						// Creating a project is a permission of the level it is
+						// created at: the instance's project: create (an
+						// administrator holds it, and so does whoever was granted
+						// it as an instance privilege), or that of the
+						// organization the body names.
+						pr.With(requireUser).Post("/projects", s.createProject)
 						pr.Get("/projects/{project}", s.getProject)
 						pr.Patch("/projects/{project}", s.patchProject)
 						pr.Delete("/projects/{project}", s.deleteProject)
@@ -433,6 +460,14 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						sec.Put(env+"/secrets/*", s.putSecret)
 						sec.Delete(env+"/secrets/*", s.deleteSecret)
 					})
+
+					// Routes plugged in from outside the open packages: the
+					// organizations, when the enterprise tree is wired in.
+					// Each is decided by its own handlers, below the same
+					// authentication as everything here.
+					for _, e := range opts.Extensions {
+						authed.Group(func(ext chi.Router) { e.Mount(ext, s) })
+					}
 
 					// Profile photos. The upload is the one route whose body
 					// is not JSON, so it is exempt from the content-type

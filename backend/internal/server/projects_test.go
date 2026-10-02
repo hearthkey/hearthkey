@@ -101,7 +101,7 @@ func TestProjectLifecycle(t *testing.T) {
 
 	// Patch changes what it names and nothing else.
 	res = s.call(http.MethodPatch, "/api/v1/projects/billing-service", tok, map[string]any{"slug": "billing"}, &p)
-	if res.StatusCode != http.StatusOK || p.Slug != "billing" || p.Name != "Billing service" || p.Description != "invoices" || p.EnforceMFA {
+	if res.StatusCode != http.StatusOK || p.Slug != "billing" || p.Name != "Billing service" || p.Description != "invoices" || p.Organization != nil {
 		t.Fatalf("patch: %d %+v", res.StatusCode, p)
 	}
 	res = s.call(http.MethodPatch, "/api/v1/projects/billing", tok, map[string]any{}, &bad)
@@ -153,47 +153,6 @@ func TestProjectLifecycle(t *testing.T) {
 	s.call(http.MethodGet, "/api/v1/projects?all=true", tok, nil, &list)
 	if len(list.Projects) != 1 || list.Projects[0].Slug != "billing-old" {
 		t.Fatalf("after purge: %+v", list)
-	}
-}
-
-// A project's second-step requirement is off until somebody asks for it, and
-// it is a change of its own on PATCH.
-func TestProjectEnforceMfaSetting(t *testing.T) {
-	s := newDBServer(t)
-	tok := s.setup().Token
-
-	p := s.project(tok, "homelab")
-	if p.EnforceMFA {
-		t.Fatalf("a new project enforces two-step verification: %+v", p)
-	}
-	var bad httpx.ErrorResponse
-	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-
-	// A session the requirement would refuse may not turn it on, because it
-	// would be locked out at once, turning it off included; the project is
-	// left as it was. Turning it off, and sending what is already set, are
-	// not refused.
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "mfa_required_for_project")
-	var seen api.ProjectResponse
-	res = s.call(http.MethodGet, "/api/v1/projects/homelab", tok, nil, &seen)
-	if res.StatusCode != http.StatusOK || seen.EnforceMFA {
-		t.Fatalf("after the refusal: %d %+v", res.StatusCode, seen)
-	}
-	var patched api.ProjectResponse
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": false}, &patched)
-	if res.StatusCode != http.StatusOK || patched.EnforceMFA {
-		t.Fatalf("enforceMfa false from a password-only session: %d %+v", res.StatusCode, patched)
-	}
-
-	// A session that signed in with a second step may turn it on, and the
-	// requirement then applies to everybody, that session included.
-	secret, _ := s.enrolTOTP(tok)
-	stepped := s.signInWithTOTP("password1", secret)
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", stepped, map[string]any{"enforceMfa": true}, &patched)
-	if res.StatusCode != http.StatusOK || !patched.EnforceMFA || patched.MFARequired || patched.Slug != "homelab" || patched.Name != "homelab" {
-		t.Fatalf("enforceMfa: %d %+v", res.StatusCode, patched)
 	}
 }
 

@@ -85,24 +85,35 @@ func TestUpdateDeleteRestorePurgeProject(t *testing.T) {
 
 	name, slug := "Rack", "rack"
 	got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Name: &name, Slug: &slug})
-	if err != nil || got.Name != "Rack" || got.Slug != "rack" || got.Description != "" || got.EnforceMFA {
+	if err != nil || got.Name != "Rack" || got.Slug != "rack" || got.Description != "" || got.OrganizationID != nil {
 		t.Fatalf("update: %+v %v", got, err)
 	}
 	if _, err := st.UpdateProject(ctx, uuid.New(), ProjectUpdate{Name: &name}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update unknown: %v", err)
 	}
-	// The MFA requirement is a field of its own: setting it leaves the rest
-	// alone, and a nil leaves it alone in turn.
-	enforce := true
-	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{EnforceMFA: &enforce}); err != nil || !got.EnforceMFA || got.Name != "Rack" {
-		t.Fatalf("enforce mfa: %+v %v", got, err)
+	// The owning organization is a field of its own: moving the project in
+	// leaves the rest alone, an update leaves the owner alone in turn, and a
+	// nil moves it back out to the instance.
+	org, err := st.CreateOrganization(ctx, NewOrganization{
+		Name: "Acme", Slug: "acme", CreatedBy: &by, FirstAdmin: model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: by}), AdminRole: "admin",
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Name: &name}); err != nil || !got.EnforceMFA {
+	if got, err := st.SetProjectOrganization(ctx, p.ID, &org.ID); err != nil || got.OrganizationID == nil || *got.OrganizationID != org.ID || got.Name != "Rack" {
+		t.Fatalf("move in: %+v %v", got, err)
+	}
+	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{Name: &name}); err != nil || got.OrganizationID == nil {
 		t.Fatalf("a later update cleared it: %+v %v", got, err)
 	}
-	enforce = false
-	if got, err := st.UpdateProject(ctx, p.ID, ProjectUpdate{EnforceMFA: &enforce}); err != nil || got.EnforceMFA {
-		t.Fatalf("turning it off: %+v %v", got, err)
+	if owner, err := st.ProjectOrganization(ctx, p.ID); err != nil || owner == nil || *owner != org.ID {
+		t.Fatalf("project organization: %v %v", owner, err)
+	}
+	if got, err := st.SetProjectOrganization(ctx, p.ID, nil); err != nil || got.OrganizationID != nil {
+		t.Fatalf("move out: %+v %v", got, err)
+	}
+	if owner, err := st.ProjectOrganization(ctx, uuid.New()); err != nil || owner != nil {
+		t.Fatalf("unknown project's organization: %v %v", owner, err)
 	}
 
 	// A new project warns before an add overwrites; the setting and the

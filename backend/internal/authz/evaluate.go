@@ -86,6 +86,13 @@ func Allowed(rules Document, subject Subject, action Action, resource Resource) 
 	if !KnownSubject(subject) || !KnownAction(subject, action) {
 		return false
 	}
+	return allows(rules, subject, action, resource)
+}
+
+// allows is the verdict itself, once the subject table of the scope being
+// asked about has said the question is one it has: at least one allow rule
+// matches and no forbid rule does, whatever their order.
+func allows(rules Document, subject Subject, action Action, resource Resource) bool {
 	allowed := false
 	for _, r := range rules {
 		if !applies(r, subject, action, resource) {

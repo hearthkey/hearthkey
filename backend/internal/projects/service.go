@@ -76,6 +76,9 @@ func NewService(st *store.Store, sink audit.Sink) *Service {
 type Project struct {
 	model.Project
 	Environments []model.Environment
+	// Organization names the organization that owns the project, nil for an
+	// instance-level one.
+	Organization *model.OrganizationRef
 }
 
 // ProjectInput is a request to create a project. An empty Slug is suggested
@@ -89,6 +92,10 @@ type ProjectInput struct {
 	Color            model.ProjectColor
 	Environments     []store.NewEnvironment
 	EnvironmentsFrom string
+	// Organization is the organization the project is created in, nil for an
+	// instance-level one. The caller has already been allowed to place a
+	// project there.
+	Organization *model.OrganizationRef
 }
 
 // ProjectPatch changes a project. A nil field is left alone.
@@ -96,10 +103,6 @@ type ProjectPatch struct {
 	Name        *string
 	Slug        *string
 	Description *string
-	// EnforceMFA turns the project's second-step requirement on or off. It
-	// changes nothing about the sessions that already exist: what it decides
-	// is asked again on every request, like every other access question.
-	EnforceMFA *bool
 	// SecretOverwrite is what a write that adds a key does when it is there.
 	SecretOverwrite *model.SecretOverwrite
 	// DefaultEnvironments is the whole set of environment slugs a new secret
@@ -153,9 +156,13 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in ProjectInput) (P
 		return Project{}, err
 	}
 
+	var organization *uuid.UUID
+	if in.Organization != nil {
+		organization = &in.Organization.ID
+	}
 	project, created, err := s.st.CreateProject(ctx, store.NewProject{
 		Name: name, Slug: slug, Description: description, CreatedBy: c.Principal.ID, Color: color, Environments: envs,
-		CreatorRole: string(authz.RoleAdmin),
+		CreatorRole: string(authz.RoleAdmin), OrganizationID: organization,
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -163,11 +170,11 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, in ProjectInput) (P
 	case err != nil:
 		return Project{}, fmt.Errorf("create project: %w", err)
 	}
-	s.record(ctx, c, audit.ProjectCreated, project.ID, "")
+	s.record(ctx, c, audit.ProjectCreated, project, "")
 	for _, env := range created {
-		s.record(ctx, c, audit.EnvironmentCreated, project.ID, env.Slug)
+		s.record(ctx, c, audit.EnvironmentCreated, project, env.Slug)
 	}
-	return Project{Project: project, Environments: created}, nil
+	return Project{Project: project, Environments: created, Organization: in.Organization}, nil
 }
 
 // environmentsFor resolves the environment list a create asks for: the ones
@@ -244,17 +251,19 @@ func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page htt
 	if err != nil {
 		return httpx.Listing[Project]{}, fmt.Errorf("list environments: %w", err)
 	}
+	owners, err := s.organizationsOf(ctx, l.Rows)
+	if err != nil {
+		return httpx.Listing[Project]{}, err
+	}
 	list := make([]Project, 0, len(l.Rows))
 	for _, p := range l.Rows {
-		list = append(list, Project{Project: p, Environments: byProject[p.ID]})
+		list = append(list, Project{Project: p, Environments: byProject[p.ID], Organization: owners(p)})
 	}
 	return httpx.ListingOf(l, list), nil
 }
 
-// Patch changes a project's name, slug, description and/or second-step
-// requirement. It is judged against the project as it stands, so whoever may
-// edit it may turn the requirement on even from a session that the requirement
-// will then refuse.
+// Patch changes a project's name, slug, description and settings. Its
+// organization is a move of its own, SetOrganization.
 func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in ProjectPatch) (Project, error) {
 	project, err := s.resolve(ctx, ref)
 	if err != nil {
@@ -297,7 +306,7 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Proje
 		}
 	}
 	updated, err := s.st.UpdateProject(ctx, project.ID, store.ProjectUpdate{
-		Name: in.Name, Slug: in.Slug, Description: in.Description, EnforceMFA: in.EnforceMFA,
+		Name: in.Name, Slug: in.Slug, Description: in.Description,
 		SecretOverwrite: in.SecretOverwrite, Color: in.Color, SecretDefaults: in.DefaultEnvironments,
 	})
 	switch {
@@ -308,7 +317,7 @@ func (s *Service) Patch(ctx context.Context, c auth.Caller, ref string, in Proje
 	case err != nil:
 		return Project{}, fmt.Errorf("update project: %w", err)
 	}
-	s.record(ctx, c, audit.ProjectUpdated, updated.ID, "")
+	s.record(ctx, c, audit.ProjectUpdated, updated, "")
 	return s.withEnvironments(ctx, updated)
 }
 
@@ -329,7 +338,7 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, ref, confirm string
 	case err != nil:
 		return fmt.Errorf("delete project: %w", err)
 	}
-	s.record(ctx, c, audit.ProjectDeleted, project.ID, "")
+	s.record(ctx, c, audit.ProjectDeleted, project, "")
 	return nil
 }
 
@@ -354,7 +363,7 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 	case err != nil:
 		return Project{}, fmt.Errorf("restore project: %w", err)
 	}
-	s.record(ctx, c, audit.ProjectRestored, restored.ID, "")
+	s.record(ctx, c, audit.ProjectRestored, restored, "")
 	return s.withEnvironments(ctx, restored)
 }
 
@@ -375,7 +384,7 @@ func (s *Service) Purge(ctx context.Context, c auth.Caller, ref, confirm string)
 	case err != nil:
 		return fmt.Errorf("purge project: %w", err)
 	}
-	s.record(ctx, c, audit.ProjectPurged, project.ID, "")
+	s.record(ctx, c, audit.ProjectPurged, project, "")
 	return nil
 }
 
@@ -430,7 +439,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, c auth.Caller, ref stri
 	case err != nil:
 		return model.Environment{}, fmt.Errorf("create environment: %w", err)
 	}
-	s.record(ctx, c, audit.EnvironmentCreated, project.ID, env.Slug)
+	s.record(ctx, c, audit.EnvironmentCreated, project, env.Slug)
 	return env, nil
 }
 
@@ -464,7 +473,7 @@ func (s *Service) PatchEnvironment(ctx context.Context, c auth.Caller, ref, slug
 	case err != nil:
 		return model.Environment{}, fmt.Errorf("update environment: %w", err)
 	}
-	s.record(ctx, c, audit.EnvironmentUpdated, project.ID, env.Slug)
+	s.record(ctx, c, audit.EnvironmentUpdated, project, env.Slug)
 	return env, nil
 }
 
@@ -526,7 +535,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, c auth.Caller, ref, slu
 	case err != nil:
 		return fmt.Errorf("delete environment: %w", err)
 	}
-	s.record(ctx, c, audit.EnvironmentDeleted, project.ID, slug)
+	s.record(ctx, c, audit.EnvironmentDeleted, project, slug)
 	return nil
 }
 
@@ -595,14 +604,77 @@ func (s *Service) withEnvironments(ctx context.Context, project model.Project) (
 	if err != nil {
 		return Project{}, fmt.Errorf("list environments: %w", err)
 	}
-	return Project{Project: project, Environments: envs}, nil
+	owners, err := s.organizationsOf(ctx, []model.Project{project})
+	if err != nil {
+		return Project{}, err
+	}
+	return Project{Project: project, Environments: envs, Organization: owners(project)}, nil
 }
 
-// record reports one change to the audit sink: who, what, which project and,
-// where one applies, which environment.
-func (s *Service) record(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, environment string) {
-	s.audit.Record(ctx, audit.Event{
+// organizationsOf names the organizations that own a page of projects, in one
+// query, and answers a lookup from a project to its owner's ref.
+func (s *Service) organizationsOf(ctx context.Context, list []model.Project) (func(model.Project) *model.OrganizationRef, error) {
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, p := range list {
+		if p.OrganizationID != nil && !slices.Contains(ids, *p.OrganizationID) {
+			ids = append(ids, *p.OrganizationID)
+		}
+	}
+	refs, err := s.st.OrganizationRefs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("organization refs: %w", err)
+	}
+	return func(p model.Project) *model.OrganizationRef {
+		if p.OrganizationID == nil {
+			return nil
+		}
+		if ref, ok := refs[*p.OrganizationID]; ok {
+			return &ref
+		}
+		return nil
+	}, nil
+}
+
+// SetOrganization moves a project into an organization, or out of one to the
+// instance with nil, and records project.organization_changed under the
+// organization it left and the one it joined. Whether the caller may is
+// settled before the call; moving it where it already is changes nothing and
+// records nothing.
+func (s *Service) SetOrganization(ctx context.Context, c auth.Caller, project model.Project, to *uuid.UUID) (Project, error) {
+	from := project.OrganizationID
+	if (from == nil && to == nil) || (from != nil && to != nil && *from == *to) {
+		return s.withEnvironments(ctx, project)
+	}
+	moved, err := s.st.SetProjectOrganization(ctx, project.ID, to)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return Project{}, ErrProjectNotFound
+	case err != nil:
+		return Project{}, fmt.Errorf("move project: %w", err)
+	}
+	e := audit.Event{
+		Action: audit.ProjectOrganizationChanged, Actor: c.Principal, ActorName: c.Name(),
+		ProjectID: moved.ID, At: s.now(),
+	}
+	if to != nil {
+		e.OrganizationID = *to
+	}
+	if from != nil {
+		e.FromOrganizationID = *from
+	}
+	s.audit.Record(ctx, e)
+	return s.withEnvironments(ctx, moved)
+}
+
+// record reports one change to the audit sink: who, what, which project and
+// the organization that owns it, and where one applies, which environment.
+func (s *Service) record(ctx context.Context, c auth.Caller, action string, project model.Project, environment string) {
+	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		ProjectID: projectID, Environment: environment, At: s.now(),
-	})
+		ProjectID: project.ID, Environment: environment, At: s.now(),
+	}
+	if project.OrganizationID != nil {
+		e.OrganizationID = *project.OrganizationID
+	}
+	s.audit.Record(ctx, e)
 }

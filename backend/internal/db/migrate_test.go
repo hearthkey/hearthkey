@@ -73,7 +73,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	for _, col := range [][2]string{
 		{"access_tokens", "kind"}, {"users", "locale"},
 		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
-		{"projects", "enforce_mfa"},
+		{"projects", "organization_id"}, {"memberships", "organization_id"},
 		{"memberships", "group_id"}, {"instance_privileges", "group_id"},
 		{"membership_roles", "custom_role_id"}, {"projects", "hidden_roles"},
 	} {
@@ -84,7 +84,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
 		}
 	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members", "project_roles"} {
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members", "project_roles", "organizations"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)

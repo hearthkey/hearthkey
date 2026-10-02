@@ -47,10 +47,9 @@ type Project struct {
 	Slug        string
 	Description string
 	CreatedBy   uuid.UUID
-	// EnforceMFA requires the people who open this project to have signed in
-	// with a second step. It is compared against the session's mfa_at once the
-	// caller's membership is settled, and machine identities are exempt.
-	EnforceMFA bool
+	// OrganizationID is the organization that owns the project, nil for an
+	// instance-level one. Its policy binds everyone acting in the project.
+	OrganizationID *uuid.UUID
 	// SecretOverwrite is what a write that adds a key does when the key is
 	// already there.
 	SecretOverwrite SecretOverwrite

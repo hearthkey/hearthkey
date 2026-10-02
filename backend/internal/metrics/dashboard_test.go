@@ -105,7 +105,7 @@ func recordOneOfEach(m *Metrics) {
 	m.RecordInvitation("issued")
 	m.RecordResetLink("issued")
 	m.RecordPermissionDecision("secrets", "readValue", "allowed")
-	m.RecordPermissionResolution(0.001)
+	m.RecordPermissionResolution(0.001, false)
 	m.RecordLicenseCheckIn("ok")
 }
 

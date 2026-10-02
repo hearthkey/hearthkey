@@ -17,7 +17,7 @@ import (
 )
 
 type fakeCounts struct {
-	identities, users, tokens, projects, environments, folders, groups, customRoles int
+	identities, users, tokens, projects, environments, folders, groups, customRoles, organizations int
 	// byStatus is the people gauge's one label: a state, never a person.
 	byStatus map[model.UserStatus]int
 }
@@ -26,11 +26,12 @@ func (f fakeCounts) CountIdentities(context.Context) (int, error) { return f.ide
 func (f fakeCounts) CountLiveTokens(context.Context, time.Time) (map[model.PrincipalType]int, error) {
 	return map[model.PrincipalType]int{model.PrincipalUser: f.users, model.PrincipalIdentity: f.tokens}, nil
 }
-func (f fakeCounts) CountProjects(context.Context) (int, error)     { return f.projects, nil }
-func (f fakeCounts) CountEnvironments(context.Context) (int, error) { return f.environments, nil }
-func (f fakeCounts) CountFolders(context.Context) (int, error)      { return f.folders, nil }
-func (f fakeCounts) CountGroups(context.Context) (int, error)       { return f.groups, nil }
-func (f fakeCounts) CountCustomRoles(context.Context) (int, error)  { return f.customRoles, nil }
+func (f fakeCounts) CountProjects(context.Context) (int, error)      { return f.projects, nil }
+func (f fakeCounts) CountEnvironments(context.Context) (int, error)  { return f.environments, nil }
+func (f fakeCounts) CountFolders(context.Context) (int, error)       { return f.folders, nil }
+func (f fakeCounts) CountGroups(context.Context) (int, error)        { return f.groups, nil }
+func (f fakeCounts) CountCustomRoles(context.Context) (int, error)   { return f.customRoles, nil }
+func (f fakeCounts) CountOrganizations(context.Context) (int, error) { return f.organizations, nil }
 func (f fakeCounts) CountUsersByStatus(context.Context) (map[model.UserStatus]int, error) {
 	return f.byStatus, nil
 }
@@ -46,7 +47,7 @@ func scrape(t *testing.T, m *Metrics) string {
 }
 
 func TestRequestDurationByRouteTemplate(t *testing.T) {
-	m, err := New(nil, fakeCounts{identities: 3, users: 2, tokens: 5, projects: 4, environments: 9, folders: 12, groups: 2, customRoles: 7,
+	m, err := New(nil, fakeCounts{identities: 3, users: 2, tokens: 5, projects: 4, environments: 9, folders: 12, groups: 2, customRoles: 7, organizations: 3,
 		byStatus: map[model.UserStatus]int{model.UserInvited: 1, model.UserActive: 6, model.UserDisabled: 0}},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -88,6 +89,7 @@ func TestRequestDurationByRouteTemplate(t *testing.T) {
 		`hearthkey_folders 12`,
 		`hearthkey_groups 2`,
 		`hearthkey_custom_roles 7`,
+		`hearthkey_organizations_total 3`,
 		`hearthkey_users{status="invited"} 1`,
 		`hearthkey_users{status="active"} 6`,
 		`hearthkey_users{status="disabled"} 0`,
@@ -141,13 +143,15 @@ func TestPermissionInstruments(t *testing.T) {
 
 	m.RecordPermissionDecision("secrets", "readValue", "allowed")
 	m.RecordPermissionDecision("member", "grant-privileges", "denied")
-	m.RecordPermissionResolution(0.002)
+	m.RecordPermissionResolution(0.002, false)
+	m.RecordPermissionResolution(0.003, true)
 
 	out := scrape(t, m)
 	for _, want := range []string{
 		`hearthkey_permission_decisions_total{action="readValue",outcome="allowed",subject="secrets"} 1`,
 		`hearthkey_permission_decisions_total{action="grant-privileges",outcome="denied",subject="member"} 1`,
-		`hearthkey_permission_resolution_duration_seconds_count 1`,
+		`hearthkey_permission_resolution_duration_seconds_count{organization="false"} 1`,
+		`hearthkey_permission_resolution_duration_seconds_count{organization="true"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

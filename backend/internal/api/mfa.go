@@ -58,8 +58,9 @@ type SecondStepRequest struct {
 // MFAStatusResponse is returned by GET /account/mfa.
 type MFAStatusResponse struct {
 	Enabled bool `json:"enabled"`
-	// RequiredByPolicy says the instance requires a second step of this
-	// person, so the last factor cannot be removed. PasskeysAvailable says
+	// RequiredByPolicy says a level requires a second step of this person —
+	// the instance, or an organization they hold a membership of — so the last
+	// factor cannot be removed. PasskeysAvailable says
 	// whether this server can register and verify one at all.
 	RequiredByPolicy  bool              `json:"requiredByPolicy"`
 	PasskeysAvailable bool              `json:"passkeysAvailable"`

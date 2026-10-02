@@ -39,6 +39,7 @@ type Counter interface {
 	CountFolders(ctx context.Context) (int, error)
 	CountGroups(ctx context.Context) (int, error)
 	CountCustomRoles(ctx context.Context) (int, error)
+	CountOrganizations(ctx context.Context) (int, error)
 	// CountUsersByStatus is the one count with a label, and the label is the
 	// state a row is in (invited, active, disabled), never a person.
 	CountUsersByStatus(ctx context.Context) (map[model.UserStatus]int, error)
@@ -229,6 +230,10 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 	if err != nil {
 		return err
 	}
+	organizations, err := meter.Int64ObservableGauge("hearthkey.organizations.total", metric.WithDescription("Organizations that are not deleted."))
+	if err != nil {
+		return err
+	}
 	users, err := meter.Int64ObservableGauge("hearthkey.users", metric.WithDescription("People on this instance by status: invited, active, disabled."))
 	if err != nil {
 		return err
@@ -275,6 +280,11 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			return nil
 		}
 		o.ObserveInt64(customRoles, int64(n))
+		if n, err = counts.CountOrganizations(ctx); err != nil {
+			m.log.Warn("metrics: count organizations", "err", err)
+			return nil
+		}
+		o.ObserveInt64(organizations, int64(n))
 		byStatus, err := counts.CountUsersByStatus(ctx)
 		if err != nil {
 			m.log.Warn("metrics: count users", "err", err)
@@ -284,7 +294,7 @@ func (m *Metrics) registerCounts(meter metric.Meter, counts Counter) error {
 			o.ObserveInt64(users, int64(n), metric.WithAttributes(attribute.String("status", string(status))))
 		}
 		return nil
-	}, identities, tokens, projects, environments, folders, groups, customRoles, users)
+	}, identities, tokens, projects, environments, folders, groups, customRoles, organizations, users)
 	return err
 }
 
@@ -369,10 +379,12 @@ func (m *Metrics) RecordPermissionDecision(subject, action, outcome string) {
 }
 
 // RecordPermissionResolution implements server.PermissionMetrics: it times one
-// resolution of a caller's rules in a project. It carries no labels at all,
-// because the interesting question is the shape of the distribution.
-func (m *Metrics) RecordPermissionResolution(seconds float64) {
-	m.resolution.Record(context.Background(), seconds)
+// resolution of a caller's rules in a project. Its one label says whether the
+// project had an organization, whose door is asked beside the resolution;
+// never which one, because the interesting question is the shape of the
+// distribution.
+func (m *Metrics) RecordPermissionResolution(seconds float64, organization bool) {
+	m.resolution.Record(context.Background(), seconds, metric.WithAttributes(attribute.Bool("organization", organization)))
 }
 
 // RecordLicenseCheckIn counts one licence check-in by outcome, a fixed

@@ -140,7 +140,10 @@ type Service struct {
 	// dummyHash is verified against when the email is unknown so that a
 	// probe for valid emails costs the same as a wrong password.
 	dummyHash string
-	now       func() time.Time
+	// organizations is what organizations ask of a person at sign-in; the
+	// community answer asks nothing. UseOrganizations wires the other one.
+	organizations OrganizationPolicy
+	now           func() time.Time
 }
 
 // hashWait is how long a request waits for a hash slot before it is told to
@@ -178,21 +181,22 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 		rp, wa = RelyingParty{}, nil
 	}
 	return &Service{
-		st:          st,
-		log:         log,
-		ring:        ring,
-		audit:       sink,
-		mail:        mailer,
-		params:      params,
-		keyPolicy:   policy,
-		setupToken:  setupToken,
-		rp:          rp,
-		wa:          wa,
-		addrLimiter: newFailureLimiter(addressFailureLimit, addressFailureWindow),
-		credLimiter: newBackoffLimiter(loginFailureLimit, loginFailureWindow, backoffMax, backoffMaxWaiters),
-		hashSlots:   make(chan struct{}, runtime.GOMAXPROCS(0)),
-		dummyHash:   dummy,
-		now:         time.Now,
+		st:            st,
+		log:           log,
+		ring:          ring,
+		audit:         sink,
+		mail:          mailer,
+		params:        params,
+		keyPolicy:     policy,
+		setupToken:    setupToken,
+		rp:            rp,
+		wa:            wa,
+		addrLimiter:   newFailureLimiter(addressFailureLimit, addressFailureWindow),
+		credLimiter:   newBackoffLimiter(loginFailureLimit, loginFailureWindow, backoffMax, backoffMaxWaiters),
+		hashSlots:     make(chan struct{}, runtime.GOMAXPROCS(0)),
+		dummyHash:     dummy,
+		organizations: noOrganizations{},
+		now:           time.Now,
 	}
 }
 

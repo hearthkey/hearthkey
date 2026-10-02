@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.enforce_mfa, p.secret_overwrite, p.color, p.deleted_at, p.created_at, p.updated_at"
+const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.organization_id, p.secret_overwrite, p.color, p.deleted_at, p.created_at, p.updated_at"
 
 // NewProject is what CreateProject inserts: the project and the environments
 // it starts with, in the order given.
@@ -22,6 +23,9 @@ type NewProject struct {
 	CreatedBy   uuid.UUID
 	// Color is required: the column has no default, so the caller chooses.
 	Color model.ProjectColor
+	// OrganizationID is the organization the project is created in, nil for
+	// an instance-level one. The caller has checked it may be placed there.
+	OrganizationID *uuid.UUID
 	// Environments must have distinct slugs; the caller has validated both
 	// the slugs and the names.
 	Environments []NewEnvironment
@@ -45,6 +49,8 @@ type ProjectFilter struct {
 	// Search keeps the projects whose name or slug contains it, matched
 	// case-insensitively; empty keeps every one.
 	Search string
+	// Organization, when set, keeps only the projects that organization owns.
+	Organization *uuid.UUID
 }
 
 // NewEnvironment is one environment of a new project.
@@ -82,8 +88,8 @@ func (s *Store) CreateProject(ctx context.Context, in NewProject) (model.Project
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	rows, err := tx.Query(ctx,
-		"INSERT INTO projects AS p (name, slug, description, created_by, color) VALUES ($1, $2, $3, $4, $5) RETURNING "+projectColumns,
-		in.Name, in.Slug, in.Description, in.CreatedBy, in.Color)
+		"INSERT INTO projects AS p (name, slug, description, created_by, color, organization_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING "+projectColumns,
+		in.Name, in.Slug, in.Description, in.CreatedBy, in.Color, in.OrganizationID)
 	if err != nil {
 		return model.Project{}, nil, wrapErr(err)
 	}
@@ -155,6 +161,9 @@ func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, page PageQuer
 		}
 		l.where("EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")")
 	}
+	if f.Organization != nil {
+		l.where("p.organization_id = " + l.bind(*f.Organization))
+	}
 	l.where(searchAny(f.Search, &l.args, "p.name", "p.slug"))
 	slug, id := splitCursor(page.After)
 	return listPage(ctx, s, l, columns(projectColumns), "p.slug, p.id", afterPair("p.slug", "p.id", slug, id), page,
@@ -166,7 +175,6 @@ type ProjectUpdate struct {
 	Name            *string
 	Slug            *string
 	Description     *string
-	EnforceMFA      *bool
 	SecretOverwrite *model.SecretOverwrite
 	Color           *model.ProjectColor
 	// SecretDefaults, when set, is the whole set of environment slugs a new
@@ -187,10 +195,9 @@ func (s *Store) UpdateProject(ctx context.Context, id uuid.UUID, in ProjectUpdat
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx,
 		"UPDATE projects AS p SET name = COALESCE($2, p.name), slug = COALESCE($3, p.slug), description = COALESCE($4, p.description), "+
-			"enforce_mfa = COALESCE($5, p.enforce_mfa), secret_overwrite = COALESCE($6, p.secret_overwrite), "+
-			"color = COALESCE($7, p.color) "+
+			"secret_overwrite = COALESCE($5, p.secret_overwrite), color = COALESCE($6, p.color) "+
 			"WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
-		id, in.Name, in.Slug, in.Description, in.EnforceMFA, in.SecretOverwrite, in.Color)
+		id, in.Name, in.Slug, in.Description, in.SecretOverwrite, in.Color)
 	if err != nil {
 		return model.Project{}, wrapErr(err)
 	}
@@ -256,4 +263,33 @@ func (s *Store) CountProjects(ctx context.Context) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM projects WHERE deleted_at IS NULL").Scan(&n)
 	return n, wrapErr(err)
+}
+
+// SetProjectOrganization moves a live project into an organization, or out of
+// one with a nil organization, and answers with the row as it now stands.
+// ErrNotFound when the project is gone or deleted. Whether the move is allowed
+// is settled before the call.
+func (s *Store) SetProjectOrganization(ctx context.Context, id uuid.UUID, organization *uuid.UUID) (model.Project, error) {
+	rows, err := s.pool.Query(ctx,
+		"UPDATE projects AS p SET organization_id = $2 WHERE p.id = $1 AND p.deleted_at IS NULL RETURNING "+projectColumns,
+		id, organization)
+	if err != nil {
+		return model.Project{}, wrapErr(err)
+	}
+	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.Project])
+	return p, wrapErr(err)
+}
+
+// ProjectOrganization returns the organization that owns a project, deleted
+// or not, or nil when it is instance-level or unknown. It is what an audit
+// event about something inside the project is tagged with.
+func (s *Store) ProjectOrganization(ctx context.Context, projectID uuid.UUID) (*uuid.UUID, error) {
+	var org *uuid.UUID
+	switch err := s.pool.QueryRow(ctx, "SELECT organization_id FROM projects WHERE id = $1", projectID).Scan(&org); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, wrapErr(err)
+	}
+	return org, nil
 }

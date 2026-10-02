@@ -7,8 +7,8 @@
 //
 // Names follow one scheme. A body a handler decodes is an XRequest and one it
 // writes is an XResponse; the small shapes that name another object inside
-// either direction — UserRef, GroupRef, GroupSubject, IdentityRef and
-// Subject — are refs and carry no suffix. A builder is New followed by the
+// either direction — UserRef, GroupRef, GroupSubject, IdentityRef,
+// OrganizationRef and Subject — are refs and carry no suffix. A builder is New followed by the
 // name of what it returns, so NewMembershipResponse builds a
 // MembershipResponse and NewGroupRefs a []GroupRef.
 //
@@ -40,6 +40,23 @@ func NewUserRef(u model.User) UserRef {
 	return UserRef{
 		ID: u.ID.String(), Email: u.Email, Name: u.Name(), PhotoURL: photoURL(u.ID, u.PhotoVersion), Status: string(u.Status),
 	}
+}
+
+// OrganizationRef names the organization that owns something: a project, a
+// user, an identity, a group.
+type OrganizationRef struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// NewOrganizationRef names an organization, or answers nil for something that
+// is instance-level.
+func NewOrganizationRef(o *model.OrganizationRef) *OrganizationRef {
+	if o == nil {
+		return nil
+	}
+	return &OrganizationRef{ID: o.ID.String(), Slug: o.Slug, Name: o.Name}
 }
 
 // GroupRef names a group: one a person belongs to, or one that is the subject

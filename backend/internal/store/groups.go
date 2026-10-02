@@ -352,7 +352,7 @@ func (s *Store) GroupStandings(ctx context.Context, ids []uuid.UUID, at time.Tim
 	roles, err := s.pool.Query(ctx,
 		"SELECT m.group_id AS group_id, mr.role AS role FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$2")+" "+
-			"WHERE m.project_id IS NULL AND m.group_id = ANY($1) ORDER BY mr.role",
+			"WHERE "+instanceScope+" AND m.group_id = ANY($1) ORDER BY mr.role",
 		ids, at)
 	if err != nil {
 		return nil, wrapErr(err)

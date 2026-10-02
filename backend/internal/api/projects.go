@@ -3,7 +3,6 @@ package api
 import (
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -37,12 +36,16 @@ type ProjectResponse struct {
 	Description string `json:"description"`
 	// Color is the project's chip: one of the ten in model.ProjectColors.
 	Color model.ProjectColor `json:"color"`
-	// EnforceMFA is the project's own setting: whoever opens it must have
-	// signed in with a second step. MFARequired is what that means for the
-	// caller reading this — true only when they are the one it refuses, which
-	// is why a listing can still name a project they may not open and say why.
-	EnforceMFA  bool `json:"enforceMfa"`
-	MFARequired bool `json:"mfaRequired"`
+	// Organization is the organization that owns the project, null for an
+	// instance-level one.
+	Organization *OrganizationRef `json:"organization"`
+	// MFARequiredBy is the level whose two-step requirement applies to the
+	// caller acting here: "organization", "instance", or null. MFARequired is
+	// true only when the organization's door refuses the caller's session for
+	// want of a second step, which is why a listing can still name a project
+	// they may not open and say why.
+	MFARequiredBy *string `json:"mfaRequiredBy"`
+	MFARequired   bool    `json:"mfaRequired"`
 	// SecretOverwrite is what adding a key that is already there does:
 	// "error", "warn" or "overwrite".
 	SecretOverwrite model.SecretOverwrite `json:"secretOverwrite"`
@@ -66,22 +69,41 @@ type ProjectResponse struct {
 	UpdatedAt httpx.Time `json:"updatedAt"`
 }
 
+// The levels a project names as requiring a second step of the caller.
+const (
+	MFARequiredByOrganization = "organization"
+	MFARequiredByInstance     = "instance"
+)
+
+// ProjectDoor is what the two-step requirements that bind a project come to for
+// the caller reading it, which only authorisation can say: the level that
+// requires a second step of them ("organization", "instance" or empty for
+// none), and whether the organization's door refuses their session for want
+// of one.
+type ProjectDoor struct {
+	RequiredBy string
+	Refused    bool
+}
+
 // NewProjectResponse renders a project with what the caller holds in it.
 // The standing is the zero value for somebody who is not a member, and
-// carries no role for a member whose memberships carry nothing. The caller is
-// here for one more answer: whether this project is one their session may not
-// open for want of a second step.
-func NewProjectResponse(p projects.Project, standing authz.Standing, member bool, c auth.Caller) ProjectResponse {
+// carries no role for a member whose memberships carry nothing. The door is
+// the caller's own answer at this project's organization.
+func NewProjectResponse(p projects.Project, standing authz.Standing, member bool, door ProjectDoor) ProjectResponse {
 	res := ProjectResponse{
 		ID: p.ID.String(), Name: p.Name, Slug: p.Slug, Description: p.Description, Color: p.Color,
-		EnforceMFA:          p.EnforceMFA,
-		MFARequired:         authz.MfaRequired(p.EnforceMFA, c.Token),
+		Organization:        NewOrganizationRef(p.Organization),
+		MFARequired:         door.Refused,
 		SecretOverwrite:     p.SecretOverwrite,
 		DefaultEnvironments: []string{},
 		Environments:        make([]EnvironmentResponse, 0, len(p.Environments)),
 		Roles:               roleSlugs(standing.Roles), ViaGroups: groupSlugs(standing.Groups), IsMember: member,
 		DeletedAt: httpx.NewTimePtr(p.DeletedAt),
 		CreatedAt: httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
+	}
+	if door.RequiredBy != "" {
+		by := door.RequiredBy
+		res.MFARequiredBy = &by
 	}
 	for _, e := range p.Environments {
 		res.Environments = append(res.Environments, NewEnvironmentResponse(e))
@@ -115,6 +137,9 @@ type ProjectRequest struct {
 	// EnvironmentsFrom names a project to copy the list from.
 	Environments     []ProjectEnvironmentRequest `json:"environments"`
 	EnvironmentsFrom string                      `json:"environmentsFrom"`
+	// OrganizationID places the project in an organization; absent or null
+	// makes it instance-level.
+	OrganizationID *uuid.UUID `json:"organizationId"`
 }
 
 // ProjectEnvironmentRequest is one environment a new project starts with.
@@ -129,10 +154,11 @@ type PatchProjectRequest struct {
 	Name        *string `json:"name"`
 	Slug        *string `json:"slug"`
 	Description *string `json:"description"`
-	// EnforceMFA turns the second-step requirement on or off. It takes effect
-	// on the next request anybody makes, because what a caller may do here is
-	// resolved per request and cached nowhere.
-	EnforceMFA *bool `json:"enforceMfa"`
+	// OrganizationID moves the project into an organization, or out of one to
+	// the instance with null. It takes effect on the next request anybody
+	// makes, because what a caller may do here is resolved per request and
+	// cached nowhere.
+	OrganizationID Nullable[uuid.UUID] `json:"organizationId"`
 	// SecretOverwrite is "error", "warn" or "overwrite".
 	SecretOverwrite *model.SecretOverwrite `json:"secretOverwrite"`
 	// DefaultEnvironments replaces the whole set; [] clears it.
@@ -162,12 +188,12 @@ func NewEnvironmentListResponse(list []model.Environment) EnvironmentListRespons
 // withAdmins is the listing that names who administers each project, from
 // admins; every other listing omits the field.
 func NewProjectListResponse(list httpx.Listing[projects.Project], roles map[uuid.UUID]authz.Standing,
-	withAdmins bool, admins map[uuid.UUID][]model.User, c auth.Caller,
+	withAdmins bool, admins map[uuid.UUID][]model.User, doors map[uuid.UUID]ProjectDoor,
 ) ProjectListResponse {
 	res := ProjectListResponse{Projects: make([]ProjectResponse, 0, len(list.Rows)), PageInfo: list.Info()}
 	for _, p := range list.Rows {
 		held, member := roles[p.ID]
-		out := NewProjectResponse(p, held, member, c)
+		out := NewProjectResponse(p, held, member, doors[p.ID])
 		if withAdmins {
 			refs := make([]UserRef, 0, len(admins[p.ID]))
 			for _, u := range admins[p.ID] {

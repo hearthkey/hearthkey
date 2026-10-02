@@ -6,17 +6,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// Membership is one attachment of a principal to a project, with the roles it
+// Membership is one attachment of a principal to a scope, with the roles it
 // carries. Roles holds every assignment on the row, expired ones included: a
 // listing shows an expired grant, marked, until somebody removes it, while the
 // queries that decide access filter by the window in SQL.
 type Membership struct {
 	ID uuid.UUID
 	// ProjectID is nil for the instance membership, which carries the
-	// instance role rather than a project one.
-	ProjectID  *uuid.UUID
-	UserID     *uuid.UUID
-	IdentityID *uuid.UUID
+	// instance role rather than a project one, and for an organization's.
+	ProjectID *uuid.UUID
+	// OrganizationID is set on an organization membership, which carries an
+	// organization role; at most one of it and ProjectID is set.
+	OrganizationID *uuid.UUID
+	UserID         *uuid.UUID
+	IdentityID     *uuid.UUID
 	// GroupID is set when the membership attaches a group rather than one
 	// principal; everybody in it holds what the row carries.
 	GroupID   *uuid.UUID

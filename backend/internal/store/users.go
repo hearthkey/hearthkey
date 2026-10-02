@@ -44,7 +44,7 @@ func instanceRoleExpr(at string) string {
     SELECT mr.role FROM memberships m
     JOIN membership_roles mr ON mr.membership_id = m.id
     WHERE (m.user_id = u.id OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u.id))
-    AND m.project_id IS NULL AND ` + liveRole(at) + `
+    AND ` + instanceScope + ` AND ` + liveRole(at) + `
     ORDER BY mr.role LIMIT 1), '')`
 }
 

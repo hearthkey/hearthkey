@@ -34,6 +34,22 @@ const (
 	// removed, so it is recorded instead, and the project's other
 	// administrators see the membership like any other.
 	ProjectJoinedByAdmin = "project.joined_by_admin"
+	// ProjectOrganizationChanged is a project moving into an organization,
+	// out of one, or both; OrganizationID is where it went (zero for the
+	// instance) and FromOrganizationID where it came from.
+	ProjectOrganizationChanged = "project.organization_changed"
+
+	// Organizations. Each carries OrganizationID. joined_by_admin is an
+	// instance administrator giving themselves the organization's admin role,
+	// recorded for the reason project.joined_by_admin is; policy_updated names
+	// the setting it changed as Key, one event per setting.
+	OrganizationCreated       = "organization.created"
+	OrganizationUpdated       = "organization.updated"
+	OrganizationDeleted       = "organization.deleted"
+	OrganizationRestored      = "organization.restored"
+	OrganizationPurged        = "organization.purged"
+	OrganizationJoinedByAdmin = "organization.joined_by_admin"
+	OrganizationPolicyUpdated = "organization.policy_updated"
 
 	// Who may reach a project. Each carries the principal whose access changed
 	// as Target and the roles the membership holds afterwards as Role.
@@ -166,6 +182,14 @@ type Event struct {
 	// ProjectID names the project the change is inside, or the project that
 	// changed. Zero for a change that belongs to no project.
 	ProjectID uuid.UUID
+	// OrganizationID names the organization that owns what changed, or the
+	// organization that changed: every event about something an organization
+	// owns, or inside one of its projects, carries it, so an organization's
+	// view of the log is a filter. Zero for anything instance-level.
+	OrganizationID uuid.UUID
+	// FromOrganizationID is where a project moved from, on
+	// project.organization_changed alone; zero for the instance.
+	FromOrganizationID uuid.UUID
 	// Environment is the environment slug the change is inside, or the
 	// environment that changed. Empty when none applies.
 	Environment string
@@ -244,6 +268,12 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	if e.ProjectID != uuid.Nil {
 		attrs = append(attrs, "project", e.ProjectID)
 	}
+	if e.OrganizationID != uuid.Nil {
+		attrs = append(attrs, "organization", e.OrganizationID)
+	}
+	if e.FromOrganizationID != uuid.Nil {
+		attrs = append(attrs, "from_organization", e.FromOrganizationID)
+	}
 	if e.Environment != "" {
 		attrs = append(attrs, "env", e.Environment)
 	}
@@ -292,4 +322,28 @@ type Memory struct {
 // Record appends the event.
 func (m *Memory) Record(_ context.Context, e Event) {
 	m.Events = append(m.Events, e)
+}
+
+// WithProjectOrganizations wraps a sink so that an event about something inside
+// a project carries the organization that owns the project, whichever service
+// recorded it: lookup answers a project's organization, nil for an
+// instance-level one. An event that already names an organization, or names no
+// project, passes through as it is; a failed lookup records the event without
+// one rather than losing it.
+func WithProjectOrganizations(next Sink, lookup func(ctx context.Context, projectID uuid.UUID) (*uuid.UUID, error)) Sink {
+	return organizationTagger{next: next, lookup: lookup}
+}
+
+type organizationTagger struct {
+	next   Sink
+	lookup func(ctx context.Context, projectID uuid.UUID) (*uuid.UUID, error)
+}
+
+func (t organizationTagger) Record(ctx context.Context, e Event) {
+	if e.ProjectID != uuid.Nil && e.OrganizationID == uuid.Nil {
+		if org, err := t.lookup(ctx, e.ProjectID); err == nil && org != nil {
+			e.OrganizationID = *org
+		}
+	}
+	t.next.Record(ctx, e)
 }

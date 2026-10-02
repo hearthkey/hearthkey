@@ -159,7 +159,7 @@ func (s *Store) InstanceStanding(ctx context.Context, userID uuid.UUID, at time.
 		"SELECT COALESCE(("+
 			"SELECT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"WHERE (m.user_id = holder.id OR m.group_id IN "+inGroups+") "+
-			"AND m.project_id IS NULL AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '') AS role, "+
+			"AND "+instanceScope+" AND "+liveRole("$2")+" ORDER BY mr.role LIMIT 1), '') AS role, "+
 			"ip.permissions AS permissions "+
 			"FROM (SELECT $1::uuid AS id) holder "+
 			"LEFT JOIN instance_privileges ip ON (ip.user_id = holder.id OR ip.group_id IN "+inGroups+") "+

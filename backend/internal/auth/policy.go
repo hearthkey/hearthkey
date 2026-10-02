@@ -27,29 +27,47 @@ import (
 // included: a person it applies to who has no factor is not refused, they are
 // asked to set one up inside the login flow.
 
-// RequireMFA is the instance-wide policy: nobody, the administrators, or
-// everybody signs in in two steps.
-type RequireMFA string
+// RequireMFA is a two-step requirement: nobody, the administrators, or
+// everybody signs in in two steps. The instance has one; so does each
+// organization, and the type is shared with them through internal/model.
+type RequireMFA = model.RequireMFA
 
 const (
 	// MFAOff asks nobody for a second step. It is what an instance that has
 	// never set the policy has.
-	MFAOff RequireMFA = "off"
+	MFAOff = model.MFAOff
 	// MFAAdmins applies to whoever holds the admin instance role, their own or
 	// through a group, which is exactly who the policy protects.
-	MFAAdmins RequireMFA = "admins"
+	MFAAdmins = model.MFAAdmins
 	// MFAEveryone applies to every person. Machine identities are never
 	// affected: their credential is already a generated secret.
-	MFAEveryone RequireMFA = "everyone"
+	MFAEveryone = model.MFAEveryone
 )
 
-// Valid reports whether r is one of the three levels.
-func (r RequireMFA) Valid() bool {
-	switch r {
-	case MFAOff, MFAAdmins, MFAEveryone:
-		return true
+// OrganizationPolicy is what organizations ask of a person at sign-in. Each
+// level governs its own: the instance's requirement is read here, and an
+// organization's is enterprise code, wired in with UseOrganizations. The
+// community answer, which a service starts with, asks nothing.
+type OrganizationPolicy interface {
+	// SignInRequiresMFA reports whether an organization requires a second step
+	// of this person: one they hold an organization membership of, their own
+	// or through a group, whose requirement applies to them.
+	SignInRequiresMFA(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// noOrganizations is the community OrganizationPolicy: there are none to ask.
+type noOrganizations struct{}
+
+func (noOrganizations) SignInRequiresMFA(context.Context, uuid.UUID) (bool, error) { return false, nil }
+
+// UseOrganizations wires in what organizations ask at sign-in. It is called
+// once, while the server is built, before any request is served; nil puts back
+// the community answer.
+func (s *Service) UseOrganizations(p OrganizationPolicy) {
+	if p == nil {
+		p = noOrganizations{}
 	}
-	return false
+	s.organizations = p
 }
 
 // The instance_settings keys. They are the field names of the API, because
@@ -61,10 +79,10 @@ const settingRequireMFA = "requireMfa"
 
 var (
 	// ErrMFARequiredByPolicy refuses taking the last factor away from somebody
-	// the instance policy applies to. The way out is an administrator's reset,
-	// not a removal.
+	// a two-step requirement applies to, the instance's or an organization's.
+	// The way out is an administrator's reset, not a removal.
 	ErrMFARequiredByPolicy = apierr.New("mfa_required_by_policy",
-		"this instance requires two-step verification, so the last factor cannot be removed")
+		"a two-step requirement applies to this account, so the last factor cannot be removed")
 	// ErrSettingInvalid answers a setting value this server does not have. Its
 	// params name the setting, so a client can say which field was at fault.
 	ErrSettingInvalid = apierr.New("setting_invalid", "that is not a valid value for this setting")
@@ -125,11 +143,37 @@ func hiddenBuiltInRoles(ctx context.Context, st *store.Store) ([]string, error) 
 	return slugs, nil
 }
 
-// mfaRequiredFor reports whether the instance policy applies to this person.
-// It is asked at the password step, when the last factor is about to go, and
-// by the account page; nothing caches it, so turning the policy on or off
-// lands on the next request.
+// mfaRequiredFor reports whether any level requires a second step of this
+// person: the instance, or an organization they hold a membership of. It is
+// asked at the password step, when the last factor is about to go, and by the
+// account page; nothing caches it, so turning a requirement on or off lands on
+// the next request.
 func (s *Service) mfaRequiredFor(ctx context.Context, userID uuid.UUID) (bool, error) {
+	required, err := s.instanceRequiresMFA(ctx, userID)
+	if err != nil || required {
+		return required, err
+	}
+	required, err = s.organizations.SignInRequiresMFA(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("organization two-step requirement: %w", err)
+	}
+	return required, nil
+}
+
+// InstanceRequiresMFA reports whether the instance's own requirement applies to
+// this principal: what a project names as the level that requires a second
+// step when its organization does not. A machine identity is never required to
+// take one.
+func (s *Service) InstanceRequiresMFA(ctx context.Context, p model.Principal) (bool, error) {
+	if p.Type != model.PrincipalUser {
+		return false, nil
+	}
+	return s.instanceRequiresMFA(ctx, p.ID)
+}
+
+// instanceRequiresMFA reports whether the instance policy applies to this
+// person.
+func (s *Service) instanceRequiresMFA(ctx context.Context, userID uuid.UUID) (bool, error) {
 	level, err := requireMFA(ctx, s.st)
 	if err != nil {
 		return false, err
@@ -151,7 +195,7 @@ func (s *Service) mfaRequiredFor(ctx context.Context, userID uuid.UUID) (bool, e
 }
 
 // refuseLastFactorRemoval answers mfa_required_by_policy when what is about to
-// be removed is the last factor of somebody the policy applies to. keepsFactor
+// be removed is the last factor of somebody a requirement applies to. keepsFactor
 // says whether another factor would remain; with one, nothing is refused.
 func (s *Service) refuseLastFactorRemoval(ctx context.Context, userID uuid.UUID, keepsFactor bool) error {
 	if keepsFactor {

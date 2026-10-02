@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
@@ -33,6 +36,9 @@ type permission struct {
 	project model.Project
 	caller  auth.Caller
 	rules   authz.Resolution
+	// door is what the project's organization asks of the caller, the zero
+	// value for an instance-level project; the caller has been let through it.
+	door authz.DoorPolicy
 	// metrics counts the decisions asked of this resolution; nil when the
 	// server was built without them.
 	metrics Metrics
@@ -40,11 +46,11 @@ type permission struct {
 
 // PermissionMetrics counts the decisions the permission check makes and times
 // how long resolving a caller's rules takes. Its labels are the subject, the
-// action and the outcome, all fixed enumerations; never a project, a role or a
-// person.
+// action and the outcome, all fixed enumerations, and whether the project had
+// an organization; never a project, an organization, a role or a person.
 type PermissionMetrics interface {
 	RecordPermissionDecision(subject, action, outcome string)
-	RecordPermissionResolution(seconds float64)
+	RecordPermissionResolution(seconds float64, organization bool)
 }
 
 // What a decision came to, which is the outcome label.
@@ -69,24 +75,50 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 		s.internalError(w, r, err)
 		return permission{}, false
 	}
-	if s.metrics != nil {
-		// How long resolving one caller's rules takes, which is what would say
-		// whether the cache left out here is ever needed.
-		s.metrics.RecordPermissionResolution(time.Since(started).Seconds())
-	}
 	if !rules.Member {
+		s.recordResolution(started, project)
 		httpx.Fail(w, http.StatusNotFound, projects.ErrProjectNotFound)
 		return permission{}, false
 	}
-	// A project that requires a second step refuses a password-only session
-	// here: after the membership, so a stranger is still told there is no such
-	// project, and before the rules are used for anything, so the refusal says
-	// why without saying what is inside. Identities are exempt.
-	if authz.MfaRequired(project.EnforceMFA, c.Token) {
-		httpx.Fail(w, http.StatusForbidden, authz.ErrMfaRequiredForProject)
+	// The organization's door, for a project that has one: after the
+	// membership, so a stranger is still told there is no such project, and
+	// before the rules are used for anything, so a refusal says why without
+	// saying what is inside. An instance-level project asks nothing more,
+	// which is what keeps it resolving exactly as it did before organizations.
+	door, err := s.door(r.Context(), c.Principal, project)
+	if err != nil {
+		s.internalError(w, r, err)
 		return permission{}, false
 	}
-	return permission{project: project, caller: c, rules: rules, metrics: s.metrics}, true
+	s.recordResolution(started, project)
+	if err := door.Refusal(c.Token); err != nil {
+		httpx.Fail(w, http.StatusForbidden, err)
+		return permission{}, false
+	}
+	return permission{project: project, caller: c, rules: rules, door: door, metrics: s.metrics}, true
+}
+
+// recordResolution times one resolution, door included, labelled by whether
+// the project had an organization, which is what would say whether the cache
+// left out here is ever needed and whether the door is what costs.
+func (s *Server) recordResolution(started time.Time, project model.Project) {
+	if s.metrics != nil {
+		s.metrics.RecordPermissionResolution(time.Since(started).Seconds(), project.OrganizationID != nil)
+	}
+}
+
+// door reads what a project's organization asks of a principal: nothing for an
+// instance-level project, which costs no query, and otherwise the
+// organization's policy through the organization layer.
+func (s *Server) door(ctx context.Context, p model.Principal, project model.Project) (authz.DoorPolicy, error) {
+	if project.OrganizationID == nil {
+		return authz.DoorPolicy{}, nil
+	}
+	policies, err := s.orgs.DoorPolicies(ctx, p, []uuid.UUID{*project.OrganizationID})
+	if err != nil {
+		return authz.DoorPolicy{}, fmt.Errorf("organization door: %w", err)
+	}
+	return policies[*project.OrganizationID], nil
 }
 
 // require is authorize plus one question with no resource behind it, which is
