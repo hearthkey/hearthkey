@@ -199,8 +199,15 @@ export interface FakeSession {
   organization?: OrganizationRef | null;
   /** `/auth/me`'s organization memberships. Default none. */
   organizations?: OrganizationStanding[];
-  /** Default true. False makes `POST /identities` answer `permission_denied`. */
+  /** `/auth/me`'s: at the instance or in any organization. Default true. */
   canCreateIdentities?: boolean;
+  /**
+   * `identity: create` at the instance alone, which `/account`'s user carries
+   * for an instance-level person and `POST /identities` with no
+   * `organizationId` needs. Default `canCreateIdentities`. One naming an
+   * organization needs that organization's standing to allow it.
+   */
+  instanceCanCreateIdentities?: boolean;
   canCreateOrganizations?: boolean;
 }
 
@@ -2225,6 +2232,8 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       name: me.displayName || `${me.firstName} ${me.lastName}`,
       photoUrl: me.photoUrl,
       instanceRole: me.instanceRole,
+      canCreateProjects: me.canCreateProjects,
+      canCreateIdentities: me.instanceCanCreateIdentities ?? me.canCreateIdentities ?? true,
       mfa: state.account.mfa,
     });
     // GET and PATCH answer the same shape.
@@ -3113,7 +3122,16 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     return paged(state, q, 'identities', rows.map(identityRow), (i) => `${i.name}\u0000${i.id}`);
   }
   if (p === '/identities' && method === 'POST') {
-    if (state.session?.canCreateIdentities === false) {
+    const me = state.session;
+    const owner =
+      typeof body.organizationId === 'string' ? body.organizationId : me?.organization?.id;
+    const standing = (me?.organizations ?? []).find((o) => o.id === owner);
+    // In an organization its standing decides; a fixture that gives none
+    // falls back to the caller's own `canCreateIdentities`.
+    const allowed = owner
+      ? (standing?.canCreateIdentities ?? me?.canCreateIdentities !== false)
+      : (me?.instanceCanCreateIdentities ?? me?.canCreateIdentities) !== false;
+    if (!allowed) {
       return fail(403, 'permission_denied', 'you do not have permission to do this', {
         subject: 'identity',
         action: 'create',
@@ -3122,11 +3140,13 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
     if (state.identities.some((i) => i.name === body.name)) {
       return fail(409, 'identity_name_taken', 'an identity with that name already exists');
     }
+    const placed = owner ? (standing ?? me?.organization) : null;
     const created: FakeIdentity = {
       id: `id-${nextId++}`,
       name: body.name,
       clientId: `client-${nextId++}`,
       lastLoginAt: null,
+      organization: placed ? { id: placed.id, slug: placed.slug, name: placed.name } : null,
     };
     state.identities.push(created);
     return json(201, { ...identityRow(created), clientSecret: `secret-${created.id}` });

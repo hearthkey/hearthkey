@@ -2,7 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Spinner } from '@/components/primitive';
 import { IdentityAdmin, PageHeader } from '@/components/platform';
-import { identityPageQueryOptions, meQueryOptions } from '@/lib/api';
+import { accountQueryOptions, identityPageQueryOptions, meQueryOptions } from '@/lib/api';
+import type { Account, Me, OrganizationRef } from '@/lib/api';
 import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
@@ -32,6 +33,7 @@ export const Route = createFileRoute('/identities')({
         deps.cursor,
       ),
       context.queryClient.prefetchQuery(meQueryOptions),
+      context.queryClient.prefetchQuery(accountQueryOptions),
     ]);
     return page;
   },
@@ -41,13 +43,38 @@ export const Route = createFileRoute('/identities')({
 
 const crumbs: Crumb[] = [{ label: m.identities_title() }];
 
+/**
+ * Where the caller may make an identity, or undefined to leave it to the
+ * server's default. `/auth/me`'s `canCreateIdentities` counts the instance and
+ * every organization alike, so an instance-level person whose only grant is
+ * an organization's would be offered a create the instance refuses: the
+ * instance is offered only on `/account`'s own answer (or to an instance
+ * admin), and each organization on its standing. A person an organization
+ * owns makes theirs there, the server's default.
+ */
+function identityOwners(me: Me | undefined, account: Account | undefined) {
+  if (!me) return [];
+  if (me.organization) return me.canCreateIdentities ? undefined : [];
+  const organizations: OrganizationRef[] = me.organizations
+    .filter((o) => o.canCreateIdentities)
+    .map(({ id, slug, name }) => ({ id, slug, name }));
+  // Without the account, the instance is assumed only when no organization
+  // explains the grant.
+  const atInstance =
+    me.instanceRole === 'admin' ||
+    (account
+      ? account.user.canCreateIdentities
+      : me.canCreateIdentities && organizations.length === 0);
+  return [...(atInstance ? [null] : []), ...organizations];
+}
+
 /** The identities the caller manages: the shared identities table, at instance scope. */
 function IdentitiesPage() {
   const address = Route.useSearch();
   const navigate = Route.useNavigate();
   // Creating one needs `identity: create`, which the server resolves; until
   // it has said so the button is left out rather than offered and refused.
-  const canCreate = useQuery(meQueryOptions).data?.canCreateIdentities ?? false;
+  const owners = identityOwners(useQuery(meQueryOptions).data, useQuery(accountQueryOptions).data);
   useHeader(crumbs);
 
   return (
@@ -65,7 +92,8 @@ function IdentitiesPage() {
           onCursor: (cursor, replace) =>
             void navigate({ search: (prev) => ({ ...prev, cursor }), replace }),
         }}
-        mayCreate={canCreate}
+        mayCreate={owners === undefined || owners.length > 0}
+        owners={owners}
       />
     </section>
   );

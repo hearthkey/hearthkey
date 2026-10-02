@@ -44,6 +44,7 @@ describe('identities', () => {
 
   it('offers New identity only to someone who may create one', async () => {
     const api = seeded();
+    api.session!.instanceRole = 'member';
     api.session!.canCreateIdentities = false;
     await openPage(api);
     expect(screen.queryByRole('button', { name: 'New identity' })).not.toBeInTheDocument();
@@ -67,6 +68,76 @@ describe('identities', () => {
     await user.click(screen.getByRole('button', { name: 'I have saved it' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(document.body.textContent).not.toContain('secret-id-1');
+  });
+
+  describe('where a new one belongs', () => {
+    const acme = { id: 'org-acme', slug: 'acme', name: 'Acme' };
+    const globex = { id: 'org-globex', slug: 'globex', name: 'Globex' };
+    const standing = (org: typeof acme, canCreateIdentities: boolean) => ({
+      ...org,
+      roles: ['member'],
+      viaGroups: [],
+      owner: false,
+      canCreateProjects: false,
+      canCreateIdentities,
+    });
+
+    async function create(api: FakeApi, choose?: string) {
+      await openPage(api);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'New identity' }));
+      const sheet = await screen.findByRole('dialog');
+      if (choose) {
+        await user.click(within(sheet).getByRole('combobox', { name: 'Belongs to' }));
+        await user.click(await screen.findByRole('option', { name: choose }));
+      }
+      await user.type(within(sheet).getByLabelText(/^Name/), 'deployer');
+      return { user, sheet };
+    }
+
+    it("makes it in the organization when that is the caller's only grant, saying so", async () => {
+      const api = seeded();
+      // `/auth/me` counts the organization's grant; the instance's own is absent.
+      api.session!.instanceRole = 'member';
+      api.session!.canCreateIdentities = true;
+      api.session!.instanceCanCreateIdentities = false;
+      api.session!.organizations = [standing(acme, true)];
+      const { user, sheet } = await create(api);
+      expect(sheet).toHaveTextContent('It will belong to Acme');
+      expect(within(sheet).queryByRole('combobox', { name: 'Belongs to' })).toBeNull();
+      await user.click(within(sheet).getByRole('button', { name: 'Create identity' }));
+      await screen.findByRole('heading', { name: 'deployer is ready' });
+      expect(api.find('POST', '/api/v1/identities')[0].body).toEqual({
+        name: 'deployer',
+        organizationId: 'org-acme',
+      });
+    });
+
+    it('asks which, the instance first, when there is a choice', async () => {
+      const api = seeded();
+      api.session!.organizations = [standing(acme, true), standing(globex, false)];
+      await openPage(api);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'New identity' }));
+      const sheet = await screen.findByRole('dialog');
+      const owner = within(sheet).getByRole('combobox', { name: 'Belongs to' });
+      expect(owner).toHaveTextContent('This instance');
+      await user.click(owner);
+      const options = await screen.findAllByRole('option');
+      expect(options.map((o) => o.textContent)).toEqual(['This instance', 'Acme']);
+      await user.click(options[1]!);
+      await user.type(within(sheet).getByLabelText(/^Name/), 'deployer');
+      await user.click(within(sheet).getByRole('button', { name: 'Create identity' }));
+      await screen.findByRole('heading', { name: 'deployer is ready' });
+      expect(api.find('POST', '/api/v1/identities')[0].body).toEqual({
+        name: 'deployer',
+        organizationId: 'org-acme',
+      });
+      // The new row names its organization.
+      await user.click(screen.getByRole('button', { name: 'I have saved it' }));
+      const row = (await screen.findByText('deployer')).closest('tr')!;
+      expect(row).toHaveTextContent('Acme');
+    });
   });
 
   it('explains a duplicate name', async () => {

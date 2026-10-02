@@ -1714,5 +1714,9 @@
         "n=other": "{count} memberships here hold roles <from>{from}</from> defines. Give them other roles on the Access page, then move the project."
       }
     }
-  ]
+  ],
+  "identities_field_owner": "Belongs to",
+  "identities_owner_instance": "This instance",
+  "identities_owner_hint": "An organization's identity is managed there and bound by its policy.",
+  "identities_owner_only": "It will belong to <org>{organization}</org>, where you may create identities."
 }

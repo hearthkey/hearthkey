@@ -7,11 +7,17 @@ import {
   Button,
   CopyButton,
   Field,
+  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
   Input,
   Pagination,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Sheet,
   SheetBody,
   SheetContent,
@@ -35,7 +41,7 @@ import {
   rotateIdentity,
   updateIdentity,
 } from '@/lib/api';
-import type { Identity, IdentityCredentials, OrganizationScope } from '@/lib/api';
+import type { Identity, IdentityCredentials, OrganizationRef, OrganizationScope } from '@/lib/api';
 import { fullTime, timeAgo } from '@/lib/format';
 import { Rich } from '@/lib/i18n';
 import { usePagination, useSearchBox } from '@/lib/pagination';
@@ -63,6 +69,13 @@ export interface IdentityAdminProps {
   createRefusal?: ReactNode;
   /** Rename and rotate, and delete; the list holds only identities the caller manages. */
   may?: { edit: boolean; delete: boolean };
+  /**
+   * Instance scope only: where the caller may make one, the instance (null)
+   * and each organization that allows it, in the order offered. Absent, a new
+   * identity goes where the server puts it by default. With more than one,
+   * New identity asks; with one organization, it says so.
+   */
+  owners?: (OrganizationRef | null)[];
 }
 
 type PanelState =
@@ -83,6 +96,7 @@ export function IdentityAdmin({
   mayCreate,
   createRefusal,
   may = { edit: true, delete: true },
+  owners,
 }: IdentityAdminProps) {
   const typed = address.search ?? '';
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
@@ -183,6 +197,7 @@ export function IdentityAdmin({
             {panel?.mode === 'new' ? (
               <CreateForm
                 scope={scope}
+                owners={owners}
                 onCreated={(c) => showCredentials(c, 'created')}
                 onCancel={closePanel}
               />
@@ -258,6 +273,12 @@ function IdentityRow({
       <TableCell className="font-medium">
         <span className="inline-flex items-center gap-2">
           {identity.name}
+          {/* On the instance's list, one an organization owns says whose it is. */}
+          {!scope && identity.organization ? (
+            <Badge variant="outline" className="font-normal">
+              <bdi>{identity.organization.name}</bdi>
+            </Badge>
+          ) : null}
           {saved ? (
             <Badge variant="success" role="status">
               {m.identities_saved()}
@@ -407,19 +428,33 @@ function EditForm({
   );
 }
 
+/** The select's value for the instance: an id is never empty. */
+const instanceOwner = '';
+
 function CreateForm({
   scope,
+  owners,
   onCreated,
   onCancel,
 }: {
   scope?: OrganizationScope;
+  owners?: (OrganizationRef | null)[];
   onCreated: (c: IdentityCredentials) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
+  const [owner, setOwner] = useState(owners?.[0]?.id ?? instanceOwner);
+  const ownerName = (o: OrganizationRef | null) => o?.name ?? m.identities_owner_instance();
   const create = useMutation({
-    mutationFn: () => createIdentity({ name: name.trim() }, scope),
+    mutationFn: () =>
+      createIdentity(
+        // The instance is the default for whoever has a choice, so it is sent as nothing.
+        owner === instanceOwner
+          ? { name: name.trim() }
+          : { name: name.trim(), organizationId: owner },
+        scope,
+      ),
     onSuccess: async (creds) => {
       await queryClient.invalidateQueries({ queryKey: identitiesKey(scope) });
       onCreated(creds);
@@ -447,6 +482,35 @@ function CreateForm({
             autoComplete="off"
           />
         </Field>
+        {owners && owners.length > 1 ? (
+          <Field>
+            <FieldLabel htmlFor="new-owner">{m.identities_field_owner()}</FieldLabel>
+            <Select
+              items={owners.map((o) => ({ value: o?.id ?? instanceOwner, label: ownerName(o) }))}
+              value={owner}
+              onValueChange={(value) => setOwner(String(value ?? instanceOwner))}
+            >
+              <SelectTrigger id="new-owner">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {owners.map((o) => (
+                  <SelectItem key={o?.id ?? instanceOwner} value={o?.id ?? instanceOwner}>
+                    <bdi>{ownerName(o)}</bdi>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldDescription>{m.identities_owner_hint()}</FieldDescription>
+          </Field>
+        ) : owners?.length === 1 && owners[0] ? (
+          <p className="text-sm text-accent">
+            <Rich
+              text={m.identities_owner_only({ organization: owners[0].name })}
+              tags={{ org: (s) => s }}
+            />
+          </p>
+        ) : null}
         <FieldError>{create.isError ? describeError(create.error) : null}</FieldError>
       </FieldGroup>
       <div className="flex gap-2">

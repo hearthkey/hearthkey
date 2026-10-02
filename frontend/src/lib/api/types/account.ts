@@ -23,6 +23,14 @@ export interface AccountUser {
   photoUrl: string | null;
   /** Null for a user an organization owns. */
   instanceRole: InstanceRole | null;
+  /**
+   * `project: create` and `identity: create` where the person makes things by
+   * default: at the instance for an instance-level person (unlike `/auth/me`'s
+   * `canCreateIdentities`, which also counts every organization), in the
+   * owning organization for an owned one.
+   */
+  canCreateProjects: boolean;
+  canCreateIdentities: boolean;
   mfa: MfaSummary;
 }
 

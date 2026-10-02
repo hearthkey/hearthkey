@@ -8,7 +8,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Identity admin',
   description:
-    'The identities table the identities page and an organization’s Identities tab share. scope sends every call to the organization; mayCreate shows New identity and createRefusal disables it with the reason beside it; may turns rename, rotate and delete off. A new or rotated secret is shown once.',
+    'The identities table the identities page and an organization’s Identities tab share. scope sends every call to the organization; mayCreate shows New identity and createRefusal disables it with the reason beside it; may turns rename, rotate and delete off; owners (instance scope) asks where a new one belongs, the instance and each organization that allows it, and an organization’s identity on the instance’s list carries its name. A new or rotated secret is shown once.',
 };
 
 const identities: Identity[] = [
@@ -27,7 +27,7 @@ const identities: Identity[] = [
     name: 'ci-runner',
     clientId: '9a1e4b22-7c3d-4f6a-8b5e-0c2d4f6a8b1e',
     lastLoginAt: null,
-    organization: null,
+    organization: { id: 'o1', slug: 'acme', name: 'Acme' },
     createdBy: null,
     createdAt: '2026-09-01T09:00:00.000Z',
     updatedAt: '2026-09-01T09:00:00.000Z',
@@ -62,6 +62,8 @@ function useFakeServer() {
   }, []);
 }
 
+const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+
 function Demo({ refused }: { refused: boolean }) {
   const [search, setSearch] = useState<string | undefined>();
   return (
@@ -71,6 +73,7 @@ function Demo({ refused }: { refused: boolean }) {
           scope={refused ? { organization: 'acme' } : undefined}
           address={{ search, onSearch: setSearch, onCursor: () => {} }}
           mayCreate
+          owners={refused ? undefined : [null, acme]}
           createRefusal={
             refused ? (
               <span className="text-sm text-accent">Needs an enterprise licence</span>

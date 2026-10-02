@@ -409,7 +409,23 @@ describe('project access', () => {
 
   it('offers no new identity to someone who may not create one', async () => {
     const api = seeded();
+    api.session!.instanceRole = 'member';
     api.session!.canCreateIdentities = false;
+    await openPage(api);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Identities/ }));
+    await user.click(await screen.findByRole('button', { name: 'Add identity' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByRole('combobox', { name: /Identity/ }), 'backup-bot');
+    await waitFor(() => expect(screen.queryByRole('option', { name: /Create/ })).toBeNull());
+  });
+
+  it("offers no new identity in an instance-level project when only an organization's grant allows one", async () => {
+    const api = seeded();
+    api.session!.instanceRole = 'member';
+    // `/auth/me` says yes because of the organization; the instance says no.
+    api.session!.canCreateIdentities = true;
+    api.session!.instanceCanCreateIdentities = false;
     await openPage(api);
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: /Identities/ }));

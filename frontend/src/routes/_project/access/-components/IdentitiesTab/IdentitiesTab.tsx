@@ -35,6 +35,7 @@ import {
   isOrganizationScope,
   membershipPageQueryOptions,
   membershipsQueryOptions,
+  accountQueryOptions,
   meQueryOptions,
   permissionsQueryOptions,
   projectQueryOptions,
@@ -83,11 +84,14 @@ export function IdentitiesTab({
   }).data;
   const owner = extension?.organization ?? projectRow?.organization ?? null;
   const me = useQuery(meQueryOptions).data;
+  const account = useQuery({ ...accountQueryOptions, enabled: owner === null }).data;
   // A new identity belongs where the project does: to its organization, which
-  // must let the caller create one, else wherever the caller may.
+  // must let the caller create one, else to the instance. `/auth/me`'s
+  // `canCreateIdentities` also counts every organization's grant, so the
+  // instance's own is `/account`'s.
   const mayCreateIdentity = owner
     ? (me?.organizations.find((o) => o.id === owner.id)?.canCreateIdentities ?? false)
-    : (me?.canCreateIdentities ?? false);
+    : me?.instanceRole === 'admin' || (account?.user.canCreateIdentities ?? false);
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const role = address.role ?? '';
