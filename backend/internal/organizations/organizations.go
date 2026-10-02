@@ -48,6 +48,15 @@ var (
 	// instance's own: an organization may shorten a lifetime, never lengthen
 	// it. Its params name the setting and the ceiling in seconds.
 	ErrPolicyExceedsInstance = apierr.New("policy_exceeds_instance", "an organization may not allow longer than the instance does")
+	// ErrGuardrailNotFound answers a guardrail slug the organization does not
+	// have.
+	ErrGuardrailNotFound = apierr.New("guardrail_not_found", "no such guardrail")
+	// ErrGuardrailSlugTaken answers a slug another of the organization's
+	// guardrails holds.
+	ErrGuardrailSlugTaken = apierr.New("guardrail_slug_taken", "a guardrail with that slug already exists in this organization")
+	// ErrGuardrailAllows answers a guardrail with a rule that is not a forbid;
+	// the grammar is internal/authz's.
+	ErrGuardrailAllows = authz.ErrGuardrailAllows
 )
 
 // FeatureOrganizations is the name a licence refusal gives the feature.

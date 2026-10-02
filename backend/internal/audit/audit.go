@@ -51,6 +51,13 @@ const (
 	OrganizationJoinedByAdmin = "organization.joined_by_admin"
 	OrganizationPolicyUpdated = "organization.policy_updated"
 
+	// An organization's guardrails. Each carries OrganizationID and the
+	// guardrail's slug as Role; the ones that change a document carry a hash of
+	// it before and after, never the rules, as a role event does.
+	GuardrailCreated = "guardrail.created"
+	GuardrailUpdated = "guardrail.updated"
+	GuardrailDeleted = "guardrail.deleted"
+
 	// Who may reach a project. Each carries the principal whose access changed
 	// as Target and the roles the membership holds afterwards as Role.
 	MembershipCreated      = "membership.created"

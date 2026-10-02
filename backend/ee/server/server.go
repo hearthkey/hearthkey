@@ -76,6 +76,7 @@ func (rt *Routes) Mount(r chi.Router, host server.Host) {
 	r.Patch("/organizations/{org}/policy", h.patchPolicy)
 	h.mountPrincipals(r)
 	h.mountAccess(r)
+	h.mountGuardrails(r)
 }
 
 // requireUser refuses a machine identity on a route that belongs to a person.
@@ -398,11 +399,12 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 	case err == nil:
 		return false
 	case errors.Is(err, organizations.ErrNotFound), errors.Is(err, projects.ErrMembershipNotFound),
-		errors.Is(err, auth.ErrUserNotFound):
+		errors.Is(err, auth.ErrUserNotFound), errors.Is(err, organizations.ErrGuardrailNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, organizations.ErrSlugTaken), errors.Is(err, organizations.ErrNotEmpty),
 		errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrEmailTaken),
-		errors.Is(err, organizations.ErrExternalMembersNotAllowed), errors.Is(err, organizations.ErrPrincipalHasOutsideAccess):
+		errors.Is(err, organizations.ErrExternalMembersNotAllowed), errors.Is(err, organizations.ErrPrincipalHasOutsideAccess),
+		errors.Is(err, organizations.ErrGuardrailSlugTaken):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
 		errors.Is(err, authz.ErrMfaRequiredByOrganization), errors.Is(err, auth.ErrForbidden):
@@ -417,7 +419,8 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, model.ErrDescriptionTooLong), errors.Is(err, auth.ErrSettingInvalid),
 		errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, organizations.ErrPolicyExceedsInstance),
 		errors.Is(err, authz.ErrRoleCannotBeHidden), errors.Is(err, organizations.ErrPrincipalOutOfScope),
-		errors.Is(err, auth.ErrInvalidEmail):
+		errors.Is(err, auth.ErrInvalidEmail), errors.Is(err, organizations.ErrGuardrailAllows),
+		errors.Is(err, authz.ErrPermissionsInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		h.host.InternalError(w, r, err)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
@@ -237,4 +238,55 @@ type PatchPolicyRequest struct {
 	IdentityTokenTTL     Nullable[int64] `json:"identityTokenTtl,omitzero"`
 	AllowExternalMembers *bool           `json:"allowExternalMembers"`
 	HiddenRoles          *[]string       `json:"hiddenRoles"`
+}
+
+// GuardrailResponse is one of an organization's guardrails: a forbid-only rule
+// list in the project grammar, binding every principal of one kind in its
+// projects.
+type GuardrailResponse struct {
+	ID          string         `json:"id"`
+	Slug        string         `json:"slug"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	AppliesTo   string         `json:"appliesTo"`
+	Permissions authz.Document `json:"permissions"`
+	CreatedBy   *UserRef       `json:"createdBy"`
+	CreatedAt   httpx.Time     `json:"createdAt"`
+	UpdatedAt   httpx.Time     `json:"updatedAt"`
+}
+
+// NewGuardrailResponse renders one guardrail, its document already read and
+// whoever created it, nil once they are gone.
+func NewGuardrailResponse(g model.Guardrail, permissions authz.Document, createdBy *model.User) GuardrailResponse {
+	if permissions == nil {
+		permissions = authz.Document{}
+	}
+	res := GuardrailResponse{
+		ID: g.ID.String(), Slug: g.Slug, Name: g.Name, Description: g.Description, AppliesTo: string(g.AppliesTo),
+		Permissions: permissions, CreatedAt: httpx.NewTime(g.CreatedAt), UpdatedAt: httpx.NewTime(g.UpdatedAt),
+	}
+	if createdBy != nil {
+		ref := NewUserRef(*createdBy)
+		res.CreatedBy = &ref
+	}
+	return res
+}
+
+// GuardrailListResponse is one page of an organization's guardrails, in slug
+// order.
+type GuardrailListResponse struct {
+	Guardrails []GuardrailResponse `json:"guardrails"`
+	httpx.PageInfo
+}
+
+// GuardrailRequest is the body of POST and PATCH
+// /organizations/{org}/guardrails[/{slug}]: on POST the slug, appliesTo and
+// permissions are required and the name defaults to the slug; on PATCH an
+// absent field is left alone.
+type GuardrailRequest struct {
+	Slug        *string         `json:"slug"`
+	Name        *string         `json:"name"`
+	Description *string         `json:"description"`
+	AppliesTo   *string         `json:"appliesTo"`
+	Permissions json.RawMessage `json:"permissions"`
 }

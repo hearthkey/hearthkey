@@ -401,6 +401,8 @@ An organization membership is a `memberships` row with `organization_id` in plac
 | `GET /organizations/{org}/projects` | `organization: read`, or instance admin | Its live projects, each as `GET /projects` renders it for the caller (`isMember`, `roles`); `?search=` |
 | `GET /organizations/{org}/policy` | `policy: read` | `requireMfa`, `sessionIdleTimeout`, `sessionMaxLifetime`, `identityTokenTtl` (seconds, null for the instance's own), `allowExternalMembers`, `hiddenRoles`, `externalMemberCount`, `instanceLimits` |
 | `PATCH /organizations/{org}/policy` | `policy: edit` | Any of those settings; a null duration puts back the instance's. A duration is 300 seconds or more (`setting_invalid`) and at most the instance's (`policy_exceeds_instance` with `setting` and `max`); `hiddenRoles` takes `member`, `viewer`, `no-access` (`role_cannot_be_hidden` for `admin`). Each setting changed records `organization.policy_updated` |
+| `GET · POST /organizations/{org}/guardrails` | `policy: read` · `policy: edit`; POST needs the licence | Its guardrails by slug, each with `slug`, `name`, `description`, `appliesTo` (`users`, `identities` or `all`), `permissions`, `createdBy`; `?search=`. A body names `slug`, `appliesTo` and `permissions` (the project grammar, every rule `inverted`: 400 `guardrail_allows` with the rule's `index` otherwise), and optionally `name` (the slug by default) and `description`. 409 `guardrail_slug_taken`. Records `guardrail.created` |
+| `GET · PATCH · DELETE /organizations/{org}/guardrails/{slug}` | `policy: read · edit · edit`; PATCH needs the licence | One guardrail (404 `guardrail_not_found`); change any of its fields, loosening included, which records `guardrail.updated`; delete it, never refused by the licence, which records `guardrail.deleted` |
 | `GET /organizations/{org}/users` | `member: read`, or instance admin | Its people: the ones it owns, then its external members (instance-level people holding a membership of it or of one of its projects, or a seat in one of its groups), each by name, as `GET /users` rows with `instanceRole` null, its own groups only, `canCreateProjects` and `canCreateIdentities` answered in the organization, and `external`. Somebody who cannot `member: edit` there sees name, address, status, second factors and `external`, with no last login, invitation expiry, groups or answers. `?status=`, `?search=`, `?external=true\|false` |
 | `POST /organizations/{org}/users` | `member: create`, or instance admin; licence | Invite a person the organization will own: `email`, `orgRole` (`admin`, `member` or `no-access`; `member` by default), `groups` (its own), `projects` (its own, checked as `POST /users` checks them), `sendMail` → as `POST /users`, the person as one of its people. `instanceRole` is 400 `field_not_supported` |
 | `GET · PATCH /organizations/{org}/users/{id}` | `member: read · edit`, or instance admin | One of its people. PATCH takes `status`, `firstName`, `lastName`, `email`; `instanceRole` is 400 `field_not_supported`, and an external member's account is not the organization's (403 `permission_denied`, but for an instance admin) |
@@ -711,6 +713,7 @@ It prints no credential, because there is none to print: the password still work
 | 400 | `license_invalid` | the licence key was not accepted |  |
 | 400 | `principal_out_of_scope` | that would reach outside the scope it belongs to | `users`, `identities`, `groups`, the counts of the organization's own principals that are direct members, on a project move out of an organization; `members`, the count of its organization's own principals, on a group transferred out to the instance; none otherwise (a principal an organization owns given anything outside it, an instance-level group given one of them, anything moved straight from one organization to another) |
 | 400 | `policy_exceeds_instance` | an organization may not allow longer than the instance does | `setting`, `max` (the instance's ceiling, in seconds) |
+| 400 | `guardrail_allows` | every rule of a guardrail must forbid | `index` (the rule) |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |
@@ -724,6 +727,7 @@ It prints no credential, because there is none to print: the password still work
 | 403 | `license_required` | this needs a Hearthkey licence in force | `feature` (`organizations`) on an organization write |
 | 404 | `project_not_found` | no such project |  |
 | 404 | `organization_not_found` | no such organization |  |
+| 404 | `guardrail_not_found` | no such guardrail |  |
 | 404 | `environment_not_found` | no such environment |  |
 | 404 | `secret_not_found` | no such secret | `key`, on a move that names a key the source folder does not hold |
 | 404 | `folder_not_found` | no such folder | `path`, the first level of the address that does not exist, on a write that did not ask to create it |
@@ -776,6 +780,7 @@ It prints no credential, because there is none to print: the password still work
 | 409 | `license_bound_elsewhere` | the licence key is bound to another instance |  |
 | 409 | `license_read_only` | the licence key is set by the server's environment |  |
 | 409 | `organization_slug_taken` | an organization with that slug already exists |  |
+| 409 | `guardrail_slug_taken` | a guardrail with that slug already exists in this organization |  |
 | 409 | `organization_not_empty` | the organization still owns projects, people, identities or groups | `projects`, `users`, `identities`, `groups` (counts) |
 | 409 | `external_members_not_allowed` | this organization does not allow members from outside it | `organizationId`, `organizationSlug`, `organizationName` |
 | 409 | `principal_has_outside_access` | the principal still has access outside that organization | `memberships`, `privileges`, `groups` (counts), `instanceAdmin` (whether they hold the instance's admin role); `members` (count) on a group |
