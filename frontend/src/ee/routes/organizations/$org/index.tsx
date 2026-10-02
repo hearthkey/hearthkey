@@ -377,7 +377,9 @@ function OrganizationPage() {
           <JoinButton organization={organization} />
         ) : null}
       </PageHeader>
-      {banner ? (
+      {/* The licence is the instance's and its admins' concern, and this
+          organization's admins': its members are not asked to act on it. */}
+      {banner && (isInstanceAdmin || organization.roles.includes('admin')) ? (
         <LicenseNotice
           license={banner}
           action={

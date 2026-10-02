@@ -124,16 +124,19 @@ function OrganizationsPage() {
   return (
     <section className="space-y-4">
       <PageHeader title={m.orgs_title()} description={m.orgs_intro()} />
-      <LicenseNotice
-        license={page.license}
-        action={
-          all ? (
-            <Link to="/admin/license" className="font-medium underline">
-              {m.license_notice_open()}
-            </Link>
-          ) : null
-        }
-      />
+      {/* For whoever can act on it: an instance admin, or an organization's admin. */}
+      {all || me?.organizations.some((o) => o.roles.includes('admin')) ? (
+        <LicenseNotice
+          license={page.license}
+          action={
+            all ? (
+              <Link to="/admin/license" className="font-medium underline">
+                {m.license_notice_open()}
+              </Link>
+            ) : null
+          }
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Input
           type="search"

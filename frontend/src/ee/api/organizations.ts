@@ -3,7 +3,6 @@ import {
   ApiError,
   api,
   base,
-  fetchAll,
   fetchPage,
   organizationKey,
   organizationPath,
@@ -72,12 +71,6 @@ export const licenseBannerQueryOptions = queryOptions({
     fetchOrganizationPage({ search: '', all: false }, { limit: 1, cursor: null }).then(
       (page) => page.license,
     ),
-});
-
-/** Every organization the caller holds a membership in, for a picker that offers them all. */
-export const organizationsQueryOptions = queryOptions({
-  queryKey: [...organizationsKey, 'all-mine'],
-  queryFn: () => fetchAll<Organization>(`${base}/organizations`, 'organizations'),
 });
 
 export const organizationQueryOptions = (organization: string) =>

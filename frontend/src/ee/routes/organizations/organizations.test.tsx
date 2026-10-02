@@ -295,6 +295,18 @@ describe("an organization's projects", () => {
     expect(screen.getByText('The enterprise licence has lapsed.')).toBeInTheDocument();
   });
 
+  it("shows the licence's banner to its admins, not to its members", async () => {
+    await openOrganization(
+      '/admin/organizations/acme',
+      {
+        organizations: [acme({ roles: ['member'] })],
+        license: { ...communityLicense(), state: 'lapsed' },
+      },
+      'member',
+    );
+    expect(screen.queryByText('The enterprise licence has lapsed.')).not.toBeInTheDocument();
+  });
+
   it('answers a stranger as if it did not exist', async () => {
     const { api } = setUp({ organizations: [acme({ roles: [] })] }, 'member');
     renderApp(api, '/admin/organizations/acme');
