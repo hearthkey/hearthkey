@@ -243,3 +243,23 @@ func TestLoadKeyPolicy(t *testing.T) {
 		t.Fatalf("bad level accepted: %v", err)
 	}
 }
+
+// The licence key and the service override come from the environment; a
+// service address that is not one is refused at start rather than at the
+// first check-in.
+func TestLoadLicence(t *testing.T) {
+	t.Setenv("HEARTHKEY_DATABASE_URL", "postgres://x")
+	t.Setenv("HEARTHKEY_ROOT_ENCRYPTION_KEY", mustKey(t))
+	t.Setenv("HEARTHKEY_LICENSE_KEY", "  hk-licence-key \n")
+	t.Setenv("HEARTHKEY_LICENSE_SERVICE_URL", "http://localhost:8181/")
+	cfg, err := Load()
+	if err != nil || cfg.LicenseKey != "hk-licence-key" || cfg.LicenseServiceURL != "http://localhost:8181" {
+		t.Fatalf("cfg %+v err %v", cfg, err)
+	}
+	for _, bad := range []string{"localhost:8181", "ftp://x", "https://x/?a=b"} {
+		t.Setenv("HEARTHKEY_LICENSE_SERVICE_URL", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LICENSE_SERVICE_URL") {
+			t.Errorf("%q accepted: %v", bad, err)
+		}
+	}
+}

@@ -122,6 +122,21 @@ const (
 	GroupMemberAdded   = "group.member_added"
 	GroupMemberRemoved = "group.member_removed"
 
+	// The instance's licence. Installed and removed are an administrator's;
+	// a check-in is an administrator's when asked for and the server's own
+	// (ActorServer) when it runs on its schedule. Each names the licence by
+	// the id its lease carries, never by its key, and a failed check-in names
+	// how it ended as Outcome. GraceStarted and Lapsed are recorded when a
+	// check-in first finds the instance in that state; what the licence
+	// allows is computed from the stored lease whenever it is asked, not by
+	// these events.
+	LicenseInstalled     = "license.installed"
+	LicenseRemoved       = "license.removed"
+	LicenseCheckedIn     = "license.checked_in"
+	LicenseCheckInFailed = "license.check_in_failed"
+	LicenseGraceStarted  = "license.grace_started"
+	LicenseLapsed        = "license.lapsed"
+
 	// MailSent and MailFailed are recorded by mail.Mailer on every send
 	// attempt that reaches the SMTP transport; the log transport (no SMTP
 	// host configured) records neither. See internal/mail.
@@ -133,6 +148,11 @@ const (
 // flags (hearthkey-server -reset-link), where nobody is signed in. It is not
 // a principal type any token can have.
 const ActorServerCLI model.PrincipalType = "server-cli"
+
+// ActorServer is the actor of what the running server does on its own
+// schedule, such as the daily licence check-in. Like ActorServerCLI it is not
+// a principal type any token can have.
+const ActorServer model.PrincipalType = "server"
 
 // Event is one recorded change. It carries names and identifiers only; a
 // secret's value never appears in an event.
@@ -188,6 +208,12 @@ type Event struct {
 	// there was no document, and on every event that has none.
 	DocumentBefore string
 	DocumentAfter  string
+	// LicenseID names the licence a license.* event is about, from its lease;
+	// empty where there is no lease. Never the key.
+	LicenseID string
+	// Outcome is how a check-in ended (internal/license's Outcome); set on
+	// license.checked_in and license.check_in_failed.
+	Outcome string
 }
 
 // Sink receives events. A sink must not fail the operation it records:
@@ -248,6 +274,12 @@ func (s *LogSink) Record(ctx context.Context, e Event) {
 	}
 	if e.DocumentBefore != "" || e.DocumentAfter != "" {
 		attrs = append(attrs, "doc_before", e.DocumentBefore, "doc_after", e.DocumentAfter)
+	}
+	if e.LicenseID != "" {
+		attrs = append(attrs, "license", e.LicenseID)
+	}
+	if e.Outcome != "" {
+		attrs = append(attrs, "outcome", e.Outcome)
 	}
 	s.log.InfoContext(ctx, "audit", attrs...)
 }

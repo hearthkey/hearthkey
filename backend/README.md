@@ -13,6 +13,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 ```
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown; the one place the enterprise tree is wired in
 ee/                     enterprise code under its own proprietary licence (ee/LICENSE); no package outside it imports it
+ee/license/             the licence client: lease verification, check-in, states, the named feature checks
 internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
@@ -21,6 +22,7 @@ internal/crypto/        AES-256-GCM envelope (nonce ‖ ciphertext ‖ tag)
 internal/db/            pgx pool, goose migrations (migrations/*.sql are embedded)
 internal/httpx/         JSON response and error envelope helpers
 internal/kms/           data keys: generated on first start, wrapped under the root key, unwrapped into memory
+internal/license/       the licence seam: named feature checks, the licence page's interface, and the community answer
 internal/logging/       slog setup
 internal/mail/          mail.Mailer: renders one of seven templates and sends through SMTP (HEARTHKEY_SMTP_HOST set) or the log; links come from mail.Links, never a request
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
@@ -59,7 +61,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, `setupTokenRequired`, active `dataKeyVersion` |
+| `GET /status` | anyone | Version, database and UI state, `mail` transport, `mailConfigured`, `publicUrl`, `passkeysAvailable`, `setupRequired`, `setupTokenRequired`, active `dataKeyVersion`, `licensed` (a licence is in force: licensed or in grace) and `features`, each licensed feature's named check answered (`{"organizations": false}`); never a tier |
 | `POST /setup` | nobody yet | Create the first user (`email`, `password`, `firstName`, `lastName`, all required, plus `setupToken` where the server asks for one), who is the instance administrator; 401 without the token it asks for, 409 once any user exists. Returns a session, as a cookie with `cookie: true` |
 | `POST /auth/login` | user | `email` and `password` → `token`, `expiresAt`, `user`. With `cookie: true` the token is set as an http-only cookie instead and left out of the body. For someone who has a second factor the answer is `{mfaRequired, mfaToken, methods, expiresIn}` instead, with no cookie and no session: the second step is what issues one. For someone the instance policy applies to who has no factor at all it is `{mfaEnrollmentRequired, mfaToken, methods, expiresIn}`, and the enrolment routes below are what issues one |
 | `POST /auth/mfa/totp` | the `mfaToken` | `mfaToken`, `code` → the session the password step withheld. A wrong code is `mfa_code_invalid` with `attemptsLeft`; five wrong ones burn the challenge and the next request is `mfa_token_invalid` |
@@ -117,6 +119,10 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `DELETE /users/{id}/photo` | instance admin | Remove someone else's photo |
 | `GET /instance/settings` | instance admin | The instance's own `id`, `requireMfa` (`off`, `admins`, `everyone`), `hiddenBuiltInRoles`, and two read-only counts: `usersWithoutMfa`, scoped by `?for=off\|admins\|everyone` to the people that level would apply to, and `hiddenRoleAssignments`, how many memberships hold each built-in slug now |
 | `PATCH /instance/settings` | instance admin | Any of `requireMfa` and `hiddenBuiltInRoles` (the whole set, drawn from `member`, `viewer` and `no-access`; `admin` is `role_cannot_be_hidden` and anything else unknown `setting_invalid`) |
+| `GET /instance/license` | instance admin | The licence (see Licence): `state` (`community`, `licensed`, `grace`, `lapsed`), `licensed`, `features`, `keyFromEnvironment`, and from the lease in force `licenseId`, `subscriptionEndsAt`, `leaseIssuedAt`, `leaseValidUntil`, with `revokedAt`, `graceEndsAt` and `lastCheckIn` (`at`, `outcome`, and the `counts` it sent). Never the key |
+| `PUT /instance/license` | instance admin | `key`: checks it in at once and keeps it only if a lease comes back that verifies → the licence. 400 `license_invalid`, 409 `license_bound_elsewhere`, 502 `license_service_unreachable`; 409 `license_read_only` while `HEARTHKEY_LICENSE_KEY` is set |
+| `DELETE /instance/license` | instance admin | Forget the stored key, the lease and the last check-in. 409 `license_read_only` while `HEARTHKEY_LICENSE_KEY` is set |
+| `POST /instance/license:check-in` | instance admin | Check the held key in now → the licence; a failure answers its code as `PUT` does and is recorded as the last check-in. With no key nothing is contacted |
 | `GET /instance/privileges` | instance admin | Who was given an instance permission without being made an administrator. `?type=user\|group` and `?subjectId=` narrow it, and an expired grant is listed with `expired: true` until someone removes it |
 | `POST /instance/privileges` | instance admin | Grant one: `subject` (`{"type": "user" \| "group", "id": "…"}`), `permissions` (one rule: `[{"subject": "project", "action": ["create"]}]`, `identity` or `organization` in place of `project`) and an optional `temporaryRange` such as `7d` |
 | `DELETE /instance/privileges/{id}` | instance admin | Revoke one. The holder loses it on their next request; nothing is cached |
@@ -287,6 +293,79 @@ A handler asks that rule list one of two questions. About something it already h
 
 **A caller's rules are part of the query that reads the rows, not a pass over its answer.** The rules for one subject and one action become a `store.Scope`, which `internal/store/predicate.go` compiles into `(allow₁ OR allow₂ …) AND NOT (forbid₁ OR …)` over the folder path, the secret key and the environment slug; no allow rule compiles to `FALSE`, so a caller who may read nothing fetches nothing. Equality, `$neq` and `$in` are themselves. A glob that is a literal prefix followed by `/**` is an equality plus a `LIKE`, so a subtree stays a range of the path index; any other glob is an anchored regular expression in which `*` is any run of characters inside one segment, `**` as a whole segment crosses segments, and everything else is escaped, so a rule that says `A.B` means the key `A.B` and not `AxB`. Everything a rule carries is a bind parameter: no part of a rule is ever written into a statement. The glob table in `internal/model/globtest` is run through `model.MatchGlob`, through that regular expression and through Postgres, a property test and a fuzz target compare the first two over random globs, and one database-backed test runs a table of permission documents through both the evaluator and the compiled query and requires the same rows.
 
+### Licence
+
+Organizations, and the features that come after them, are enterprise code in `ee/` and run only while a licence is in force. Everything else, identities, groups and RBAC included, needs none. A licensed feature is asked about by its own named check — `features.organizations` on `GET /status`, `OrganizationsEnabled()` in the code — never by a tier. For now every check is true while a licence is in force and false otherwise. A licence state may refuse growth, never access, enforcement or a way out: nothing licensed stops working, can no longer be enforced or can no longer be removed because a licence lapsed.
+
+An instance administrator enters a licence key on the licence page (`PUT /instance/license`), or the operator sets `HEARTHKEY_LICENSE_KEY`, which wins over a stored key and makes `PUT` and `DELETE` answer 409 `license_read_only`. A stored key is sealed under the data key, bound to this instance's id, like an authenticator secret. The key is bound by the licence service to the instance id in `instance_settings` the first time it checks in; moving a licence to another instance is done on the licence portal, and restoring the database elsewhere brings the instance id, and so the binding, with it.
+
+**States.** Computed from the stored lease and the clock whenever they are asked, never by a job.
+
+| State | When | Behaviour |
+| --- | --- | --- |
+| `community` | No key | Every feature check is false; nothing is contacted |
+| `licensed` | A lease that verifies, with `validUntil` and `subscriptionEndsAt` both ahead | Every feature check is true |
+| `grace` | Up to 30 days after the earlier of `validUntil` and `subscriptionEndsAt`, or after the licence service answered `license_revoked` | As licensed; `graceEndsAt` says when it lapses |
+| `lapsed` | After grace; a key with no lease that verifies; the key removed while licensed things still exist | Growth refused with 403 `license_required`; access, enforcement and every way out kept |
+
+**Check-in.** At start, then every 24 hours, moved by up to an hour either way, and on demand from the licence page (`POST /instance/license:check-in`); installing a key checks in at once. A check-in is an HTTPS `POST` to the licence service address compiled into the server (`HEARTHKEY_LICENSE_SERVICE_URL` overrides it, for testing against a stand-in) at the path `/v1/check-in`, through `HTTPS_PROXY` when one is set. An instance with no key never contacts anything. The request is `Content-Type: application/json` and is exactly this, with no other field:
+
+```json
+{
+  "licenseKey": "the key as entered",
+  "instanceId": "8a0e5b8e-3c1f-4b47-9a51-0f6c2d1e7a90",
+  "serverVersion": "0.1.0",
+  "counts": {
+    "organizations": 0,
+    "activePeople": 12,
+    "identities": 4
+  }
+}
+```
+
+`organizations` is the live organizations, `activePeople` the people whose account is active (instance-level and owned alike: a seat is a person), `identities` the machine identities, which are counted and are not seats. The counts are reported, not enforced. No name, address, hostname, project, secret or anything else about the instance is ever sent.
+
+**Lease.** The service accepts a check-in with 200 and:
+
+```json
+{
+  "lease": {
+    "payload": "<standard base64 of the lease JSON, exactly the bytes that were signed>",
+    "signature": "<standard base64 of the 64-byte Ed25519 signature over those bytes>"
+  }
+}
+```
+
+The payload, once decoded, is:
+
+```json
+{
+  "licenseId": "lic_01J9Z…",
+  "instanceId": "8a0e5b8e-3c1f-4b47-9a51-0f6c2d1e7a90",
+  "features": ["organizations"],
+  "limits": {},
+  "subscriptionEndsAt": "2027-10-01T00:00:00Z",
+  "validUntil": "2026-10-08T12:00:00Z",
+  "issuedAt": "2026-10-01T12:00:00Z"
+}
+```
+
+Times are RFC 3339. `validUntil` is seven days after `issuedAt`. `features` names what the licence carries; until licences are split, every feature check is true while a licence is in force, whatever it lists. `limits` is reserved for a seat count that could be enforced offline, and is kept and not read. The server verifies the signature against the Ed25519 public keys compiled into it before it reads a byte of the payload, refuses a lease signed by any other key and a lease whose `instanceId` is not its own, and needs `licenseId`, `instanceId`, `subscriptionEndsAt`, `validUntil` and `issuedAt` present. A signing key is rotated by shipping a release that trusts the old key and the new one. The lease is stored in `instance_settings` and every licence question between check-ins is answered from it, offline.
+
+**Error answers.** The service refuses a check-in with a non-200 status and:
+
+```json
+{"error": {"code": "license_invalid", "message": "a sentence for the log"}}
+```
+
+| Code | Means | The server |
+| --- | --- | --- |
+| `license_invalid` | The key is unknown, malformed or no longer valid | Installing: 400 `license_invalid`, nothing stored. Otherwise the stored lease keeps aging |
+| `license_bound_elsewhere` | The key is bound to another instance id | Installing: 409 `license_bound_elsewhere`, nothing stored. Otherwise the stored lease keeps aging |
+| `license_revoked` | The licence was revoked | Installing: 400 `license_invalid`. Otherwise grace starts now (`revokedAt`), whatever the lease had left, until a later check-in gets a lease again |
+
+Any other answer — another status or code, a body that is not one of these shapes, a lease that will not verify, no answer within 30 seconds, no connection at all — is 502 `license_service_unreachable` where somebody is waiting, and otherwise leaves the stored lease aging. Every check-in is counted in `hearthkey_license_check_ins_total` by outcome (`ok`, `invalid`, `bound_elsewhere`, `revoked`, `unreachable`, `lease_refused`) and recorded through the audit sink as `license.checked_in` or `license.check_in_failed`; installing and removing a key are `license.installed` and `license.removed`, and the first check-in to find the instance in grace or lapsed records `license.grace_started` or `license.lapsed`. Events name the licence by its `licenseId`, never by its key.
+
 ## Web UI
 
 The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
@@ -344,16 +423,18 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
 | `hearthkey_mfa_attempts_total` | `method` = otp, recovery, passkey; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts, the passkey-first sign-in included |
 | `hearthkey_invitations_total` | `outcome` = issued, resent, accepted, invalid | Invitation links: made, replaced, taken up, or presented after they stopped resolving |
+| `hearthkey_license_check_ins_total` | `outcome` = ok, invalid, bound_elsewhere, revoked, unreachable, lease_refused | Licence check-ins: at start, daily, and on demand from the licence page; none on an instance with no key |
+| `hearthkey_license_lease_valid_until_seconds` | | When the stored licence lease stops being valid, in Unix seconds; zero with no lease. The grace period runs thirty days past the earlier of this and the subscription's end |
 | `hearthkey_reset_links_total` | `outcome` = issued, requested, used, invalid | Password reset links. `requested` is `POST /auth/password/forgot`, counted whoever was asked about, because that route does not know either |
 | `go_*`, `process_*` | | The standard Go and process collectors |
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
 
-For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, the counts of identities, tokens, projects, environments, folders, groups, custom roles and people by status, and the rates of photo uploads, mail attempts, second steps, invitation and reset links, and permission decisions with their resolution time. Every metric in the table above has a panel, and a test in `internal/metrics` holds the package, the table and this file together. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
+For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, the counts of identities, tokens, projects, environments, folders, groups, custom roles and people by status, the rates of photo uploads, mail attempts, second steps, invitation and reset links, and permission decisions with their resolution time, and the licence's check-ins and the days its lease has left. Every metric in the table above has a panel, and a test in `internal/metrics` holds the package, the table and this file together. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
 
 ## Telemetry
 
-Off by default: `HEARTHKEY_TELEMETRY=off` is the default and the server then makes no outbound request of its own (its only connections are to PostgreSQL and, when configured, the SMTP relay). There is no receiver yet, so the only other mode is `log`, which writes the payload that a future opt-in reporter would send. The one event is a version ping at start-up:
+Off by default: `HEARTHKEY_TELEMETRY=off` is the default and the server then makes no outbound request of its own (its only connections are to PostgreSQL, when configured the SMTP relay, and once a licence key is set the licence check-in described under Licence). There is no receiver yet, so the only other mode is `log`, which writes the payload that a future opt-in reporter would send. The one event is a version ping at start-up:
 
 ```json
 {"event": "version_ping", "version": "0.1.0", "os": "linux", "arch": "arm64"}
@@ -565,6 +646,7 @@ It prints no credential, because there is none to print: the password still work
 | 400 | `photo_type_unsupported` | a photo must be a JPEG, PNG or WebP image |  |
 | 400 | `photo_dimensions_too_large` | a photo must be at most 8192 pixels on a side | `max` |
 | 400 | `photo_unreadable` | the image could not be decoded |  |
+| 400 | `license_invalid` | the licence key was not accepted |  |
 | 401 | `unauthorized` | a bearer token or session cookie is required, or the one given is invalid, expired or revoked |  |
 | 401 | `invalid_credentials` | the credentials are incorrect |  |
 | 401 | `current_password_incorrect` | current password is incorrect |  |
@@ -575,6 +657,7 @@ It prints no credential, because there is none to print: the password still work
 | 403 | `permission_denied` | you do not have permission to do this | `subject` and `action`, what was refused |
 | 403 | `step_up_required` | this change needs your password again | `methods`, the list of ways to re-prove the session; `totpRequired`, whether a code goes with the password |
 | 403 | `mfa_required_for_project` | this project requires two-step verification |  |
+| 403 | `license_required` | this needs a Hearthkey licence in force |  |
 | 404 | `project_not_found` | no such project |  |
 | 404 | `environment_not_found` | no such environment |  |
 | 404 | `secret_not_found` | no such secret | `key`, on a move that names a key the source folder does not hold |
@@ -624,8 +707,11 @@ It prints no credential, because there is none to print: the password still work
 | 409 | `mfa_method_unavailable` | that second step is not available on this account |  |
 | 409 | `mfa_required_by_policy` | this instance requires two-step verification, so the last factor cannot be removed |  |
 | 409 | `passkeys_unavailable` | this server cannot use passkeys; it needs a public URL over HTTPS |  |
+| 409 | `license_bound_elsewhere` | the licence key is bound to another instance |  |
+| 409 | `license_read_only` | the licence key is set by the server's environment |  |
 | 413 | `photo_too_large` | a photo must be at most 5242880 bytes | `max` |
 | 429 | `rate_limited` | too many attempts; retry later | `retryAfter`, in whole seconds, the same number as the `Retry-After` header |
+| 502 | `license_service_unreachable` | the licence service could not be reached or gave no usable answer |  |
 | 503 | `unavailable` | the server is temporarily unavailable | `reason`: `database` or `keys` |
 | 500 | `internal_error` | internal server error |  |
 

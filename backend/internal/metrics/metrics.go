@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -55,7 +56,11 @@ type Metrics struct {
 	resetLinks   metric.Int64Counter
 	decisions    metric.Int64Counter
 	resolution   metric.Float64Histogram
-	log          *slog.Logger
+	checkIns     metric.Int64Counter
+	// leaseValidUntil is the stored lease's validUntil in Unix seconds, zero
+	// with no lease; the licence client sets it and a scrape reads it.
+	leaseValidUntil atomic.Int64
+	log             *slog.Logger
 }
 
 // scrapeTimeout bounds the count queries a scrape triggers.
@@ -126,6 +131,24 @@ func New(pool *pgxpool.Pool, counts Counter, log *slog.Logger) (*Metrics, error)
 		metric.WithDescription("Time to resolve one caller's rules in one project."),
 		metric.WithExplicitBucketBoundaries(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1))
 	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+
+	m.checkIns, err = meter.Int64Counter("hearthkey.license.check_ins",
+		metric.WithDescription("Licence check-ins, by outcome: ok, invalid, bound_elsewhere, revoked, unreachable, lease_refused."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+	validUntil, err := meter.Int64ObservableGauge("hearthkey.license.lease.valid_until",
+		metric.WithUnit("s"),
+		metric.WithDescription("When the stored licence lease stops being valid, in Unix seconds; zero with no lease."))
+	if err != nil {
+		return nil, fmt.Errorf("metrics: %w", err)
+	}
+	if _, err = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+		o.ObserveInt64(validUntil, m.leaseValidUntil.Load())
+		return nil
+	}, validUntil); err != nil {
 		return nil, fmt.Errorf("metrics: %w", err)
 	}
 
@@ -350,6 +373,22 @@ func (m *Metrics) RecordPermissionDecision(subject, action, outcome string) {
 // because the interesting question is the shape of the distribution.
 func (m *Metrics) RecordPermissionResolution(seconds float64) {
 	m.resolution.Record(context.Background(), seconds)
+}
+
+// RecordLicenseCheckIn counts one licence check-in by outcome, a fixed
+// enumeration; never a key, a licence id or an instance id.
+func (m *Metrics) RecordLicenseCheckIn(outcome string) {
+	m.checkIns.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", outcome)))
+}
+
+// SetLicenseLeaseValidUntil records when the stored lease stops being valid;
+// the zero time is no lease.
+func (m *Metrics) SetLicenseLeaseValidUntil(t time.Time) {
+	if t.IsZero() {
+		m.leaseValidUntil.Store(0)
+		return
+	}
+	m.leaseValidUntil.Store(t.Unix())
 }
 
 // Shutdown flushes and stops the provider.

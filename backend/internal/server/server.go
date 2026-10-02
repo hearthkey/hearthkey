@@ -20,6 +20,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/config"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/kms"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/metrics"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
@@ -41,6 +42,7 @@ type Server struct {
 	secrets   *secrets.Service
 	photos    *photos.Service
 	mail      *mail.Mailer
+	license   license.Manager
 	metrics   Metrics // what the middleware cannot count; nil when off
 	log       *slog.Logger
 	started   time.Time
@@ -68,6 +70,10 @@ type Options struct {
 	// Metrics, when set, times every request under its route template. The
 	// scrape endpoint is main's, on its own listener.
 	Metrics *metrics.Metrics
+	// License is the instance's licence: the named feature checks and the
+	// licence page. Nil is license.Community, which holds no licence and
+	// contacts nothing; main wires in the implementation that does.
+	License license.Manager
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -80,7 +86,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if opts.Mail == nil {
 		opts.Mail = mail.NewMailer(mail.NewLogSender(log), opts.Audit, log)
 	}
-	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
+	if opts.License == nil {
+		opts.License = license.Community{}
+	}
+	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, license: opts.License, log: log, started: time.Now()}
 	// Guarded rather than assigned straight across: a nil *metrics.Metrics in
 	// an interface field is not a nil interface.
 	if opts.Metrics != nil {
@@ -274,6 +283,21 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 							Get("/instance/settings", s.getInstanceSettings)
 						is.With(s.requireInstanceAdmin(subjectSettings, authz.ActionEdit)).
 							Patch("/instance/settings", s.patchInstanceSettings)
+					})
+
+					// The instance's licence. Installing a key checks it in
+					// with the licence service at once; nothing here is
+					// needed to read, use or remove anything licensed.
+					authed.Group(func(li chi.Router) {
+						li.Use(requireUser)
+						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionRead)).
+							Get("/instance/license", s.getLicense)
+						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionEdit)).
+							Put("/instance/license", s.putLicense)
+						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionDelete)).
+							Delete("/instance/license", s.deleteLicense)
+						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionEdit)).
+							Post("/instance/license:check-in", s.checkInLicense)
 					})
 
 					// Instance privileges: what someone may do on the instance

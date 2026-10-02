@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	eelicense "github.com/hearthkey/hearthkey-backend/ee/license"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/config"
@@ -109,7 +110,8 @@ func run() error {
 
 	announceSetupToken(ctx, store.New(pool), cfg, log)
 
-	opts := server.Options{Mail: mailer}
+	sink := audit.NewLogSink(log)
+	opts := server.Options{Mail: mailer, Audit: sink}
 	errCh := make(chan error, 2)
 
 	// Metrics live on their own listener, so an operator can expose the API
@@ -133,6 +135,26 @@ func run() error {
 			}
 		}()
 	}
+
+	// The licence: the enterprise implementation of the seam the open server
+	// defines, and the one place it is wired in. With no key it contacts
+	// nothing; with one it checks in now and daily until shutdown.
+	st := store.New(pool)
+	licenseOpts := eelicense.Options{
+		Settings: st, Sealer: ring, Counter: st, Audit: sink, Log: log,
+		EnvKey: cfg.LicenseKey, ServiceURL: cfg.LicenseServiceURL, ServerVersion: version.Version,
+	}
+	if opts.Metrics != nil {
+		licenseOpts.Metrics = opts.Metrics
+	}
+	lic := eelicense.New(licenseOpts)
+	// A licence that cannot be read is no licence, never a server that will
+	// not start: a licence may refuse growth and nothing else.
+	if err := lic.Load(ctx); err != nil {
+		log.Warn("licence not read; running unlicensed", "err", err)
+	}
+	opts.License = lic
+	go lic.Run(ctx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
