@@ -161,6 +161,24 @@ func (s *Store) GetOrganization(ctx context.Context, ref string, includeDeleted 
 	return o, wrapErr(err)
 }
 
+// GetDeletedOrganization looks a soft-deleted organization up by id or slug,
+// for restore and purge. A slug can have been held by several in turn, so it
+// names the one deleted last. A live one is ErrNotFound.
+func (s *Store) GetDeletedOrganization(ctx context.Context, ref string) (model.Organization, error) {
+	where := "o.slug = $1"
+	var arg any = ref
+	if id, err := uuid.Parse(ref); err == nil {
+		where, arg = "o.id = $1", id
+	}
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+organizationColumns+" FROM organizations o WHERE "+where+" AND o.deleted_at IS NOT NULL ORDER BY o.deleted_at DESC, o.id LIMIT 1", arg)
+	if err != nil {
+		return model.Organization{}, wrapErr(err)
+	}
+	o, err := pgx.CollectExactlyOneRow(rows, scanOrganization)
+	return o, wrapErr(err)
+}
+
 // OrganizationRefs returns the id, slug and name of each organization named,
 // deleted or not, for the responses of what they own. An unknown id is left
 // out of the map.
@@ -675,4 +693,32 @@ func (s *Store) organizationPolicies(ctx context.Context, p model.Principal, whe
 		out = append(out, ps)
 	}
 	return out, wrapErr(rows.Err())
+}
+
+// instanceLevelPrincipal is the predicate "the principal of membership m is
+// instance-level": owned by no organization. No principal can be owned by one
+// yet, so it holds for every membership; it is named once here so that the
+// two counts below narrow together when ownership arrives.
+const instanceLevelPrincipal = "TRUE"
+
+// CountExternalMemberships counts the memberships instance-level principals
+// hold in an organization or in one of its live projects: its external
+// members, which its policy page shows beside allowExternalMembers.
+func (s *Store) CountExternalMemberships(ctx context.Context, orgID uuid.UUID) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx,
+		"SELECT count(*) FROM memberships m WHERE ("+
+			"m.organization_id = $1 OR m.project_id IN (SELECT p.id FROM projects p WHERE p.organization_id = $1 AND p.deleted_at IS NULL)"+
+			") AND "+instanceLevelPrincipal, orgID).Scan(&n)
+	return n, wrapErr(err)
+}
+
+// CountInstanceLevelMembers counts a project's own memberships held by
+// instance-level principals: who would become an external member of an
+// organization the project moved into.
+func (s *Store) CountInstanceLevelMembers(ctx context.Context, projectID uuid.UUID) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx,
+		"SELECT count(*) FROM memberships m WHERE m.project_id = $1 AND "+instanceLevelPrincipal, projectID).Scan(&n)
+	return n, wrapErr(err)
 }

@@ -64,8 +64,8 @@ type Options struct {
 	Settings Settings
 	Sealer   Sealer
 	Counter  Counter
-	// Organizations counts live organizations. Nil counts none, which is the
-	// answer until organizations exist.
+	// Organizations counts live organizations; main wires the store's count.
+	// Nil counts none.
 	Organizations func(ctx context.Context) (int, error)
 	Audit         audit.Sink
 	// Metrics is nil when metrics are off.

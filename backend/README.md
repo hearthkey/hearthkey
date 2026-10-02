@@ -14,6 +14,8 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown; the one place the enterprise tree is wired in
 ee/                     enterprise code under its own proprietary licence (ee/LICENSE); no package outside it imports it
 ee/license/             the licence client: lease verification, check-in, states, the named feature checks
+ee/organizations/       the organization layer: organizations, their policy, the door at their projects, placing and moving projects
+ee/server/              the /organizations routes, mounted into the open router as an internal/server Extension
 internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
@@ -27,6 +29,7 @@ internal/logging/       slog setup
 internal/mail/          mail.Mailer: renders one of seven templates and sends through SMTP (HEARTHKEY_SMTP_HOST set) or the log; links come from mail.Links, never a request
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
 internal/model/         one domain type per concept (the schema's rows, memberships, grants and their temporary window), key, slug, name and glob validation
+internal/organizations/ the organization seam: what the open server asks of organizations, their error codes, and the community answer
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
 internal/secrets/       secrets service: one environment's secrets, scope, seal and open values, one audit event per write
 internal/server/        router, middleware, handlers and route authorisation
@@ -365,6 +368,33 @@ Times are RFC 3339. `validUntil` is seven days after `issuedAt`. `features` name
 | `license_revoked` | The licence was revoked | Installing: 400 `license_invalid`. Otherwise grace starts now (`revokedAt`), whatever the lease had left, until a later check-in gets a lease again |
 
 Any other answer — another status or code, a body that is not one of these shapes, a lease that will not verify, no answer within 30 seconds, no connection at all — is 502 `license_service_unreachable` where somebody is waiting, and otherwise leaves the stored lease aging. Every check-in is counted in `hearthkey_license_check_ins_total` by outcome (`ok`, `invalid`, `bound_elsewhere`, `revoked`, `unreachable`, `lease_refused`) and recorded through the audit sink as `license.checked_in` or `license.check_in_failed`; installing and removing a key are `license.installed` and `license.removed`, and the first check-in to find the instance in grace or lapsed records `license.grace_started` or `license.lapsed`. Events name the licence by its `licenseId`, never by its key.
+
+### Organizations
+
+An organization is a delegated instance inside the instance: it owns projects, has its own administrators, and has a policy that binds everyone acting inside it, however their access arrived. It is enterprise code (`ee/organizations`, `ee/server`) running on the open schema, and organizations grow only while the licence lets them (`OrganizationsEnabled()`): creating one, joining one, placing or moving a project into one and editing a policy answer 403 `license_required` (`{"feature": "organizations"}`) otherwise. Reading, every enforcement and every way out — moving a project out, leaving, deleting — never depend on the licence.
+
+An organization membership is a `memberships` row with `organization_id` in place of a project, held by a user, an identity or a group, carrying organization roles: `admin` (the organization, its people, identities, groups, roles, policy and creating projects in it; no project's contents), `member` (reading the organization, its people and its policy) and `no-access` (nothing). They are Go values in `internal/authz`, read against the organization's own subject table, and never make anybody a member of a project. Whoever holds none and does not administer the instance is answered 404 `organization_not_found` on every route below, so a slug cannot be probed; a member lacking the permission is 403 `permission_denied`. An instance administrator sees that every organization exists, reads it and its projects, and deletes, restores and purges organizations without joining; changing anything else in one needs `:join`, which gives them its `admin` role and is recorded as `organization.joined_by_admin`. An organization keeps one non-temporary administrator who is an active person (`last_admin`).
+
+**The door.** Every route on an organization, and every route under a project it owns, asks its policy after the caller's membership is settled: while its `requireMfa` applies to them (`everyone`, or `admins` and they hold its `admin` role), a session with no second step is 403 `mfa_required_by_organization` naming the organization. The session still works everywhere else, and signing in again with a second step fixes it; at sign-in the same requirement walks a person with no factor through enrolment, for every organization they hold a membership of, directly or through a group. Turning `requireMfa` on from a session it would refuse is refused with the same code. A project in no organization has no door.
+
+**Projects.** `POST /projects` with `organizationId` creates a project in an organization (its `project: create`). `PATCH /projects/{project}` with `organizationId` moves one in (its `project: create` beside the project's `project: edit`; 409 `external_members_not_allowed` while the project has instance-level members and the organization keeps them out) or out with `null` (its `organization: edit`; 400 `principal_out_of_scope` with `users`, `identities` and `groups` counts while the organization's own principals are direct members). From one organization to another is two moves: straight across is 400 `principal_out_of_scope`. Each move records `project.organization_changed`, and every event about something inside an organization's project carries `organization`.
+
+| Method and path (enterprise) | Who | Purpose |
+| --- | --- | --- |
+| `GET /organizations` | any token | The organizations the caller holds a membership of, directly or through a group, each with `roles`, `privileges`, `projectRoles`, `viaGroups`, `isMember`, `counts` (`projects`, `users`, `identities`, `groups`), `deletedAt` and `createdBy`, and beside them `license` (`state`, and `lapsesAt` in grace) for a banner. An instance administrator may ask for `?all=true`: every organization, deleted ones included, each with `admins`. `?search=` keeps those whose `name` or `slug` contains it |
+| `POST /organizations` | user with `organization: create` | `name`, optional `slug` (suggested from the name), `description`, `firstAdmin` (`{"type": "self"}` by default, or `{"type": "user", "id": …}` for an active instance-level user; `{"type": "email"}` is 400 `field_not_supported`) → `{organization, invite: null}`. 409 `organization_slug_taken` |
+| `GET /organizations/{org}` | `organization: read`, or instance admin | One organization by id or slug |
+| `PATCH /organizations/{org}` | `organization: edit` | `name`, `slug`, `description` |
+| `DELETE /organizations/{org}` | `organization: delete`, or instance admin | Soft delete with `?confirm=` the slug; 409 `organization_not_empty` with the counts while it owns anything live |
+| `POST /organizations/{org}:join` | instance admin | Give yourself its `admin` role, recorded |
+| `POST /organizations/{org}:restore` | instance admin | Bring a deleted one back, optionally `{"slug": "new-slug"}` |
+| `POST /organizations/{org}:purge` | instance admin | Destroy a deleted one and its memberships, with `?confirm=` the slug; deleted projects it still owned become instance-level |
+| `POST /organizations/{org}:leave` | member | Give up your own membership. The last administrator may not |
+| `GET /organizations/{org}/projects` | `organization: read`, or instance admin | Its live projects, each as `GET /projects` renders it for the caller (`isMember`, `roles`); `?search=` |
+| `GET /organizations/{org}/policy` | `policy: read` | `requireMfa`, `sessionIdleTimeout`, `sessionMaxLifetime`, `identityTokenTtl` (seconds, null for the instance's own), `allowExternalMembers`, `hiddenRoles`, `externalMemberCount`, `instanceLimits` |
+| `PATCH /organizations/{org}/policy` | `policy: edit` | Any of those settings; a null duration puts back the instance's. A duration is 300 seconds or more (`setting_invalid`) and at most the instance's (`policy_exceeds_instance` with `setting` and `max`); `hiddenRoles` takes `member`, `viewer`, `no-access` (`role_cannot_be_hidden` for `admin`). Each setting changed records `organization.policy_updated` |
+
+The session and token caps and the hidden roles are stored and served; enforcing them, and keeping external members out of a write that adds one, arrives with the work that adds owned people, identities and groups.
 
 ## Web UI
 

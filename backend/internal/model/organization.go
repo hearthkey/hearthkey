@@ -87,3 +87,17 @@ type OrganizationRef struct {
 	Slug string
 	Name string
 }
+
+// OrganizationCounts is what an organization owns that is live: what deleting
+// it waits for, and what its page shows.
+type OrganizationCounts struct {
+	Projects   int
+	Users      int
+	Identities int
+	Groups     int
+}
+
+// Empty reports whether it owns nothing.
+func (c OrganizationCounts) Empty() bool {
+	return c.Projects == 0 && c.Users == 0 && c.Identities == 0 && c.Groups == 0
+}
