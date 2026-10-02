@@ -11,7 +11,8 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 ## Layout
 
 ```
-cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
+cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown; the one place the enterprise tree is wired in
+ee/                     enterprise code under its own proprietary licence (ee/LICENSE); no package outside it imports it
 internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
@@ -33,6 +34,8 @@ internal/testdb/        throwaway database for tests (imported by test files onl
 internal/version/       build info set via -ldflags
 internal/web/           serves the embedded web UI (dist/) or a placeholder page
 ```
+
+Everything under `ee/` is proprietary, under `ee/LICENSE`; the rest of the repository is not. The open packages define the interfaces a licensed feature plugs into, with community implementations that answer no, and `cmd/hearthkey-server` wires the enterprise ones in; a test in `ee/` fails if any other package imports the tree. Outside contributions to `ee/` need a signed contributor licence agreement (see `CONTRIBUTING.md`).
 
 ## Run
 
