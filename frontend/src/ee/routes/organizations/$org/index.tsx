@@ -5,6 +5,10 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
+  groupBySlug,
+  groupListQueryOptions,
+  groupMemberPageQueryOptions,
+  groupQueryOptions,
   identityPageQueryOptions,
   meQueryOptions,
   organizationKey,
@@ -32,6 +36,7 @@ import type { Organization } from '@/ee/api';
 import { LicenseNotice } from '@/ee/components/LicenseNotice';
 import { organizationAbility, orgRoleName } from '@/ee/lib/organization';
 import { openTabOf, shownTabs } from './-components/tabs';
+import { GroupsTab } from './-components/GroupsTab';
 import { IdentitiesTab } from './-components/IdentitiesTab';
 import { PeopleTab } from './-components/PeopleTab';
 import { ProjectsTab } from './-components/ProjectsTab';
@@ -53,6 +58,7 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
     search: textParam(search.search),
     cursor: cursorParam(search.cursor),
     status: userStatuses.find((s) => s === search.status),
+    group: textParam(search.group),
   }),
   beforeLoad: ({ location }) => requireSession(location.href),
   loaderDeps: ({ search }) => ({
@@ -60,6 +66,7 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
     search: search.search,
     cursor: search.cursor,
     status: search.status,
+    group: search.group,
   }),
   loader: async ({ context, params, deps, location }) => {
     const [organization, permissions, , me] = await Promise.all([
@@ -102,6 +109,19 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
           ),
         ]);
         break;
+      case 'groups': {
+        const groups = await context.queryClient.ensureQueryData(groupListQueryOptions(scope));
+        const group = deps.group ? groupBySlug(groups, deps.group) : undefined;
+        if (group) {
+          await Promise.all([
+            context.queryClient.ensureQueryData(groupQueryOptions(group.id, scope)),
+            page(
+              context.queryClient.ensureQueryData(groupMemberPageQueryOptions(group.id, at, scope)),
+            ),
+          ]);
+        }
+        break;
+      }
       case 'identities':
         await page(context.queryClient.ensureQueryData(identityPageQueryOptions(at, scope)));
         break;
@@ -191,6 +211,22 @@ function OrganizationPage() {
           standing={standing}
           may={may}
           address={tabAddress('identities')}
+        />
+      ),
+    },
+    groups: {
+      label: () => m.org_tab_groups(),
+      render: () => (
+        <GroupsTab
+          organization={organization}
+          may={may}
+          address={{
+            ...tabAddress('groups'),
+            group: openTab === 'groups' ? address.group : undefined,
+            // Another group is a new entry, its members table from the start.
+            onGroup: (group, replace = false) =>
+              void navigate({ search: { tab: 'groups', group }, replace }),
+          }}
         />
       ),
     },

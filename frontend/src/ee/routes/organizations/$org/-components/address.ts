@@ -22,6 +22,8 @@ export interface OrgPageAddress {
   cursor?: string;
   /** People: the status shown. */
   status?: UserStatus;
+  /** Groups: the open group's slug. */
+  group?: string;
 }
 
 /**

@@ -7,6 +7,8 @@
  * licence's features and the caller's organizations.
  */
 import type {
+  Group,
+  GroupMember,
   Identity,
   OrganizationStanding,
   Privilege,
@@ -560,7 +562,7 @@ function handleOrganization(
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
-  const scoped = [handlePeople, handleIdentities];
+  const scoped = [handlePeople, handleIdentities, handleGroups];
   for (const handler of scoped) {
     const answer = handler(ent, org, method, rest, q, body, may, denied);
     if (answer) return answer;
@@ -744,6 +746,130 @@ function handleIdentities(
   if (method === 'DELETE') {
     if (!allowed('delete')) return denied('identity', 'delete');
     org.identities = identities.filter((i) => i !== identity);
+    return fakeJson(204);
+  }
+  return null;
+}
+
+const groupRowOf = (g: FakeOrgGroup): Group => ({
+  id: g.id,
+  name: g.name,
+  slug: g.slug,
+  description: g.description ?? '',
+  instanceRole: null,
+  canCreateProjects: false,
+  source: 'local',
+  memberCount: g.members?.length ?? 0,
+  createdAt: now,
+  updatedAt: now,
+});
+
+/** One member of an organization's group: one of its people, or one of its identities. */
+function groupMemberOf(org: FakeOrganization, id: string): GroupMember | null {
+  const person = org.users?.find((u) => u.id === id);
+  if (person) {
+    const row = orgUserRow(org, person);
+    return {
+      id: `user:${id}`,
+      user: { id, email: row.email, name: row.name, photoUrl: null, status: row.status },
+      identity: null,
+      createdAt: now,
+    };
+  }
+  const identity = org.identities?.find((i) => i.id === id);
+  if (identity) {
+    return {
+      id: `identity:${id}`,
+      user: null,
+      identity: { id, name: identity.name },
+      createdAt: now,
+    };
+  }
+  return null;
+}
+
+/** `/organizations/{org}/groups…`: the groups it owns and their members. */
+function handleGroups(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  const groups = (org.groups ??= []);
+  const allowed = (verb: string) => may('groups', verb) || isInstanceAdmin(ent);
+  if (rest === '/groups' && method === 'GET') {
+    if (!allowed('read')) return denied('groups', 'read');
+    return fakePaged(ent.api, q, 'groups', groups.map(groupRowOf), (row) => row.slug);
+  }
+  if (rest === '/groups' && method === 'POST') {
+    if (!allowed('create')) return denied('groups', 'create');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    if (body?.instanceRole) return fakeFail(400, 'principal_out_of_scope', 'no instance role');
+    const slug = String(body?.slug ?? '');
+    if (groups.some((g) => g.slug === slug)) {
+      return fakeFail(409, 'group_slug_taken', 'that slug is taken');
+    }
+    const made: FakeOrgGroup = {
+      id: `g-${org.slug}-${groups.length + 1}`,
+      slug,
+      name: String(body?.name ?? slug),
+      description: String(body?.description ?? ''),
+      members: [],
+    };
+    groups.push(made);
+    return fakeJson(201, groupRowOf(made));
+  }
+  const one = /^\/groups\/([^/]+)(\/members(?:\/([^/]+))?)?$/.exec(rest);
+  if (!one) return null;
+  const group = groups.find((g) => g.id === decodeURIComponent(one[1]!));
+  if (!group) return fakeFail(404, 'group_not_found', 'no such group');
+  if (!one[2]) {
+    if (method === 'GET') {
+      if (!allowed('read')) return denied('groups', 'read');
+      return fakeJson(200, { ...groupRowOf(group), projects: [] });
+    }
+    if (method === 'PATCH') {
+      if (!allowed('edit')) return denied('groups', 'edit');
+      if (body?.name !== undefined) group.name = String(body.name);
+      if (body?.slug !== undefined) group.slug = String(body.slug);
+      if (body?.description !== undefined) group.description = String(body.description);
+      return fakeJson(200, groupRowOf(group));
+    }
+    if (method === 'DELETE') {
+      if (!allowed('delete')) return denied('groups', 'delete');
+      org.groups = groups.filter((g) => g !== group);
+      return fakeJson(204);
+    }
+    return null;
+  }
+  const members = (group.members ??= []);
+  if (!one[3] && method === 'GET') {
+    if (!allowed('read')) return denied('groups', 'read');
+    const rows = members
+      .map((id) => groupMemberOf(org, id))
+      .filter((row): row is GroupMember => row !== null)
+      .filter((row) => fakeMatches(q.get('search'), row.user?.name, row.identity?.name));
+    return fakePaged(ent.api, q, 'members', rows, (row) => row.id);
+  }
+  if (!one[3] && method === 'POST') {
+    if (!allowed('edit')) return denied('groups', 'edit');
+    const id = String(body?.subject?.id ?? '');
+    const row = groupMemberOf(org, id);
+    // Only the organization's own principals and its members from outside.
+    if (!row) return fakeFail(400, 'principal_out_of_scope', "not this organization's");
+    if (members.includes(id)) return fakeFail(409, 'group_member_exists', 'already a member');
+    members.push(id);
+    return fakeJson(201, row);
+  }
+  if (one[3] && method === 'DELETE') {
+    if (!allowed('edit')) return denied('groups', 'edit');
+    const id = decodeURIComponent(one[3]).replace(/^(user|identity):/, '');
+    group.members = members.filter((m) => m !== id);
     return fakeJson(204);
   }
   return null;

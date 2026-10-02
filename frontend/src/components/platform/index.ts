@@ -12,6 +12,7 @@ export * from './EffectiveAccess';
 export * from './Ember';
 export * from './EnvironmentPicker';
 export * from './FolderPath';
+export * from './GroupAdmin';
 export * from './GroupFormDialog';
 export * from './IdentityAdmin';
 export * from './IdentityCredentialsPanel';
