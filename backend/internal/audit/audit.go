@@ -1,6 +1,6 @@
 // Package audit records who changed what. Every write to a secret goes
 // through a Sink; services and handlers never format the audit line
-// themselves. The one implementation in this milestone writes a structured
+// themselves. The one implementation so far writes a structured
 // log line naming the actor and the key, never the value. An audit_events
 // table or a ClickHouse sink are later implementations of the same interface.
 package audit

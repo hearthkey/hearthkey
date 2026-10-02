@@ -128,7 +128,7 @@ func TestInstanceSettingsRoute(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 }
 
-// The whole path the design promises: turning the policy on signs nobody out,
+// The whole path: turning the policy on signs nobody out,
 // the next sign-in of somebody without a factor sets one up inside the login
 // flow, and they end up with a session.
 func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {

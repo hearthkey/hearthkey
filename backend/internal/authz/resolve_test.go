@@ -265,8 +265,8 @@ func TestResolveUnitesDirectAndGroupMemberships(t *testing.T) {
 // Whatever a rule came through, the resolution is one flat list where a
 // forbid wins: rules from a group are not weaker or stronger than a caller's
 // own. A forbid can only be written in a custom role or an additional
-// privilege, which TB-12 loads beside the built-ins; this pins the reading
-// those will get.
+// privilege, which are loaded beside the built-ins; this pins the reading
+// those get.
 func TestAForbidWinsWhateverItCameThrough(t *testing.T) {
 	member, _ := BuiltInProjectRole(RoleMember)
 	forbidden := SecretResource("prod", "/jellyfin", "DB_ROOT_PASSWORD")

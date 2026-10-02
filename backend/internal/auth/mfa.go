@@ -58,7 +58,7 @@ func (f Factors) Enabled() bool {
 // actually take here and now.
 func (f Factors) UsablePasskey() bool { return f.Passkeys > 0 && f.PasskeysAvailable }
 
-// Methods is what the second step may be, in the order the design offers
+// Methods is what the second step may be, in the order clients offer
 // them. It is what the login result and the step-up refusal both name.
 func (f Factors) Methods() []string {
 	methods := make([]string, 0, 3)
@@ -100,7 +100,7 @@ func (s *Service) factors(ctx context.Context, userID uuid.UUID) (Factors, error
 
 // LoginResult is what the password step produced: a session, or the challenge
 // that has to be completed before there is one. Exactly one of the two is
-// filled in, which is the "login result" P2 names.
+// filled in.
 type LoginResult struct {
 	User model.User
 	// Session is the zero value while MFARequired.
@@ -147,7 +147,7 @@ func (s *Service) enrolment(ctx context.Context, user model.User, addr string) (
 }
 
 // enrolmentMethods is what a factor may be set up as here and now, in the
-// order the design offers them. Recovery codes are never among them: they are
+// order clients offer them. Recovery codes are never among them: they are
 // the way back to a factor rather than one.
 func (s *Service) enrolmentMethods() []string {
 	methods := make([]string, 0, 2)

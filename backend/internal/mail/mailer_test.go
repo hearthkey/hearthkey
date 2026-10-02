@@ -213,9 +213,9 @@ func TestMailerShutdownRespectsItsOwnDeadline(t *testing.T) {
 }
 
 // fakeSMTPRelay speaks just enough SMTP to accept or reject one message,
-// so Mailer's SMTP path is exercised without a real network relay (the
-// acceptance criterion's Mailpit check, substituted the same way the
-// database-backed tests substitute their own database).
+// so Mailer's SMTP path is exercised without a real network relay such as
+// Mailpit, substituted the same way the database-backed tests substitute
+// their own database.
 func fakeSMTPRelay(t *testing.T, reject bool) (addr string, delivered <-chan string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -293,11 +293,11 @@ func smtpSenderFor(t *testing.T, addr string) *SMTPSender {
 	return NewSMTPSender(SMTPConfig{Host: host, Port: port, From: "Hearthkey <hearthkey@example.com>", TLS: TLSNone})
 }
 
-// TestMailerOverSMTPDeliversEveryTemplate stands in for the acceptance
-// criterion's "every template arrives in Mailpit, and each link starts
-// with the public URL": a fake relay in place of Mailpit, for the same
+// TestMailerOverSMTPDeliversEveryTemplate checks that every template
+// arrives at a relay and each link starts with the public URL: a fake
+// relay in place of Mailpit, for the same
 // reason the database-backed tests use their own database rather than a
-// shared one. Every template this task defines is sent over a real SMTP
+// shared one. Every template is sent over a real SMTP
 // exchange, and the three that carry a link are checked to start with the
 // configured public URL in what the relay actually received.
 func TestMailerOverSMTPDeliversEveryTemplate(t *testing.T) {
@@ -337,10 +337,10 @@ func TestMailerOverSMTPDeliversEveryTemplate(t *testing.T) {
 	}
 }
 
-// TestMailerOverSMTPRejectedRecordsFailure is the acceptance criterion
-// "against a relay that rejects the message, Send returns false within
-// the bound, records mail.failed, and the log line contains neither the
-// body nor a token", against a real (fake) SMTP exchange rather than a
+// TestMailerOverSMTPRejectedRecordsFailure checks that against a relay that
+// rejects the message, Send returns false within the bound, records
+// mail.failed, and the log line contains neither the body nor a token,
+// against a real (fake) SMTP exchange rather than a
 // stubbed Sender.
 func TestMailerOverSMTPRejectedRecordsFailure(t *testing.T) {
 	addr, _ := fakeSMTPRelay(t, true)

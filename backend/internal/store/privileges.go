@@ -16,8 +16,8 @@ import (
 //
 // A temporary privilege is filtered by its window in the query that resolves
 // it (memberships.go), against a moment passed in rather than the database's
-// own clock, so that one request sees one moment. The cleanup job the design
-// plans removes long-expired rows as housekeeping; that predicate stays as the
+// own clock, so that one request sees one moment. The planned cleanup job
+// removes long-expired rows as housekeeping; that predicate stays as the
 // enforcement, so access never depends on it having run. A listing is the
 // exception: it shows expired rows, marked, until someone removes them.
 
@@ -26,7 +26,7 @@ const additionalPrivilegeColumns = "ap.id, ap.membership_id, ap.slug, ap.permiss
 
 // livePrivilege is liveRole for an additional privilege: the same window,
 // compared against the same moment bound to at, on the table that carries a
-// rule list rather than a role slug. The cleanup job the design plans removes
+// rule list rather than a role slug. The planned cleanup job removes
 // long-expired rows as housekeeping; this filter stays as the enforcement, so
 // access never depends on it having run.
 func livePrivilege(at string) string {

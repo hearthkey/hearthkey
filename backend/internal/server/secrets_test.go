@@ -251,7 +251,7 @@ func TestSecretsCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 }
 
-// The acceptance of the task, over HTTP: a, x/b and x/y/c give the tree and
+// Over HTTP: a, x/b and x/y/c give the tree and
 // every value opens again.
 func TestWritingBuildsTheTree(t *testing.T) {
 	s := newDBServer(t)

@@ -68,7 +68,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	// Every column this milestone adds to an existing table, so that a step
+	// Every column a later migration adds to an existing table, so that a step
 	// down and up again cannot quietly lose one.
 	for _, col := range [][2]string{
 		{"access_tokens", "kind"}, {"users", "locale"},
@@ -169,7 +169,7 @@ func TestSchemaConstraints(t *testing.T) {
 		}
 		// An identity's row is a name and a credential and carries no access of
 		// its own: what it may do is its memberships' answer. The whole column
-		// list is pinned, so the column milestone 1 kept its access in cannot
+		// list is pinned, so the column it once kept its access in cannot
 		// come back and nothing can replace it unnoticed.
 		var columns string
 		mustQuery(t, sqlDB, "SELECT string_agg(column_name, ',' ORDER BY column_name)"+

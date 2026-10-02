@@ -365,7 +365,7 @@ func TestInstanceRoles(t *testing.T) {
 
 // A temporary assignment is judged against the moment the caller passes in,
 // not the database's clock, so that one request sees one moment wherever it
-// asks. The window is written by hand here because granting one is TB-12's.
+// asks. The window is written by hand here rather than through a grant.
 func TestATemporaryInstanceRoleIsJudgedAgainstTheMomentPassedIn(t *testing.T) {
 	st := New(testdb.Open(t))
 	ctx := context.Background()

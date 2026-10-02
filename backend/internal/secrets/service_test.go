@@ -301,8 +301,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 	}
 }
 
-// The acceptance of the task: three addresses, the folders that appear, and
-// every value opening again.
+// Three addresses, the folders that appear, and every value opening again.
 func TestWritingBuildsTheTree(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -648,9 +647,8 @@ func TestFolderLifecycle(t *testing.T) {
 	}
 }
 
-// The acceptance of the task on the folder side: renaming and moving a folder
-// change no ciphertext byte, and every version still opens at the new
-// address.
+// Renaming and moving a folder change no ciphertext byte, and every version
+// still opens at the new address.
 func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -724,8 +722,8 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 	}
 }
 
-// The acceptance of the task on the secret side: moving a secret changes no
-// ciphertext byte, every version still opens, and the call is all or nothing.
+// Moving a secret changes no ciphertext byte, every version still opens, and
+// the call is all or nothing.
 func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

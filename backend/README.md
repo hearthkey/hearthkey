@@ -336,7 +336,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 | `hearthkey_custom_roles` | | Roles projects wrote themselves, across every live project; the built-in ones are code and are not counted |
 | `hearthkey_users` | `status` = invited, active, disabled | People on this instance; every status is reported, with zero where nobody is in it |
 | `hearthkey_permission_decisions_total` | `subject`, `action` (internal/authz's tables), `outcome` = allowed, denied | The flat permission questions the routes ask, one per question; the rules compiled into a query are counted by the request that carried them |
-| `hearthkey_permission_resolution_duration_seconds` (histogram) | | Time to resolve one caller's rules in one project, which is what would say whether the cache this design leaves out is ever needed |
+| `hearthkey_permission_resolution_duration_seconds` (histogram) | | Time to resolve one caller's rules in one project, which is what would say whether the cache left out here is ever needed |
 | `hearthkey_mail_attempts_total` | `template`, `outcome` = sent, failed, not_configured | `mail.Mailer` send attempts |
 | `hearthkey_photo_uploads_total` | `outcome` = stored, or the `photo_*` code that refused it | Profile photo uploads |
 | `hearthkey_mfa_attempts_total` | `method` = otp, recovery, passkey; `outcome` = accepted, or the code that refused it | Second-step sign-in attempts, the passkey-first sign-in included |

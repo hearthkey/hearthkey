@@ -49,7 +49,7 @@ CREATE INDEX additional_privileges_membership_idx ON additional_privileges (memb
 CREATE TRIGGER additional_privileges_set_updated_at BEFORE UPDATE ON additional_privileges
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Milestone 1's allow patterns go with the column that held them. Nothing is
+-- The identities' old allow patterns go with the column that held them. Nothing is
 -- translated: an identity is made a member of a project and given roles or
 -- privileges, and the permission check alone decides whether it may write.
 ALTER TABLE identities DROP COLUMN allow_patterns;

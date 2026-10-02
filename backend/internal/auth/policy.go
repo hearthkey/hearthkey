@@ -25,7 +25,7 @@ import (
 //
 // Enforcement never locks anybody out, the administrator who turns it on
 // included: a person it applies to who has no factor is not refused, they are
-// asked to set one up inside the login flow (D06, decision 26).
+// asked to set one up inside the login flow.
 
 // RequireMFA is the instance-wide policy: nobody, the administrators, or
 // everybody signs in in two steps.

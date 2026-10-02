@@ -16,9 +16,8 @@ import (
 // slugs into the rules they stand for, which happens here because built-in
 // roles are Go values rather than rows.
 //
-// Nothing is remembered between calls, for the reason milestone 1 read an
-// identity's allow patterns on every request: a membership that is removed or
-// a grant that expires takes effect on the caller's next call, with no
+// Nothing is remembered between calls, so a membership that is removed or a
+// grant that expires takes effect on the caller's next call, with no
 // invalidation to get wrong. When a deployment shows it matters, the cache key
 // is the membership set's updated_at.
 

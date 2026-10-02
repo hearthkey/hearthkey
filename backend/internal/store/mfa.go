@@ -227,7 +227,7 @@ func (s *Store) CreateAuthChallenge(ctx context.Context, in NewAuthChallenge) (m
 // attempts — answers ErrNotFound, because no caller may learn which.
 //
 // Expiry and the attempt budget are filters here rather than a job: the
-// cleanup job the design plans is housekeeping for long-dead rows, and these
+// planned cleanup job is housekeeping for long-dead rows, and these
 // filters stay as the enforcement, so a burnt challenge never works again
 // because a job has not run.
 func (s *Store) GetLiveAuthChallenge(ctx context.Context, secretHash []byte, purpose model.ChallengePurpose, maxAttempts int, now time.Time) (model.AuthChallenge, error) {

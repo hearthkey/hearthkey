@@ -14,7 +14,7 @@ type question struct {
 	want     bool
 }
 
-// The design's example document, read as prose. The last two are the point of
+// The example document, read as prose. The last two are the point of
 // forbid-wins: the forbid in rule 3 overrides the allow in rules 1 and 2, and
 // only for the action it names.
 var exampleQuestions = []question{

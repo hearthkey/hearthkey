@@ -22,7 +22,7 @@ var ErrMfaRequiredForProject = apierr.New("mfa_required_for_project", "this proj
 // session never took it. It is also what a listing answers with, so somebody
 // who cannot open a project is told why rather than left to guess.
 //
-// Machine identities are exempt (design section 06, "Identities are exempt"):
+// Machine identities are exempt:
 // their credential is already a generated secret exchanged for a short-lived
 // token, so there is no second step for one to take and requiring one would
 // only make the project unreachable.

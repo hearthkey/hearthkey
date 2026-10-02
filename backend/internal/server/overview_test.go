@@ -9,7 +9,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
-// The overview route serves exactly P2 §2's shape: environments with their
+// The overview route serves exactly this shape: environments with their
 // access flags, folders with per-environment counts, keys with
 // per-environment presence, null where the caller may not describe anything
 // there and never a value.
@@ -58,7 +58,7 @@ func TestSecretsOverview(t *testing.T) {
 		t.Fatalf("counts: %+v", c)
 	}
 
-	// The raw shape, field by field, against P2 §2: "access", "counts" and
+	// The raw shape, field by field: "access", "counts" and
 	// "present" are exactly those names, and a cell the caller has no access
 	// to is JSON null rather than omitted or false.
 	var raw map[string]json.RawMessage

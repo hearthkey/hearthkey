@@ -68,7 +68,7 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// TestStatusReportsMailConfigured covers the fields TB-00 adds: an
+// TestStatusReportsMailConfigured covers the mail fields: an
 // SMTP-backed Mailer and a configured public URL are both reflected.
 func TestStatusReportsMailConfigured(t *testing.T) {
 	cfg := config.Config{PublicURL: "https://hearthkey.example"}

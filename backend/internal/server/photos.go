@@ -26,7 +26,7 @@ const photoUploadPath = "/api/v1/account/photo"
 const photoCacheControl = "private, max-age=31536000, immutable"
 
 // allowJSONBody is middleware.AllowContentType("application/json") for every
-// API route but the photo upload, which takes image bytes (D05). The
+// API route but the photo upload, which takes image bytes. The
 // exemption is by exact method and path, so nothing else can slip a non-JSON
 // body past the check; the upload does its own, on the bytes themselves,
 // because a Content-Type header says only what a client claims to have sent.

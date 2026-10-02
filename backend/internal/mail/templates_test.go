@@ -55,7 +55,7 @@ func TestTemplatesMatchGoldenFiles(t *testing.T) {
 	}
 }
 
-// TestNoticesCarryNoLink is the acceptance criterion directly: none of the
+// TestNoticesCarryNoLink checks that none of the
 // four notices ever contains a link, however their params are filled in.
 func TestNoticesCarryNoLink(t *testing.T) {
 	for _, tmpl := range []Template{

@@ -29,7 +29,7 @@ const photoVersionExpr = `(SELECT encode(substring(ph.sha256 FROM 1 FOR 4), 'hex
 // join so that a user row can never be doubled by one.
 //
 // A temporary assignment is filtered here by its window, never by a job: the
-// cleanup job planned in the design is housekeeping for long-expired rows, and
+// planned cleanup job is housekeeping for long-expired rows, and
 // this filter stays as the enforcement, so access never depends on it running.
 // The moment the window is compared against is bound to at (a placeholder such
 // as "$1") rather than read from the database, so that one request sees one

@@ -9,7 +9,8 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
-// exampleDocument is the document the design shows, byte for byte.
+// exampleDocument is a hand-written document exercising $in, $glob, a bare
+// equality, a forbid and a rule with no conditions, free whitespace included.
 const exampleDocument = `[
   { "subject": "secrets",
     "action": ["describeSecret", "readValue"],

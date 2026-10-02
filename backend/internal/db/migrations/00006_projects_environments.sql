@@ -6,7 +6,7 @@
 -- or the other; model.ValidateSlug is the same rule in Go and the two must
 -- stay in step.
 --
--- Nothing is carried over from milestone 1: the flat secrets have no project
+-- Nothing is carried over from before projects: the flat secrets have no project
 -- to belong to, so this migration deletes them. A migrated database and a
 -- fresh one both start with no projects at all; nothing creates one on the
 -- instance's behalf.
@@ -70,7 +70,7 @@ CREATE UNIQUE INDEX environments_slug_live_idx ON environments (project_id, slug
 CREATE TRIGGER environments_set_updated_at BEFORE UPDATE ON environments
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
--- Milestone 1's secrets belong to no project and are sealed under associated
+-- The flat secrets belong to no project and are sealed under associated
 -- data that no longer describes where they live. They are not carried over;
 -- secret_versions goes with them by cascade.
 DELETE FROM secrets;

@@ -39,7 +39,7 @@ func TestResolveExplainsWhereEachRuleCameFrom(t *testing.T) {
 	if len(res.Rules) != len(viewer.Permissions)+len(operator)+len(shared) {
 		t.Fatalf("rules: %d", len(res.Rules))
 	}
-	// D09's own example: a forbid on *_ROOT_* wins over the allow another role
+	// A forbid on *_ROOT_* wins over the allow another role
 	// carries, and the decision names the rule that did it.
 	d := Decide(res.Rules, SubjectSecrets, ActionReadValue, SecretResource("prod", "/jellyfin", "DB_ROOT_PASSWORD"))
 	if d.Allowed || d.Reason != ReasonForbidden {

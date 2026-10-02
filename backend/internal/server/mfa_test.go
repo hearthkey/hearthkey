@@ -84,8 +84,8 @@ func (s *dbServer) stepUp(token, password string, secret []byte) {
 }
 
 // The whole two-step sign-in over the wire: the password step returns the
-// challenge shape and no session at all, the second step returns the session,
-// and the shapes are the ones P2 §6 fixes.
+// challenge shape and no session at all, and the second step returns the
+// session.
 func TestTwoStepLoginOverTheAPI(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup()

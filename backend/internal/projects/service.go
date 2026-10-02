@@ -359,8 +359,8 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 }
 
 // Purge destroys a deleted project and everything inside it, ciphertext
-// included, once confirm repeats its slug. It is the only operation in this
-// design that does.
+// included, once confirm repeats its slug. It is the only operation that
+// does.
 func (s *Service) Purge(ctx context.Context, c auth.Caller, ref, confirm string) error {
 	project, err := s.resolveDeleted(ctx, ref)
 	if err != nil {

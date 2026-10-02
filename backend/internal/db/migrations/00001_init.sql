@@ -1,6 +1,6 @@
 -- +goose Up
--- Milestone 1 baseline: a flat, versioned secret store with one admin user and
--- machine identities. See design/milestone-1-homelab-mvp, section 04.
+-- Baseline: a flat, versioned secret store with one admin user and machine
+-- identities.
 --
 -- Every identifier is a UUID. Every table has created_at; mutable tables have
 -- updated_at maintained by the set_updated_at trigger. Timestamps are timestamptz.
@@ -25,7 +25,7 @@ CREATE TABLE instance_settings (
 
 INSERT INTO instance_settings (key, value) VALUES ('instance_id', to_jsonb(gen_random_uuid()::text));
 
--- Human accounts. One row in milestone 1, but the table is the real one.
+-- Human accounts. One row at first, but the table is the real one.
 -- password_hash is an Argon2id encoded string with its parameters inline.
 CREATE TABLE users (
     id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

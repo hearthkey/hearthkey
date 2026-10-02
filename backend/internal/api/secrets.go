@@ -211,7 +211,7 @@ type OverviewKeyResponse struct {
 }
 
 // OverviewResponse is returned by GET /projects/{project}/secrets:overview,
-// exactly P2 §2's shape with §9's paging: this page's folder and key rows,
+// with the usual paging: this page's folder and key rows,
 // how many of each match across every page, and their sum as totalCount.
 type OverviewResponse struct {
 	Path         string                        `json:"path"`

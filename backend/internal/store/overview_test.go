@@ -16,7 +16,7 @@ import (
 )
 
 // overviewFixture is a store with one project of three environments, dev,
-// staging and prod, the order the acceptance scenario is written in.
+// staging and prod, in that order.
 func overviewFixture(t *testing.T) (st *Store, by model.Principal, envs []model.Environment) {
 	t.Helper()
 	st = New(testdb.Open(t))

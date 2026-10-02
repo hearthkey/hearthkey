@@ -371,7 +371,7 @@ func parseOperand(raw json.RawMessage) (string, error) {
 
 // MarshalJSON writes a rule in the shape it arrived in: a bare-string action
 // stays bare, the conditions of an unknown subject are the bytes that came
-// in, and inverted is always written, as the API contract has it.
+// in, and inverted is always written.
 func (r Rule) MarshalJSON() ([]byte, error) {
 	out := struct {
 		Subject    Subject         `json:"subject"`

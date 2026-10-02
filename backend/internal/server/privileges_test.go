@@ -15,9 +15,8 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
-// An additional privilege has no route of its own yet — TB-12 serves them —
-// so these tests write one the way those routes will, through the store. What
-// is being tested is the resolution, not the writing.
+// These tests write an additional privilege through the store rather than
+// its route. What is being tested is the resolution, not the writing.
 func (s *dbServer) grantPrivilege(membershipID, slug, permissions string, window *model.TemporaryWindow) {
 	s.t.Helper()
 	id, err := uuid.Parse(membershipID)
@@ -31,7 +30,7 @@ func (s *dbServer) grantPrivilege(membershipID, slug, permissions string, window
 }
 
 // readProd is a privilege document granting the two read actions on
-// everything below one path of prod, which is what milestone 1's allow
+// everything below one path of prod, which is what identities' old allow
 // patterns were reaching for and could not say: they knew no environment and
 // could not tell describing a key from having its value.
 func readProd(path string) string {
@@ -39,10 +38,10 @@ func readProd(path string) string {
 		"conditions": {"environment": "prod", "secretPath": {"$glob": "` + path + `"}}}]`
 }
 
-// Milestone 1's scenario, steps 4 and 6, set up the way this design does it:
-// the identity that carried allow patterns is a no-access member of the
-// project with two privileges, and what it may reach is exactly what they
-// name. Nothing was translated; the membership is the whole of its access.
+// An identity that once carried allow patterns, set up the way access works
+// now: it is a no-access member of the project with two privileges, and what
+// it may reach is exactly what they name. Nothing was translated; the
+// membership is the whole of its access.
 func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)
@@ -69,7 +68,7 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 	s.grantPrivilege(m.ID, "jellyfin", readProd("/jellyfin/**"), nil)
 	s.grantPrivilege(m.ID, "shared", readProd("/shared/**"), nil)
 
-	// Step 4: it exports exactly the keys the two privileges name, values and
+	// It exports exactly the keys the two privileges name, values and
 	// all, and nothing else of the environment.
 	if res := s.call(http.MethodPost, prod+"/secrets:export", itok, nil, &exp); res.StatusCode != http.StatusOK {
 		t.Fatalf("export: %d", res.StatusCode)
@@ -88,7 +87,7 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 		t.Fatalf("exported %v", got)
 	}
 
-	// Step 6: the key no privilege names is answered for as one that is not
+	// The key no privilege names is answered for as one that is not
 	// there, so the identity does not learn it exists.
 	var bad httpx.ErrorResponse
 	res := s.call(http.MethodGet, prod+"/secrets/homeassistant/TOKEN", itok, nil, &bad)
@@ -114,8 +113,8 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 	}
 }
 
-// An identity may write wherever a rule allows it: milestone 1 refused every
-// write an identity made, and nothing refuses one now but the rules.
+// An identity may write wherever a rule allows it: nothing refuses one but
+// the rules.
 func TestAPrivilegeLetsAnIdentityWrite(t *testing.T) {
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)

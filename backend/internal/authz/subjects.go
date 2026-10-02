@@ -75,7 +75,7 @@ const (
 	CondSecretName ConditionKey = "secretName"
 )
 
-// subjectSpec is one row of the design's table: what a subject can be asked
+// subjectSpec is one row of the subject table: what a subject can be asked
 // and what its rules may be narrowed by.
 type subjectSpec struct {
 	actions    []Action
@@ -108,15 +108,14 @@ var subjects = map[Subject]subjectSpec{
 	SubjectAuditLogs:    {actions: []Action{ActionRead}},
 }
 
-// subjectOrder is the order the design lists them in, which is also the order
-// a role editor shows them in.
+// subjectOrder is the order a role editor shows them in.
 var subjectOrder = []Subject{
 	SubjectSecrets, SubjectSecretFolders, SubjectEnvironments,
 	SubjectMember, SubjectIdentity, SubjectGroups,
 	SubjectRole, SubjectProject, SubjectAuditLogs,
 }
 
-// Subjects lists every subject this server knows, in the design's order.
+// Subjects lists every subject this server knows, in subjectOrder.
 func Subjects() []Subject { return slices.Clone(subjectOrder) }
 
 // Actions lists what can be asked of a subject, or nothing for a subject

@@ -178,7 +178,7 @@ func (s *Store) RevokeAllPrincipalTokens(ctx context.Context, p model.Principal,
 // other column and the caller leaves it behind; nothing derived from a token
 // is ever shown.
 //
-// Expiry is a filter here rather than a job: the cleanup job the design plans
+// Expiry is a filter here rather than a job: the planned cleanup job
 // is housekeeping for long-dead rows, and this filter stays as the
 // enforcement, so a session never appears because a job has not run.
 func (s *Store) ListUserSessions(ctx context.Context, userID uuid.UUID, now time.Time) ([]model.AccessToken, error) {
@@ -238,7 +238,7 @@ func (s *Store) GetCaller(ctx context.Context, tokenHash []byte) (model.AccessTo
 // revoked nor expired at now. Types with no live token are present with zero.
 //
 // Expiry is a filter here rather than a job, as it is everywhere a token is
-// read: the cleanup job the design plans is housekeeping for long-dead rows,
+// read: the planned cleanup job is housekeeping for long-dead rows,
 // and this filter stays.
 func (s *Store) CountLiveTokens(ctx context.Context, now time.Time) (map[model.PrincipalType]int, error) {
 	rows, err := s.pool.Query(ctx,

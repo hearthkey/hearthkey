@@ -50,7 +50,7 @@ func attemptOutcome(err error) string {
 
 // respondLogin answers a login result: a session, the challenge the second
 // step needs, or the one enrolment needs. It is the one place the three shapes
-// of P2 §6 are written.
+// are written.
 func (s *Server) respondLogin(w http.ResponseWriter, r *http.Request, res auth.LoginResult, cookie bool) {
 	switch {
 	case res.MFARequired:

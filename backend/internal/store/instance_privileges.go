@@ -18,7 +18,7 @@ import (
 // A temporary grant is filtered by its window in every query that decides
 // whether it is in force, and the moment it is compared against is passed in
 // rather than taken from the database, so that one request sees one clock. The
-// cleanup job the design plans removes long-expired rows as housekeeping; these
+// planned cleanup job removes long-expired rows as housekeeping; these
 // predicates stay as the enforcement, so access never depends on it having run.
 // A listing is the exception: it shows expired grants, marked, until someone
 // removes them.

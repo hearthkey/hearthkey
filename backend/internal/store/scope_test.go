@@ -85,10 +85,10 @@ var scopeCases = []struct {
 	{"everything", authz.ActionDescribeSecret,
 		`[{"subject":"secrets","action":["describeSecret","readValue"]}]`},
 
-	// The document the design is written around, asked both ways: the forbid
+	// The example document, asked both ways: the forbid
 	// rule speaks only to readValue, so describeSecret sees the keys it hides.
-	{"design document, reading values", authz.ActionReadValue, designDocument},
-	{"design document, describing", authz.ActionDescribeSecret, designDocument},
+	{"example document, reading values", authz.ActionReadValue, exampleDocument},
+	{"example document, describing", authz.ActionDescribeSecret, exampleDocument},
 
 	{"one environment", authz.ActionReadValue,
 		`[{"subject":"secrets","action":"readValue","conditions":{"environment":"dev"}}]`},
@@ -143,9 +143,10 @@ var scopeCases = []struct {
 	{"no rules at all", authz.ActionReadValue, `[]`},
 }
 
-// designDocument is the document in section 9 of the design, which is also
-// the one in the README.
-const designDocument = `[
+// exampleDocument is the permission engine's example: dev and staging read
+// below /jellyfin, dev written everywhere, *_ROOT_* values forbidden, and a
+// folder rule the secrets predicate must ignore.
+const exampleDocument = `[
 	{"subject":"secrets","action":["describeSecret","readValue"],
 	 "conditions":{"environment":{"$in":["dev","staging"]},"secretPath":{"$glob":"/jellyfin/**"}}},
 	{"subject":"secrets","action":["describeSecret","readValue","create","edit"],
@@ -198,12 +199,12 @@ func TestScopePredicateAgreesWithTheEvaluator(t *testing.T) {
 }
 
 // A table that agreed on nothing, or on everything, would pass without saying
-// anything, so the document the design is written around is pinned by hand.
-func TestTheDesignDocumentSelectsWhatTheDesignSays(t *testing.T) {
+// anything, so the example document is pinned by hand.
+func TestTheExampleDocumentSelectsTheExpectedRows(t *testing.T) {
 	st, envs, rows := scopeFixture(t)
 	ctx := context.Background()
 	var doc authz.Document
-	if err := json.Unmarshal([]byte(designDocument), &doc); err != nil {
+	if err := json.Unmarshal([]byte(exampleDocument), &doc); err != nil {
 		t.Fatal(err)
 	}
 	filter := authz.Reduce(doc, authz.SubjectSecrets, authz.ActionReadValue)

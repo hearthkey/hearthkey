@@ -430,7 +430,7 @@ func TestProjectListPages(t *testing.T) {
 // admins on GET /projects?all=true names who holds the admin role directly,
 // live and non-temporary, and only on that listing: an ordinary GET /projects
 // omits the field entirely, and a non-administrator's ?all=true is silently
-// their own projects (TB-10c), which never carries it either.
+// their own projects, which never carries it either.
 func TestProjectAdminsOnAllTrueListing(t *testing.T) {
 	s := newDBServer(t)
 	admin := s.setup().Token
@@ -463,7 +463,7 @@ func TestProjectAdminsOnAllTrueListing(t *testing.T) {
 		t.Fatalf("admins: %+v", admins)
 	}
 
-	// A non-administrator's ?all=true is quietly their own projects (TB-10c),
+	// A non-administrator's ?all=true is quietly their own projects,
 	// which is never the listing that carries admins.
 	var danaAll api.ProjectListResponse
 	res = s.call(http.MethodGet, "/api/v1/projects?all=true", dana, nil, &danaAll)

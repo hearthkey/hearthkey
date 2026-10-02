@@ -1,10 +1,10 @@
 -- +goose Up
--- Folders: milestone 1's "/" convention promoted to rows. A secret now lives
+-- Folders: the "/" key convention promoted to rows. A secret now lives
 -- in a folder and its key is the last segment only, so a key may no longer
 -- contain "/" and the same name may exist in two folders. The absolute path
 -- is materialised on every row: recursive listings and the access predicates
 -- are then a LIKE on one indexed column of a small table, and a rename or a
--- move (TB-03) rewrites a subtree with one UPDATE over folders alone.
+-- move rewrites a subtree with one UPDATE over folders alone.
 --
 -- Paths are collated "C" for the same reason keys are: byte order is what the
 -- prefix predicates and the listings want whatever the characters.
@@ -63,7 +63,7 @@ CREATE TRIGGER folders_set_updated_at BEFORE UPDATE ON folders
 INSERT INTO folders (environment_id, parent_id, name, path)
     SELECT id, NULL, '', '/' FROM environments;
 
--- Nothing is carried over (section 12): a development database may hold rows
+-- Nothing is carried over: a development database may hold rows
 -- written since 00006, and they are sealed under associated data that names a
 -- flat key. There is nothing to split, so there is no legacy_key.
 DELETE FROM secrets;

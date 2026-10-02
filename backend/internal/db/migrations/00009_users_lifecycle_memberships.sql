@@ -72,7 +72,7 @@ CREATE TRIGGER memberships_set_updated_at BEFORE UPDATE ON memberships
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- The roles a membership carries, each optionally temporary. The five
--- temporary fields are the design's: a flag, the mode, the range the mode was
+-- temporary fields are a flag, the mode, the range the mode was
 -- written as, and the window the server derived from it. Expiry is a filter in
 -- the query that reads the row, never a job. custom_role_id arrives with
 -- custom roles.

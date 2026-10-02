@@ -60,7 +60,7 @@ func (s *Store) IssueActionToken(ctx context.Context, in NewActionToken) (model.
 // ErrNotFound covers every reason a token will not resolve — unknown, used,
 // superseded or expired — because no caller may learn which.
 //
-// Expiry is a filter here rather than a job: the cleanup job the design plans
+// Expiry is a filter here rather than a job: the planned cleanup job
 // is housekeeping for long-dead rows, and this filter stays as the
 // enforcement, so a link never works because a job has not run.
 func (s *Store) GetLiveActionToken(ctx context.Context, tokenHash []byte, purpose model.UserActionPurpose, now time.Time) (model.UserActionToken, error) {

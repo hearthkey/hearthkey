@@ -20,7 +20,7 @@ import (
 // the service) chose.
 //
 // A temporary assignment is filtered by its window in every query that reads
-// one, never by a job. The cleanup job the design plans is housekeeping for
+// one, never by a job. The planned cleanup job is housekeeping for
 // long-expired rows; these filters stay as the enforcement, so access never
 // depends on it having run.
 //

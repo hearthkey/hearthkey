@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// recoveryShape is the form P2 §6 fixes: four groups of four lower-case
+// recoveryShape is the fixed form of a code: four groups of four lower-case
 // alphanumerics.
 var recoveryShape = regexp.MustCompile(`^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$`)
 

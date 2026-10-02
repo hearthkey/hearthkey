@@ -419,7 +419,7 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 	if err := st.DeleteSecret(ctx, dev, gone, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// The rules milestone 1's identity patterns became: a subtree and one key.
+	// The rules identities' old allow patterns became: a subtree and one key.
 	jellyfin := ruleScope(t, "dev", `[{"subject":"secrets","action":["describeSecret","readValue"],
 		"conditions":{"secretPath":{"$glob":"/jellyfin/**"}}},
 		{"subject":"secrets","action":["describeSecret","readValue"],

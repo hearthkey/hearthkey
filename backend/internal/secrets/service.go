@@ -455,8 +455,8 @@ func (s *Service) MoveSecrets(ctx context.Context, c Caller, loc Location, from,
 			unique = append(unique, key)
 		}
 	}
-	// A move is a delete where the key is and a create where it is going, which
-	// is what the design checks it as. Every key is judged before any of them
+	// A move is a delete where the key is and a create where it is going, and
+	// is checked as both. Every key is judged before any of them
 	// moves, so a refusal leaves everything where it was.
 	for _, key := range unique {
 		at := loc.resource(model.Address{Path: source, Key: key})
@@ -1011,8 +1011,8 @@ func (s *Service) mayMoveSubtree(ctx context.Context, c Caller, loc Location, fr
 // records one event for each.
 //
 // A recursive delete deletes secrets, so it is refused unless the caller may
-// delete every secret and every folder of the subtree: the design gives that
-// rule for a move, and a delete takes the same rows away for good.
+// delete every secret and every folder of the subtree: that is the rule for
+// a move, and a delete takes the same rows away for good.
 func (s *Service) DeleteFolder(ctx context.Context, c Caller, loc Location, id uuid.UUID, recursive bool) error {
 	current, err := s.Folder(ctx, c, loc, id)
 	if err != nil {

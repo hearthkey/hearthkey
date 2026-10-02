@@ -16,7 +16,7 @@ import (
 )
 
 // threeEnvironments is a second project of the fixture, with dev, staging and
-// prod in that order — the order the acceptance scenario is written in — so
+// prod in that order, so
 // Overview has three columns to work with rather than the fixture's two.
 func (f *fixture) threeEnvironments(t *testing.T) []model.Environment {
 	t.Helper()
@@ -95,9 +95,9 @@ func count(cells map[string]*int, slug string) any {
 	return *v
 }
 
-// The acceptance of the task: a key present in dev and staging and absent in
-// prod reports true, true, false — the caller can describe every
-// environment, so the difference is entirely the data's.
+// A key present in dev and staging and absent in prod reports true, true,
+// false — the caller can describe every environment, so the difference is
+// entirely the data's.
 func TestOverviewReportsPresenceAcrossEnvironments(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

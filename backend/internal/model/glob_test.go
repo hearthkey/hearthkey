@@ -16,7 +16,7 @@ func TestMatchGlob(t *testing.T) {
 	}
 }
 
-// The design's headline example, spelled out: a folder prefix matches the
+// The headline case, spelled out: a folder prefix matches the
 // folder itself and everything below it.
 func TestMatchGlobDoubleStarIncludesTheFolderItself(t *testing.T) {
 	for _, path := range []string{"/jellyfin", "/jellyfin/db", "/jellyfin/db/replicas"} {

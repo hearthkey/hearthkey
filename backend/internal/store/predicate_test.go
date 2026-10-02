@@ -364,7 +364,7 @@ func TestCompileFilterBuildsSQL(t *testing.T) {
 	if got := compileFilter(f, cols(), &args); got != "TRUE" || len(args) != 0 {
 		t.Errorf("allow all: %q %v", got, args)
 	}
-	// The design's document: environment and path on one side, a forbidden key
+	// The example document: environment and path on one side, a forbidden key
 	// on the other. Conditions come out in Keys order whatever the map order,
 	// so one rule always compiles to the same predicate.
 	args = nil

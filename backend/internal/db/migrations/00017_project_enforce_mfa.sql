@@ -5,7 +5,7 @@
 -- been settled: a stranger is still told there is no such project, and a
 -- member who has only shown a password is told why they may not come in.
 --
--- Machine identities are untouched by it (design section 06): their credential
+-- Machine identities are untouched by it: their credential
 -- is already a generated secret exchanged for a short-lived token, so there is
 -- no second step one could take, and nothing here is per-principal.
 ALTER TABLE projects ADD COLUMN enforce_mfa boolean NOT NULL DEFAULT false;

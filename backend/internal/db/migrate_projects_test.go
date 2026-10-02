@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Milestone 1 is not carried over. A database holding its flat secrets
+// Nothing from before projects is carried over. A database holding flat secrets
 // migrates to the new schema with no projects and no secrets left, and the
 // Down of that migration restores the previous schema, data or no data.
 func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
@@ -16,7 +16,7 @@ func TestProjectsMigrationCarriesNothingOver(t *testing.T) {
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	// A milestone 1 install: the schema before projects, with secrets in it.
+	// An install from before projects, with secrets in it.
 	provider, err := newProvider(sqlDB)
 	if err != nil {
 		t.Fatal(err)

@@ -52,7 +52,7 @@ type MetricsRecorder interface {
 //
 // There is no queue and no retry here: a send happens once, inside the
 // request or just after it. Retrying belongs to the background job that
-// does not exist yet (D19); until then a caller that gets back false
+// does not exist yet; until then a caller that gets back false
 // still has the link it already built to show or send again by hand.
 type Mailer struct {
 	sender  Sender

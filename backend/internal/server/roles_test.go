@@ -289,7 +289,7 @@ func TestPermissionsCheckNamesTheRuleThatDecided(t *testing.T) {
 	danaID, dana := s.member(admin)
 	var bad httpx.ErrorResponse
 
-	// D09's own example: a role that reads prod, and a forbid on *_ROOT_*.
+	// A role that reads prod, and a forbid on *_ROOT_*.
 	s.role(admin, map[string]any{
 		"slug": "prod-reader", "name": "Prod reader",
 		"permissions": []map[string]any{{"subject": "secrets", "action": []string{"describeSecret", "readValue"},

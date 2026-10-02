@@ -71,7 +71,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 	}
 	if s.metrics != nil {
 		// How long resolving one caller's rules takes, which is what would say
-		// whether the cache this design leaves out is ever needed.
+		// whether the cache left out here is ever needed.
 		s.metrics.RecordPermissionResolution(time.Since(started).Seconds())
 	}
 	if !rules.Member {

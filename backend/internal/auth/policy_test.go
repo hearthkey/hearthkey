@@ -73,7 +73,7 @@ func TestInstanceSettings(t *testing.T) {
 	if settings.RequireMFA != MFAEveryone || !slices.Equal(settings.HiddenBuiltInRoles, []string{"viewer"}) {
 		t.Fatalf("after the patch: %+v", settings)
 	}
-	// It round-trips through the database, which is where TB-12 reads it.
+	// It round-trips through the database, which is where it is read from.
 	if again, err := f.users.InstanceSettings(ctx, ""); err != nil || again.RequireMFA != MFAEveryone ||
 		!slices.Equal(again.HiddenBuiltInRoles, []string{"viewer"}) {
 		t.Fatalf("read back: %+v %v", again, err)

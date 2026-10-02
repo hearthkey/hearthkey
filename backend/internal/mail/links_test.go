@@ -31,9 +31,8 @@ func TestLinks(t *testing.T) {
 	}
 }
 
-// TestLinksTakeNoRequest is the type-level half of the acceptance
-// criterion "a request with a forged Host header cannot influence any
-// link": every exported method of Links takes only strings, so there is
+// TestLinksTakeNoRequest is the type-level half of the rule that a request
+// with a forged Host header cannot influence any link: every exported method of Links takes only strings, so there is
 // no request parameter for a forged header to reach.
 func TestLinksTakeNoRequest(t *testing.T) {
 	typ := reflect.TypeOf(Links{})
@@ -65,9 +64,9 @@ var requestHostAllowed = map[string]bool{
 }
 
 // TestRequestHostNeverBuildsALink is the repository-wide half of the same
-// acceptance criterion: it greps internal/ for r.Host so that code built
+// rule: it greps internal/ for r.Host so that code built
 // from a forged Host header fails this test, however it is written or
-// where it lands, rather than relying on every future task to remember.
+// where it lands, rather than relying on every future change to remember.
 func TestRequestHostNeverBuildsALink(t *testing.T) {
 	root := ".." // internal/, from internal/mail
 	if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

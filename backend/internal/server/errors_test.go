@@ -8,7 +8,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 )
 
-// The README's code table is the contract clients copy, so it must name
+// The README's code table is what clients copy, so it must name
 // every registered code and no others. Every package that defines codes is
 // linked into this one, so the registry is complete here.
 func TestREADMEDocumentsEveryCode(t *testing.T) {

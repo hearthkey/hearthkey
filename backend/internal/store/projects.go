@@ -239,7 +239,7 @@ func (s *Store) RestoreProject(ctx context.Context, id uuid.UUID, slug *string) 
 
 // PurgeProject deletes a project that is already soft-deleted, and with it,
 // by cascade, its environments, their secrets and every version. It is the
-// one operation in this design that destroys ciphertext.
+// one operation that destroys ciphertext.
 func (s *Store) PurgeProject(ctx context.Context, id uuid.UUID) error {
 	tag, err := s.pool.Exec(ctx, "DELETE FROM projects WHERE id = $1 AND deleted_at IS NOT NULL", id)
 	if err != nil {
