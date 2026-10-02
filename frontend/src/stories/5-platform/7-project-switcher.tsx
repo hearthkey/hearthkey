@@ -16,8 +16,11 @@ import { Example, Stack } from '../gallery/helpers';
 export const story = {
   name: 'Project switcher',
   description:
-    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. A project whose organization requires two-step verification of a session that signed in without it is disabled and says so. "New project" is absent when the caller may not create one.',
+    'The project crumb is the switcher: chip, name, chevron. The search field has focus when the menu opens and filters by name or slug; each row shows the role there and the current project is checked. A project whose organization requires two-step verification of a session that signed in without it is disabled and says so. "New project" is absent when the caller may not create one. When the projects belong to more than one organization they are headed by organization, organizations by name and the instance-level ones last under "No organization".',
 };
+
+const acme = { id: 'o1', slug: 'acme', name: 'Acme' };
+const globex = { id: 'o2', slug: 'globex', name: 'شركة غلوبكس' };
 
 const project = (
   id: string,
@@ -26,6 +29,7 @@ const project = (
   color: ProjectColor,
   roles: string[],
   mfaRequired = false,
+  organization: Project['organization'] = mfaRequired ? acme : null,
 ): Project => ({
   id,
   name,
@@ -33,7 +37,7 @@ const project = (
   color,
   roles,
   description: '',
-  organization: mfaRequired ? { id: 'o1', slug: 'acme', name: 'Acme' } : null,
+  organization,
   mfaRequiredBy: mfaRequired ? 'organization' : null,
   mfaRequired,
   secretOverwrite: 'warn',
@@ -54,8 +58,17 @@ const projects = [
   project('p5', 'Payments vault', 'payments-vault', 'pink', ['member'], true),
 ];
 
-function Switcher({ canCreate }: { canCreate: boolean }) {
-  const [current, setCurrent] = useState(projects[0]);
+/** The same projects spread over two organizations and the instance. */
+const grouped = [
+  project('p1', 'Homelab', 'homelab', 'orange', ['admin']),
+  project('p2', 'Billing service', 'billing-service', 'teal', ['admin'], false, acme),
+  project('p3', 'Platform', 'platform', 'violet', ['member'], false, globex),
+  project('p4', 'مشروع الشبكة', 'network', 'lime', ['viewer'], false, globex),
+  project('p5', 'Payments vault', 'payments-vault', 'pink', ['member'], true, acme),
+];
+
+function Switcher({ canCreate, list = projects }: { canCreate: boolean; list?: Project[] }) {
+  const [current, setCurrent] = useState(list[0]);
   return (
     <Breadcrumb>
       <BreadcrumbList>
@@ -68,7 +81,7 @@ function Switcher({ canCreate }: { canCreate: boolean }) {
             </DropdownMenuTrigger>
             <ProjectMenu
               current={current}
-              projects={projects}
+              projects={list}
               canCreate={canCreate}
               onChoose={(choice) => {
                 if (typeof choice !== 'string') setCurrent(choice);
@@ -93,6 +106,12 @@ export default function ProjectSwitcherStory() {
       </Example>
       <Example label="Without permission to create projects">
         <Switcher canCreate={false} />
+      </Example>
+      <Example
+        label="Across organizations"
+        note="headed by organization, by name, the instance-level ones last."
+      >
+        <Switcher canCreate list={grouped} />
       </Example>
     </Stack>
   );

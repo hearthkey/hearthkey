@@ -1,15 +1,18 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { CheckIcon, FolderOpenIcon, LockIcon, PlusIcon } from 'lucide-react';
 import {
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   Input,
 } from '@/components/primitive';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
-import type { Project } from '@/lib/api';
+import type { OrganizationRef, Project } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { ProjectChip } from '../ProjectColor';
 
@@ -19,12 +22,40 @@ export type ProjectChoice = Project | 'all-projects' | 'new-project';
 /** Keys the menu itself handles while the search field has focus. */
 const menuKeys = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', 'Escape', 'Tab']);
 
+/** The projects of one organization, or the instance-level ones (`organization` null). */
+interface ProjectGroup {
+  organization: OrganizationRef | null;
+  projects: Project[];
+}
+
+/**
+ * The projects by organization, organizations by name and the instance-level
+ * ones last, each keeping the order it was given; null when the projects
+ * belong to fewer than two organizations, since a heading would then say
+ * nothing a reader needs.
+ */
+export function groupByOrganization(projects: Project[]): ProjectGroup[] | null {
+  const groups = new Map<string, ProjectGroup>();
+  for (const project of projects) {
+    const key = project.organization?.id ?? '';
+    const group = groups.get(key) ?? { organization: project.organization, projects: [] };
+    group.projects.push(project);
+    groups.set(key, group);
+  }
+  const owned = [...groups.values()].filter((g) => g.organization !== null);
+  if (owned.length < 2) return null;
+  owned.sort((a, b) => a.organization!.name.localeCompare(b.organization!.name));
+  const instance = groups.get('');
+  return instance ? [...owned, instance] : owned;
+}
+
 /**
  * The menu behind the project crumb: every project the caller is in, with
- * their role there, and the two ways out of a project. One this session may
- * not open for want of a second step is listed but cannot be chosen, and
- * says why in place of the role. The shell renders this
- * as the content of the dropdown whose trigger is the crumb itself.
+ * their role there, and the two ways out of a project. Projects are headed by
+ * their organization when they span more than one. One this session may not
+ * open for want of a second step is listed but cannot be chosen, and says why
+ * in place of the role. The shell renders this as the content of the dropdown
+ * whose trigger is the crumb itself.
  */
 export function ProjectMenu({
   current,
@@ -72,29 +103,7 @@ export function ProjectMenu({
         {matches.length === 0 ? (
           <p className="px-2.5 py-1.5 text-sm text-accent">{m.shell_project_none()}</p>
         ) : (
-          matches.map((p) => (
-            <DropdownMenuItem
-              key={p.id}
-              role="menuitemradio"
-              aria-checked={p.id === current.id}
-              isDisabled={p.mfaRequired}
-              onClick={() => onChoose(p)}
-            >
-              <ProjectChip color={p.color} />
-              <bdi className="truncate">{p.name}</bdi>
-              <span className="ms-auto flex items-center gap-2 ps-2 text-xs text-accent">
-                {p.mfaRequired ? (
-                  <>
-                    <LockIcon />
-                    {m.project_mfa_locked()}
-                  </>
-                ) : (
-                  p.roles.map(roleName).join(', ')
-                )}
-                {p.id === current.id ? <CheckIcon /> : null}
-              </span>
-            </DropdownMenuItem>
-          ))
+          <ProjectItems projects={matches} current={current} onChoose={onChoose} />
         )}
       </div>
       <DropdownMenuSeparator className="mx-0" />
@@ -111,6 +120,81 @@ export function ProjectMenu({
         ) : null}
       </div>
     </DropdownMenuContent>
+  );
+}
+
+function ProjectItems({
+  projects,
+  current,
+  onChoose,
+}: {
+  projects: Project[];
+  current: Project;
+  onChoose: (choice: ProjectChoice) => void;
+}) {
+  const groups = groupByOrganization(projects);
+  if (!groups) {
+    return projects.map((p) => (
+      <ProjectItem key={p.id} project={p} current={current} onChoose={onChoose} />
+    ));
+  }
+  return groups.map((group) => (
+    <OrganizationGroup key={group.organization?.id ?? ''} organization={group.organization}>
+      {group.projects.map((p) => (
+        <ProjectItem key={p.id} project={p} current={current} onChoose={onChoose} />
+      ))}
+    </OrganizationGroup>
+  ));
+}
+
+function OrganizationGroup({
+  organization,
+  children,
+}: {
+  organization: OrganizationRef | null;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <DropdownMenuGroup aria-labelledby={id}>
+      <DropdownMenuLabel id={id} className="font-medium">
+        {organization ? <bdi>{organization.name}</bdi> : m.shell_project_group_instance()}
+      </DropdownMenuLabel>
+      {children}
+    </DropdownMenuGroup>
+  );
+}
+
+function ProjectItem({
+  project: p,
+  current,
+  onChoose,
+}: {
+  project: Project;
+  current: Project;
+  onChoose: (choice: ProjectChoice) => void;
+}) {
+  return (
+    <DropdownMenuItem
+      role="menuitemradio"
+      aria-checked={p.id === current.id}
+      isDisabled={p.mfaRequired}
+      onClick={() => onChoose(p)}
+    >
+      <ProjectChip color={p.color} />
+      <bdi className="truncate">{p.name}</bdi>
+      <span className="ms-auto flex items-center gap-2 ps-2 text-xs text-accent">
+        {p.mfaRequired ? (
+          <>
+            <LockIcon />
+            {m.project_mfa_locked()}
+          </>
+        ) : (
+          p.roles.map(roleName).join(', ')
+        )}
+        {p.id === current.id ? <CheckIcon /> : null}
+      </span>
+    </DropdownMenuItem>
   );
 }
 

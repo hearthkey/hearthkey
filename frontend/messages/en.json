@@ -1398,5 +1398,6 @@
   "roles_hidden_by_project": "Hidden in this project",
   "roles_hidden_by_organization": "Hidden by <org>{organization}</org>",
   "roles_organization_badge": "From <org>{organization}</org>",
-  "roles_organization_note": "This role belongs to the organization <org>{organization}</org>, which can use it in every project it owns. It is read-only here; change it in the organization."
+  "roles_organization_note": "This role belongs to the organization <org>{organization}</org>, which can use it in every project it owns. It is read-only here; change it in the organization.",
+  "shell_project_group_instance": "No organization"
 }

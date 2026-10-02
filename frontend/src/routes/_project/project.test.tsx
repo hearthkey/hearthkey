@@ -126,6 +126,37 @@ describe('the project switcher', () => {
     expect(app.location().href).toBe(secretsPath());
   });
 
+  it('groups the projects by organization when they span more than one', async () => {
+    const projects = threeProjects().map((p) =>
+      p.slug === 'billing-service'
+        ? { ...p, organization: { id: 'o2', slug: 'zeta', name: 'Zeta Corp' } }
+        : p.slug === 'platform'
+          ? { ...p, organization: { id: 'o1', slug: 'acme', name: 'Acme' } }
+          : p,
+    );
+    const { menu } = await openSwitcher('/secrets?project=homelab', projects);
+    const groups = within(menu).getAllByRole('group');
+    // Organizations by name, the instance-level projects last.
+    expect(groups.map((g) => g.firstChild?.textContent)).toEqual([
+      'Acme',
+      'Zeta Corp',
+      'No organization',
+    ]);
+    expect(within(groups[0]).getByRole('menuitemradio', { name: /Platform/ })).toBeInTheDocument();
+    expect(within(groups[1]).getByRole('menuitemradio', { name: /Billing/ })).toBeInTheDocument();
+    expect(within(groups[2]).getByRole('menuitemradio', { name: /Homelab/ })).toBeInTheDocument();
+    expect(groups[0]).toHaveAccessibleName('Acme');
+  });
+
+  it('lists the projects ungrouped when they belong to one organization at most', async () => {
+    const projects = threeProjects().map((p) =>
+      p.slug === 'platform' ? { ...p, organization: { id: 'o1', slug: 'acme', name: 'Acme' } } : p,
+    );
+    const { menu } = await openSwitcher('/secrets?project=homelab', projects);
+    expect(within(menu).queryByRole('group')).not.toBeInTheDocument();
+    expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(3);
+  });
+
   it('is one tab stop and opens from the keyboard', async () => {
     const api = fakeApi({ signedIn: true, projects: threeProjects() });
     renderApp(api, secretsPath());
