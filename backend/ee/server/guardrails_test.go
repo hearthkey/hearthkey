@@ -10,11 +10,11 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 )
 
-// identity makes a machine identity in an organization and signs it in.
-func (e *env) identity(token, org, name string) (api.IdentityCreatedResponse, string) {
+// identity makes a machine identity Acme owns and signs it in.
+func (e *env) identity(token, name string) (api.IdentityCreatedResponse, string) {
 	e.t.Helper()
 	var bot api.IdentityCreatedResponse
-	if res := e.call(http.MethodPost, "/api/v1/organizations/"+org+"/identities", token, map[string]any{"name": name}, &bot); res.StatusCode != http.StatusCreated {
+	if res := e.call(http.MethodPost, "/api/v1/organizations/acme/identities", token, map[string]any{"name": name}, &bot); res.StatusCode != http.StatusCreated {
 		e.t.Fatalf("create identity %s: %d", name, res.StatusCode)
 	}
 	return bot, e.identityLogin(bot)
@@ -83,7 +83,7 @@ func TestGuardrails(t *testing.T) {
 	e.project(admin.Token, "web", &acme.ID)
 	e.putIn(admin.Token, "web", "prod", "TZ", "UTC")
 	e.putIn(admin.Token, "web", "dev", "TZ", "UTC")
-	bot, botToken := e.identity(admin.Token, "acme", "deployer")
+	bot, botToken := e.identity(admin.Token, "deployer")
 	e.addIdentity(admin.Token, "web", bot.ID, "viewer")
 	e.project(admin.Token, "api", &acme.ID)
 	e.putIn(admin.Token, "api", "prod", "TZ", "UTC")

@@ -61,7 +61,7 @@ func TestOrganizationSessionAndTokenCaps(t *testing.T) {
 
 	// Acme's own person: issued with the shorter lifetime, and gone everywhere
 	// once idle past it.
-	wile := e.ownedPerson(admin.Token, "acme", "wile@acme.example")
+	wile := e.ownedPerson(admin.Token, "wile@acme.example")
 	if got := e.issuedFor(wile.Token); got.Round(time.Second) != 600*time.Second {
 		t.Fatalf("an owned person's session was issued for %s", got)
 	}
@@ -75,7 +75,7 @@ func TestOrganizationSessionAndTokenCaps(t *testing.T) {
 	e.want(e.call(http.MethodGet, "/api/v1/auth/me", wile.Token, nil, &bad), &bad, http.StatusUnauthorized, "unauthorized")
 
 	// Acme's own identity: issued for five minutes, and refused once older.
-	bot, botToken := e.identity(admin.Token, "acme", "deployer")
+	bot, botToken := e.identity(admin.Token, "deployer")
 	if got := e.issuedFor(botToken); got.Round(time.Second) != 300*time.Second {
 		t.Fatalf("an owned identity's token was issued for %s", got)
 	}

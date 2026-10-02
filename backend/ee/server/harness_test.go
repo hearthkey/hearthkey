@@ -332,13 +332,13 @@ func (e *env) age(token string, age, idle time.Duration) {
 	}
 }
 
-// ownedPerson is somebody an organization invited through its own route, who
-// has accepted and signed in.
-func (e *env) ownedPerson(token, org, email string) person {
+// ownedPerson is somebody Acme invited through its own route, who has
+// accepted and signed in.
+func (e *env) ownedPerson(token, email string) person {
 	e.t.Helper()
 	var inv api.OrganizationInviteResponse
-	if res := e.call(http.MethodPost, "/api/v1/organizations/"+org+"/users", token, map[string]any{"email": email, "sendMail": false}, &inv); res.StatusCode != http.StatusCreated {
-		e.t.Fatalf("invite %s into %s: %d", email, org, res.StatusCode)
+	if res := e.call(http.MethodPost, "/api/v1/organizations/acme/users", token, map[string]any{"email": email, "sendMail": false}, &inv); res.StatusCode != http.StatusCreated {
+		e.t.Fatalf("invite %s into acme: %d", email, res.StatusCode)
 	}
 	link := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
 	var sess api.SessionResponse
