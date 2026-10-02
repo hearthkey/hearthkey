@@ -18,3 +18,9 @@ var trustedKeys = []ed25519.PublicKey{}
 
 // TrustedKeys returns the compiled-in list.
 func TrustedKeys() []ed25519.PublicKey { return slices.Clone(trustedKeys) }
+
+// DevKeyEnv names the variable a development build reads one more trusted
+// key from, so that a server can be licensed against the stand-in licence
+// service. Only a build made with the devlicense tag reads it; every other
+// build ignores it, so a production server trusts the compiled-in list alone.
+const DevKeyEnv = "HEARTHKEY_DEV_LICENSE_PUBLIC_KEY"

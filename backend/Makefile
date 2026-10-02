@@ -61,6 +61,25 @@ build: ## Build bin/hearthkey-server
 image: ## Build the Docker image (bundles whatever is in internal/web/dist; run `make ui` first for a UI)
 	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t $(IMAGE):$(VERSION) .
 
+## ---- development licence (never in production) ---------------------------
+
+DEV_LICENSE_ADDR     ?= 127.0.0.1:18090
+DEV_LICENSE_KEY_FILE ?= .dev-license.key
+# The key the server checks in with. Leave it empty (make run-licensed DEV_LICENSE_KEY=)
+# to enter one on the licence page instead; the stand-in accepts any.
+DEV_LICENSE_KEY      ?= hk-dev-licence
+
+.PHONY: dev-license
+dev-license: ## Run the stand-in licence service (development only; key pair in .dev-license.key)
+	go run ./ee/cmd/hearthkey-dev-license -addr $(DEV_LICENSE_ADDR) -key $(DEV_LICENSE_KEY_FILE)
+
+.PHONY: run-licensed
+run-licensed: ## Run a devlicense build of the server licensed by `make dev-license` (development only)
+	@pub=$$(go run ./ee/cmd/hearthkey-dev-license -key $(DEV_LICENSE_KEY_FILE) -public-key) && \
+		set -a && . ./.env && set +a && \
+		HEARTHKEY_DEV_LICENSE_PUBLIC_KEY=$$pub HEARTHKEY_LICENSE_SERVICE_URL=http://$(DEV_LICENSE_ADDR) \
+		HEARTHKEY_LICENSE_KEY=$(DEV_LICENSE_KEY) go run -tags devlicense ./cmd/hearthkey-server
+
 ## ---- web ui ----------------------------------------------------------------
 
 .PHONY: ui

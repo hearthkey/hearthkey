@@ -14,6 +14,7 @@ Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hear
 cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown; the one place the enterprise tree is wired in
 ee/                     enterprise code under its own proprietary licence (ee/LICENSE); no package outside it imports it
 ee/license/             the licence client: lease verification, check-in, states, the named feature checks
+ee/cmd/hearthkey-dev-license/  a stand-in licence service for development only (see Licence)
 ee/organizations/       the organization layer: organizations, their policy, the door at their projects, placing and moving projects and identities, transfers
 ee/server/              the /organizations routes (their people, identities and groups among them) and the three :transfer routes, mounted into the open router as an internal/server Extension
 internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
@@ -55,6 +56,8 @@ make run      # migrates, then listens on :8080
 `make help` lists the rest (build, image, test, lint, migrate, psql, db-reset).
 
 **Upgrading a development database.** A sealed value is now bound to the secret's id and version rather than to its key name, and there is one scheme and no conversion: values written by an earlier build cannot be opened by this one. Nothing is released, so nothing migrates; reset the database and write them again with `make db-reset`, then `make db` and `make run`.
+
+**Organizations in development.** `make dev-license` runs a stand-in licence service and `make run-licensed` (in a second terminal) a server licensed by it, so the enterprise features can be exercised; see the end of the Licence section. Both are for development only.
 
 `make test` runs the unit tests. `make test-db` also runs the migration and schema tests against a throwaway `hearthkey_test` database in the Docker Postgres; they drop and recreate its schema, so `HEARTHKEY_TEST_DATABASE_URL` must never point at real data.
 
@@ -368,6 +371,8 @@ Times are RFC 3339. `validUntil` is seven days after `issuedAt`. `features` name
 | `license_revoked` | The licence was revoked | Installing: 400 `license_invalid`. Otherwise grace starts now (`revokedAt`), whatever the lease had left, until a later check-in gets a lease again |
 
 Any other answer — another status or code, a body that is not one of these shapes, a lease that will not verify, no answer within 30 seconds, no connection at all — is 502 `license_service_unreachable` where somebody is waiting, and otherwise leaves the stored lease aging. Every check-in is counted in `hearthkey_license_check_ins_total` by outcome (`ok`, `invalid`, `bound_elsewhere`, `revoked`, `unreachable`, `lease_refused`) and recorded through the audit sink as `license.checked_in` or `license.check_in_failed`; installing and removing a key are `license.installed` and `license.removed`, and the first check-in to find the instance in grace or lapsed records `license.grace_started` or `license.lapsed`. Events name the licence by its `licenseId`, never by its key.
+
+**Development licence.** For development only, never in production. A server trusts the compiled-in keys and nothing else; a build made with the `devlicense` Go build tag (`go build -tags devlicense`) also trusts one Ed25519 public key named by `HEARTHKEY_DEV_LICENSE_PUBLIC_KEY` (standard base64, 32 bytes), and logs a warning at start that it does. Any other build ignores that variable, and a test holds it to that. `ee/cmd/hearthkey-dev-license` is the matching stand-in for the licence service: it makes a key pair on first run and keeps the private seed in `.dev-license.key` (mode 0600, gitignored, never committed), prints the public key with `-public-key`, and answers `POST /v1/check-in` as above with a lease for whatever instance asks, `features: ["organizations"]`, valid seven days on a subscription that runs a year, for any non-empty key (an empty one is `license_invalid`). `make dev-license` runs it on `127.0.0.1:18090` (`DEV_LICENSE_ADDR`); `make run-licensed` runs the server from `.env` built with the tag, trusting that key, checking in there, with `HEARTHKEY_LICENSE_KEY` set to `hk-dev-licence` (`DEV_LICENSE_KEY`; `make run-licensed DEV_LICENSE_KEY=` leaves it unset so that a key is entered on the licence page instead). The server checks in at start and is licensed, with `features.organizations` true on `GET /status`, while the stand-in answers.
 
 ### Organizations
 

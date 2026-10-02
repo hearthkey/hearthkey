@@ -121,17 +121,27 @@ func New(opts Options) *Client {
 		c.serviceURL = DefaultServiceURL
 	}
 	c.serviceURL = strings.TrimRight(c.serviceURL, "/")
+	if c.opts.Log == nil {
+		c.opts.Log = slog.New(slog.DiscardHandler)
+	}
 	if c.trusted == nil {
 		c.trusted = TrustedKeys()
+		// A development build may trust one more key, the stand-in
+		// service's; any other build has none to add.
+		dev, err := devKeys()
+		if err != nil {
+			c.opts.Log.Warn("development licence key ignored", "err", err)
+		}
+		if len(dev) > 0 {
+			c.opts.Log.Warn("development build: trusting the licence key from " + DevKeyEnv + "; never run this build in production")
+			c.trusted = append(c.trusted, dev...)
+		}
 	}
 	if c.http == nil {
 		c.http = newHTTPClient()
 	}
 	if c.now == nil {
 		c.now = time.Now
-	}
-	if c.opts.Log == nil {
-		c.opts.Log = slog.New(slog.DiscardHandler)
 	}
 	return c
 }
