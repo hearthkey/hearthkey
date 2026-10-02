@@ -32,8 +32,10 @@ import { getSession, useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import {
   joinOrganization,
+  guardrailPageQueryOptions,
   licenseBannerQueryOptions,
   organizationPermissionsQueryOptions,
+  organizationPolicyQueryOptions,
   organizationProjectPageQueryOptions,
   organizationQueryOptions,
   organizationsKey,
@@ -46,6 +48,7 @@ import { AccessTab, accessKinds } from './-components/AccessTab';
 import { GroupsTab } from './-components/GroupsTab';
 import { IdentitiesTab } from './-components/IdentitiesTab';
 import { PeopleTab } from './-components/PeopleTab';
+import { PolicyTab } from './-components/PolicyTab';
 import { ProjectsTab } from './-components/ProjectsTab';
 import { RolesTab } from './-components/RolesTab';
 import { SettingsTab } from './-components/SettingsTab';
@@ -164,6 +167,16 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
         ]);
         break;
       }
+      case 'policy':
+        await Promise.all([
+          context.queryClient.ensureQueryData(organizationPolicyQueryOptions(organization.slug)),
+          page(
+            context.queryClient.ensureQueryData(
+              guardrailPageQueryOptions(organization.slug, { ...at, search: '' }),
+            ),
+          ),
+        ]);
+        break;
       case 'roles':
         await Promise.all([
           context.queryClient.ensureQueryData(permissionsQueryOptions(scope)),
@@ -301,6 +314,17 @@ function OrganizationPage() {
     roles: {
       label: () => m.org_tab_roles(),
       render: () => <RolesTab organization={organization} address={tabAddress('roles')} />,
+    },
+    policy: {
+      label: () => m.org_tab_policy(),
+      render: () => (
+        <PolicyTab
+          organization={organization}
+          mayEdit={holds('policy', 'edit')}
+          isAdmin={organization.roles.includes('admin')}
+          address={tabAddress('policy')}
+        />
+      ),
     },
     settings: {
       label: () => m.org_tab_settings(),

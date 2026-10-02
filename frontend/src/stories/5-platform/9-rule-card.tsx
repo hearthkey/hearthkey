@@ -6,7 +6,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Rule card',
   description:
-    'One rule of a permission document. A forbid rule is told apart by a dashed double border, a crossed-out circle on the chosen segment and the line underneath, so it never depends on the colour alone. A path glob lists the folders it matches as it is typed. A subject Hearthkey does not know is shown exactly as it was written and never edited.',
+    "One rule of a permission document. A forbid rule is told apart by a dashed double border, a crossed-out circle on the chosen segment and the line underneath, so it never depends on the colour alone. A path glob lists the folders it matches as it is typed. A subject Hearthkey does not know is shown exactly as it was written and never edited. isForbidOnly is a guardrail's rule: always a forbid, the effect shown and not offered.",
 };
 
 const environments = ['dev', 'staging', 'prod'];
@@ -61,6 +61,22 @@ export default function RuleCardStory() {
             environments={environments}
             folderPaths={folderPaths}
             isReadOnly
+          />
+        </ul>
+      </Example>
+      <Example label="Forbid only" note="A guardrail's rule: the effect is fixed.">
+        <ul className="flex flex-col gap-3">
+          <RuleCard
+            rule={{
+              subject: 'secrets',
+              action: ['readValue'],
+              inverted: true,
+              conditions: { environment: 'prod' },
+            }}
+            index={0}
+            environments={environments}
+            isForbidOnly
+            onChange={() => {}}
           />
         </ul>
       </Example>

@@ -23,6 +23,7 @@ import type {
 import { fakeFail, fakeJson, fakeMatches, fakePaged } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 import type {
+  Guardrail,
   GuardrailAppliesTo,
   License,
   LicenseBanner,
@@ -565,7 +566,14 @@ function handleOrganization(
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
-  const scoped = [handlePeople, handleIdentities, handleGroups, handleMemberships, handleRoles];
+  const scoped = [
+    handlePeople,
+    handleIdentities,
+    handleGroups,
+    handleMemberships,
+    handleRoles,
+    handlePolicy,
+  ];
   for (const handler of scoped) {
     const answer = handler(ent, org, method, rest, q, body, may, denied);
     if (answer) return answer;
@@ -1277,6 +1285,164 @@ function handleRoles(
       return fakeFail(409, 'role_in_use', 'in use', { count: role.assignedCount });
     }
     org.roleList = list.filter((r) => r !== stored);
+    return fakeJson(204);
+  }
+  return null;
+}
+
+const instanceLimits = {
+  sessionIdleTimeout: 43_200,
+  sessionMaxLifetime: 2_592_000,
+  identityTokenTtl: 3600,
+  identityTokenTtlMin: 300,
+};
+
+function policyOf(org: FakeOrganization): OrganizationPolicy {
+  return {
+    requireMfa: 'off',
+    sessionIdleTimeout: null,
+    sessionMaxLifetime: null,
+    identityTokenTtl: null,
+    allowExternalMembers: true,
+    hiddenRoles: [],
+    externalMemberCount: (org.memberships ?? []).filter(
+      (mem) => subjectOf(org, mem.type, mem.subjectId)?.external,
+    ).length,
+    instanceLimits,
+    updatedAt: now,
+    ...org.policy,
+  };
+}
+
+const guardrailRow = (g: FakeGuardrail, index: number): Guardrail => ({
+  id: `gr-${index}-${g.slug}`,
+  slug: g.slug,
+  name: g.name ?? g.slug,
+  description: g.description ?? '',
+  appliesTo: g.appliesTo ?? 'all',
+  permissions: g.permissions ?? [],
+  createdBy: null,
+  createdAt: now,
+  updatedAt: now,
+});
+
+/** A document a guardrail may hold: every rule a forbid. */
+function allowingRule(permissions: unknown): Response | null {
+  const rules = Array.isArray(permissions) ? (permissions as Rule[]) : [];
+  const index = rules.findIndex((rule) => rule.inverted !== true);
+  return index >= 0
+    ? fakeFail(400, 'guardrail_allows', 'a guardrail only forbids', { index })
+    : null;
+}
+
+/** `/organizations/{org}/policy` and its guardrails. */
+function handlePolicy(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  if (!rest.startsWith('/policy') && !rest.startsWith('/guardrails')) return null;
+  if ((org.roles ?? []).length === 0 || !may('policy', 'read')) return denied('policy', 'read');
+  if (rest === '/policy' && method === 'GET') return fakeJson(200, policyOf(org));
+  if (rest === '/policy' && method === 'PATCH') {
+    if (!may('policy', 'edit')) return denied('policy', 'edit');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    const caps = [
+      ['sessionIdleTimeout', instanceLimits.sessionIdleTimeout, 300],
+      ['sessionMaxLifetime', instanceLimits.sessionMaxLifetime, 300],
+      ['identityTokenTtl', instanceLimits.identityTokenTtl, instanceLimits.identityTokenTtlMin],
+    ] as const;
+    for (const [setting, max, min] of caps) {
+      const value = body?.[setting];
+      if (typeof value !== 'number') continue;
+      if (value > max) {
+        return fakeFail(400, 'policy_exceeds_instance', 'longer than the instance', {
+          setting,
+          max,
+        });
+      }
+      if (value < min) return fakeFail(400, 'setting_invalid', 'too short', { setting });
+    }
+    if (Array.isArray(body?.hiddenRoles) && body.hiddenRoles.includes('admin')) {
+      return fakeFail(400, 'role_cannot_be_hidden', 'admin is always offered');
+    }
+    // Turning two-step on from a session that took no second step, when it
+    // would bind the caller, would shut them out: refused.
+    const methods = ent.api.account.sessions.find((x) => x.current)?.authMethods ?? ['pwd'];
+    const passwordOnly = !methods.some((x) => x !== 'pwd');
+    const binds =
+      body?.requireMfa === 'everyone' ||
+      (body?.requireMfa === 'admins' && (org.roles ?? []).includes('admin'));
+    if (passwordOnly && binds) {
+      return fakeFail(403, 'mfa_required_by_organization', 'sign in with a second step', {
+        organizationId: org.id,
+        organizationSlug: org.slug,
+        organizationName: org.name,
+      });
+    }
+    const next: Partial<OrganizationPolicy> = { ...org.policy };
+    for (const key of [
+      'requireMfa',
+      'sessionIdleTimeout',
+      'sessionMaxLifetime',
+      'identityTokenTtl',
+      'allowExternalMembers',
+      'hiddenRoles',
+    ] as const) {
+      if (body?.[key] !== undefined) (next as Record<string, unknown>)[key] = body[key];
+    }
+    org.policy = next;
+    return fakeJson(200, policyOf(org));
+  }
+  const guardrails = (org.guardrails ??= []);
+  if (rest === '/guardrails' && method === 'GET') {
+    const rows = guardrails
+      .map(guardrailRow)
+      .filter((row) => fakeMatches(q.get('search'), row.name, row.slug));
+    return fakePaged(ent.api, q, 'guardrails', rows, (row) => row.slug);
+  }
+  if (rest === '/guardrails' && method === 'POST') {
+    if (!may('policy', 'edit')) return denied('policy', 'edit');
+    const refused = needLicense(ent) ?? allowingRule(body?.permissions);
+    if (refused) return refused;
+    const slug = String(body?.slug ?? '');
+    if (guardrails.some((g) => g.slug === slug)) {
+      return fakeFail(409, 'role_slug_taken', 'that slug is taken');
+    }
+    const made: FakeGuardrail = {
+      slug,
+      name: String(body?.name ?? slug),
+      appliesTo: body?.appliesTo ?? 'all',
+      permissions: body?.permissions ?? [],
+    };
+    guardrails.push(made);
+    return fakeJson(201, guardrailRow(made, guardrails.length - 1));
+  }
+  const one = /^\/guardrails\/([^/]+)$/.exec(rest);
+  if (!one) return null;
+  const index = guardrails.findIndex((g) => g.slug === decodeURIComponent(one[1]!));
+  const guardrail = guardrails[index];
+  if (!guardrail) return fakeFail(404, 'route_not_found', 'no such guardrail');
+  if (method === 'GET') return fakeJson(200, guardrailRow(guardrail, index));
+  if (method === 'PATCH') {
+    if (!may('policy', 'edit')) return denied('policy', 'edit');
+    const refused = needLicense(ent) ?? allowingRule(body?.permissions ?? []);
+    if (refused) return refused;
+    for (const key of ['slug', 'name', 'description', 'appliesTo', 'permissions'] as const) {
+      if (body?.[key] !== undefined)
+        (guardrail as unknown as Record<string, unknown>)[key] = body[key];
+    }
+    return fakeJson(200, guardrailRow(guardrail, index));
+  }
+  if (method === 'DELETE') {
+    if (!may('policy', 'edit')) return denied('policy', 'edit');
+    org.guardrails = guardrails.filter((g) => g !== guardrail);
     return fakeJson(204);
   }
   return null;

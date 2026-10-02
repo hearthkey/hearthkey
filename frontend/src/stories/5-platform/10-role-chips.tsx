@@ -5,7 +5,7 @@ import { Example, Stack } from '../gallery/helpers';
 export const story = {
   name: 'Role chips',
   description:
-    'The roles one membership holds. A temporary grant says how long is left, an expired one is struck through and dated, and a role the project no longer offers carries a hidden mark.',
+    "The roles one membership holds. A temporary grant says how long is left, an expired one is struck through and dated, and a role the project no longer offers carries a hidden mark. An organization's own built-in roles (scope organization) take their own names, so its member is a Member, not a Developer.",
 };
 
 const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -78,6 +78,10 @@ export default function RoleChipsStory() {
           ]}
         />
         <RoleChips roles={roles} assignments={[]} />
+        <RoleChips
+          roles={[projectRole({ slug: 'member', name: 'Member', scope: 'organization' })]}
+          assignments={[role({ id: '6', role: 'member' })]}
+        />
       </Stack>
     </Example>
   );

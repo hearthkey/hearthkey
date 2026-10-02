@@ -37,6 +37,7 @@ import { Route as AccountEmailConfirmIndexRouteImport } from './routes/account_/
 import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_/email/confirm/$token';
 import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport } from './ee/routes/organizations/index';
 import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport } from './ee/routes/organizations/$org/index';
+import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport } from './ee/routes/organizations/$org/guardrails/$slug';
 import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport } from './ee/routes/organizations/$org/roles/$slug';
 
 const IndexRoute = IndexRouteImport.update({
@@ -186,6 +187,14 @@ const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute =
     path: '/admin/organizations/$org/',
     getParentRoute: () => rootRouteImport,
   } as any);
+const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute =
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport.update(
+    {
+      id: '/admin/(ee)/organizations/$org/guardrails/$slug',
+      path: '/admin/organizations/$org/guardrails/$slug',
+      getParentRoute: () => rootRouteImport,
+    } as any,
+  );
 const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute =
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport.update({
     id: '/admin/(ee)/organizations/$org/roles/$slug',
@@ -221,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/account/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/admin/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
   '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesByTo {
@@ -250,6 +260,7 @@ export interface FileRoutesByTo {
   '/account/email/confirm': typeof AccountEmailConfirmIndexRoute;
   '/admin/organizations': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/organizations/$org': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
   '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesById {
@@ -282,6 +293,7 @@ export interface FileRoutesById {
   '/account_/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/admin/(ee)/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/(ee)/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/(ee)/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
   '/admin/(ee)/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRouteTypes {
@@ -314,6 +326,7 @@ export interface FileRouteTypes {
     | '/account/email/confirm/'
     | '/admin/organizations/'
     | '/admin/organizations/$org/'
+    | '/admin/organizations/$org/guardrails/$slug'
     | '/admin/organizations/$org/roles/$slug';
   fileRoutesByTo: FileRoutesByTo;
   to:
@@ -343,6 +356,7 @@ export interface FileRouteTypes {
     | '/account/email/confirm'
     | '/admin/organizations'
     | '/admin/organizations/$org'
+    | '/admin/organizations/$org/guardrails/$slug'
     | '/admin/organizations/$org/roles/$slug';
   id:
     | '__root__'
@@ -374,6 +388,7 @@ export interface FileRouteTypes {
     | '/account_/email/confirm/'
     | '/admin/(ee)/organizations/'
     | '/admin/(ee)/organizations/$org/'
+    | '/admin/(ee)/organizations/$org/guardrails/$slug'
     | '/admin/(ee)/organizations/$org/roles/$slug';
   fileRoutesById: FileRoutesById;
 }
@@ -400,6 +415,7 @@ export interface RootRouteChildren {
   AccountEmailConfirmIndexRoute: typeof AccountEmailConfirmIndexRoute;
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 
@@ -601,6 +617,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/admin/(ee)/organizations/$org/guardrails/$slug': {
+      id: '/admin/(ee)/organizations/$org/guardrails/$slug';
+      path: '/admin/organizations/$org/guardrails/$slug';
+      fullPath: '/admin/organizations/$org/guardrails/$slug';
+      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/admin/(ee)/organizations/$org/roles/$slug': {
       id: '/admin/(ee)/organizations/$org/roles/$slug';
       path: '/admin/organizations/$org/roles/$slug';
@@ -668,6 +691,8 @@ const rootRouteChildren: RootRouteChildren = {
     AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute,
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute:
     AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute,
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute:
+    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute,
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute:
     AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute,
 };
