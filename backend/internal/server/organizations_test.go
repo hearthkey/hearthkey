@@ -273,8 +273,8 @@ func TestProjectOrganizationField(t *testing.T) {
 }
 
 // Without an organization layer wired in there are no organizations: placing
-// or moving a project into one is a licensed feature, and moving one out,
-// which is a way out, is never refused.
+// or moving a project into one is a licensed feature, and naming none for a
+// project in none changes nothing.
 func TestCommunityProjectsHaveNoOrganization(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -284,11 +284,9 @@ func TestCommunityProjectsHaveNoOrganization(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusForbidden, "license_required")
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"organizationId": uuid.New()}, &bad)
 	errorCode(t, res, &bad, http.StatusForbidden, "license_required")
-	var p api.ProjectResponse
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"organizationId": nil}, &p)
-	if res.StatusCode != http.StatusOK || p.Organization != nil {
-		t.Fatalf("out to where it already is: %d %+v", res.StatusCode, p)
-	}
+	// Out to where it already is is no move at all.
+	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"organizationId": nil}, &bad)
+	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
 }
 
 // What an organization requires at sign-in is asked beside the instance's: a

@@ -67,6 +67,17 @@ func TestPlacingAndMovingProjects(t *testing.T) {
 	e.want(res, &bad, http.StatusForbidden, "license_required")
 	e.lic.set(true)
 
+	// Naming the organization it is already in, or none for a project in
+	// none, is not a move, licensed or not.
+	for _, licensed := range []bool{true, false} {
+		e.lic.set(licensed)
+		res = e.call(http.MethodPatch, "/api/v1/projects/anvils", admin.Token, map[string]any{"organizationId": acme.ID}, &bad)
+		e.want(res, &bad, http.StatusBadRequest, "nothing_to_change")
+		res = e.call(http.MethodPatch, "/api/v1/projects/homelab", admin.Token, map[string]any{"organizationId": nil}, &bad)
+		e.want(res, &bad, http.StatusBadRequest, "nothing_to_change")
+	}
+	e.lic.set(true)
+
 	// Straight from one organization to another is two moves.
 	res = e.call(http.MethodPatch, "/api/v1/projects/anvils", admin.Token, map[string]any{"organizationId": other.ID}, &bad)
 	e.want(res, &bad, http.StatusBadRequest, "principal_out_of_scope")

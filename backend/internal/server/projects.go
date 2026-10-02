@@ -233,14 +233,16 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	}
 	settings := req.Name != nil || req.Slug != nil || req.Description != nil ||
 		req.SecretOverwrite != nil || req.DefaultEnvironments != nil || req.Color != nil
-	if !settings && !req.OrganizationID.Set {
+	// Naming the organization the project is already in is not a move.
+	move := req.OrganizationID.Set && !sameOrganization(perm.project.OrganizationID, req.OrganizationID.Value)
+	if !settings && !move {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	// A move is judged before anything changes, so a refused one leaves the
 	// rest of the request undone too: the organization layer says whether the
 	// caller may take the project out of where it is and into where it goes.
-	if req.OrganizationID.Set {
+	if move {
 		if err := s.orgs.MoveProject(r.Context(), perm.caller, perm.project, req.OrganizationID.Value); s.projectError(w, r, err) {
 			return
 		}
@@ -261,7 +263,7 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	} else {
 		p = projects.Project{Project: perm.project}
 	}
-	if req.OrganizationID.Set {
+	if move {
 		p, err = s.projects.SetOrganization(r.Context(), perm.caller, p.Project, req.OrganizationID.Value)
 		if s.projectError(w, r, err) {
 			return
@@ -269,6 +271,15 @@ func (s *Server) patchProject(w http.ResponseWriter, r *http.Request) {
 	}
 	noteProject(r.Context(), p.Slug, "")
 	s.writeProject(w, r, http.StatusOK, p, perm.rules.Standing(), true, perm.caller)
+}
+
+// sameOrganization reports whether a and b name the same organization, or
+// both none.
+func sameOrganization(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
