@@ -13,6 +13,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -37,8 +38,15 @@ var membershipSubjects = []membershipSubject{
 	{projects.SubjectGroup, authz.SubjectGroups},
 }
 
-// subjectFor returns the permission subject that governs one kind of
-// principal, and whether this server knows the kind at all.
+// SubjectFor returns the permission subject that governs one kind of
+// principal — member for a person, identity for a machine, groups for a group,
+// at a project and at an organization alike — and whether this server knows
+// the kind at all.
+func SubjectFor(kind string) (authz.Subject, bool) {
+	return subjectFor(kind)
+}
+
+// subjectFor is SubjectFor.
 func subjectFor(kind string) (authz.Subject, bool) {
 	for _, s := range membershipSubjects {
 		if s.kind == kind {
@@ -285,7 +293,7 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 		httpx.Fail(w, http.StatusBadRequest, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
 		httpx.Fail(w, http.StatusForbidden, err)
-	case errors.Is(err, projects.ErrProjectNotFound):
+	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, organizations.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	default:
 		// A role or a temporary range the body named is answered where those

@@ -75,6 +75,7 @@ func (rt *Routes) Mount(r chi.Router, host server.Host) {
 	r.Get("/organizations/{org}/policy", h.policy)
 	r.Patch("/organizations/{org}/policy", h.patchPolicy)
 	h.mountPrincipals(r)
+	h.mountAccess(r)
 }
 
 // requireUser refuses a machine identity on a route that belongs to a person.

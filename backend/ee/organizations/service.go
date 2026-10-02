@@ -469,6 +469,10 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in 
 		return Organization{}, nil, fmt.Errorf("create organization: %w", err)
 	}
 	s.record(ctx, c, audit.OrganizationCreated, org.ID, func(e *audit.Event) { e.Target = &first })
+	// The first administrator's membership, or an emailed one's home, was
+	// written with the organization and is recorded as the membership routes
+	// record one.
+	s.record(ctx, c, audit.MembershipCreated, org.ID, func(e *audit.Event) { e.Target, e.Role = &first, string(authz.OrgRoleAdmin) })
 	s.log.Info("organization created", "organization", org.ID, "by", c.Principal.ID)
 	out, err := s.Get(ctx, c, org)
 	return out, invited, err
@@ -608,6 +612,8 @@ func (s *Service) Join(ctx context.Context, c auth.Caller, a Access) error {
 		return fmt.Errorf("join organization: %w", err)
 	}
 	s.record(ctx, c, audit.OrganizationJoinedByAdmin, a.Organization.ID, nil)
+	target := c.Principal
+	s.record(ctx, c, audit.MembershipCreated, a.Organization.ID, func(e *audit.Event) { e.Target, e.Role = &target, string(authz.OrgRoleAdmin) })
 	return nil
 }
 

@@ -57,16 +57,40 @@ func NewPermissionsResponse(rules authz.Resolution) PermissionsResponse {
 // NewCheckResponse renders a verdict with the rules that decided it, each
 // traced back through rules to the document it came from.
 func NewCheckResponse(decision authz.Decision, rules authz.Resolution) CheckResponse {
+	return newCheckResponse(decision, rules.Explain)
+}
+
+// newCheckResponse renders a verdict, tracing each matched rule through
+// explain.
+func newCheckResponse(decision authz.Decision, explain func(int) (authz.Origin, int, bool)) CheckResponse {
 	res := CheckResponse{
 		Allowed: decision.Allowed, Reason: string(decision.Reason),
 		Matched: make([]MatchedRuleResponse, 0, len(decision.Matched)),
 	}
 	for _, m := range decision.Matched {
 		matched := MatchedRuleResponse{Effect: string(m.Effect), Rule: m.Rule}
-		if origin, index, ok := rules.Explain(m.Index); ok {
+		if origin, index, ok := explain(m.Index); ok {
 			matched.Source, matched.Slug, matched.Via, matched.RuleIndex = origin.Source, origin.Slug, origin.Via, index
 		}
 		res.Matched = append(res.Matched, matched)
 	}
 	return res
+}
+
+// NewOrganizationPermissionsResponse renders a caller's resolved rules at an
+// organization: its roles' and privileges' rules, and the organization roles
+// they hold.
+func NewOrganizationPermissionsResponse(rules authz.OrganizationResolution) PermissionsResponse {
+	res := PermissionsResponse{Permissions: rules.Rules, Roles: roleSlugs(rules.Roles)}
+	if res.Permissions == nil {
+		res.Permissions = authz.Document{}
+	}
+	return res
+}
+
+// NewOrganizationCheckResponse renders a verdict at an organization with the
+// rules that decided it, each traced back to the role or privilege it came
+// from and whether that is held directly or through a group.
+func NewOrganizationCheckResponse(decision authz.Decision, rules authz.OrganizationResolution) CheckResponse {
+	return newCheckResponse(decision, rules.Explain)
 }

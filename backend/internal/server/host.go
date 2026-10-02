@@ -9,6 +9,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
@@ -46,6 +47,14 @@ type Host interface {
 	// OpenHandlers is the open handlers an organization's routes call once
 	// they have settled that the {id} is theirs.
 	OpenHandlers() OpenHandlers
+	// Projects is the projects service, which holds an organization's
+	// memberships, privileges and custom roles beside a project's, because
+	// they are the same rows.
+	Projects() *projects.Service
+	// MembershipError writes the open answer to a failure of a membership,
+	// privilege or role write, which is the same at an organization as at a
+	// project.
+	MembershipError(w http.ResponseWriter, r *http.Request, err error)
 }
 
 var _ Host = (*Server)(nil)
@@ -118,6 +127,14 @@ func (s *Server) UserError(w http.ResponseWriter, r *http.Request, err error) bo
 // GroupError implements Host.
 func (s *Server) GroupError(w http.ResponseWriter, r *http.Request, err error) bool {
 	return s.groupError(w, r, err)
+}
+
+// Projects implements Host.
+func (s *Server) Projects() *projects.Service { return s.projects }
+
+// MembershipError implements Host.
+func (s *Server) MembershipError(w http.ResponseWriter, r *http.Request, err error) {
+	s.membershipError(w, r, err)
 }
 
 // OpenHandlers is the open handlers whose answer is the same when an

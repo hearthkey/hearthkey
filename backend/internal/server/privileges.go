@@ -72,7 +72,7 @@ func (s *Server) patchPrivilege(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if req.Slug == nil && req.Permissions == nil && req.IsTemporary == nil &&
+	if req.Target == nil && req.Slug == nil && req.Permissions == nil && req.IsTemporary == nil &&
 		req.TemporaryMode == nil && req.TemporaryRange == nil {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return

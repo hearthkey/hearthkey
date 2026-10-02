@@ -475,6 +475,14 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 		return UserDetails{}, Link{}, fmt.Errorf("create user: %w", err)
 	}
 	u.record(ctx, c, audit.UserInvited, user)
+	if home != nil {
+		// The home membership was written with the account, and is recorded
+		// as the membership routes record one.
+		u.audit.Record(ctx, audit.Event{
+			Action: audit.MembershipCreated, Actor: c.Principal, ActorName: c.Name(),
+			Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, OrganizationID: *home, Role: role, At: u.now(),
+		})
+	}
 	if err := u.attachGroups(ctx, c, user, groups); err != nil {
 		return UserDetails{}, Link{}, err
 	}
