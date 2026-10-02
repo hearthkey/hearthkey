@@ -1555,8 +1555,6 @@
   "org_projects_empty": "This organization owns no projects yet.",
   "org_projects_empty_filtered": "No project matches that search.",
   "org_projects_remove": "Remove",
-  "org_projects_remove_title": "Take <name>{name}</name> out of the organization?",
-  "org_projects_remove_description": "It becomes a project of the whole instance, its members as they are. The organization's own people, identities and groups must leave it first.",
   "org_settings_general": "General",
   "org_settings_slug_hint": "Changing it changes this page's address.",
   "org_settings_danger": "Leave or delete",
@@ -1688,5 +1686,33 @@
   "org_guardrail_intro": "Every rule here forbids, in every project the organization owns, for whomever it binds.",
   "org_guardrail_save": "Save guardrail",
   "org_guardrail_saved": "Saved.",
-  "org_audit_reserved": "The organization's audit log arrives in a later release. Nothing is shown here yet."
+  "org_audit_reserved": "The organization's audit log arrives in a later release. Nothing is shown here yet.",
+  "error_guardrail_not_found": "That guardrail no longer exists.",
+  "error_guardrail_slug_taken": "A guardrail with that slug already exists in this organization.",
+  "error_environment_slug_in_use_organization": "The organization's own rules name that slug: {roles} roles, {privileges} privileges and {guardrails} guardrails. Change them in the organization first; a project cannot rewrite them.",
+  "admin_users_owned_by": "Owned by <org>{organization}</org>",
+  "groups_owned_by": "Owned by <org>{organization}</org>",
+  "groups_reaches_inherited": "Through <org>{organization}</org>",
+  "groups_reaches_inherited_hint": "A row marked Through an organization comes from the group's project roles there, which apply in every project it owns; change those on the organization's Access tab.",
+  "project_settings_move_role_holders": [
+    {
+      "declarations": ["input count", "input from", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "This member stays but holds a role <from>{from}</from> defines, which ends with the move. Give it another role on the Access page first:",
+        "n=other": "These {count} members stay but hold roles <from>{from}</from> defines, which end with the move. Give them other roles on the Access page first:"
+      }
+    }
+  ],
+  "project_settings_move_role_holders_list": "Members holding the organization's roles",
+  "project_settings_move_role_in_use": [
+    {
+      "declarations": ["input count", "input from", "local n = count: plural"],
+      "selectors": ["n"],
+      "match": {
+        "n=one": "1 membership here holds a role <from>{from}</from> defines. Give it another role on the Access page, then move the project.",
+        "n=other": "{count} memberships here hold roles <from>{from}</from> defines. Give them other roles on the Access page, then move the project."
+      }
+    }
+  ]
 }

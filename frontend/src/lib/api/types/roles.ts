@@ -20,9 +20,13 @@ export interface Role {
   hidden: boolean;
   /** Which level hid it. `instance` and `organization` are ceilings a project cannot lift. */
   hiddenBy: HiddenBy | null;
-  /** `organization` for a custom role the project's organization defines, read-only here. */
+  /**
+   * `organization` only for an organization's own built-in roles (`admin`,
+   * `member`, `no-access`); every project role, an organization's custom ones
+   * included, is `project`. `organization` tells those apart.
+   */
   scope: MembershipScope;
-  /** The organization that defines it; null for the project's own and the built-ins. */
+  /** The organization that defines a custom role; null for the project's own and the built-ins. */
   organization: OrganizationRef | null;
   createdAt: string;
   updatedAt: string;

@@ -266,23 +266,79 @@ describe("an organization's projects", () => {
     expect(await screen.findByRole('link', { name: 'Homelab' })).toBeInTheDocument();
   });
 
-  it('takes a project out, and says what is in the way when owned members remain', async () => {
+  it('takes a project out, removing the members it owns first, as the project settings do', async () => {
     const { api } = await openOrganization('/admin/organizations/acme');
-    const undo = api.fails('PATCH', '/api/v1/projects/payments', 400, 'principal_out_of_scope');
+    api.access.people.push(
+      { id: 'u-owned', name: 'Olive Owned', email: 'olive@acme.test' },
+      { id: 'u-ext', name: 'Ezra External', email: 'ezra@example.com' },
+    );
+    api.access.memberships.push(
+      { id: 'mb-owned', type: 'user', subjectId: 'u-owned', roles: [{ role: 'member' }] },
+      {
+        id: 'mb-ext',
+        type: 'user',
+        subjectId: 'u-ext',
+        roles: [{ role: 'admin' }],
+        external: true,
+      },
+    );
+    const undo = api.fails('PATCH', '/api/v1/projects/payments', 400, 'principal_out_of_scope', {
+      users: 1,
+      identities: 0,
+      groups: 0,
+    });
     const user = userEvent.setup();
     const row = screen.getByRole('link', { name: 'Payments' }).closest('tr')!;
     await user.click(within(row).getByRole('button', { name: 'Remove' }));
     const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(dialog).toHaveAccessibleName('Move Payments out of Acme?');
+    const removed = await within(dialog).findByRole('list', {
+      name: 'Members that moving removes',
+    });
     expect(
-      await within(dialog).findByText(/belongs to a different organization/),
-    ).toBeInTheDocument();
+      within(removed)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([expect.stringContaining('Olive Owned')]);
+    // A refusal is shown in place, with what is in the way.
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 member and move' }));
+    expect(await within(dialog).findByText(/1 people/)).toBeInTheDocument();
     undo();
-    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await user.click(within(dialog).getByRole('button', { name: /move/i }));
     await screen.findByText('This organization owns no projects yet.');
+    expect(api.find('DELETE', '/api/v1/projects/payments/memberships/mb-owned')).toHaveLength(1);
+    expect(api.find('DELETE', '/api/v1/projects/payments/memberships/mb-ext')).toHaveLength(0);
     expect(api.find('PATCH', '/api/v1/projects/payments').at(-1)!.body).toEqual({
       organizationId: null,
     });
+  });
+
+  it("names the members holding the organization's own roles, and waits until they change", async () => {
+    const { api } = await openOrganization('/admin/organizations/acme');
+    api.access.roles.push({
+      slug: 'deployer',
+      name: 'Deployer',
+      permissions: [],
+      organization: { id: 'org-acme', slug: 'acme', name: 'Acme' },
+      project: 'payments',
+    });
+    api.access.people.push({ id: 'u-ext', name: 'Ezra External', email: 'ezra@example.com' });
+    api.access.memberships.push({
+      id: 'mb-ext',
+      type: 'user',
+      subjectId: 'u-ext',
+      roles: [{ role: 'deployer' }],
+      external: true,
+    });
+    const user = userEvent.setup();
+    const row = screen.getByRole('link', { name: 'Payments' }).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Remove' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const holders = await within(dialog).findByRole('list', {
+      name: "Members holding the organization's roles",
+    });
+    expect(holders).toHaveTextContent('Ezra External');
+    expect(within(dialog).getByRole('button', { name: 'Move' })).toBeDisabled();
   });
 
   it('keeps taking projects out once the licence lapses, but not bringing them in', async () => {

@@ -700,11 +700,13 @@ function handlePeople(
   return null;
 }
 
-const identityRow = (i: FakeOrgIdentity): Identity => ({
+const identityRow = (org: FakeOrganization, i: FakeOrgIdentity): Identity => ({
   id: i.id,
   name: i.name,
   clientId: i.clientId ?? `client-${i.id}`,
   lastLoginAt: i.lastLoginAt ?? null,
+  organization: { id: org.id, slug: org.slug, name: org.name },
+  createdBy: null,
   createdAt: now,
   updatedAt: now,
 });
@@ -725,7 +727,9 @@ function handleIdentities(
     may('identity', verb) || isInstanceAdmin(ent) || standingRow(org).canCreateIdentities;
   if (rest === '/identities' && method === 'GET') {
     if (!allowed('read')) return denied('identity', 'read');
-    const rows = identities.filter((i) => fakeMatches(q.get('search'), i.name)).map(identityRow);
+    const rows = identities
+      .filter((i) => fakeMatches(q.get('search'), i.name))
+      .map((i) => identityRow(org, i));
     return fakePaged(ent.api, q, 'identities', rows, (row) => row.name);
   }
   if (rest === '/identities' && method === 'POST') {
@@ -739,7 +743,7 @@ function handleIdentities(
     }
     const made: FakeOrgIdentity = { id: `i-${org.slug}-${identities.length + 1}`, name };
     identities.push(made);
-    return fakeJson(201, { ...identityRow(made), clientSecret: `secret-${made.id}` });
+    return fakeJson(201, { ...identityRow(org, made), clientSecret: `secret-${made.id}` });
   }
   const one = /^\/identities\/([^/]+)(\/rotate)?$/.exec(rest);
   if (!one) return null;
@@ -747,12 +751,12 @@ function handleIdentities(
   if (!identity) return fakeFail(404, 'identity_not_found', 'no such identity');
   if (one[2] && method === 'POST') {
     if (!allowed('edit')) return denied('identity', 'edit');
-    return fakeJson(200, { ...identityRow(identity), clientSecret: `rotated-${identity.id}` });
+    return fakeJson(200, { ...identityRow(org, identity), clientSecret: `rotated-${identity.id}` });
   }
   if (method === 'PATCH') {
     if (!allowed('edit')) return denied('identity', 'edit');
     if (body?.name !== undefined) identity.name = String(body.name);
-    return fakeJson(200, identityRow(identity));
+    return fakeJson(200, identityRow(org, identity));
   }
   if (method === 'DELETE') {
     if (!allowed('delete')) return denied('identity', 'delete');
@@ -762,7 +766,7 @@ function handleIdentities(
   return null;
 }
 
-const groupRowOf = (g: FakeOrgGroup): Group => ({
+const groupRowOf = (org: FakeOrganization, g: FakeOrgGroup): Group => ({
   id: g.id,
   name: g.name,
   slug: g.slug,
@@ -771,6 +775,7 @@ const groupRowOf = (g: FakeOrgGroup): Group => ({
   canCreateProjects: false,
   source: 'local',
   memberCount: g.members?.length ?? 0,
+  organization: { id: org.id, slug: org.slug, name: org.name },
   createdAt: now,
   updatedAt: now,
 });
@@ -814,7 +819,13 @@ function handleGroups(
   const allowed = (verb: string) => may('groups', verb) || isInstanceAdmin(ent);
   if (rest === '/groups' && method === 'GET') {
     if (!allowed('read')) return denied('groups', 'read');
-    return fakePaged(ent.api, q, 'groups', groups.map(groupRowOf), (row) => row.slug);
+    return fakePaged(
+      ent.api,
+      q,
+      'groups',
+      groups.map((g) => groupRowOf(org, g)),
+      (row) => row.slug,
+    );
   }
   if (rest === '/groups' && method === 'POST') {
     if (!allowed('create')) return denied('groups', 'create');
@@ -833,7 +844,7 @@ function handleGroups(
       members: [],
     };
     groups.push(made);
-    return fakeJson(201, groupRowOf(made));
+    return fakeJson(201, groupRowOf(org, made));
   }
   const one = /^\/groups\/([^/]+)(\/members(?:\/([^/]+))?)?$/.exec(rest);
   if (!one) return null;
@@ -842,14 +853,14 @@ function handleGroups(
   if (!one[2]) {
     if (method === 'GET') {
       if (!allowed('read')) return denied('groups', 'read');
-      return fakeJson(200, { ...groupRowOf(group), projects: [] });
+      return fakeJson(200, { ...groupRowOf(org, group), projects: [] });
     }
     if (method === 'PATCH') {
       if (!allowed('edit')) return denied('groups', 'edit');
       if (body?.name !== undefined) group.name = String(body.name);
       if (body?.slug !== undefined) group.slug = String(body.slug);
       if (body?.description !== undefined) group.description = String(body.description);
-      return fakeJson(200, groupRowOf(group));
+      return fakeJson(200, groupRowOf(org, group));
     }
     if (method === 'DELETE') {
       if (!allowed('delete')) return denied('groups', 'delete');

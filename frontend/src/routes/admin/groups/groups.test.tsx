@@ -130,6 +130,33 @@ describe('admin groups', () => {
     ).toBeInTheDocument();
   });
 
+  it('marks a project reached through its organization, beside the same project reached directly, and names the owner', async () => {
+    const acme = { id: 'org-acme', slug: 'acme', name: 'Acme' };
+    const api = seededReach([{ id: 'r1', role: 'member' }]);
+    const g = api.access.groups[0]!;
+    g.organization = acme;
+    g.projects!.push({
+      id: 'p1',
+      slug: 'billing-service',
+      name: 'Billing service',
+      roles: [{ id: 'r2', role: 'viewer' }],
+      inherited: true,
+      organization: acme,
+    });
+    await openGroup(api);
+    const rows = screen.getAllByText('Billing service').map((el) => el.closest('tr')!);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toHaveTextContent('Through');
+    expect(rows[1]).toHaveTextContent('Through Acme');
+    expect(rows[1]).toHaveTextContent('Viewer');
+    expect(screen.getByText(/comes from the group's project roles there/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /platform/ })).toHaveTextContent(
+      'Owned by Acme',
+    );
+    // An organization's group holds no instance role.
+    expect(screen.queryByText('Instance role')).toBeNull();
+  });
+
   it('shows a four-hour temporary role in hours, not a day', async () => {
     const api = seededReach([
       { id: 'r1', role: 'member', isTemporary: true, temporaryAccessEndTime: fromNow(4 * 60) },

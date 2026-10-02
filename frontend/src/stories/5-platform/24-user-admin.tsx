@@ -9,7 +9,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'User admin',
   description:
-    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
+    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role, or the organization that owns it; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
 };
 
 const person = (
@@ -28,7 +28,9 @@ const person = (
   photoUrl: null,
   status,
   instanceRole: 'member',
+  organization: null,
   canCreateProjects: false,
+  canCreateIdentities: false,
   mfa: { totp: status === 'active', passkeys: 0 },
   groups: [],
   inviteExpiresAt: status === 'invited' ? new Date(Date.now() + 86_400_000).toISOString() : null,
@@ -43,6 +45,10 @@ const instancePeople = [
   person('u1', 'Ada Lovelace', 'ada@example.com', 'active', { instanceRole: 'admin' }),
   person('u2', 'Grace Hopper', 'grace@example.com'),
   person('u3', '', 'new@example.com', 'invited'),
+  person('u4', 'Wile Coyote', 'wile@acme.example', 'active', {
+    instanceRole: null,
+    organization: { id: 'org1', slug: 'acme', name: 'Acme' },
+  }),
 ];
 
 const organizationPeople = [

@@ -34,7 +34,7 @@ import {
   TableRow,
   TextArea,
 } from '@/components/primitive';
-import { ConfirmDialog, ProjectChip } from '@/components/platform';
+import { ProjectChip, ProjectMoveDialog } from '@/components/platform';
 import {
   describeError,
   isSlugInvalid,
@@ -397,9 +397,9 @@ function MoveHereDialog({
 
 /**
  * Taking a project out to the instance, a way out that works whatever the
- * licence says. The organization's own people, identities and groups cannot
- * stay in a project it no longer owns: while any are members the server
- * refuses, naming how many, and they are removed on the project's access page.
+ * licence says: the move dialog a project's settings use, which removes the
+ * organization's own members first (they cannot stay in a project it no
+ * longer owns) and names whoever holds a role the organization defines.
  */
 function RemoveProjectDialog({
   organization,
@@ -411,28 +411,15 @@ function RemoveProjectDialog({
   onClose: () => void;
 }) {
   const moved = useProjectsMoved(organization);
-  const remove = useMutation({
-    mutationFn: () => moveProject(project.slug, null),
-    onSuccess: async () => {
-      await moved();
-      onClose();
-    },
-  });
   return (
-    <ConfirmDialog
-      isOpen
-      onOpenChange={(open) => !open && onClose()}
-      onConfirm={() => remove.mutate()}
-      title={
-        <Rich
-          text={m.org_projects_remove_title({ name: project.name })}
-          tags={{ name: (s) => <bdi>{s}</bdi> }}
-        />
-      }
-      description={m.org_projects_remove_description()}
-      confirmLabel={m.org_projects_remove()}
-      isPending={remove.isPending}
-      error={remove.error}
+    <ProjectMoveDialog
+      project={{
+        ...project,
+        organization: { id: organization.id, slug: organization.slug, name: organization.name },
+      }}
+      to={null}
+      onClose={onClose}
+      onMoved={moved}
     />
   );
 }

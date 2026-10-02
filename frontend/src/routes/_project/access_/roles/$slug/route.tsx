@@ -15,6 +15,7 @@ import { can } from '@/lib/can';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { requireProjectAccess } from '@/lib/project';
+import { isOrganizationCustomRole } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
 /**
@@ -54,7 +55,7 @@ function RoleEditorRoute() {
   const { data: projectRow } = useSuspenseQuery(projectQueryOptions(project));
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   // An organization's role is read here and changed in the organization.
-  const fromOrganization = role.scope === 'organization';
+  const fromOrganization = isOrganizationCustomRole(role);
   const environments = useMemo(
     () => projectRow.environments.map((e) => e.slug),
     [projectRow.environments],
@@ -84,7 +85,7 @@ function RoleEditorRoute() {
       folderPaths={folderPaths}
       mayEdit={!role.builtIn && !fromOrganization && can(permissions.permissions, 'role', 'edit')}
       mayCreate={can(permissions.permissions, 'role', 'create')}
-      isDuplicable={(r) => r.builtIn || r.scope === 'organization'}
+      isDuplicable={(r) => r.builtIn || isOrganizationCustomRole(r)}
       // Each tab is a history entry, so Back returns to the one before.
       view={view}
       onView={(next) => void moveTo({ search: { view: next === 'rules' ? undefined : next } })}

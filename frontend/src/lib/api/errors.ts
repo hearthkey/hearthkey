@@ -10,6 +10,14 @@ type Params = Record<string, unknown>;
 const num = (v: unknown, fallback: number) => (typeof v === 'number' ? v : fallback);
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+/**
+ * Whether an `environment_slug_in_use` refusal counts the project's
+ * organization's own roles, privileges or guardrails, which no rewrite from
+ * the project reaches.
+ */
+export const organizationNamesSlug = (p: Params) =>
+  num(p.organizationRoles, 0) + num(p.organizationPrivileges, 0) + num(p.guardrails, 0) > 0;
+
 /** The key rules no server configuration turns off; `secrets.ts` uses them too. */
 export const maxKeyLength = 256;
 
@@ -167,8 +175,19 @@ const byCode: Record<string, (p: Params) => string> = {
   mail_not_configured: () => m.error_mail_not_configured(),
   project_slug_taken: () => m.error_project_slug_taken(),
   environment_slug_taken: () => m.error_environment_slug_taken(),
+  // In an organization's project its own documents count too, and a project
+  // never rewrites those: the organization has to change them first.
   environment_slug_in_use: (p) =>
-    m.error_environment_slug_in_use({ roles: num(p.roles, 0), privileges: num(p.privileges, 0) }),
+    organizationNamesSlug(p)
+      ? m.error_environment_slug_in_use_organization({
+          roles: num(p.organizationRoles, 0),
+          privileges: num(p.organizationPrivileges, 0),
+          guardrails: num(p.guardrails, 0),
+        })
+      : m.error_environment_slug_in_use({
+          roles: num(p.roles, 0),
+          privileges: num(p.privileges, 0),
+        }),
   secret_exists: (p) => m.error_secret_exists({ path: str(p.path) }),
   folder_is_root: () => m.error_folder_is_root(),
   folder_move_into_self: () => m.error_folder_move_into_self(),
@@ -210,6 +229,8 @@ const byCode: Record<string, (p: Params) => string> = {
           }),
   license_bound_elsewhere: () => m.error_license_bound_elsewhere(),
   license_read_only: () => m.error_license_read_only(),
+  guardrail_not_found: () => m.error_guardrail_not_found(),
+  guardrail_slug_taken: () => m.error_guardrail_slug_taken(),
   guardrail_allows: (p) => m.error_guardrail_allows({ rule: num(p.index, 0) + 1 }),
   license_invalid: () => m.error_license_invalid(),
   policy_exceeds_instance: (p) =>

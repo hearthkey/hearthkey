@@ -282,6 +282,15 @@ export function GroupDetail({
             <span dir="ltr" className="font-mono text-[13px] font-normal text-accent">
               {group.slug}
             </span>
+            {/* On the instance's page, a group an organization owns says whose it is. */}
+            {!scope && group.organization ? (
+              <Badge variant="outline" className="font-normal">
+                <Rich
+                  text={m.groups_owned_by({ organization: group.organization.name })}
+                  tags={{ org: (s) => s }}
+                />
+              </Badge>
+            ) : null}
           </h2>
           {group.description ? (
             <p className="text-[15px] text-accent">{group.description}</p>
@@ -370,10 +379,13 @@ export function GroupDetail({
                   </TableCell>
                 </TableRow>
               ) : (
-                group.projects.map((reach) => <ReachRow key={reach.id} reach={reach} />)
+                // A project reached both directly and through the organization is two rows.
+                group.projects.map((reach) => (
+                  <ReachRow key={`${reach.id}:${reach.inherited}`} reach={reach} />
+                ))
               )}
               {/* An organization's group holds no instance role. */}
-              {scope ? null : (
+              {scope || group.organization ? null : (
                 <TableRow>
                   <TableCell className="text-accent">{m.groups_reaches_instance_role()}</TableCell>
                   <TableCell className="text-accent">
@@ -387,6 +399,9 @@ export function GroupDetail({
           </Table>
           <p className="border-t border-border px-4 py-2.5 text-xs text-accent">
             {m.groups_reaches_hint()}
+            {group.projects.some((r) => r.inherited) ? (
+              <> {m.groups_reaches_inherited_hint()}</>
+            ) : null}
           </p>
         </section>
       </div>
@@ -498,7 +513,17 @@ function ReachRow({ reach }: { reach: GroupReach }) {
   return (
     <TableRow>
       <TableCell>
-        <bdi>{reach.name}</bdi>
+        <span className="flex flex-wrap items-center gap-2">
+          <bdi>{reach.name}</bdi>
+          {reach.inherited ? (
+            <Badge variant="shaded">
+              <Rich
+                text={m.groups_reaches_inherited({ organization: reach.organization?.name ?? '' })}
+                tags={{ org: (s) => s }}
+              />
+            </Badge>
+          ) : null}
+        </span>
       </TableCell>
       <TableCell>
         {/* No project roles list here to name a custom role by; RoleChips falls

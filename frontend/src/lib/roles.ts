@@ -1,3 +1,4 @@
+import type { Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 
 /**
@@ -31,3 +32,12 @@ export function organizationRoleName(slug: string): string {
   if (slug === 'no-access') return m.org_role_no_access();
   return slug;
 }
+
+/**
+ * Whether a role in a project's list is one the project's organization
+ * defines: a custom role naming its organization. Such a role is the
+ * organization's to change, so the project only reads it. (`scope` does not
+ * say this: it is `organization` only for an organization's own built-ins.)
+ */
+export const isOrganizationCustomRole = (role: Pick<Role, 'builtIn' | 'organization'>) =>
+  !role.builtIn && role.organization !== null;

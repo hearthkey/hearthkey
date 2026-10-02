@@ -8,7 +8,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'Group admin',
   description:
-    'The two panes the instance’s groups page and an organization’s Groups tab share: GroupList (link draws each row, createRefusal disables New with the reason under it, heading picks h1 or h2) and GroupDetail (members paged and searched, what it reaches, may turning edits off; ownsHeader names the group in the header). With scope, the group has no instance role row.',
+    'The two panes the instance’s groups page and an organization’s Groups tab share: GroupList (link draws each row, createRefusal disables New with the reason under it, heading picks h1 or h2) and GroupDetail (members paged and searched, what it reaches, may turning edits off; ownsHeader names the group in the header). With scope, the group has no instance role row. A project reached through the organization that owns it is marked Through it.',
 };
 
 const group: Group = {
@@ -20,11 +20,46 @@ const group: Group = {
   canCreateProjects: false,
   source: 'local',
   memberCount: 2,
+  organization: null,
   createdAt: '2026-09-01T09:00:00.000Z',
   updatedAt: '2026-09-01T09:00:00.000Z',
 };
 
-const detail: GroupDetailShape = { ...group, projects: [] };
+const viewer = {
+  id: 'ra1',
+  role: 'viewer',
+  customRoleId: null,
+  customRoleSlug: null,
+  isTemporary: false,
+  temporaryMode: '',
+  temporaryRange: '',
+  temporaryAccessStartTime: null,
+  temporaryAccessEndTime: null,
+  expired: false,
+} as const;
+
+// One project reached directly, and one through the organization that owns it.
+const detail: GroupDetailShape = {
+  ...group,
+  projects: [
+    {
+      id: 'p1',
+      slug: 'homelab',
+      name: 'Homelab',
+      roles: [viewer],
+      inherited: false,
+      organization: null,
+    },
+    {
+      id: 'p2',
+      slug: 'acme-api',
+      name: 'Acme API',
+      roles: [{ ...viewer, id: 'ra2' }],
+      inherited: true,
+      organization: { id: 'o1', slug: 'acme', name: 'Acme' },
+    },
+  ],
+};
 
 const members: GroupMember[] = [
   {

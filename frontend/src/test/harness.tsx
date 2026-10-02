@@ -97,8 +97,16 @@ export interface FakeEnvironment {
   name: string;
   slug: string;
   /** Roles and privileges that would need rewriting on a slug change, to
-   * exercise the `environment_slug_in_use` confirmation. */
-  refs?: { roles: number; privileges: number };
+   * exercise the `environment_slug_in_use` confirmation; the organization's
+   * own (`organizationRoles`, `organizationPrivileges`, `guardrails`) refuse
+   * the change even with `rewriteRules`, as the server does. */
+  refs?: {
+    roles: number;
+    privileges: number;
+    organizationRoles?: number;
+    organizationPrivileges?: number;
+    guardrails?: number;
+  };
 }
 
 export interface FakeProject {
@@ -159,6 +167,7 @@ export interface FakeIdentity {
   name: string;
   clientId: string;
   lastLoginAt: string | null;
+  organization?: OrganizationRef | null;
 }
 
 export interface Call {
@@ -358,6 +367,9 @@ export interface FakeGroupReach {
   slug: string;
   name: string;
   roles: FakeGroupRole[];
+  /** Through the group's membership of the organization that owns the project. */
+  inherited?: boolean;
+  organization?: OrganizationRef | null;
 }
 
 /** A group, for the `/admin/groups` page and for picking one on
@@ -374,6 +386,8 @@ export interface FakeGroup {
   members?: Principal[];
   memberCount?: number;
   projects?: FakeGroupReach[];
+  /** The organization that owns it; none by default. */
+  organization?: OrganizationRef | null;
 }
 
 /** A role assignable in the project. Built-ins carry their documents too. */
@@ -467,7 +481,9 @@ export interface FakeUser {
   lastName: string;
   displayName?: string;
   status: UserStatus;
-  instanceRole: InstanceRole;
+  /** Null for a person an organization owns, who then names it in `organization`. */
+  instanceRole: InstanceRole | null;
+  organization?: OrganizationRef | null;
   photoUrl?: string | null;
   mfa?: { totp?: boolean; passkeys?: number };
   /** Group ids, resolved against `groups` when the row is shaped. */
@@ -1210,7 +1226,13 @@ function folderRow(state: FakeApi, folder: FakeFolder, projectId: string): Folde
   };
 }
 
-const identityRow = (i: FakeIdentity): Identity => ({ ...i, createdAt: now, updatedAt: now });
+const identityRow = (i: FakeIdentity): Identity => ({
+  ...i,
+  organization: i.organization ?? null,
+  createdBy: null,
+  createdAt: now,
+  updatedAt: now,
+});
 
 const groupRef = (id: string, groups: FakeGroup[]): GroupRef | null => {
   const g = groups.find((x) => x.id === id);
@@ -1237,6 +1259,7 @@ const groupRow = (g: FakeGroup): Group => ({
   canCreateProjects: g.instanceRole === 'admin',
   source: g.source ?? 'local',
   memberCount: memberCountOf(g),
+  organization: g.organization ?? null,
   createdAt: now,
   updatedAt: now,
 });
@@ -1251,7 +1274,9 @@ const userRow = (u: FakeUser, groups: FakeGroup[]): AdminUser => ({
   photoUrl: u.photoUrl ?? null,
   status: u.status,
   instanceRole: u.instanceRole,
+  organization: u.organization ?? null,
   canCreateProjects: u.instanceRole === 'admin',
+  canCreateIdentities: u.instanceRole === 'admin',
   mfa: { totp: u.mfa?.totp ?? false, passkeys: u.mfa?.passkeys ?? 0 },
   groups: (u.groups ?? []).map((id) => groupRef(id, groups)).filter((g) => g !== null),
   inviteExpiresAt: u.inviteExpiresAt ?? null,
@@ -1273,7 +1298,9 @@ const selfUserRow = (session: FakeSession): AdminUser => ({
   status: 'active',
   // Only an instance-level user reaches the users page, so the self row is one.
   instanceRole: session.instanceRole ?? 'member',
+  organization: null,
   canCreateProjects: session.canCreateProjects,
+  canCreateIdentities: session.canCreateIdentities ?? false,
   mfa: { totp: false, passkeys: 0 },
   groups: [],
   inviteExpiresAt: null,
@@ -1591,7 +1618,7 @@ const roleRow = (r: FakeRole): Role => ({
   assignedCount: r.assignedTo?.length ?? 0,
   hidden: r.hidden ?? false,
   hiddenBy: r.hiddenBy ?? null,
-  scope: r.organization ? 'organization' : 'project',
+  scope: 'project',
   organization: r.organization ?? null,
   createdAt: now,
   updatedAt: now,
@@ -2697,10 +2724,19 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
           if (found.environments.some((e) => e !== existing && e.slug === nextSlug)) {
             return fail(409, 'environment_slug_taken', 'this project already has that slug');
           }
-          if (existing.refs && !body.rewriteRules) {
+          const refs = existing.refs;
+          const organizationRefs = refs
+            ? (refs.organizationRoles ?? 0) +
+              (refs.organizationPrivileges ?? 0) +
+              (refs.guardrails ?? 0)
+            : 0;
+          if (refs && (!body.rewriteRules || organizationRefs > 0)) {
             return fail(409, 'environment_slug_in_use', 'roles and privileges name that slug', {
-              roles: existing.refs.roles,
-              privileges: existing.refs.privileges,
+              roles: refs.roles,
+              privileges: refs.privileges,
+              organizationRoles: refs.organizationRoles ?? 0,
+              organizationPrivileges: refs.organizationPrivileges ?? 0,
+              guardrails: refs.guardrails ?? 0,
             });
           }
           existing.slug = nextSlug;
@@ -3243,7 +3279,14 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
         : null;
 
     if (rest === '' && method === 'GET') {
-      return json(200, { ...groupRow(found), projects: found.projects ?? [] });
+      return json(200, {
+        ...groupRow(found),
+        projects: (found.projects ?? []).map((r) => ({
+          ...r,
+          inherited: r.inherited ?? false,
+          organization: r.organization ?? null,
+        })),
+      });
     }
     if (rest === '' && method === 'PATCH') {
       const blocked = readOnly();

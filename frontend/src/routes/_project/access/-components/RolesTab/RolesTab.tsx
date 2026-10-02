@@ -47,6 +47,7 @@ import {
 import type { AccessScope, Role } from '@/lib/api';
 import { can } from '@/lib/can';
 import { usePagination, useSearchBox } from '@/lib/pagination';
+import { isOrganizationCustomRole } from '@/lib/roles';
 import type { TabAddress } from '../members';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
@@ -107,6 +108,8 @@ export function RolesTab({
   const queryClient = useQueryClient();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(project));
   const inOrganization = isOrganizationScope(project);
+  // In a project, a custom role its organization defines only reads.
+  const fromOrganization = (role: Role) => !inOrganization && isOrganizationCustomRole(role);
   // The project's organization, for naming who hid a role; its layout has read it.
   const organization = useQuery({
     ...projectQueryOptions(inOrganization ? '' : project),
@@ -233,7 +236,7 @@ export function RolesTab({
                 <TableCell className="whitespace-nowrap text-label">
                   {role.builtIn ? (
                     m.roles_built_in_badge()
-                  ) : role.scope === 'organization' ? (
+                  ) : fromOrganization(role) ? (
                     <Rich
                       text={m.roles_organization_badge({
                         organization: role.organization?.name ?? '',
@@ -249,7 +252,7 @@ export function RolesTab({
                     An organization's role is counted across its projects,
                     which is the organization's to show. */}
                 <TableCell className="whitespace-nowrap text-label">
-                  {role.builtIn || role.scope === 'organization'
+                  {role.builtIn || fromOrganization(role)
                     ? null
                     : m.roles_assigned_count({ count: role.assignedCount })}
                 </TableCell>
@@ -269,7 +272,7 @@ export function RolesTab({
                     role.hiddenBy !== 'instance' &&
                     role.hiddenBy !== 'organization'
                   }
-                  mayDelete={may('delete') && !role.builtIn && role.scope !== 'organization'}
+                  mayDelete={may('delete') && !role.builtIn && !fromOrganization(role)}
                   onDuplicate={() => setCreating(role)}
                   onHide={(hidden) => hide.mutate({ role, hidden })}
                   onDelete={() => setDeleting(role)}

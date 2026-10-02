@@ -238,6 +238,29 @@ describe('project settings: environments', () => {
     expect(patches.at(-1)?.body).toEqual({ slug: 'development', rewriteRules: true });
   });
 
+  it("says the organization's own rules hold a slug, without offering a rewrite the server would refuse", async () => {
+    const projects = defaultProjects();
+    projects[0].environments[0].refs = { roles: 0, privileges: 0, guardrails: 1 };
+    const api = fakeApi({ signedIn: true, projects });
+    openPage(api);
+    const user = userEvent.setup();
+    const table = await environmentsTable();
+    const row = (await table.findByText('Staging')).closest('tr')!;
+    const devRow = row.previousElementSibling as HTMLElement;
+    await user.click(within(devRow).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    const slug = within(dialog).getByLabelText('Slug');
+    await user.clear(slug);
+    await user.type(slug, 'development');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(
+      await within(dialog).findByText(/0 roles, 0 privileges and 1 guardrails/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.find('PATCH', '/api/v1/projects/homelab/environments/dev')).toHaveLength(1);
+  });
+
   it('deletes an environment only once its slug is typed exactly', async () => {
     const api = fakeApi({ signedIn: true });
     openPage(api);
@@ -363,6 +386,23 @@ async function chooseOrganization(user: ReturnType<typeof userEvent.setup>, name
 describe('project settings: organization', () => {
   it('only reads for someone who may not move it', async () => {
     openPage(fakeApi({ signedIn: true, projects: inAcme() }));
+    const card = (await screen.findByRole('heading', { name: 'Organization' })).parentElement!;
+    expect(await within(card).findByText('Acme')).toBeInTheDocument();
+    expect(within(card).queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('only reads for an admin the organization owns, who could not follow the project out', async () => {
+    openPage(
+      fakeApi({
+        signedIn: true,
+        projects: inAcme(),
+        session: {
+          instanceRole: null,
+          organization: acme,
+          organizations: [{ ...standing(acme, { admin: true }), owner: true }],
+        },
+      }),
+    );
     const card = (await screen.findByRole('heading', { name: 'Organization' })).parentElement!;
     expect(await within(card).findByText('Acme')).toBeInTheDocument();
     expect(within(card).queryByRole('combobox')).not.toBeInTheDocument();

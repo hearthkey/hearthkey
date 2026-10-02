@@ -1,10 +1,17 @@
 // Machine identities.
 
+import type { OrganizationRef } from './organizations';
+import type { UserRef } from './refs';
+
 export interface Identity {
   id: string;
   name: string;
   clientId: string;
   lastLoginAt: string | null;
+  /** The organization that owns it; null for an instance-level one. */
+  organization: OrganizationRef | null;
+  /** Who made it; null when that is not known or the person is gone. */
+  createdBy: UserRef | null;
   createdAt: string;
   updatedAt: string;
 }

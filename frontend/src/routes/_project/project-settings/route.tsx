@@ -50,6 +50,7 @@ import {
   describeError,
   leaveProject,
   meQueryOptions,
+  organizationNamesSlug,
   permissionsQueryOptions,
   projectKey,
   projectQueryOptions,
@@ -615,7 +616,13 @@ function EditEnvironmentForm({
       onOpenChange(false);
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.code === 'environment_slug_in_use') {
+      // Only the project's own rules can be rewritten from here; while the
+      // organization's name the slug the refusal stands, and says so.
+      if (
+        error instanceof ApiError &&
+        error.code === 'environment_slug_in_use' &&
+        !organizationNamesSlug(error.params)
+      ) {
         setRewritePrompt({
           roles: Number(error.params.roles ?? 0),
           privileges: Number(error.params.privileges ?? 0),

@@ -296,6 +296,29 @@ describe('admin users', () => {
     expect(patch.body).toEqual({ instanceRole: 'admin' });
   });
 
+  it('names the organization that owns a person in place of an instance role, and offers no role change', async () => {
+    const api = seeded();
+    api.users.push({
+      id: 'u-olive',
+      email: 'olive@acme.example',
+      firstName: 'Olive',
+      lastName: 'Owned',
+      status: 'active',
+      instanceRole: null,
+      organization: { id: 'org-acme', slug: 'acme', name: 'Acme' },
+    });
+    await openPage(api);
+    const row = (await screen.findByText('Olive Owned')).closest('tr')!;
+    expect(row).toHaveTextContent('Owned by Acme');
+    expect(row).not.toHaveTextContent('Member');
+    const user = userEvent.setup();
+    const menu = await openRowMenu(user, 'Olive Owned');
+    expect(within(menu).queryByRole('menuitem', { name: 'Change instance role' })).toBeNull();
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Send password reset link' }),
+    ).toBeInTheDocument();
+  });
+
   it('sends a password reset link from the same result dialog', async () => {
     const api = seeded();
     await openPage(api);

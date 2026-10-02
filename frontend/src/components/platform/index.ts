@@ -26,6 +26,7 @@ export * from './PhotoCropper';
 export * from './PrincipalLabel';
 export * from './ProjectCard';
 export * from './ProjectColor';
+export * from './ProjectMoveDialog';
 export * from './ProjectSwitcher';
 export * from './QrCode';
 export * from './RecoveryCodesDialog';

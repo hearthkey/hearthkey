@@ -114,6 +114,7 @@ export const errorCodes = [
   'login_request_expired',
   'route_not_found',
   'organization_not_found',
+  'guardrail_not_found',
   // 405
   'method_not_allowed',
   'versions_read_only',
@@ -150,6 +151,7 @@ export const errorCodes = [
   'membership_inherited',
   'external_members_not_allowed',
   'organization_slug_taken',
+  'guardrail_slug_taken',
   'organization_not_empty',
   'principal_has_outside_access',
   'license_bound_elsewhere',

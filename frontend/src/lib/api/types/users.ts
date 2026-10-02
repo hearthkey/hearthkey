@@ -1,5 +1,6 @@
 import type { MfaSummary } from './account';
 import type { InstanceRole, UserStatus } from './enums';
+import type { OrganizationRef } from './organizations';
 import type { GroupRef, UserRef } from './refs';
 
 // Administration: users, invitations and password resets, as only an
@@ -15,8 +16,13 @@ export interface AdminUser {
   name: string;
   photoUrl: string | null;
   status: UserStatus;
-  instanceRole: InstanceRole;
+  /** Null for a person an organization owns: the instance's roles are not theirs. */
+  instanceRole: InstanceRole | null;
+  /** The organization that owns the account; null for an instance-level one. */
+  organization: OrganizationRef | null;
+  /** Resolved in the owning organization for an owned person. */
   canCreateProjects: boolean;
+  canCreateIdentities: boolean;
   mfa: MfaSummary;
   /** Enough of each group to name and link it. */
   groups: GroupRef[];

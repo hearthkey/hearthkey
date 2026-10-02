@@ -168,6 +168,21 @@ function instanceRoleName(role: InstanceRole): string {
 }
 
 /**
+ * In place of an instance role, for a person an organization owns: the
+ * organization, whose administrators manage the account.
+ */
+function OwnedBy({ user }: { user: AdminUser }) {
+  return (
+    <Badge variant="outline">
+      <Rich
+        text={m.admin_users_owned_by({ organization: user.organization?.name ?? '' })}
+        tags={{ org: (s) => s }}
+      />
+    </Badge>
+  );
+}
+
+/**
  * The people of a scope: every account on the instance (the instance's users
  * page), or one organization's own people and, after them, the members it
  * has from outside (its People tab). One page of them, searched and filtered
@@ -527,9 +542,13 @@ function UserRow({
       </TableCell>
       {scope ? null : (
         <TableCell>
-          <Badge variant={user.instanceRole === 'admin' ? 'default' : 'outline'}>
-            {instanceRoleName(user.instanceRole)}
-          </Badge>
+          {user.instanceRole === null ? (
+            <OwnedBy user={user} />
+          ) : (
+            <Badge variant={user.instanceRole === 'admin' ? 'default' : 'outline'}>
+              {instanceRoleName(user.instanceRole)}
+            </Badge>
+          )}
         </TableCell>
       )}
       <TableCell>
@@ -612,8 +631,9 @@ function UserRow({
                 </>
               ) : (
                 <>
-                  {/* The instance role and the photo are the instance's alone. */}
-                  {!scope && may.edit ? (
+                  {/* The instance role and the photo are the instance's alone,
+                      and an owned person holds no instance role. */}
+                  {!scope && may.edit && user.instanceRole !== null ? (
                     <DropdownMenuItem onClick={() => setConfirm('change-role')}>
                       {m.admin_users_change_role()}
                     </DropdownMenuItem>
@@ -805,7 +825,8 @@ function ChangeRoleDialog({
   user: AdminUser;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [role, setRole] = useState<InstanceRole>(user.instanceRole);
+  // Offered only for an instance-level person, who always holds one.
+  const [role, setRole] = useState<InstanceRole>(user.instanceRole ?? 'member');
   const queryClient = useQueryClient();
   const update = useMutation({
     mutationFn: () => updateUserInstanceRole(user.id, role),
@@ -1293,7 +1314,13 @@ function UserDetailSheet({
                   {scope ? null : (
                     <>
                       <dt className="text-accent">{m.admin_users_column_instance_role()}</dt>
-                      <dd>{instanceRoleName(user.instanceRole)}</dd>
+                      <dd>
+                        {user.instanceRole === null ? (
+                          <OwnedBy user={user} />
+                        ) : (
+                          instanceRoleName(user.instanceRole)
+                        )}
+                      </dd>
                     </>
                   )}
                   <dt className="text-accent">{m.admin_users_column_status()}</dt>
