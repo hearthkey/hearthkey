@@ -155,9 +155,9 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 	if err != nil || len(byProject[p.ID].Roles) != 3 || len(byProject[p.ID].Groups) != 2 {
 		t.Fatalf("roles by project: %+v %v", byProject, err)
 	}
-	anywhere, privileges, err := st.ProjectGrantsOfPrincipal(ctx, user(dana.ID), time.Now())
-	if err != nil || !slices.Equal(grantSlugs(anywhere), []string{"member", "no-access", "viewer"}) || len(privileges) != 0 {
-		t.Fatalf("anywhere: %v %v %v", anywhere, privileges, err)
+	if !holds(t, st, user(dana.ID), authz.SubjectSecrets, authz.ActionDelete, time.Now()) ||
+		holds(t, st, user(dana.ID), authz.SubjectMember, authz.ActionCreate, time.Now()) {
+		t.Fatal("anywhere: the union of member, no-access and viewer")
 	}
 
 	// What she also holds through a group is what a membership listing shows

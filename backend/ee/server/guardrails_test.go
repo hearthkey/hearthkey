@@ -205,3 +205,42 @@ func TestGuardrails(t *testing.T) {
 		t.Fatal("guardrail events not recorded")
 	}
 }
+
+// The directory opens to somebody who may add a member in some project, and
+// that is asked project by project with every rule in force there: an
+// organization's guardrail forbidding member: create closes it to somebody
+// whose only member: create is in that organization's projects, and a
+// project elsewhere opens it again.
+func TestAGuardrailClosesTheDirectory(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	grace := e.invite(admin.Token, "grace@example.com")
+	acme := e.organization(admin.Token, "acme")
+	e.project(admin.Token, "web", &acme.ID)
+	e.addMember(admin.Token, "web", grace.ID, "admin")
+	directory := func() *http.Response {
+		var out httpx.ErrorResponse
+		res := e.call(http.MethodGet, "/api/v1/directory/users?query=Ada", grace.Token, nil, &out)
+		if res.StatusCode == http.StatusForbidden && out.Error.Code != "permission_denied" {
+			t.Fatalf("refused with %q", out.Error.Code)
+		}
+		return res
+	}
+	if res := directory(); res.StatusCode != http.StatusOK {
+		t.Fatalf("an admin of web: %d", res.StatusCode)
+	}
+	if res := e.call(http.MethodPost, "/api/v1/organizations/acme/guardrails", admin.Token, map[string]any{
+		"slug": "no-new-members", "appliesTo": "users",
+		"permissions": rawJSON(`[{"subject":"member","action":["create"],"inverted":true}]`),
+	}, nil); res.StatusCode != http.StatusCreated {
+		t.Fatalf("guardrail: %d", res.StatusCode)
+	}
+	if res := directory(); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("under the guardrail: %d", res.StatusCode)
+	}
+	e.project(admin.Token, "homelab", nil)
+	e.addMember(admin.Token, "homelab", grace.ID, "admin")
+	if res := directory(); res.StatusCode != http.StatusOK {
+		t.Fatalf("an admin of homelab too: %d", res.StatusCode)
+	}
+}

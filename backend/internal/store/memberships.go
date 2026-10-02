@@ -661,68 +661,83 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 	return out, nil
 }
 
-// ProjectGrantsOfPrincipal returns what a principal holds at at across every
-// live project, through a group or directly: the roles in force, each named
-// once with the document of a custom one, and the additional privileges in
-// force, each with its own document. It answers the questions that are about
-// a caller rather than about one project, such as whether they may look
-// someone up in the directory, and it is one query.
+// HoldsInSomeProject reports whether there is at least one live project where
+// a principal's whole rule list at at — every role and additional privilege
+// they hold there, directly, through a group or through the project's
+// organization, and that organization's guardrails for their kind — allows
+// action on subject with no resource named. It answers the questions that are
+// about a caller rather than about one project, such as whether they may look
+// someone up in the directory, and it is one query: the verdict is a predicate
+// here, per project, never a fold in Go across projects, so a forbid in one
+// project (a guardrail above all) closes that project and nothing else, and an
+// allow in one project is never cancelled by a forbid somewhere else.
 //
-// The two are returned apart for the reason authz.Resolution keeps them apart:
-// a role slug is looked up among the built-in roles and a privilege's slug is
-// not a role slug at all, so a privilege called "admin" must never be read as
-// the admin role.
+// builtIn is the built-in project roles' documents by slug, which the caller
+// takes from internal/authz: this package spells no role, and a role
+// assignment naming none of them and no custom role that belongs where it is
+// held grants nothing, as in authz.Resolve. The rule test is the evaluator's
+// for a question with no resource (authz.Allowed with a nil resource): the
+// subject is equal, the action is the one string or among the list, and the
+// rule carries no condition, because a condition never holds for a resource
+// that names nothing; then at least one allow and no forbid. The Go/SQL
+// agreement test in this package runs a table of documents through both.
 //
 // A temporary assignment and a temporary privilege are filtered by their
 // windows here, never by a job: the planned cleanup is housekeeping for
 // long-expired rows and these filters stay as the enforcement.
-func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal, at time.Time) (roles, privileges []authz.Grant, err error) {
+func (s *Store) HoldsInSomeProject(ctx context.Context, p model.Principal, builtIn map[authz.RoleSlug]authz.Document, subject authz.Subject, action authz.Action, at time.Time) (bool, error) {
 	held, ok := heldBy(p, "$1")
 	if !ok {
-		return nil, nil, nil
+		return false, nil
 	}
-	rows, err := s.pool.Query(ctx,
-		"WITH held AS (SELECT m.id AS id, m.project_id AS project_id, m.organization_id AS organization_id, "+heldTarget+" AS target "+
-			"FROM memberships m "+
-			"LEFT JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL "+
-			"LEFT JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL "+
-			"WHERE (pr.id IS NOT NULL OR o.id IS NOT NULL) AND "+held+") "+
-			"SELECT DISTINCT COALESCE(cr.slug, mr.role) AS slug, cr.permissions AS permissions, false AS privilege "+
-			"FROM held JOIN membership_roles mr ON mr.membership_id = held.id AND mr.target = held.target "+
-			"LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND (cr.project_id = held.project_id OR cr.organization_id = "+
-			"COALESCE(held.organization_id, (SELECT cp.organization_id FROM projects cp WHERE cp.id = held.project_id))) "+
-			"WHERE "+liveRole("$2")+" "+
+	documents, err := json.Marshal(builtIn)
+	if err != nil {
+		return false, fmt.Errorf("built-in roles: %w", err)
+	}
+	// reached is the live projects the principal is a member of, as
+	// ProjectStanding answers Member: a project's own membership, or an
+	// organization's that carries a live project grant there. documents is
+	// every document in force in each, guardrails included, and verdicts the
+	// rules among them that speak to the question. The project is hp, never
+	// rp, which is projectOrganization's own alias.
+	var allowed bool
+	err = s.pool.QueryRow(ctx,
+		"WITH reached AS (SELECT p.id FROM projects p WHERE p.deleted_at IS NULL "+
+			"AND (p.id IN (SELECT m.project_id FROM memberships m WHERE "+held+") "+
+			"OR p.organization_id IN (SELECT m.organization_id FROM memberships m WHERE m.project_id IS NULL AND "+held+")) "+
+			"AND EXISTS (SELECT 1 FROM memberships m WHERE "+reachesProject("p.id")+" AND "+held+" AND "+carriesIntoProjects("$2")+")), "+
+			"documents AS ("+
+			"SELECT hp.id AS project_id, CASE WHEN mr.custom_role_id IS NULL THEN $3::jsonb -> mr.role ELSE cr.permissions END AS doc "+
+			"FROM reached hp JOIN memberships m ON "+reachesProject("hp.id")+" AND "+held+" "+
+			"JOIN membership_roles mr ON mr.membership_id = m.id AND mr.target = "+heldTarget+" AND "+liveRole("$2")+joinCustomRole("hp.id")+" "+
 			"UNION ALL "+
-			"SELECT DISTINCT ap.slug AS slug, ap.permissions AS permissions, true AS privilege "+
-			"FROM held JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = held.target "+
-			"WHERE "+livePrivilege("$2")+" "+
-			"ORDER BY privilege, slug",
-		p.ID, at)
+			"SELECT hp.id AS project_id, ap.permissions AS doc "+
+			"FROM reached hp JOIN memberships m ON "+reachesProject("hp.id")+" AND "+held+" "+
+			"JOIN additional_privileges ap ON ap.membership_id = m.id AND ap.target = "+heldTarget+" AND "+livePrivilege("$2")+" "+
+			"UNION ALL "+
+			"SELECT hp.id AS project_id, gr.permissions AS doc FROM reached hp "+
+			"JOIN organization_guardrails gr ON "+guardrailsBinding("hp.id", "$6")+"), "+
+			"verdicts AS (SELECT d.project_id, COALESCE((r.rule->>'inverted')::boolean, false) AS forbids FROM documents d "+
+			"CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(d.doc) = 'array' THEN d.doc ELSE '[]'::jsonb END) AS r(rule) "+
+			"WHERE "+ruleSpeaksTo("r.rule", "$4", "$5")+") "+
+			"SELECT EXISTS (SELECT 1 FROM verdicts GROUP BY project_id HAVING bool_or(NOT forbids) AND NOT bool_or(forbids))",
+		p.ID, at, documents, string(subject), string(action), string(model.GuardrailAppliesToPrincipal(p.Type))).Scan(&allowed)
 	if err != nil {
-		return nil, nil, wrapErr(err)
+		return false, wrapErr(err)
 	}
-	type row struct {
-		Slug        string
-		Permissions []byte
-		Privilege   bool
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
-	if err != nil {
-		return nil, nil, wrapErr(err)
-	}
-	roles, privileges = make([]authz.Grant, 0, len(list)), make([]authz.Grant, 0, len(list))
-	for _, r := range list {
-		g, err := grant(r.Slug, "", r.Permissions, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		if r.Privilege {
-			privileges = append(privileges, g)
-			continue
-		}
-		roles = append(roles, g)
-	}
-	return roles, privileges, nil
+	return allowed, nil
+}
+
+// ruleSpeaksTo is the predicate "the stored rule (a jsonb object) applies to
+// action on subject for a question that names no resource": the evaluator's
+// applies with a nil resource. The action is one string or a list of them,
+// as CASL allows both; conditions absent, null or empty hold for every
+// resource, and any condition at all holds for none when nothing is named.
+func ruleSpeaksTo(rule, subject, action string) string {
+	return "(jsonb_typeof(" + rule + ") = 'object' AND " + rule + "->>'subject' = " + subject +
+		" AND (CASE jsonb_typeof(" + rule + "->'action') WHEN 'string' THEN " + rule + "->>'action' = " + action +
+		" WHEN 'array' THEN " + rule + "->'action' @> jsonb_build_array(" + action + "::text) ELSE false END)" +
+		" AND (" + rule + "->'conditions' IS NULL OR " + rule + "->'conditions' IN ('null'::jsonb, '{}'::jsonb)))"
 }
 
 // ListProjectMemberships returns the memberships of one project, one page of

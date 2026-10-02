@@ -14,16 +14,6 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// grantSlugs names the roles a list of grants carries, which is what the
-// tests that do not care about the documents compare.
-func grantSlugs(grants []authz.Grant) []string {
-	out := make([]string, 0, len(grants))
-	for _, g := range grants {
-		out = append(out, string(g.Slug))
-	}
-	return out
-}
-
 // documentText is a grant's document written back as JSON, for the tests
 // that look for one word in it.
 func documentText(d authz.Document) string {
@@ -178,9 +168,10 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 	if err != nil || !slices.Contains(byProject[p.ID].Roles, "operator") {
 		t.Fatalf("by project: %+v %v", byProject, err)
 	}
-	anywhere, _, err := st.ProjectGrantsOfPrincipal(ctx, user(dana.ID), time.Now())
-	if err != nil || !slices.Contains(grantSlugs(anywhere), "operator") {
-		t.Fatalf("anywhere: %+v %v", anywhere, err)
+	// Asked about no project in particular, the operator's rule is read and
+	// holds for nothing named, because it is narrowed to prod.
+	if holds(t, st, user(dana.ID), authz.SubjectSecrets, authz.ActionReadValue, time.Now()) {
+		t.Fatal("anywhere: a rule narrowed to prod held for nothing named")
 	}
 }
 

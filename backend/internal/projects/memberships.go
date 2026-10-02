@@ -229,36 +229,32 @@ func (s *Service) AdminsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 	return out, nil
 }
 
-// HoldsAnywhere reports whether the caller holds this permission in any
-// project at all. It is what a route that is not about one project asks —
-// finding someone in the directory to give access to — and it is one query,
-// because the grants are expanded here rather than in SQL.
+// HoldsAnywhere reports whether there is a project where the caller's whole
+// resolved rule list allows this permission. It is what a route that is not
+// about one project asks — finding someone in the directory to give access
+// to — and it is one query, which decides project by project in SQL: the
+// roles and additional privileges held there, directly, through a group or
+// through the organization, and the organization's guardrails, with a forbid
+// winning inside that project only. Folding grants together across projects
+// instead would let an allow in one project outvote a guardrail that closes
+// it, or a forbid in one close another.
 //
 // An additional privilege counts exactly as a role does, because it is access
 // held in a project like any other: a one-off grant of member: create opens
-// the directory as the member role does. A privilege's rules are its own
-// document, never looked up among the built-in roles, for the reason
-// authz.Resolve keeps the two apart.
+// the directory as the member role does.
 func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject authz.Subject, action authz.Action) (bool, error) {
-	roles, privileges, err := s.st.ProjectGrantsOfPrincipal(ctx, p, s.now())
+	if !authz.KnownSubject(subject) || !authz.KnownAction(subject, action) {
+		return false, nil
+	}
+	builtIn := map[authz.RoleSlug]authz.Document{}
+	for _, role := range authz.BuiltInProjectRoles() {
+		builtIn[role.Slug] = role.Permissions
+	}
+	allowed, err := s.st.HoldsInSomeProject(ctx, p, builtIn, subject, action, s.now())
 	if err != nil {
-		return false, fmt.Errorf("project grants: %w", err)
+		return false, fmt.Errorf("holds in some project: %w", err)
 	}
-	for _, grant := range roles {
-		document := grant.Permissions
-		if role, ok := authz.BuiltInProjectRole(grant.Slug); ok {
-			document = role.Permissions
-		}
-		if authz.Allowed(document, subject, action, nil) {
-			return true, nil
-		}
-	}
-	for _, grant := range privileges {
-		if authz.Allowed(grant.Permissions, subject, action, nil) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return allowed, nil
 }
 
 // Memberships returns one page of a project's memberships, oldest first, with
