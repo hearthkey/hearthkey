@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import type { Locale } from '@/paraglide/runtime';
-import { durationLeft, fullTime, shortDate, splitKey, timeAgo } from './format';
+import { durationLeft, durationOf, fullTime, shortDate, splitKey, timeAgo } from './format';
 
 describe('timeAgo', () => {
   const now = Date.parse('2026-09-10T12:00:00Z');
@@ -70,5 +70,14 @@ describe('shortDate', () => {
   it('is a day without a year or a time', () => {
     expect(shortDate('2026-09-14T12:00:00Z')).toMatch(/^(Sep 14|14 Sep)$/);
     expect(shortDate('nope')).toBe('');
+  });
+});
+
+describe('durationOf', () => {
+  it('says a limit in the largest unit that is exact', () => {
+    expect(durationOf(2_592_000)).toBe('30 days');
+    expect(durationOf(43_200)).toBe('12 hours');
+    expect(durationOf(300)).toBe('5 minutes');
+    expect(durationOf(90)).toBe('90 seconds');
   });
 });

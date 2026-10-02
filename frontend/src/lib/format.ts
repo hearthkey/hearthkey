@@ -85,3 +85,17 @@ export function durationLeft(iso: string, now = Date.now()): string {
   }
   return unitAmount(minutes, 'minute');
 }
+
+/**
+ * A length of time given in seconds, in the largest whole unit that says it
+ * exactly: "12 hours", "30 days", "5 minutes". For a limit in a sentence,
+ * where "720 hours" would read as a puzzle.
+ */
+export function durationOf(seconds: number): string {
+  const long = (value: number, unit: 'day' | 'hour' | 'minute' | 'second') =>
+    new Intl.NumberFormat(getLocale(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+  if (seconds > 0 && seconds % 86_400 === 0) return long(seconds / 86_400, 'day');
+  if (seconds > 0 && seconds % 3600 === 0) return long(seconds / 3600, 'hour');
+  if (seconds > 0 && seconds % 60 === 0) return long(seconds / 60, 'minute');
+  return long(seconds, 'second');
+}

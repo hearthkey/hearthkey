@@ -1405,5 +1405,18 @@
   "admin_projects_add_grants_label": "May create",
   "admin_projects_grant_project": "Projects",
   "admin_projects_grant_identity": "Machine identities",
-  "admin_projects_grant_organization": "Organizations"
+  "admin_projects_grant_organization": "Organizations",
+  "error_organization_not_found": "That organization does not exist, or you are not in it.",
+  "error_organization_slug_taken": "Another organization already uses that slug.",
+  "error_organization_not_empty": "This organization still owns things. Move or delete them first: projects {projects}, people {users}, identities {identities}, groups {groups}.",
+  "error_principal_has_outside_access": "This still has access outside the organization. Remove it first: memberships {memberships}, privileges {privileges}, groups {groups}.",
+  "error_principal_has_outside_access_admin": "An instance admin stays at the instance level and cannot move into an organization.",
+  "error_principal_has_outside_access_members": "Some of this group's members are not the organization's own and not allowed in from outside: {members}.",
+  "error_license_bound_elsewhere": "This licence key is already in use on another server. Move it to this one on the licence portal.",
+  "error_license_set_by_environment": "The licence key is set on the server by HEARTHKEY_LICENSE_KEY, so it cannot be changed here.",
+  "error_guardrail_allows": "Rule {rule} allows something. A guardrail can only forbid.",
+  "error_license_invalid": "That licence key is not valid.",
+  "error_policy_exceeds_instance": "That is longer than this server allows. The most is {max}.",
+  "error_license_required": "Needs an enterprise licence.",
+  "error_license_service_unreachable": "The licence service could not be reached. Try again later."
 }

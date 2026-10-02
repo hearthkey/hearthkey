@@ -1,5 +1,6 @@
 import { m } from '@/paraglide/messages';
 import type { ErrorCode } from '../errorCodes';
+import { durationOf } from '../format';
 import { roleName } from '../roles';
 import { ApiError } from './client';
 import type { ErrorBody } from './types';
@@ -185,6 +186,36 @@ const byCode: Record<string, (p: Params) => string> = {
   rate_limited: (p) => m.error_rate_limited({ seconds: num(p.retryAfter, 60) }),
   unavailable: (p) => m.error_unavailable({ reason: str(p.reason) }),
   internal_error: () => m.error_internal_error(),
+  organization_not_found: () => m.error_organization_not_found(),
+  organization_slug_taken: () => m.error_organization_slug_taken(),
+  organization_not_empty: (p) =>
+    m.error_organization_not_empty({
+      projects: num(p.projects, 0),
+      users: num(p.users, 0),
+      identities: num(p.identities, 0),
+      groups: num(p.groups, 0),
+    }),
+  // One code for every reason a principal cannot move into an organization:
+  // an instance admin, a group with members from elsewhere, or access held
+  // outside it, each with the counts that say what is in the way.
+  principal_has_outside_access: (p) =>
+    p.instanceAdmin === true
+      ? m.error_principal_has_outside_access_admin()
+      : num(p.members, 0) > 0
+        ? m.error_principal_has_outside_access_members({ members: num(p.members, 0) })
+        : m.error_principal_has_outside_access({
+            memberships: num(p.memberships, 0),
+            privileges: num(p.privileges, 0),
+            groups: num(p.groups, 0),
+          }),
+  license_bound_elsewhere: () => m.error_license_bound_elsewhere(),
+  license_set_by_environment: () => m.error_license_set_by_environment(),
+  guardrail_allows: (p) => m.error_guardrail_allows({ rule: num(p.index, 0) + 1 }),
+  license_invalid: () => m.error_license_invalid(),
+  policy_exceeds_instance: (p) =>
+    m.error_policy_exceeds_instance({ max: durationOf(num(p.max, 0)) }),
+  license_required: () => m.error_license_required(),
+  license_service_unreachable: () => m.error_license_service_unreachable(),
 } satisfies Record<ErrorCode, (p: Params) => string>;
 
 /**

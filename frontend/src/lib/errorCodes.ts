@@ -76,6 +76,9 @@ export const errorCodes = [
   'photo_dimensions_too_large',
   'photo_unreadable',
   'principal_out_of_scope',
+  'guardrail_allows',
+  'license_invalid',
+  'policy_exceeds_instance',
   // 401
   'unauthorized',
   'invalid_credentials',
@@ -87,6 +90,7 @@ export const errorCodes = [
   'user_session_required',
   'permission_denied',
   'step_up_required',
+  'license_required',
   'mfa_required_by_organization',
   'organization_session_expired',
   'organization_token_expired',
@@ -109,6 +113,7 @@ export const errorCodes = [
   'login_request_not_found',
   'login_request_expired',
   'route_not_found',
+  'organization_not_found',
   // 405
   'method_not_allowed',
   'versions_read_only',
@@ -144,12 +149,19 @@ export const errorCodes = [
   'passkeys_unavailable',
   'membership_inherited',
   'external_members_not_allowed',
+  'organization_slug_taken',
+  'organization_not_empty',
+  'principal_has_outside_access',
+  'license_bound_elsewhere',
+  'license_set_by_environment',
   // 413
   'photo_too_large',
   // 429
   'rate_limited',
   // 503
   'unavailable',
+  // 502
+  'license_service_unreachable',
   // 500
   'internal_error',
 ] as const;
