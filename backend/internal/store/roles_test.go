@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
 // grantSlugs names the roles a list of grants carries, which is what the
@@ -287,5 +288,30 @@ func TestProjectRuleDocuments(t *testing.T) {
 	slices.Sort(kinds)
 	if !slices.Equal(kinds, []string{RuleDocumentPrivilege, RuleDocumentRole}) {
 		t.Fatalf("kinds %v", kinds)
+	}
+}
+
+// A role listing's cursor is the key ProjectRoleCursorKey made: part and
+// slug. A bare slug is nobody's key, and resumes where any made-up cursor
+// does rather than being read as one of the project's own.
+func TestRoleCursorIsTheKeyAlone(t *testing.T) {
+	st, by := projectsFixture(t)
+	ctx := context.Background()
+	p, _ := newProject(t, st, by, "homelab", "dev")
+	var rows []model.ProjectRole
+	for _, slug := range []string{"alpha", "bravo", "charlie"} {
+		r, err := st.CreateProjectRole(ctx, NewProjectRole{ProjectID: p.ID, Name: slug, Slug: slug, Permissions: []byte(`[]`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, r)
+	}
+	after, err := st.ListProjectRoles(ctx, p.ID, "", PageQuery{After: ProjectRoleCursorKey(rows[1]), Limit: 10})
+	if err != nil || len(after.Rows) != 1 || after.Rows[0].Slug != "charlie" {
+		t.Fatalf("after bravo's key: %+v %v", after.Rows, err)
+	}
+	bare, err := st.ListProjectRoles(ctx, p.ID, "", PageQuery{After: "bravo", Limit: 10})
+	if err != nil || len(bare.Rows) != 3 {
+		t.Fatalf("after a bare slug: %+v %v", bare.Rows, err)
 	}
 }

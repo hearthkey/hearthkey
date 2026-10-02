@@ -42,8 +42,9 @@ var (
 	ErrTooManyEnvironments = apierr.New("too_many_environments", fmt.Sprintf("a project may have at most %d environments", MaxEnvironments)).
 				With(map[string]any{"max": MaxEnvironments})
 	// ErrEnvironmentSlugInUse answers re-slugging an environment that the
-	// project's rules name, without asking for them to be rewritten. Its
-	// params count the roles and the privileges that would change meaning.
+	// project's rules name, without asking for them to be rewritten, or that
+	// its organization's rules name, which a project's rename never rewrites.
+	// Its params count the documents of each kind that would change meaning.
 	ErrEnvironmentSlugInUse = apierr.New("environment_slug_in_use",
 		"roles or privileges in this project name that environment slug")
 )
@@ -523,11 +524,17 @@ func (s *Service) PatchEnvironment(ctx context.Context, c auth.Caller, ref, slug
 }
 
 // rulesNaming is the check a re-slug runs, as the store's transaction runs it:
-// which of the project's roles and privileges name the old slug. Without
-// rewriteRules it refuses, with the two counts, because renaming would silently
-// change what those rules match; with it, the rewritten documents go back in
-// the same transaction as the rename. It is the one place a stored document is
-// opened outside a permission decision, and it opens it through internal/authz.
+// which of the project's roles and privileges, and of the documents its
+// organization applies in it, name the old slug. Without rewriteRules it
+// refuses, with the counts, because renaming would silently change what those
+// rules match; with it, the project's own rewritten documents go back in the
+// same transaction as the rename. The organization's are never rewritten from
+// here: they name the slug in every project it owns, and a project's
+// administrator may not change them, so while one names the old slug the
+// rename is refused, rewriteRules or not — renaming a guardrail's environment
+// would otherwise walk the project out from under it. It is the one place a
+// stored document is opened outside a permission decision, and it opens it
+// through internal/authz.
 func (s *Service) rulesNaming(slug string, in EnvironmentInput) store.RewriteFunc {
 	if in.Slug == nil || *in.Slug == slug {
 		return nil
@@ -554,9 +561,13 @@ func (s *Service) rulesNaming(slug string, in EnvironmentInput) store.RewriteFun
 		if len(rewrites) == 0 {
 			return nil, nil
 		}
-		if !in.RewriteRules {
+		inherited := counts[store.RuleDocumentOrganizationRole] + counts[store.RuleDocumentOrganizationPrivilege] + counts[store.RuleDocumentGuardrail]
+		if !in.RewriteRules || inherited > 0 {
 			return nil, ErrEnvironmentSlugInUse.With(map[string]any{
 				"roles": counts[store.RuleDocumentRole], "privileges": counts[store.RuleDocumentPrivilege],
+				"organizationRoles":      counts[store.RuleDocumentOrganizationRole],
+				"organizationPrivileges": counts[store.RuleDocumentOrganizationPrivilege],
+				"guardrails":             counts[store.RuleDocumentGuardrail],
 			})
 		}
 		return rewrites, nil
@@ -691,9 +702,12 @@ func (s *Service) SetOrganization(ctx context.Context, c auth.Caller, project mo
 		return s.withEnvironments(ctx, project)
 	}
 	moved, err := s.st.SetProjectOrganization(ctx, project.ID, to)
+	var held store.OrganizationRolesHeld
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Project{}, ErrProjectNotFound
+	case errors.As(err, &held):
+		return Project{}, ErrRoleInUse.With(map[string]any{"count": held.Count})
 	case err != nil:
 		return Project{}, fmt.Errorf("move project: %w", err)
 	}

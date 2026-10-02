@@ -81,14 +81,10 @@ func ProjectRoleCursorKey(r model.ProjectRole) string {
 	return part + "\x1f" + r.Slug
 }
 
-// splitRoleCursor reads a key made by ProjectRoleCursorKey. A bare slug is
-// read as one of the project's own, and anything else resumes somewhere in
-// the listing, as every made-up cursor does.
+// splitRoleCursor reads a key made by ProjectRoleCursorKey. Anything else
+// resumes somewhere in the listing, as every made-up cursor does.
 func splitRoleCursor(after string) (bool, string) {
-	part, slug, ok := strings.Cut(after, "\x1f")
-	if !ok {
-		return false, after
-	}
+	part, slug, _ := strings.Cut(after, "\x1f")
 	return part == "1", slug
 }
 
@@ -345,7 +341,9 @@ func (s *Store) InstanceHiddenRoles(ctx context.Context) ([]string, error) {
 // RuleDocument is one stored permission document with the row it belongs to,
 // for the one-off scan an environment rename runs over a project's rules.
 type RuleDocument struct {
-	// Kind is RuleDocumentRole or RuleDocumentPrivilege.
+	// Kind is RuleDocumentRole or RuleDocumentPrivilege for the project's own,
+	// and one of the RuleDocumentOrganization kinds for a document of the
+	// organization that owns it, which applies in the project too.
 	Kind string
 	ID   uuid.UUID
 	// Permissions is the document as it is stored.
@@ -356,6 +354,13 @@ type RuleDocument struct {
 const (
 	RuleDocumentRole      = "role"
 	RuleDocumentPrivilege = "privilege"
+	// The organization's custom roles, the project privileges its
+	// memberships apply in every project it owns, and its guardrails. They
+	// name an environment by slug in every project the organization owns, so
+	// one project's rename is never a reason to rewrite them.
+	RuleDocumentOrganizationRole      = "organizationRole"
+	RuleDocumentOrganizationPrivilege = "organizationPrivilege"
+	RuleDocumentGuardrail             = "guardrail"
 )
 
 // RewriteFunc is handed every permission document of the project, inside the
@@ -366,7 +371,9 @@ const (
 type RewriteFunc func(docs []RuleDocument) ([]RuleDocument, error)
 
 // projectRuleDocuments reads every permission document of one project: its
-// custom roles, and the additional privileges on its memberships. It is the
+// custom roles and the additional privileges on its memberships, and then the
+// documents its organization applies in it: the organization's custom roles,
+// its memberships' project privileges and its guardrails. It is the
 // only read that goes anywhere near the inside of a document, and it does not
 // go inside: the rename check reads them in Go, where the rule format lives.
 // The rows are locked, because the caller is about to rewrite them.
@@ -392,7 +399,25 @@ func projectRuleDocuments(ctx context.Context, q querier, projectID uuid.UUID) (
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	return append(list, rest...), nil
+	list = append(list, rest...)
+	// What the live organization that owns the project applies in it: read,
+	// never written here, and held still while the rename decides.
+	inherited, err := q.Query(ctx,
+		"SELECT '"+RuleDocumentOrganizationRole+"'::text AS kind, r.id AS id, r.permissions AS permissions "+
+			"FROM project_roles r WHERE r.organization_id = "+projectOrganization("$1")+" "+
+			"UNION ALL SELECT '"+RuleDocumentOrganizationPrivilege+"'::text, ap.id, ap.permissions "+
+			"FROM additional_privileges ap JOIN memberships m ON m.id = ap.membership_id "+
+			"WHERE m.organization_id = "+projectOrganization("$1")+" AND ap.target = '"+model.TargetProjects+"' "+
+			"UNION ALL SELECT '"+RuleDocumentGuardrail+"'::text, gr.id, gr.permissions "+
+			"FROM organization_guardrails gr WHERE gr.organization_id = "+projectOrganization("$1"), projectID)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	more, err := pgx.CollectRows(inherited, pgx.RowToStructByName[RuleDocument])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	return append(list, more...), nil
 }
 
 // ProjectRuleDocuments is the same read outside a transaction, for a caller

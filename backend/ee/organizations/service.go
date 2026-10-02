@@ -269,6 +269,17 @@ func (s *Service) moveOut(ctx context.Context, c auth.Caller, project model.Proj
 	if !owned.None() {
 		return organizations.ErrPrincipalOutOfScope.With(owned.Params())
 	}
+	// Nor while the project's own memberships hold the organization's custom
+	// roles: outside it they would grant nothing yet stay, and come back to
+	// life if the project ever returned. They are changed or removed first,
+	// as the owned members are.
+	held, err := s.st.CountOrganizationRoleAssignments(ctx, project.ID)
+	if err != nil {
+		return fmt.Errorf("count organization role assignments: %w", err)
+	}
+	if held > 0 {
+		return projects.ErrRoleInUse.With(map[string]any{"count": held})
+	}
 	return nil
 }
 

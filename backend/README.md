@@ -160,7 +160,7 @@ Everything is under `/api/v1`, JSON in and out, camelCase fields, timestamps as 
 | `POST …/permissions:check` | `member: read` | For a named principal, an action and an address: `allowed`, a `reason` (`allowed`, `forbidden`, `no_rule`) and every rule that matched with the role or privilege it came from, how it is held (`direct`, `group:<slug>`, `organization:<slug>`, `organization:<slug> group:<slug>`) and where it sits in that document |
 | `GET /projects/{project}/environments` | `environments: read` | The environments in position order |
 | `POST …/environments` | `environments: create` | `name`, optional `slug` and `position` (appended by default) |
-| `PATCH …/environments/{env}` | `environments: edit` | `name`, `slug` and/or `position`; repositioning renumbers the rest in one transaction. Re-slugging one that roles or privileges name is 409 `environment_slug_in_use` with the counts, unless the body carries `rewriteRules: true`, which rewrites them in the same transaction |
+| `PATCH …/environments/{env}` | `environments: edit` | `name`, `slug` and/or `position`; repositioning renumbers the rest in one transaction. Re-slugging one that roles or privileges name is 409 `environment_slug_in_use` with the counts, unless the body carries `rewriteRules: true`, which rewrites them in the same transaction. In an organization's project its custom roles, its memberships' project privileges and its guardrails are counted too and never rewritten from a project: while one of them names the slug the rename is refused, `rewriteRules` or not |
 | `DELETE …/environments/{env}` | `environments: delete` | Soft delete with `?confirm=` the slug; reads of it answer `environment_not_found` at once |
 | `GET …/folders` | `secret-folders: read` | The project's folders inside `?path=` (the root by default), or the whole subtree with `?recursive=true`, each with what it holds: its live subfolders, and the secrets directly in it the caller may describe, across every environment. A folder the caller's rules do not reach is not listed. `?search=` keeps the ones whose `name` contains it, case-insensitively |
 | `POST …/folders` | `secret-folders: create` on each level created | `path`, `name`, optional `description`; the levels above it are created too. 409 `folder_exists` |
@@ -760,7 +760,7 @@ It prints no credential, because there is none to print: the password still work
 | 405 | `versions_read_only` | versions are read-only |  |
 | 409 | `project_slug_taken` | a project with that slug already exists |  |
 | 409 | `environment_slug_taken` | an environment with that slug already exists in this project |  |
-| 409 | `environment_slug_in_use` | roles or privileges in this project name that environment slug | `roles` and `privileges`, how many of each would change meaning |
+| 409 | `environment_slug_in_use` | roles or privileges in this project name that environment slug | `roles` and `privileges`, how many of the project's own would change meaning; `organizationRoles`, `organizationPrivileges` and `guardrails`, how many of its organization's |
 | 409 | `role_slug_taken` | a role with that slug already exists in this project |  |
 | 409 | `role_in_use` | that role is still assigned | `count`, how many assignments name it |
 | 409 | `role_hidden` | that role is hidden | `role`, the slug |

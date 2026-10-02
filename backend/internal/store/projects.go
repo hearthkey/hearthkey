@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -299,6 +300,13 @@ func (s *Store) SetProjectOrganization(ctx context.Context, id uuid.UUID, organi
 		if !owned.None() {
 			return model.Project{}, model.ErrPrincipalOutOfScope.With(owned.Params())
 		}
+		held, err := countOrganizationRoleAssignments(ctx, tx, id)
+		if err != nil {
+			return model.Project{}, err
+		}
+		if held > 0 {
+			return model.Project{}, OrganizationRolesHeld{Count: held}
+		}
 	} else if err := admitMembers(ctx, tx, id, *organization); err != nil {
 		return model.Project{}, err
 	}
@@ -313,6 +321,33 @@ func (s *Store) SetProjectOrganization(ctx context.Context, id uuid.UUID, organi
 		return model.Project{}, wrapErr(err)
 	}
 	return p, wrapErr(tx.Commit(ctx))
+}
+
+// OrganizationRolesHeld refuses moving a project out of its organization while
+// its own memberships still hold that organization's custom roles: outside
+// the organization they would grant nothing yet stay listed, and moving the
+// project back would quietly revive them. Count is how many assignments name
+// one, expired ones included, as a role's delete counts them.
+type OrganizationRolesHeld struct{ Count int }
+
+func (e OrganizationRolesHeld) Error() string {
+	return fmt.Sprintf("%d assignments of the organization's roles", e.Count)
+}
+
+// CountOrganizationRoleAssignments counts the assignments on a project's own
+// memberships that name a custom role of an organization, which only the
+// project's organization's can be.
+func (s *Store) CountOrganizationRoleAssignments(ctx context.Context, project uuid.UUID) (int, error) {
+	return countOrganizationRoleAssignments(ctx, s.pool, project)
+}
+
+func countOrganizationRoleAssignments(ctx context.Context, q rowQuerier, project uuid.UUID) (int, error) {
+	var n int
+	err := q.QueryRow(ctx,
+		"SELECT count(*) FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
+			"JOIN project_roles cr ON cr.id = mr.custom_role_id AND cr.organization_id IS NOT NULL WHERE m.project_id = $1",
+		project).Scan(&n)
+	return n, wrapErr(err)
 }
 
 // admitMembers is confinement for a project moving into an organization: each

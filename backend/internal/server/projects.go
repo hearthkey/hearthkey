@@ -396,7 +396,8 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 		errors.Is(err, organizations.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken),
-		errors.Is(err, projects.ErrEnvironmentSlugInUse), errors.Is(err, organizations.ErrExternalMembersNotAllowed):
+		errors.Is(err, projects.ErrEnvironmentSlugInUse), errors.Is(err, organizations.ErrExternalMembersNotAllowed),
+		errors.Is(err, projects.ErrRoleInUse):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired), authz.IsDoorRefusal(err):
 		httpx.Fail(w, http.StatusForbidden, err)

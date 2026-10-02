@@ -653,7 +653,7 @@ func TestStartCursorAndThePageAfterTheEnd(t *testing.T) {
 	}
 
 	var roles api.RoleListResponse
-	s.call(http.MethodGet, homelab+"/roles?limit=2&cursor="+cursorOf("c\x1fzzz"), admin, nil, &roles)
+	s.call(http.MethodGet, homelab+"/roles?limit=2&cursor="+cursorOf("c\x1f1\x1fzzz"), admin, nil, &roles)
 	if len(roles.Roles) != 0 || roles.Offset != 5 || roles.TotalCount != 5 || roles.PrevCursor == nil {
 		t.Fatalf("roles past the end: %+v", roles)
 	}
