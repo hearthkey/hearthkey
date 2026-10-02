@@ -276,7 +276,8 @@ func Resolve(ctx context.Context, g Grants, project uuid.UUID, principal model.P
 }
 
 // expandRoles turns the role assignments in force into one stretch of rules
-// per role, in slug order so that a resolution reads the same way twice. A
+// per role, in slug order, the nearer of two roles sharing a slug first, so
+// that a resolution reads the same way twice. A
 // role held several ways — directly, through a group, through an
 // organization — is one stretch, reported as the nearest of them: its rules
 // are the same either way. A custom role is told apart by its id, because a
@@ -302,6 +303,9 @@ func expandRoles(grants []Grant, builtIn func(RoleSlug) (BuiltInRole, bool)) (Do
 	}
 	slices.SortFunc(roles, func(a, b held) int {
 		if c := strings.Compare(string(a.grant.Slug), string(b.grant.Slug)); c != 0 {
+			return c
+		}
+		if c := indirection(a.grant) - indirection(b.grant); c != 0 {
 			return c
 		}
 		return strings.Compare(a.key, b.key)
