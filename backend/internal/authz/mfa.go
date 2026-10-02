@@ -2,7 +2,9 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +31,27 @@ import (
 // session still works everywhere else.
 var ErrMfaRequiredByOrganization = apierr.New("mfa_required_by_organization",
 	"this organization requires two-step verification")
+
+// ErrOrganizationSessionExpired answers a person whose session is older than
+// the organization's sessionMaxLifetime, acting on it or one of its projects.
+// It is asked where ErrMfaRequiredByOrganization is, carries the same params,
+// and is fixed the same way: signing in again. The session still works
+// everywhere else.
+var ErrOrganizationSessionExpired = apierr.New("organization_session_expired",
+	"this organization requires a newer sign-in")
+
+// ErrOrganizationTokenExpired answers a machine identity whose token is older
+// than the organization's identityTokenTtl, acting on it or one of its
+// projects. Logging in again issues a token the door lets through.
+var ErrOrganizationTokenExpired = apierr.New("organization_token_expired",
+	"this organization requires a newer machine token")
+
+// IsDoorRefusal reports whether err is one of the answers an organization's
+// door gives, all of them 403 and each fixed by signing in again.
+func IsDoorRefusal(err error) bool {
+	return errors.Is(err, ErrMfaRequiredByOrganization) || errors.Is(err, ErrOrganizationSessionExpired) ||
+		errors.Is(err, ErrOrganizationTokenExpired)
+}
 
 // MfaRequired reports whether a session is refused for want of a second step:
 // a requirement that has already been resolved for this caller applies, the
@@ -83,14 +106,35 @@ type DoorPolicy struct {
 	Organization model.OrganizationRef
 	// RequiresMfa says its two-step requirement applies to this principal.
 	RequiresMfa bool
+	// SessionMaxLifetime is how old a person's session may be when it acts
+	// there, nil for no limit beyond the instance's own.
+	SessionMaxLifetime *time.Duration
+	// IdentityTokenTTL is how old a machine identity's token may be when it
+	// acts there, nil for no limit beyond the instance's own.
+	IdentityTokenTTL *time.Duration
 }
 
-// Refusal is what the door answers this session: nil to let it in, or the
-// refusal naming the organization. A machine identity is never refused for
-// want of a second step.
-func (p DoorPolicy) Refusal(session model.AccessToken) error {
+// Refusal is what the door answers this session at now: nil to let it in, or
+// the refusal naming the organization. A person is asked for a second step
+// first, since signing in with one also renews the session, and then for a
+// session no older than the organization allows; a machine identity is never
+// asked for a second step, only for a token no older than the organization
+// allows. Age is counted from when the session was signed in, which a CLI
+// session inherits from the browser session that approved it.
+func (p DoorPolicy) Refusal(session model.AccessToken, now time.Time) error {
 	if MfaRequired(p.RequiresMfa, session) {
 		return ErrMfaRequiredByOrganization.With(OrganizationParams(p.Organization))
+	}
+	age := now.Sub(session.CreatedAt)
+	switch session.Principal.Type {
+	case model.PrincipalUser:
+		if p.SessionMaxLifetime != nil && age > *p.SessionMaxLifetime {
+			return ErrOrganizationSessionExpired.With(OrganizationParams(p.Organization))
+		}
+	case model.PrincipalIdentity:
+		if p.IdentityTokenTTL != nil && age > *p.IdentityTokenTTL {
+			return ErrOrganizationTokenExpired.With(OrganizationParams(p.Organization))
+		}
 	}
 	return nil
 }

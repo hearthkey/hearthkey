@@ -407,7 +407,7 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, organizations.ErrGuardrailSlugTaken):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
-		errors.Is(err, authz.ErrMfaRequiredByOrganization), errors.Is(err, auth.ErrForbidden):
+		authz.IsDoorRefusal(err), errors.Is(err, auth.ErrForbidden):
 		if errors.Is(err, authz.ErrPermissionDenied) {
 			c, _ := auth.CallerFrom(r.Context())
 			h.log.Warn("permission denied", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID,

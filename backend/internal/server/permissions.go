@@ -91,7 +91,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) (permission, 
 		return permission{}, false
 	}
 	s.recordResolution(started, project)
-	if err := door.Refusal(c.Token); err != nil {
+	if err := door.Refusal(c.Token, started); err != nil {
 		httpx.Fail(w, http.StatusForbidden, err)
 		return permission{}, false
 	}

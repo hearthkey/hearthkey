@@ -129,7 +129,7 @@ func (s *Service) enter(ctx context.Context, c auth.Caller, org uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	return policies[org].Refusal(c.Token)
+	return policies[org].Refusal(c.Token, s.now())
 }
 
 // DoorPolicies implements authz.Door: each organization's two-step
@@ -145,8 +145,10 @@ func (s *Service) DoorPolicies(ctx context.Context, p model.Principal, orgs []uu
 	out := make(map[uuid.UUID]authz.DoorPolicy, len(rows))
 	for _, r := range rows {
 		out[r.Organization.ID] = authz.DoorPolicy{
-			Organization: r.Organization,
-			RequiresMfa:  authz.OrganizationRequiresMfa(r.RequireMFA, r.Roles),
+			Organization:       r.Organization,
+			RequiresMfa:        authz.OrganizationRequiresMfa(r.RequireMFA, r.Roles),
+			SessionMaxLifetime: r.SessionMaxLifetime,
+			IdentityTokenTTL:   r.IdentityTokenTTL,
 		}
 	}
 	return out, nil

@@ -802,6 +802,11 @@ type OrganizationPolicyStanding struct {
 	// own and through their groups; empty for somebody who reaches the
 	// organization's projects without an organization membership.
 	Roles []authz.RoleSlug
+	// SessionMaxLifetime and IdentityTokenTTL are the organization's caps on
+	// how old a session or a machine token acting there may be, nil for the
+	// instance's own.
+	SessionMaxLifetime *time.Duration
+	IdentityTokenTTL   *time.Duration
 }
 
 // OrganizationPolicies reads the requirement of each organization named, deleted
@@ -838,7 +843,9 @@ func (s *Store) organizationPolicies(ctx context.Context, p model.Principal, whe
 		model.TargetScope + "' AND " +
 		liveRole("$3") + " WHERE m.organization_id = o.id AND " + held + " ORDER BY mr.role)"
 	rows, err := s.pool.Query(ctx,
-		"SELECT o.id, o.slug, o.name, o.require_mfa, "+roles+" AS roles FROM organizations o WHERE "+where+" ORDER BY o.slug, o.id",
+		"SELECT o.id, o.slug, o.name, o.require_mfa, "+roles+" AS roles, "+
+			"EXTRACT(EPOCH FROM o.session_max_lifetime)::bigint, EXTRACT(EPOCH FROM o.identity_token_ttl)::bigint "+
+			"FROM organizations o WHERE "+where+" ORDER BY o.slug, o.id",
 		arg, p.ID, at)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -847,13 +854,15 @@ func (s *Store) organizationPolicies(ctx context.Context, p model.Principal, whe
 	var out []OrganizationPolicyStanding
 	for rows.Next() {
 		var (
-			ps    OrganizationPolicyStanding
-			level string
-			slugs []string
+			ps             OrganizationPolicyStanding
+			level          string
+			slugs          []string
+			maxAge, ttlAge *int64
 		)
-		if err := rows.Scan(&ps.Organization.ID, &ps.Organization.Slug, &ps.Organization.Name, &level, &slugs); err != nil {
+		if err := rows.Scan(&ps.Organization.ID, &ps.Organization.Slug, &ps.Organization.Name, &level, &slugs, &maxAge, &ttlAge); err != nil {
 			return nil, wrapErr(err)
 		}
+		ps.SessionMaxLifetime, ps.IdentityTokenTTL = seconds(maxAge), seconds(ttlAge)
 		ps.RequireMFA = model.RequireMFA(level)
 		ps.Roles = make([]authz.RoleSlug, 0, len(slugs))
 		for _, r := range slugs {
@@ -935,4 +944,32 @@ func (s *Store) OrganizationViaGroups(ctx context.Context, orgID uuid.UUID, user
 		out[id] = folded.Groups
 	}
 	return out, nil
+}
+
+// OwnerLifetimes reads the session and token caps of the live organization
+// that owns a principal: what its sessions and tokens are issued with and
+// judged by. An instance-level principal, and one whose organization is
+// deleted, has none.
+func (s *Store) OwnerLifetimes(ctx context.Context, p model.Principal) (model.Lifetimes, error) {
+	var owner string
+	switch p.Type {
+	case model.PrincipalUser:
+		owner = "(SELECT u.organization_id FROM users u WHERE u.id = $1)"
+	case model.PrincipalIdentity:
+		owner = "(SELECT i.organization_id FROM identities i WHERE i.id = $1)"
+	default:
+		return model.Lifetimes{}, nil
+	}
+	var idle, maxAge, ttl *int64
+	err := s.pool.QueryRow(ctx,
+		"SELECT EXTRACT(EPOCH FROM o.session_idle_timeout)::bigint, EXTRACT(EPOCH FROM o.session_max_lifetime)::bigint, "+
+			"EXTRACT(EPOCH FROM o.identity_token_ttl)::bigint FROM organizations o WHERE o.id = "+owner+" AND o.deleted_at IS NULL",
+		p.ID).Scan(&idle, &maxAge, &ttl)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return model.Lifetimes{}, nil
+	case err != nil:
+		return model.Lifetimes{}, wrapErr(err)
+	}
+	return model.Lifetimes{SessionIdleTimeout: seconds(idle), SessionMaxLifetime: seconds(maxAge), IdentityTokenTTL: seconds(ttl)}, nil
 }

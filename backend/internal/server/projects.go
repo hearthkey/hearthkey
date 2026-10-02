@@ -106,7 +106,7 @@ func (s *Server) projectDoors(ctx context.Context, c auth.Caller, list []project
 			policy = policies[*p.OrganizationID]
 		}
 		if policy.RequiresMfa {
-			out[p.ID] = api.ProjectDoor{RequiredBy: api.MFARequiredByOrganization, Refused: policy.Refusal(c.Token) != nil}
+			out[p.ID] = api.ProjectDoor{RequiredBy: api.MFARequiredByOrganization, Refused: authz.MfaRequired(policy.RequiresMfa, c.Token)}
 			continue
 		}
 		if instance == nil {
@@ -398,7 +398,7 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 	case errors.Is(err, projects.ErrProjectSlugTaken), errors.Is(err, projects.ErrEnvironmentSlugTaken),
 		errors.Is(err, projects.ErrEnvironmentSlugInUse), errors.Is(err, organizations.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired), authz.IsDoorRefusal(err):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, organizations.ErrPrincipalOutOfScope):
 		httpx.Fail(w, http.StatusBadRequest, err)

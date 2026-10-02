@@ -497,8 +497,15 @@ type newToken struct {
 
 // issueFrom creates a token row whose absolute lifetime is counted from
 // createdAt rather than from now, so a session issued on behalf of an
-// existing one cannot outlive it.
+// existing one cannot outlive it. A principal an organization owns is issued
+// it with that organization's shorter lifetimes, whatever the login path
+// asked for.
 func (s *Service) issueFrom(ctx context.Context, in newToken, createdAt, expiresAt time.Time) (Session, error) {
+	limits, err := s.lifetimesOf(ctx, in.Principal)
+	if err != nil {
+		return Session{}, err
+	}
+	expiresAt = limits.issueExpiry(in.Kind, createdAt, s.now(), expiresAt)
 	token, hash, err := NewToken()
 	if err != nil {
 		return Session{}, fmt.Errorf("generate token: %w", err)
@@ -518,7 +525,9 @@ func (s *Service) issueFrom(ctx context.Context, in newToken, createdAt, expires
 
 // Authenticate resolves a bearer token to its caller, refusing expired and
 // revoked tokens. A user session is extended on use, up to SessionMaxTTL after
-// it was created; identity tokens keep their fixed expiry.
+// it was created; identity tokens keep their fixed expiry. A principal an
+// organization owns is judged by that organization's shorter lifetimes, read
+// now, so a policy shortened since the session was issued holds at once.
 func (s *Service) Authenticate(ctx context.Context, token string) (Caller, error) {
 	if token == "" {
 		return Caller{}, ErrUnauthenticated
@@ -540,14 +549,20 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Caller, error
 	if user != nil && user.Status != model.UserActive {
 		return Caller{}, ErrUnauthenticated
 	}
+	limits := instanceLifetimes()
+	if (user != nil && user.OrganizationID != nil) || (identity != nil && identity.OrganizationID != nil) {
+		if limits, err = s.lifetimesOf(ctx, tok.Principal); err != nil {
+			return Caller{}, err
+		}
+		if !limits.allows(tok, now) {
+			return Caller{}, ErrUnauthenticated
+		}
+	}
 
 	if tok.LastUsedAt == nil || now.Sub(*tok.LastUsedAt) >= touchInterval {
 		expires := tok.ExpiresAt
 		if tok.Principal.Type == model.PrincipalUser {
-			expires = now.Add(SessionTTL)
-			if latest := tok.CreatedAt.Add(SessionMaxTTL); expires.After(latest) {
-				expires = latest
-			}
+			expires = limits.sessionExpiry(tok.CreatedAt, now)
 		}
 		if err := s.st.TouchAccessToken(ctx, tok.ID, now, expires); err != nil {
 			return Caller{}, fmt.Errorf("touch token: %w", err)

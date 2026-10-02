@@ -111,7 +111,7 @@ func (s *Service) managingOrganizations(ctx context.Context, c Caller, action au
 		if !authz.OrganizationResolutionOf(standings[id]).Allowed(authz.SubjectIdentity, action) {
 			continue
 		}
-		if doors[id].Refusal(c.Token) != nil {
+		if doors[id].Refusal(c.Token, s.now()) != nil {
 			continue
 		}
 		out = append(out, id)

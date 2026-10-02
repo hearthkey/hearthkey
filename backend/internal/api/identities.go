@@ -103,8 +103,9 @@ func NewIdentityListResponse(list httpx.Listing[auth.Identity]) IdentityListResp
 
 // NewIdentityLoginResponse renders the session an identity login issued, in
 // universal auth's shape. The token is never extended, so its lifetime and
-// its maximum are the same number of seconds.
+// its maximum are the same number of seconds: the instance's, or the shorter
+// one of the organization that owns the identity.
 func NewIdentityLoginResponse(sess auth.Session) IdentityLoginResponse {
-	ttl := int(auth.IdentityTokenTTL / time.Second)
+	ttl := int(sess.ExpiresAt.Sub(sess.CreatedAt) / time.Second)
 	return IdentityLoginResponse{AccessToken: sess.Token, ExpiresIn: ttl, AccessTokenMaxTTL: ttl, TokenType: "Bearer"}
 }

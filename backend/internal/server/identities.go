@@ -192,7 +192,7 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 		errors.Is(err, model.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, auth.ErrForbidden), errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
-		errors.Is(err, authz.ErrMfaRequiredByOrganization):
+		authz.IsDoorRefusal(err):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, model.ErrPrincipalOutOfScope):
 		httpx.Fail(w, http.StatusBadRequest, err)

@@ -31,15 +31,15 @@ func (e *env) identityLogin(bot api.IdentityCreatedResponse) string {
 	return login.AccessToken
 }
 
-// addSubject gives a principal a membership of a project with one role.
-func (e *env) addSubject(token, project, kind, id, role string) {
+// addIdentity gives an identity a membership of a project with one role.
+func (e *env) addIdentity(token, project, id, role string) {
 	e.t.Helper()
 	res := e.call(http.MethodPost, "/api/v1/projects/"+project+"/memberships", token, map[string]any{
-		"subject": map[string]any{"type": kind, "id": id},
+		"subject": map[string]any{"type": "identity", "id": id},
 		"roles":   roleList(role),
 	}, nil)
 	if res.StatusCode != http.StatusCreated {
-		e.t.Fatalf("add %s %s to %s: %d", kind, id, project, res.StatusCode)
+		e.t.Fatalf("add identity %s to %s: %d", id, project, res.StatusCode)
 	}
 }
 
@@ -84,10 +84,10 @@ func TestGuardrails(t *testing.T) {
 	e.putIn(admin.Token, "web", "prod", "TZ", "UTC")
 	e.putIn(admin.Token, "web", "dev", "TZ", "UTC")
 	bot, botToken := e.identity(admin.Token, "acme", "deployer")
-	e.addSubject(admin.Token, "web", "identity", bot.ID, "viewer")
+	e.addIdentity(admin.Token, "web", bot.ID, "viewer")
 	e.project(admin.Token, "api", &acme.ID)
 	e.putIn(admin.Token, "api", "prod", "TZ", "UTC")
-	e.addSubject(admin.Token, "api", "identity", bot.ID, "admin")
+	e.addIdentity(admin.Token, "api", bot.ID, "admin")
 	if got := e.readTZ(botToken, "web", "prod"); got != http.StatusOK {
 		t.Fatalf("before any guardrail: %d", got)
 	}

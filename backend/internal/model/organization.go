@@ -214,3 +214,12 @@ type Guardrail struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+// Lifetimes are an organization's caps on the sessions and machine tokens of
+// the principals it owns, each nil for the instance's own. They only ever
+// shorten what the instance allows.
+type Lifetimes struct {
+	SessionIdleTimeout *time.Duration
+	SessionMaxLifetime *time.Duration
+	IdentityTokenTTL   *time.Duration
+}

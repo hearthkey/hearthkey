@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	eeorgs "github.com/hearthkey/hearthkey-backend/ee/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/api"
@@ -96,6 +97,7 @@ func (b *syncBuffer) String() string {
 type env struct {
 	*httptest.Server
 	t    *testing.T
+	db   *pgxpool.Pool
 	st   *store.Store
 	lic  *testLicense
 	orgs *eeorgs.Service
@@ -123,7 +125,7 @@ func newEnv(t *testing.T) *env {
 	})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return &env{Server: ts, t: t, st: st, lic: lic, orgs: orgs, logs: logs}
+	return &env{Server: ts, t: t, db: pool, st: st, lic: lic, orgs: orgs, logs: logs}
 }
 
 // call sends a JSON request and decodes the response into out when non-nil.
@@ -316,4 +318,44 @@ func (e *env) addMember(token, project, userID, role string) {
 	if res.StatusCode != http.StatusCreated {
 		e.t.Fatalf("add %s to %s: %d", userID, project, res.StatusCode)
 	}
+}
+
+// age makes a session look as if it was signed in age ago and last used
+// idle ago, which is what a cap on sessions judges.
+func (e *env) age(token string, age, idle time.Duration) {
+	e.t.Helper()
+	tag, err := e.db.Exec(context.Background(),
+		"UPDATE access_tokens SET created_at = now() - $2::interval, last_used_at = now() - $3::interval WHERE token_hash = $1",
+		auth.HashToken(token), age.String(), idle.String())
+	if err != nil || tag.RowsAffected() != 1 {
+		e.t.Fatalf("age a session: %v %d", err, tag.RowsAffected())
+	}
+}
+
+// ownedPerson is somebody an organization invited through its own route, who
+// has accepted and signed in.
+func (e *env) ownedPerson(token, org, email string) person {
+	e.t.Helper()
+	var inv api.OrganizationInviteResponse
+	if res := e.call(http.MethodPost, "/api/v1/organizations/"+org+"/users", token, map[string]any{"email": email, "sendMail": false}, &inv); res.StatusCode != http.StatusCreated {
+		e.t.Fatalf("invite %s into %s: %d", email, org, res.StatusCode)
+	}
+	link := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
+	var sess api.SessionResponse
+	res := e.call(http.MethodPost, "/api/v1/invitations/"+link+":accept", "",
+		map[string]any{"firstName": "Wile", "lastName": "Coyote", "password": adminPassword}, &sess)
+	if res.StatusCode != http.StatusOK || sess.Token == "" {
+		e.t.Fatalf("accept %s: %d", email, res.StatusCode)
+	}
+	return person{ID: inv.User.ID, Email: email, Token: sess.Token}
+}
+
+// signIn is a whole sign-in with a password and no second step.
+func (e *env) signIn(email string) string {
+	e.t.Helper()
+	got := e.login(email)
+	if got.Token == "" {
+		e.t.Fatalf("sign in %s: %+v", email, got)
+	}
+	return got.Token
 }
