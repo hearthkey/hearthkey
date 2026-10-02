@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -372,6 +373,13 @@ func (s *Store) PurgeOrganization(ctx context.Context, id uuid.UUID) (int, error
 	if err != nil {
 		return 0, wrapErr(err)
 	}
+	// The organization's custom roles go with it. An assignment of one on a
+	// deleted project it let go of would hold the purge back, and grants
+	// nothing once the project is no longer the organization's, so it goes
+	// first.
+	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE custom_role_id IN (SELECT id FROM project_roles WHERE organization_id = $1)", id); err != nil {
+		return 0, wrapErr(err)
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM organizations WHERE id = $1", id); err != nil {
 		return 0, wrapErr(err)
 	}
@@ -455,10 +463,12 @@ func (s *Store) GrantOrganizationRole(ctx context.Context, orgID uuid.UUID, subj
 	case err != nil:
 		return model.Membership{}, wrapErr(err)
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND NOT is_temporary", id); err != nil {
+	// Only the organization roles change: the project roles the membership
+	// applies in the organization's projects are another target.
+	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND target = $2 AND NOT is_temporary", id, model.TargetScope); err != nil {
 		return model.Membership{}, wrapErr(err)
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND role = $2", id, role); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND target = $2 AND role = $3", id, model.TargetScope, role); err != nil {
 		return model.Membership{}, wrapErr(err)
 	}
 	if err := insertMembershipRoles(ctx, tx, id, []NewRole{{Role: role}}); err != nil {
@@ -471,6 +481,83 @@ func (s *Store) GrantOrganizationRole(ctx context.Context, orgID uuid.UUID, subj
 		return model.Membership{}, wrapErr(err)
 	}
 	return s.GetOrganizationMembership(ctx, orgID, id)
+}
+
+// CreateOrganizationMembership attaches a principal to an organization with
+// the roles given — organization roles and the project roles it applies in the
+// organization's projects, told apart by target — in one transaction, asking
+// confinement first. ErrConflict when it already holds one.
+func (s *Store) CreateOrganizationMembership(ctx context.Context, orgID uuid.UUID, subject model.Subject, roles []NewRole) (model.Membership, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.Membership{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := insertOrganizationMembership(ctx, tx, orgID, subject, roles)
+	if err != nil {
+		return model.Membership{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.Membership{}, wrapErr(err)
+	}
+	return s.GetOrganizationMembership(ctx, orgID, id)
+}
+
+// ReplaceOrganizationMembershipRoles makes an organization's membership carry
+// exactly these roles for each target named — its organization roles, the
+// project roles it applies in the organization's projects, or both — in one
+// transaction, leaving a target that is not named alone.
+func (s *Store) ReplaceOrganizationMembershipRoles(ctx context.Context, orgID, id uuid.UUID, sets map[string][]NewRole) (model.Membership, error) {
+	if err := s.replaceRoles(ctx, "organization_id", orgID, id, sets); err != nil {
+		return model.Membership{}, err
+	}
+	return s.GetOrganizationMembership(ctx, orgID, id)
+}
+
+// ListOrganizationMemberships returns one page of an organization's
+// memberships, oldest first, narrowed by the filter, and how many the filter
+// selects. ?role= keeps the memberships holding that slug among their
+// organization roles or their project roles; External keeps the ones held by
+// an instance-level principal (true) or by the organization's own (false).
+func (s *Store) ListOrganizationMemberships(ctx context.Context, orgID uuid.UUID, f MembershipFilter, page PageQuery) (Paged[model.Membership], error) {
+	if !f.Users && !f.Identities && !f.Groups {
+		return Paged[model.Membership]{Rows: []model.Membership{}}, nil
+	}
+	kinds := make([]string, 0, 3)
+	if f.Users {
+		kinds = append(kinds, "m.user_id IS NOT NULL")
+	}
+	if f.Identities {
+		kinds = append(kinds, "m.identity_id IS NOT NULL")
+	}
+	if f.Groups {
+		kinds = append(kinds, "m.group_id IS NOT NULL")
+	}
+	l := newListing("memberships m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN identities i ON i.id = m.identity_id "+
+		"LEFT JOIN groups g ON g.id = m.group_id", orgID)
+	l.where("m.organization_id = $1", "("+join(kinds, " OR ")+")",
+		searchAny(f.Search, &l.args, "u.display_name", "u.first_name", "u.last_name", "u.email", "i.name", "g.name", "g.slug"))
+	if f.Role != "" {
+		l.where("EXISTS (SELECT 1 FROM membership_roles mr" + joinMembershipCustomRole +
+			" WHERE mr.membership_id = m.id AND COALESCE(cr.slug, mr.role) = " + l.bind(f.Role) + ")")
+	}
+	if f.External != nil {
+		external := instanceLevelPrincipal
+		if !*f.External {
+			external = "NOT " + external
+		}
+		l.where("(" + external + ")")
+	}
+	inherited, at, id := splitMembershipCursor(page.After)
+	raw, err := listPage(ctx, s, l, columns(membershipColumns), membershipOrder,
+		afterTuple([]string{"m.project_id IS NULL", "m.created_at", "m.id"}, []any{inherited, at, id}), page,
+		pgx.RowToStructByName[membershipRow])
+	if err != nil {
+		return Paged[model.Membership]{}, err
+	}
+	list := mapPaged(raw, membershipRow.membership)
+	list.Rows, err = s.withRoles(ctx, list.Rows)
+	return list, err
 }
 
 // GetOrganizationMembership reads one membership of an organization by id,
@@ -539,7 +626,7 @@ func (s *Store) CountOrganizationRoleHolders(ctx context.Context, orgID uuid.UUI
 	err := s.pool.QueryRow(ctx,
 		"SELECT count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.organization_id = $1 AND mr.role = $2 AND NOT mr.is_temporary AND m.id <> $3 AND ("+
+			"WHERE m.organization_id = $1 AND mr.target = '"+model.TargetScope+"' AND mr.role = $2 AND NOT mr.is_temporary AND m.id <> $3 AND ("+
 			"EXISTS (SELECT 1 FROM users u WHERE u.id = m.user_id AND u.status = $4) OR "+
 			"EXISTS (SELECT 1 FROM group_members gm JOIN users u ON u.id = gm.user_id "+
 			"WHERE gm.group_id = m.group_id AND u.status = $4))",
@@ -561,7 +648,7 @@ func (s *Store) OrganizationRoleHoldersOf(ctx context.Context, orgIDs []uuid.UUI
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
 			"LEFT JOIN group_members gm ON gm.group_id = m.group_id AND gm.user_id IS NOT NULL "+
 			"JOIN users u ON u.id = COALESCE(m.user_id, gm.user_id) AND u.status = $3 "+
-			"WHERE m.organization_id = ANY($1) AND mr.role = $2 AND NOT mr.is_temporary "+
+			"WHERE m.organization_id = ANY($1) AND mr.target = '"+model.TargetScope+"' AND mr.role = $2 AND NOT mr.is_temporary "+
 			"ORDER BY m.organization_id, m.created_at",
 		orgIDs, role, model.UserActive)
 	if err != nil {
@@ -590,11 +677,13 @@ func (s *Store) OrganizationRoleHoldersOf(ctx context.Context, orgIDs []uuid.UUI
 }
 
 // OrganizationStanding reports whether a principal holds a membership of one
-// organization, their own or one held by a group they are in, and which
-// organization roles its assignments carry at at — what internal/authz turns
-// into the rules an organization route is decided by. A temporary assignment
-// is filtered by its window here, never by a job: the planned cleanup is
-// housekeeping for long-expired rows and this filter stays as the enforcement.
+// organization, their own or one held by a group they are in, which
+// organization roles and organization privileges are in force on it at at,
+// and which project roles it applies in the organization's projects — what
+// internal/authz turns into the rules an organization route is decided by. A
+// temporary assignment or privilege is filtered by its window here, never by
+// a job: the planned cleanup is housekeeping for long-expired rows and this
+// filter stays as the enforcement.
 func (s *Store) OrganizationStanding(ctx context.Context, orgID uuid.UUID, p model.Principal, at time.Time) (authz.Standing, error) {
 	all, err := s.OrganizationStandings(ctx, p, []uuid.UUID{orgID}, at)
 	if err != nil {
@@ -608,38 +697,98 @@ func (s *Store) OrganizationStanding(ctx context.Context, orgID uuid.UUID, p mod
 // principal holds no membership of is left out of the map, so its keys are
 // exactly the ones they belong to.
 func (s *Store) OrganizationStandings(ctx context.Context, p model.Principal, orgIDs []uuid.UUID, at time.Time) (map[uuid.UUID]authz.Standing, error) {
-	out := map[uuid.UUID]authz.Standing{}
 	held, ok := heldBy(p, "$2")
 	if !ok || len(orgIDs) == 0 {
-		return out, nil
+		return map[uuid.UUID]authz.Standing{}, nil
 	}
-	rows, err := s.pool.Query(ctx,
-		"SELECT m.organization_id AS organization_id, g.slug AS group_slug, mr.role AS role, NULL::jsonb AS permissions, "+
-			"mr.temporary_access_end_time AS ends_at FROM memberships m "+
-			"LEFT JOIN groups g ON g.id = m.group_id "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+" "+
-			"WHERE m.organization_id = ANY($1) AND "+held,
+	return s.organizationStandings(ctx,
+		"SELECT m.organization_id AS key, m.id AS id, m.organization_id AS organization_id, g.slug AS group_slug "+
+			"FROM memberships m LEFT JOIN groups g ON g.id = m.group_id WHERE m.organization_id = ANY($1) AND "+held,
 		orgIDs, p.ID, at)
+}
+
+// organizationStandingRow is one row of the organization standing query:
+// whose standing it is part of (key), and a role assignment of either target
+// or an organization privilege of a membership held there.
+type organizationStandingRow struct {
+	Key uuid.UUID
+	standingRow
+	Target    *string
+	Privilege *string
+}
+
+// organizationStandings runs the standing query over the memberships held, a
+// CTE selecting key, id, organization_id and group_slug whose parameters are
+// $1 and $2; $3 is the moment. Its organization roles and privileges are the
+// ones that govern the organization; its project roles are named beside them
+// and decide nothing there.
+func (s *Store) organizationStandings(ctx context.Context, held string, a, b any, at time.Time) (map[uuid.UUID]authz.Standing, error) {
+	rows, err := s.pool.Query(ctx,
+		"WITH held AS ("+held+") "+
+			"SELECT held.key AS key, held.group_slug AS group_slug, NULL::text AS organization_slug, cr.id AS custom_role_id, "+
+			"COALESCE(cr.slug, mr.role) AS role, NULL::jsonb AS permissions, mr.temporary_access_end_time AS ends_at, "+
+			"mr.target AS target, NULL::text AS privilege FROM held "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+" "+
+			"LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND cr.organization_id = held.organization_id "+
+			"UNION ALL "+
+			"SELECT held.key AS key, held.group_slug AS group_slug, NULL::text AS organization_slug, NULL::uuid AS custom_role_id, "+
+			"NULL::text AS role, ap.permissions AS permissions, ap.temporary_access_end_time AS ends_at, "+
+			"ap.target AS target, ap.slug AS privilege FROM held "+
+			"JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = '"+model.TargetScope+"' AND "+livePrivilege("$3"),
+		a, b, at)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	type row struct {
-		OrganizationID uuid.UUID
-		standingRow
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[organizationStandingRow])
 	if err != nil {
 		return nil, wrapErr(err)
 	}
-	byOrg := map[uuid.UUID][]standingRow{}
+	byKey := map[uuid.UUID][]organizationStandingRow{}
 	for _, r := range list {
-		byOrg[r.OrganizationID] = append(byOrg[r.OrganizationID], r.standingRow)
+		byKey[r.Key] = append(byKey[r.Key], r)
 	}
-	for id, rows := range byOrg {
-		if out[id], err = standing(rows); err != nil {
+	out := make(map[uuid.UUID]authz.Standing, len(byKey))
+	for key, rows := range byKey {
+		if out[key], err = organizationStanding(rows); err != nil {
 			return nil, err
 		}
 	}
+	return out, nil
+}
+
+// organizationStanding folds one organization's rows: the organization roles
+// as a standing, the project roles named beside them, and the organization
+// privileges as grants.
+func organizationStanding(rows []organizationStandingRow) (authz.Standing, error) {
+	roles := make([]standingRow, 0, len(rows))
+	var (
+		projectRoles []authz.RoleSlug
+		privileges   []authz.Grant
+	)
+	for _, r := range rows {
+		switch {
+		case r.Privilege != nil:
+			g, err := grant(*r.Privilege, deref(r.GroupSlug), r.Permissions, r.EndsAt)
+			if err != nil {
+				return authz.Standing{}, err
+			}
+			privileges = append(privileges, g)
+			continue
+		case r.Target != nil && *r.Target == model.TargetProjects:
+			if r.Role != nil && !slices.Contains(projectRoles, authz.RoleSlug(*r.Role)) {
+				projectRoles = append(projectRoles, authz.RoleSlug(*r.Role))
+			}
+			// The membership is still held, whatever this assignment is for.
+			r.Role = nil
+		}
+		roles = append(roles, r.standingRow)
+	}
+	out, err := standing(roles)
+	if err != nil {
+		return authz.Standing{}, err
+	}
+	out.Member = len(rows) > 0
+	out.ProjectRoles, out.Privileges = projectRoles, privileges
 	return out, nil
 }
 
@@ -685,7 +834,8 @@ func (s *Store) organizationPolicies(ctx context.Context, p model.Principal, whe
 	if !ok {
 		return nil, nil
 	}
-	roles := "ARRAY(SELECT DISTINCT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id AND " +
+	roles := "ARRAY(SELECT DISTINCT mr.role FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id AND mr.target = '" +
+		model.TargetScope + "' AND " +
 		liveRole("$3") + " WHERE m.organization_id = o.id AND " + held + " ORDER BY mr.role)"
 	rows, err := s.pool.Query(ctx,
 		"SELECT o.id, o.slug, o.name, o.require_mfa, "+roles+" AS roles FROM organizations o WHERE "+where+" ORDER BY o.slug, o.id",
@@ -741,4 +891,48 @@ func (s *Store) CountInstanceLevelMembers(ctx context.Context, projectID uuid.UU
 	err := s.pool.QueryRow(ctx,
 		"SELECT count(*) FROM memberships m WHERE m.project_id = $1 AND "+instanceLevelPrincipal, projectID).Scan(&n)
 	return n, wrapErr(err)
+}
+
+// OrganizationViaGroups returns, for each principal named, the groups they are
+// in that hold a membership of the organization and the organization roles
+// those memberships carry at at: what an organization's membership listing
+// shows beside a person's own roles, in one query for the page. A temporary
+// assignment is filtered by its window here, never by a job: the planned
+// cleanup is housekeeping and this filter stays as the enforcement.
+func (s *Store) OrganizationViaGroups(ctx context.Context, orgID uuid.UUID, users, identities []uuid.UUID, at time.Time) (map[uuid.UUID][]authz.GroupRoles, error) {
+	out := map[uuid.UUID][]authz.GroupRoles{}
+	if len(users) == 0 && len(identities) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		"SELECT COALESCE(gm.user_id, gm.identity_id) AS principal_id, g.slug AS group_slug, NULL::text AS organization_slug, "+
+			"NULL::uuid AS custom_role_id, mr.role AS role, NULL::jsonb AS permissions, mr.temporary_access_end_time AS ends_at "+
+			"FROM group_members gm JOIN groups g ON g.id = gm.group_id "+
+			"JOIN memberships m ON m.group_id = gm.group_id AND m.organization_id = $1 "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND mr.target = '"+model.TargetScope+"' AND "+liveRole("$4")+" "+
+			"WHERE gm.user_id = ANY($2) OR gm.identity_id = ANY($3) ORDER BY g.slug, mr.role",
+		orgID, users, identities, at)
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	type row struct {
+		PrincipalID uuid.UUID
+		standingRow
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
+	if err != nil {
+		return nil, wrapErr(err)
+	}
+	byPrincipal := map[uuid.UUID][]standingRow{}
+	for _, r := range list {
+		byPrincipal[r.PrincipalID] = append(byPrincipal[r.PrincipalID], r.standingRow)
+	}
+	for id, rows := range byPrincipal {
+		folded, err := standing(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = folded.Groups
+	}
+	return out, nil
 }

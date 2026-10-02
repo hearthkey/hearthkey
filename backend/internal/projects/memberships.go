@@ -36,6 +36,11 @@ var (
 	// ErrIdentityNotFound answers an identity id nothing matches. The
 	// identity routes raise the same code.
 	ErrIdentityNotFound = auth.ErrIdentityNotFound
+	// ErrMembershipInherited answers a write, through a project, to a
+	// membership the project inherits from its organization: it is the
+	// organization's, and is changed there. Its params name the organization.
+	ErrMembershipInherited = apierr.New("membership_inherited",
+		"that membership belongs to the project's organization; change it there")
 )
 
 // Membership is one attachment of a subject to a project as the routes serve
@@ -52,12 +57,37 @@ type Membership struct {
 	Group        *model.Group
 	GroupMembers int
 	// Privileges is how many additional privileges the membership carries,
-	// expired ones included, which is what a listing shows beside the roles.
+	// expired ones included, which is what a listing shows beside the roles:
+	// on an inherited row, the ones it applies in the organization's projects.
 	Privileges int
-	// ViaGroups is what this principal also holds in the project through a
-	// group they are in, in slug order. It is empty on a group's own row: a
-	// group reaches a project directly or not at all.
-	ViaGroups []authz.GroupRoles
+	// ViaGroups is what this principal also holds where the membership
+	// attaches through a group they are in, in slug order. It is empty on a
+	// group's own row: a group reaches a project directly or not at all.
+	ViaGroups []ViaGroup
+	// Organization names the organization of an organization's membership,
+	// whether it is listed there or, inherited, by one of its projects; nil
+	// on a project's own.
+	Organization *model.OrganizationRef
+	// Inherited marks an organization's membership as a project it owns lists
+	// it: Roles are then the project roles it applies there, and writes to it
+	// through the project are refused.
+	Inherited bool
+	// External says the principal is instance-level and the membership is in
+	// an organization or one of its projects.
+	External bool
+	// ProjectRoles are the project roles an organization's membership applies
+	// in every project the organization owns, as the organization lists it;
+	// empty on every other row.
+	ProjectRoles []model.RoleAssignment
+}
+
+// ViaGroup is a group a principal's access also comes through, the roles that
+// group's membership carries, and the organization whose membership the group
+// holds when it reaches a project through it.
+type ViaGroup struct {
+	Slug         string
+	Roles        []authz.RoleSlug
+	Organization *model.OrganizationRef
 }
 
 // MembershipInput names a principal and the roles to give them.
@@ -236,6 +266,10 @@ func (s *Service) HoldsAnywhere(ctx context.Context, p model.Principal, subject 
 // every page. The kinds asked for are the caller's to
 // choose; the caller's permission to read each kind is settled before the
 // call.
+//
+// The project's own memberships come first and then, marked as inherited,
+// the memberships of its organization that carry a project role or a project
+// privilege, each showing what it applies here.
 func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.MembershipFilter, page httpx.Page) (httpx.Listing[Membership], error) {
 	f.At = s.now()
 	got, err := s.st.ListProjectMemberships(ctx, projectID, f, store.PageAt(page.After, page.Limit))
@@ -243,27 +277,53 @@ func (s *Service) Memberships(ctx context.Context, projectID uuid.UUID, f store.
 		return httpx.Listing[Membership]{}, fmt.Errorf("list memberships: %w", err)
 	}
 	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.MembershipCursorKey)
-	list, err := s.named(ctx, projectID, l.Rows)
+	at, err := s.projectPlace(ctx, projectID)
+	if err != nil {
+		return httpx.Listing[Membership]{}, err
+	}
+	list, err := s.named(ctx, at, l.Rows)
 	if err != nil {
 		return httpx.Listing[Membership]{}, err
 	}
 	return httpx.ListingOf(l, list), nil
 }
 
-// Membership returns one membership of a project by id.
+// Membership returns one membership of a project by id: its own, or one of its
+// organization's that it inherits, marked.
 func (s *Service) Membership(ctx context.Context, projectID, id uuid.UUID) (Membership, error) {
 	row, err := s.st.GetProjectMembership(ctx, projectID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		row, err = s.st.GetInheritedMembership(ctx, projectID, id)
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Membership{}, ErrMembershipNotFound
 	case err != nil:
 		return Membership{}, fmt.Errorf("get membership: %w", err)
 	}
-	list, err := s.named(ctx, projectID, []model.Membership{row})
+	return s.namedOne(ctx, projectID, row)
+}
+
+// namedOne is one membership of a project as the routes serve it.
+func (s *Service) namedOne(ctx context.Context, projectID uuid.UUID, row model.Membership) (Membership, error) {
+	at, err := s.projectPlace(ctx, projectID)
+	if err != nil {
+		return Membership{}, err
+	}
+	list, err := s.named(ctx, at, []model.Membership{row})
 	if err != nil {
 		return Membership{}, err
 	}
 	return list[0], nil
+}
+
+// Inherited is the refusal of a write, through a project, to a membership it
+// inherits from its organization, naming that organization.
+func Inherited(m Membership) error {
+	if m.Organization == nil {
+		return ErrMembershipInherited
+	}
+	return ErrMembershipInherited.With(authz.OrganizationParams(*m.Organization))
 }
 
 // AddMembership attaches a principal to a project with the roles given.
@@ -271,7 +331,11 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 	// The roles are checked before the principal is looked up, so a request
 	// this server cannot act on is told which field is the problem rather than
 	// which person could not be found.
-	roles, err := s.newRoles(ctx, projectID, in.Roles, nil)
+	scope, err := s.projectRoleScope(ctx, projectID)
+	if err != nil {
+		return Membership{}, err
+	}
+	roles, err := s.newRoles(ctx, scope, in.Roles, nil)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -295,12 +359,8 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 	case err != nil:
 		return Membership{}, placementError(err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipCreated, projectID, subject, slugs(roles))
-	list, err := s.named(ctx, projectID, []model.Membership{row})
-	if err != nil {
-		return Membership{}, err
-	}
-	return list[0], nil
+	s.recordMembership(ctx, c, audit.MembershipCreated, projectPlace(projectID), subject, slugs(roles))
+	return s.namedOne(ctx, projectID, row)
 }
 
 // CheckPlacement answers whether a person owned by owner (nil for an
@@ -330,7 +390,25 @@ func placementError(err error) error {
 	case errors.Is(err, store.ErrNotFound):
 		return ErrProjectNotFound
 	}
+	if refusal := roleWriteError(err); refusal != nil {
+		return refusal
+	}
 	return fmt.Errorf("create membership: %w", err)
+}
+
+// roleWriteError is the answer for the store refusing an assignment or a
+// privilege that does not belong on its membership, or nil for any other
+// error: a custom role that cannot be used there is a role this membership
+// has no such thing as, and a target an organization's membership alone may
+// carry is a setting that is not valid there.
+func roleWriteError(err error) error {
+	switch {
+	case errors.Is(err, store.ErrRoleOutOfScope):
+		return authz.ErrRoleNotFound
+	case errors.Is(err, store.ErrTargetInvalid):
+		return auth.ErrSettingInvalid.With(map[string]any{"setting": "target"})
+	}
+	return nil
 }
 
 // ValidateRoles answers whether the roles of a membership that does not exist
@@ -339,7 +417,11 @@ func placementError(err error) error {
 // first — an invitation creates the account before the memberships — can refuse
 // before it does rather than halfway through.
 func (s *Service) ValidateRoles(ctx context.Context, projectID uuid.UUID, in []RoleAssignmentInput) error {
-	_, err := s.newRoles(ctx, projectID, in, nil)
+	scope, err := s.projectRoleScope(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	_, err = s.newRoles(ctx, scope, in, nil)
 	return err
 }
 
@@ -354,7 +436,11 @@ func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, project
 	case err != nil:
 		return Membership{}, fmt.Errorf("get membership: %w", err)
 	}
-	roles, err := s.newRoles(ctx, projectID, in, current.Roles)
+	scope, err := s.projectRoleScope(ctx, projectID)
+	if err != nil {
+		return Membership{}, err
+	}
+	roles, err := s.newRoles(ctx, scope, in, current.Roles)
 	if err != nil {
 		return Membership{}, err
 	}
@@ -368,14 +454,13 @@ func (s *Service) SetMembershipRoles(ctx context.Context, c auth.Caller, project
 	case errors.Is(err, store.ErrNotFound):
 		return Membership{}, ErrMembershipNotFound
 	case err != nil:
+		if refusal := roleWriteError(err); refusal != nil {
+			return Membership{}, refusal
+		}
 		return Membership{}, fmt.Errorf("replace roles: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipRolesUpdated, projectID, row.Subject(), slugs(roles))
-	list, err := s.named(ctx, projectID, []model.Membership{row})
-	if err != nil {
-		return Membership{}, err
-	}
-	return list[0], nil
+	s.recordMembership(ctx, c, audit.MembershipRolesUpdated, projectPlace(projectID), row.Subject(), slugs(roles))
+	return s.namedOne(ctx, projectID, row)
 }
 
 // RemoveMembership takes a principal's access away. It takes effect on their
@@ -397,7 +482,7 @@ func (s *Service) RemoveMembership(ctx context.Context, c auth.Caller, projectID
 		}
 		return fmt.Errorf("delete membership: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, current.Subject(), nil)
+	s.recordMembership(ctx, c, audit.MembershipDeleted, projectPlace(projectID), current.Subject(), nil)
 	return nil
 }
 
@@ -438,7 +523,7 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, projectID uuid.UUID)
 	if _, err := s.st.DeleteProjectMembership(ctx, projectID, current.ID); err != nil {
 		return fmt.Errorf("delete membership: %w", err)
 	}
-	s.recordMembership(ctx, c, audit.MembershipDeleted, projectID, model.PrincipalSubject(c.Principal), nil)
+	s.recordMembership(ctx, c, audit.MembershipDeleted, projectPlace(projectID), model.PrincipalSubject(c.Principal), nil)
 	return nil
 }
 
@@ -510,6 +595,34 @@ type assignment struct {
 	slug string
 }
 
+// roleScope is where the roles of a request are looked up and written: which
+// target they are for, which roles it takes, and which built-in ones are
+// hidden there.
+type roleScope struct {
+	target string
+	// resolve turns what a request named into the row to write and the slug
+	// to show, or role_not_found.
+	resolve func(ctx context.Context, r RoleAssignmentInput) (store.NewRole, string, error)
+	hidden  hidden
+}
+
+// projectRoleScope is a project's own membership: the four built-in roles,
+// the project's custom roles and its organization's.
+func (s *Service) projectRoleScope(ctx context.Context, projectID uuid.UUID) (roleScope, error) {
+	hid, err := s.hiddenRoles(ctx, projectID)
+	if err != nil {
+		return roleScope{}, err
+	}
+	return roleScope{
+		target: model.TargetScope, hidden: hid,
+		resolve: func(ctx context.Context, r RoleAssignmentInput) (store.NewRole, string, error) {
+			return s.resolveRole(ctx, r, authz.BuiltInRoleSlug,
+				func(slug string) (model.ProjectRole, error) { return s.st.GetUsableRole(ctx, projectID, slug) },
+				func(id uuid.UUID) (model.ProjectRole, error) { return s.st.GetUsableRoleByID(ctx, projectID, id) })
+		},
+	}, nil
+}
+
 // newRoles validates the roles a request asks for and turns them into what the
 // store writes. A slug this server has no role for is role_not_found rather
 // than a membership that grants nothing; a hidden built-in role cannot be newly
@@ -517,25 +630,24 @@ type assignment struct {
 // an unrelated role does not take it away. An empty list is refused by the
 // handler, which is where a request naming nothing to do is answered.
 //
-// current is what the membership carries now, empty when it is being created.
-// An assignment that is unchanged — the same role for the same range — keeps
-// the window it already has: restarting the clock on every PATCH would extend a
-// running grant whenever somebody edited another role.
-func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleAssignmentInput, current []model.RoleAssignment) ([]assignment, error) {
-	hid, err := s.hiddenRoles(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
+// current is what the membership carries now, empty when it is being created;
+// only its assignments of the scope's target are compared. An assignment that
+// is unchanged — the same role for the same range — keeps the window it already
+// has: restarting the clock on every PATCH would extend a running grant
+// whenever somebody edited another role.
+func (s *Service) newRoles(ctx context.Context, scope roleScope, in []RoleAssignmentInput, current []model.RoleAssignment) ([]assignment, error) {
+	current = ofTarget(current, scope.target)
 	now := s.now()
 	out := make([]assignment, 0, len(in))
 	seen := make(map[string]bool, len(in))
 	for _, r := range in {
-		row, slug, err := s.resolveRole(ctx, projectID, r)
+		row, slug, err := scope.resolve(ctx, r)
 		if err != nil {
 			return nil, err
 		}
+		row.Target = scope.target
 		held := slices.ContainsFunc(current, func(c model.RoleAssignment) bool { return sameRole(c, row) })
-		if blocked, _ := hid.by(authz.RoleSlug(slug)); blocked && !held {
+		if blocked, _ := scope.hidden.by(authz.RoleSlug(slug)); blocked && !held {
 			return nil, ErrRoleHidden.With(map[string]any{"role": slug})
 		}
 		window, err := temporaryWindow(r, current, row, now)
@@ -553,30 +665,43 @@ func (s *Service) newRoles(ctx context.Context, projectID uuid.UUID, in []RoleAs
 	return out, nil
 }
 
+// ofTarget keeps the assignments of one target.
+func ofTarget(roles []model.RoleAssignment, target string) []model.RoleAssignment {
+	out := make([]model.RoleAssignment, 0, len(roles))
+	for _, r := range roles {
+		if r.Target == target || (r.Target == "" && target == model.TargetScope) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // resolveRole turns what a request named into the row to write and the slug to
-// show: a built-in slug, a custom role's slug, or the marker with an id.
-func (s *Service) resolveRole(ctx context.Context, projectID uuid.UUID, r RoleAssignmentInput) (store.NewRole, string, error) {
-	if r.CustomRoleID == "" && r.Role != string(authz.RoleCustom) {
-		if authz.BuiltInRoleSlug(authz.RoleSlug(r.Role)) {
+// show: a built-in slug, a custom role's slug, or the marker with an id. builtIn
+// says which slugs are built-in where the role is asked for, and bySlug and byID
+// look a custom role up among the ones usable there.
+func (s *Service) resolveRole(_ context.Context, r RoleAssignmentInput, builtIn func(authz.RoleSlug) bool,
+	bySlug func(string) (model.ProjectRole, error), byID func(uuid.UUID) (model.ProjectRole, error)) (store.NewRole, string, error) {
+	var (
+		row model.ProjectRole
+		err error
+	)
+	switch {
+	case r.CustomRoleID == "" && r.Role != string(authz.RoleCustom):
+		if builtIn(authz.RoleSlug(r.Role)) {
 			return store.NewRole{Role: r.Role}, r.Role, nil
 		}
-		// Not a built-in slug: a custom role of this project by its own slug.
-		row, err := s.st.GetProjectRole(ctx, projectID, r.Role)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
+		// Not a built-in slug: a custom role by its own slug.
+		row, err = bySlug(r.Role)
+	default:
+		id, perr := uuid.Parse(r.CustomRoleID)
+		if perr != nil || byID == nil {
+			// The marker names no role without an id, and an id that is not
+			// one names no role either.
 			return store.NewRole{}, "", authz.ErrRoleNotFound
-		case err != nil:
-			return store.NewRole{}, "", fmt.Errorf("get role: %w", err)
 		}
-		return store.NewRole{Role: string(authz.RoleCustom), CustomRoleID: &row.ID}, row.Slug, nil
+		row, err = byID(id)
 	}
-	id, err := uuid.Parse(r.CustomRoleID)
-	if err != nil {
-		// The marker names no role without an id, and an id that is not one
-		// names no role either.
-		return store.NewRole{}, "", authz.ErrRoleNotFound
-	}
-	row, err := s.st.GetProjectRoleByID(ctx, projectID, id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return store.NewRole{}, "", authz.ErrRoleNotFound
@@ -692,10 +817,44 @@ func (s *Service) subject(ctx context.Context, kind, id string) (model.Subject, 
 // model.PrincipalType.
 const SubjectGroup = model.SubjectGroup
 
+// place is where a page of memberships is listed: a project, with the
+// organization that owns it if one does, or an organization itself.
+type place struct {
+	// project is the project listed, the zero id for an organization.
+	project uuid.UUID
+	// organization owns the project, or is the organization listed; nil for
+	// an instance-level project.
+	organization *model.OrganizationRef
+}
+
+// projectPlace reads the place a project's memberships are listed at.
+func (s *Service) projectPlace(ctx context.Context, projectID uuid.UUID) (place, error) {
+	p, err := s.st.GetProject(ctx, projectID.String(), true)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return place{}, ErrProjectNotFound
+	case err != nil:
+		return place{}, fmt.Errorf("get project: %w", err)
+	}
+	at := place{project: projectID}
+	if p.OrganizationID != nil {
+		refs, err := s.st.OrganizationRefs(ctx, []uuid.UUID{*p.OrganizationID})
+		if err != nil {
+			return place{}, fmt.Errorf("organization: %w", err)
+		}
+		if ref, ok := refs[*p.OrganizationID]; ok {
+			at.organization = &ref
+		}
+	}
+	return at, nil
+}
+
 // named fills in the people, identities and groups a page of memberships
 // points at, and what each principal also holds through a group, in one query
-// per kind rather than one per row.
-func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []model.Membership) ([]Membership, error) {
+// per kind rather than one per row. At a project, an organization's
+// membership is inherited and shows the project roles it applies there; at
+// the organization it shows both kinds side by side.
+func (s *Service) named(ctx context.Context, at place, rows []model.Membership) ([]Membership, error) {
 	users, identities := make([]uuid.UUID, 0, len(rows)), make([]uuid.UUID, 0, len(rows))
 	groups := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
@@ -736,10 +895,15 @@ func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []model.M
 	if err != nil {
 		return nil, fmt.Errorf("count group members: %w", err)
 	}
-	at := s.now()
+	now := s.now()
 	// What each person and identity on the page also reaches through a group,
 	// read for the page rather than once per row.
-	via, err := s.st.ViaGroups(ctx, projectID, users, identities, at)
+	var via map[uuid.UUID][]authz.GroupRoles
+	if at.project != uuid.Nil {
+		via, err = s.st.ViaGroups(ctx, at.project, users, identities, now)
+	} else {
+		via, err = s.st.OrganizationViaGroups(ctx, at.organization.ID, users, identities, now)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("groups of members: %w", err)
 	}
@@ -747,35 +911,74 @@ func (s *Service) named(ctx context.Context, projectID uuid.UUID, rows []model.M
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 	}
-	privileges, err := s.st.CountAdditionalPrivileges(ctx, ids)
+	privileges, err := s.st.CountAdditionalPrivileges(ctx, ids, "")
+	if err != nil {
+		return nil, fmt.Errorf("count privileges: %w", err)
+	}
+	projectPrivileges, err := s.st.CountAdditionalPrivileges(ctx, ids, model.TargetProjects)
 	if err != nil {
 		return nil, fmt.Errorf("count privileges: %w", err)
 	}
 
 	list := make([]Membership, 0, len(rows))
 	for _, r := range rows {
-		m := Membership{Membership: r, ViaGroups: []authz.GroupRoles{}, Privileges: privileges[r.ID]}
-		m.Roles = assignments(r.Roles, at)
+		m := Membership{
+			Membership: r, ViaGroups: []ViaGroup{}, Privileges: privileges[r.ID],
+			ProjectRoles: []model.RoleAssignment{},
+		}
+		roles := assignments(r.Roles, now)
+		switch {
+		case r.OrganizationID == nil:
+			m.Roles = roles
+		case at.project != uuid.Nil:
+			// Inherited: what applies here is what it applies in every
+			// project of the organization.
+			m.Inherited, m.Organization = true, at.organization
+			m.Roles, m.Privileges = ofTarget(roles, model.TargetProjects), projectPrivileges[r.ID]
+		default:
+			m.Organization = at.organization
+			m.Roles, m.ProjectRoles = ofTarget(roles, model.TargetScope), ofTarget(roles, model.TargetProjects)
+		}
+		var owner *uuid.UUID
 		switch {
 		case r.UserID != nil:
 			if u, ok := byUser[*r.UserID]; ok {
-				m.User = &u
+				m.User, owner = &u, u.OrganizationID
 			}
-			m.ViaGroups = append(m.ViaGroups, via[*r.UserID]...)
+			m.ViaGroups = viaGroups(via[*r.UserID], at.organization)
 		case r.IdentityID != nil:
 			if i, ok := byIdentity[*r.IdentityID]; ok {
-				m.Identity = &i
+				m.Identity, owner = &i, i.OrganizationID
 			}
-			m.ViaGroups = append(m.ViaGroups, via[*r.IdentityID]...)
+			m.ViaGroups = viaGroups(via[*r.IdentityID], at.organization)
 		case r.GroupID != nil:
 			if g, ok := byGroup[*r.GroupID]; ok {
-				m.Group = &g
+				m.Group, owner = &g, g.OrganizationID
 			}
 			m.GroupMembers = counts[*r.GroupID]
 		}
+		// An external member is an instance-level principal inside an
+		// organization or one of its projects.
+		m.External = owner == nil && at.organization != nil
 		list = append(list, m)
 	}
 	return list, nil
+}
+
+// viaGroups names the groups a principal's access comes through, with the
+// organization whose membership a group holds where that is how it reaches.
+// Only one organization is ever in play — the project's or the one listed —
+// so a group's organization slug is that one.
+func viaGroups(groups []authz.GroupRoles, organization *model.OrganizationRef) []ViaGroup {
+	out := make([]ViaGroup, 0, len(groups))
+	for _, g := range groups {
+		v := ViaGroup{Slug: g.Slug, Roles: g.Roles}
+		if g.Organization != "" {
+			v.Organization = organization
+		}
+		out = append(out, v)
+	}
+	return out
 }
 
 // assignments marks the stored assignments whose window has closed. Expiry is
@@ -790,14 +993,26 @@ func assignments(roles []model.RoleAssignment, at time.Time) []model.RoleAssignm
 	return out
 }
 
-// recordMembership reports a change to who may reach a project: who did it,
-// whose access changed, and which roles are on the membership now. A group is
-// not a principal, so it is named as the group the change was about rather
-// than as the target.
-func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, target model.Subject, roles []string) {
+// auditPlace is where a membership change happened, for the event: a project,
+// or an organization.
+type auditPlace struct {
+	project      uuid.UUID
+	organization uuid.UUID
+}
+
+func projectPlace(id uuid.UUID) auditPlace      { return auditPlace{project: id} }
+func organizationPlace(id uuid.UUID) auditPlace { return auditPlace{organization: id} }
+
+// recordMembership reports a change to who may reach a project or an
+// organization: who did it, whose access changed, and which roles are on the
+// membership now. A group is not a principal, so it is named as the group the
+// change was about rather than as the target. A change at an organization
+// carries it; one inside a project an organization owns gains it from the
+// sink the server wraps around this one.
+func (s *Service) recordMembership(ctx context.Context, c auth.Caller, action string, at auditPlace, target model.Subject, roles []string) {
 	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		ProjectID: projectID, Role: strings.Join(roles, ","), At: s.now(),
+		ProjectID: at.project, OrganizationID: at.organization, Role: strings.Join(roles, ","), At: s.now(),
 	}
 	if target.Kind == model.SubjectGroup {
 		e.GroupID = target.ID

@@ -10,7 +10,10 @@ import (
 
 // PrivilegeResponse is one additional privilege as the routes serve it.
 type PrivilegeResponse struct {
-	ID          string         `json:"id"`
+	ID string `json:"id"`
+	// Target is "scope", or "projects" for a privilege an organization's
+	// membership applies in every project it owns.
+	Target      string         `json:"target"`
 	Slug        string         `json:"slug"`
 	Permissions authz.Document `json:"permissions"`
 	// The five temporary fields, empty on a grant that does not expire, and
@@ -31,6 +34,9 @@ type PrivilegeListResponse struct {
 // POST reads an absent field as its zero value and PATCH leaves it alone,
 // which is why every field is one that can be absent.
 type PrivilegeRequest struct {
+	// Target is "scope" (the default) or "projects", which only an
+	// organization's membership takes; it cannot change.
+	Target      *string         `json:"target"`
 	Slug        *string         `json:"slug"`
 	Permissions json.RawMessage `json:"permissions"`
 	TemporaryWindowRequest
@@ -40,7 +46,7 @@ type PrivilegeRequest struct {
 // document answers an empty one, never null.
 func NewPrivilegeResponse(p projects.Privilege) PrivilegeResponse {
 	res := PrivilegeResponse{
-		ID: p.ID.String(), Slug: p.Slug, Permissions: p.Document,
+		ID: p.ID.String(), Target: p.Target, Slug: p.Slug, Permissions: p.Document,
 		TemporaryWindowResponse: NewTemporaryWindowResponse(p.Temporary, p.Expired),
 		CreatedAt:               httpx.NewTime(p.CreatedAt), UpdatedAt: httpx.NewTime(p.UpdatedAt),
 	}

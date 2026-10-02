@@ -748,6 +748,7 @@ It prints no credential, because there is none to print: the password still work
 | 409 | `identity_name_taken` | an identity with that name already exists |  |
 | 409 | `email_taken` | a user with that email address already exists |  |
 | 409 | `membership_exists` | that principal is already a member of this project |  |
+| 409 | `membership_inherited` | that membership belongs to the project's organization; change it there | `organizationId`, `organizationSlug`, `organizationName` |
 | 409 | `group_slug_taken` | a group with that slug already exists |  |
 | 409 | `group_member_exists` | that principal is already in this group |  |
 | 409 | `group_read_only` | this group is managed by a directory and cannot be changed here |  |

@@ -148,12 +148,18 @@ func (s *Server) addMembership(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.ProjectRoles != nil {
+		// Project roles are what an organization's membership applies in its
+		// projects; a project's own membership holds roles.
+		httpx.Fail(w, http.StatusBadRequest, auth.ErrFieldNotSupported.With(map[string]any{"field": "projectRoles"}))
+		return
+	}
 	if len(req.Roles) == 0 {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	m, err := s.projects.AddMembership(r.Context(), perm.caller, perm.project.ID, projects.MembershipInput{
-		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID, Roles: roleInputs(req.Roles),
+		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID, Roles: RoleInputs(req.Roles),
 	})
 	if err != nil {
 		s.membershipError(w, r, err)
@@ -174,11 +180,15 @@ func (s *Server) patchMembership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if req.ProjectRoles != nil {
+		httpx.Fail(w, http.StatusBadRequest, auth.ErrFieldNotSupported.With(map[string]any{"field": "projectRoles"}))
+		return
+	}
 	if len(req.Roles) == 0 {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	updated, err := s.projects.SetMembershipRoles(r.Context(), perm.caller, perm.project.ID, m.ID, roleInputs(req.Roles))
+	updated, err := s.projects.SetMembershipRoles(r.Context(), perm.caller, perm.project.ID, m.ID, RoleInputs(req.Roles))
 	if err != nil {
 		s.membershipError(w, r, err)
 		return
@@ -203,7 +213,8 @@ func (s *Server) deleteMembership(w http.ResponseWriter, r *http.Request) {
 // membership resolves the membership in the path and asks for one action on
 // the kind of principal it is about. A membership the caller may not even read
 // is one that is not there, so nobody learns who is in a project by asking for
-// ids.
+// ids. One the project inherits from its organization can be read here and is
+// changed only there, so any other action on it is membership_inherited.
 func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz.Action) (permission, projects.Membership, bool) {
 	perm, ok := s.authorize(w, r)
 	if !ok {
@@ -228,6 +239,10 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 		httpx.Fail(w, http.StatusNotFound, projects.ErrMembershipNotFound)
 		return permission{}, projects.Membership{}, false
 	}
+	if m.Inherited && action != authz.ActionRead {
+		httpx.Fail(w, http.StatusConflict, projects.Inherited(m))
+		return permission{}, projects.Membership{}, false
+	}
 	if !perm.may(subject, action) {
 		s.denied(w, r, perm, subject, action)
 		return permission{}, projects.Membership{}, false
@@ -235,8 +250,12 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 	return perm, m, true
 }
 
-// roleInputs turns the roles a request asks for into what the service reads.
-func roleInputs(roles []api.RoleAssignmentRequest) []projects.RoleAssignmentInput {
+// RoleInputs turns the roles a request asks for into what the service reads.
+// A nil list stays nil, which is how an absent set is told from an empty one.
+func RoleInputs(roles []api.RoleAssignmentRequest) []projects.RoleAssignmentInput {
+	if roles == nil {
+		return nil
+	}
 	out := make([]projects.RoleAssignmentInput, 0, len(roles))
 	for _, r := range roles {
 		out = append(out, projects.RoleAssignmentInput{
@@ -259,9 +278,10 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 		errors.Is(err, authz.ErrRoleNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, projects.ErrMembershipExists), errors.Is(err, auth.ErrLastAdmin),
-		errors.Is(err, model.ErrExternalMembersNotAllowed):
+		errors.Is(err, model.ErrExternalMembersNotAllowed), errors.Is(err, projects.ErrMembershipInherited):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, model.ErrPrincipalOutOfScope):
+	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, model.ErrPrincipalOutOfScope),
+		errors.Is(err, auth.ErrSettingInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
 		httpx.Fail(w, http.StatusForbidden, err)

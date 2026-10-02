@@ -21,7 +21,7 @@ import (
 // enforcement, so access never depends on it having run. A listing is the
 // exception: it shows expired rows, marked, until someone removes them.
 
-const additionalPrivilegeColumns = "ap.id, ap.membership_id, ap.slug, ap.permissions, ap.is_temporary, ap.temporary_mode, " +
+const additionalPrivilegeColumns = "ap.id, ap.membership_id, ap.target, ap.slug, ap.permissions, ap.is_temporary, ap.temporary_mode, " +
 	"ap.temporary_range, ap.temporary_access_start_time, ap.temporary_access_end_time, ap.created_at, ap.updated_at"
 
 // livePrivilege is liveRole for an additional privilege: the same window,
@@ -38,6 +38,7 @@ func livePrivilege(at string) string {
 type additionalPrivilegeRow struct {
 	ID                       uuid.UUID
 	MembershipID             uuid.UUID
+	Target                   string
 	Slug                     string
 	Permissions              []byte
 	IsTemporary              bool
@@ -51,7 +52,7 @@ type additionalPrivilegeRow struct {
 
 func (r additionalPrivilegeRow) privilege() model.AdditionalPrivilege {
 	return model.AdditionalPrivilege{
-		ID: r.ID, MembershipID: r.MembershipID, Slug: r.Slug, Permissions: r.Permissions,
+		ID: r.ID, MembershipID: r.MembershipID, Target: r.Target, Slug: r.Slug, Permissions: r.Permissions,
 		Temporary: temporaryWindow(r.IsTemporary, r.TemporaryMode, r.TemporaryRange,
 			r.TemporaryAccessStartTime, r.TemporaryAccessEndTime),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -63,26 +64,51 @@ func (r additionalPrivilegeRow) privilege() model.AdditionalPrivilege {
 // the request named, never sent by a client.
 type NewAdditionalPrivilege struct {
 	MembershipID uuid.UUID
-	Slug         string
-	Permissions  []byte
-	Temporary    *model.TemporaryWindow
+	// Target is model.TargetScope, which the empty string also means, or
+	// model.TargetProjects for a privilege an organization membership applies
+	// in every project the organization owns, which only an organization's
+	// membership may carry.
+	Target      string
+	Slug        string
+	Permissions []byte
+	Temporary   *model.TemporaryWindow
 }
 
 // CreateAdditionalPrivilege writes one privilege. ErrConflict when the
 // membership already carries that slug, which is what the unique index
-// settles; ErrNotFound when the membership is gone.
+// settles; ErrNotFound when the membership is gone; ErrTargetInvalid for a
+// privilege for an organization's projects on any other membership.
 func (s *Store) CreateAdditionalPrivilege(ctx context.Context, in NewAdditionalPrivilege) (model.AdditionalPrivilege, error) {
+	target := in.Target
+	if target == "" {
+		target = model.TargetScope
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return model.AdditionalPrivilege{}, wrapErr(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, organization, err := membershipScope(ctx, tx, in.MembershipID)
+	if err != nil {
+		return model.AdditionalPrivilege{}, err
+	}
+	if err := checkTarget(target, organization); err != nil {
+		return model.AdditionalPrivilege{}, err
+	}
 	mode, rng, start, end := windowColumns(in.Temporary)
-	rows, err := s.pool.Query(ctx,
-		"INSERT INTO additional_privileges AS ap (membership_id, slug, permissions, is_temporary, temporary_mode, "+
+	rows, err := tx.Query(ctx,
+		"INSERT INTO additional_privileges AS ap (membership_id, target, slug, permissions, is_temporary, temporary_mode, "+
 			"temporary_range, temporary_access_start_time, temporary_access_end_time) "+
-			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING "+additionalPrivilegeColumns,
-		in.MembershipID, in.Slug, in.Permissions, in.Temporary != nil, mode, rng, start, end)
+			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING "+additionalPrivilegeColumns,
+		in.MembershipID, target, in.Slug, in.Permissions, in.Temporary != nil, mode, rng, start, end)
 	if err != nil {
 		return model.AdditionalPrivilege{}, wrapErr(err)
 	}
 	p, err := pgx.CollectExactlyOneRow(rows, scanAs(additionalPrivilegeRow.privilege))
-	return p, wrapErr(err)
+	if err != nil {
+		return model.AdditionalPrivilege{}, wrapErr(err)
+	}
+	return p, wrapErr(tx.Commit(ctx))
 }
 
 // AdditionalPrivilegeCursorKey is the sort key a privilege listing pages on:
@@ -95,8 +121,15 @@ func AdditionalPrivilegeCursorKey(p model.AdditionalPrivilege) string {
 // ListAdditionalPrivileges returns the privileges one membership carries,
 // one page oldest first, and how many it carries. Expired ones are included: they are what answers "who could
 // do this last Tuesday" until somebody removes them.
-func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, page PageQuery) (Paged[model.AdditionalPrivilege], error) {
+//
+// target narrows them to one target, or keeps both when it is empty: an
+// organization's membership read from one of its projects shows only what it
+// applies there.
+func (s *Store) ListAdditionalPrivileges(ctx context.Context, membershipID uuid.UUID, target string, page PageQuery) (Paged[model.AdditionalPrivilege], error) {
 	l := newListing("additional_privileges ap", membershipID).where("ap.membership_id = $1")
+	if target != "" {
+		l.where("ap.target = " + l.bind(target))
+	}
 	at, id := splitTimeCursor(page.After)
 	return listPage(ctx, s, l, columns(additionalPrivilegeColumns), "ap.created_at, ap.id", afterPair("ap.created_at", "ap.id", at, id), page,
 		scanAs(additionalPrivilegeRow.privilege))
@@ -168,15 +201,16 @@ func (s *Store) DeleteAdditionalPrivilege(ctx context.Context, membershipID uuid
 
 // CountAdditionalPrivileges counts the privileges each of these memberships
 // carries, expired ones included, for the privilegeCount a membership listing
-// shows. A membership with none is left out of the map.
-func (s *Store) CountAdditionalPrivileges(ctx context.Context, membershipIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+// shows: of one target, or of both when target is empty. A membership with
+// none is left out of the map.
+func (s *Store) CountAdditionalPrivileges(ctx context.Context, membershipIDs []uuid.UUID, target string) (map[uuid.UUID]int, error) {
 	out := map[uuid.UUID]int{}
 	if len(membershipIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT ap.membership_id AS membership_id, count(*) AS n FROM additional_privileges ap "+
-			"WHERE ap.membership_id = ANY($1) GROUP BY ap.membership_id", membershipIDs)
+			"WHERE ap.membership_id = ANY($1) AND ($2 = '' OR ap.target = $2) GROUP BY ap.membership_id", membershipIDs, target)
 	if err != nil {
 		return nil, wrapErr(err)
 	}

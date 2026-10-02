@@ -49,7 +49,7 @@ func TestProjectRoleCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if role.Slug != "jellyfin-operator" || role.ProjectID != p.ID || string(role.Permissions) == "" {
+	if role.Slug != "jellyfin-operator" || role.ProjectID == nil || *role.ProjectID != p.ID || string(role.Permissions) == "" {
 		t.Fatalf("created %+v", role)
 	}
 	if _, err := st.CreateProjectRole(ctx, NewProjectRole{
@@ -66,10 +66,10 @@ func TestProjectRoleCRUD(t *testing.T) {
 	if got, err := st.GetProjectRole(ctx, p.ID, "jellyfin-operator"); err != nil || got.ID != role.ID {
 		t.Fatalf("by slug: %+v %v", got, err)
 	}
-	if got, err := st.GetProjectRoleByID(ctx, p.ID, role.ID); err != nil || got.Slug != role.Slug {
+	if got, err := st.GetRoleByID(ctx, ProjectRoles(p.ID), role.ID); err != nil || got.Slug != role.Slug {
 		t.Fatalf("by id: %+v %v", got, err)
 	}
-	if _, err := st.GetProjectRoleByID(ctx, other.ID, role.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := st.GetRoleByID(ctx, ProjectRoles(other.ID), role.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a role of another project: %v", err)
 	}
 

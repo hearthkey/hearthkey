@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,21 +13,53 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 )
 
-// A custom role is a row: a name, a slug unique in its project and one
-// permission document. The built-in roles are Go values and have no rows here,
-// which is why nothing in this file seeds any. No permission vocabulary lives
-// here either — the document is jsonb on the way in and bytes on the way out,
-// and internal/authz is what reads it.
+// A custom role is a row: a name, a slug unique where it belongs and one
+// permission document. It belongs to one project, or to one organization,
+// whose roles are usable in its memberships' project roles and on direct
+// memberships of any project it owns; a project's own stay usable only there.
+// The built-in roles are Go values and have no rows here, which is why nothing
+// in this file seeds any. No permission vocabulary lives here either — the
+// document is jsonb on the way in and bytes on the way out, and internal/authz
+// is what reads it.
 
-const projectRoleColumns = "r.id, r.project_id, r.name, r.slug, r.description, r.permissions, r.created_at, r.updated_at"
+const projectRoleColumns = "r.id, r.project_id, r.organization_id, r.name, r.slug, r.description, r.permissions, r.created_at, r.updated_at"
 
-// NewProjectRole is a role to write.
+// RoleOwner is where a custom role belongs: a project or an organization,
+// exactly one of them.
+type RoleOwner struct {
+	Project      *uuid.UUID
+	Organization *uuid.UUID
+}
+
+// ProjectRoles is the owner of a project's own roles.
+func ProjectRoles(id uuid.UUID) RoleOwner { return RoleOwner{Project: &id} }
+
+// OrganizationRoles is the owner of an organization's roles.
+func OrganizationRoles(id uuid.UUID) RoleOwner { return RoleOwner{Organization: &id} }
+
+// predicate is "role r belongs to this owner", binding the owner into args.
+func (o RoleOwner) predicate(args *[]any) string {
+	if o.Organization != nil {
+		*args = append(*args, *o.Organization)
+		return fmt.Sprintf("r.organization_id = $%d", len(*args))
+	}
+	var project uuid.UUID
+	if o.Project != nil {
+		project = *o.Project
+	}
+	*args = append(*args, project)
+	return fmt.Sprintf("r.project_id = $%d", len(*args))
+}
+
+// NewProjectRole is a role to write. Exactly one of ProjectID and
+// OrganizationID is set.
 type NewProjectRole struct {
-	ProjectID   uuid.UUID
-	Name        string
-	Slug        string
-	Description string
-	Permissions []byte
+	ProjectID      uuid.UUID
+	OrganizationID *uuid.UUID
+	Name           string
+	Slug           string
+	Description    string
+	Permissions    []byte
 }
 
 // RolePatch changes a custom role; a nil field is left alone.
@@ -36,85 +70,168 @@ type RolePatch struct {
 	Permissions []byte
 }
 
-// ProjectRoleCursorKey is the sort key a role listing pages on. Roles are
-// listed by slug, which is unique in the project, so nothing settles a tie.
-func ProjectRoleCursorKey(r model.ProjectRole) string { return r.Slug }
+// ProjectRoleCursorKey is the sort key a role listing pages on: whether the
+// role is an organization's, which a project's listing shows after its own,
+// and its slug, which is unique within each of the two.
+func ProjectRoleCursorKey(r model.ProjectRole) string {
+	part := "0"
+	if r.OrganizationID != nil {
+		part = "1"
+	}
+	return part + "\x1f" + r.Slug
+}
 
-// ListProjectRoles returns a project's custom roles in slug order whose name
-// or slug contains search (every one when it is empty), one page,
-// and how many that is across every page.
+// splitRoleCursor reads a key made by ProjectRoleCursorKey. A bare slug is
+// read as one of the project's own, and anything else resumes somewhere in
+// the listing, as every made-up cursor does.
+func splitRoleCursor(after string) (bool, string) {
+	part, slug, ok := strings.Cut(after, "\x1f")
+	if !ok {
+		return false, after
+	}
+	return part == "1", slug
+}
+
+// ListProjectRoles returns the custom roles a project may use whose name or
+// slug contains search (every one when it is empty): its own in slug order,
+// then those of the organization that owns it, in slug order, one page, and
+// how many that is across every page.
 func (s *Store) ListProjectRoles(ctx context.Context, projectID uuid.UUID, search string, page PageQuery) (Paged[model.ProjectRole], error) {
 	l := newListing("project_roles r", projectID)
-	l.where("r.project_id = $1", searchAny(search, &l.args, "r.name", "r.slug"))
-	return listPage(ctx, s, l, columns(projectRoleColumns), "r.slug", afterOne("r.slug", page.After), page,
-		pgx.RowToStructByName[model.ProjectRole])
+	l.where("(r.project_id = $1 OR r.organization_id = "+projectOrganization("$1")+")", searchAny(search, &l.args, "r.name", "r.slug"))
+	org, slug := splitRoleCursor(page.After)
+	return listPage(ctx, s, l, columns(projectRoleColumns), "r.organization_id IS NOT NULL, r.slug",
+		afterTuple([]string{"r.organization_id IS NOT NULL", "r.slug"}, []any{org, slug}), page,
+		scanProjectRole)
 }
 
-// GetProjectRole reads one custom role by slug. A slug of another project is
-// ErrNotFound, as an unknown one is.
+// ListOrganizationRoles returns an organization's custom roles in slug order
+// whose name or slug contains search, one page, and how many that is.
+func (s *Store) ListOrganizationRoles(ctx context.Context, orgID uuid.UUID, search string, page PageQuery) (Paged[model.ProjectRole], error) {
+	l := newListing("project_roles r", orgID)
+	l.where("r.organization_id = $1", searchAny(search, &l.args, "r.name", "r.slug"))
+	org, slug := splitRoleCursor(page.After)
+	return listPage(ctx, s, l, columns(projectRoleColumns), "r.organization_id IS NOT NULL, r.slug",
+		afterTuple([]string{"r.organization_id IS NOT NULL", "r.slug"}, []any{org, slug}), page,
+		scanProjectRole)
+}
+
+var scanProjectRole = pgx.RowToStructByName[model.ProjectRole]
+
+// GetRole reads one custom role of an owner by slug. A slug of anywhere else
+// is ErrNotFound, as an unknown one is.
+func (s *Store) GetRole(ctx context.Context, owner RoleOwner, slug string) (model.ProjectRole, error) {
+	args := []any{slug}
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.slug = $1 AND "+owner.predicate(&args), args...)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// GetProjectRole reads one of a project's own custom roles by slug.
 func (s *Store) GetProjectRole(ctx context.Context, projectID uuid.UUID, slug string) (model.ProjectRole, error) {
-	rows, err := s.pool.Query(ctx,
-		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.project_id = $1 AND r.slug = $2", projectID, slug)
-	if err != nil {
-		return model.ProjectRole{}, wrapErr(err)
-	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.ProjectRole])
-	return r, wrapErr(err)
+	return s.GetRole(ctx, ProjectRoles(projectID), slug)
 }
 
-// GetProjectRoleByID reads one custom role by id, inside one project: an id
-// from another project is ErrNotFound, so a membership cannot be pointed at a
-// role that belongs somewhere else.
-func (s *Store) GetProjectRoleByID(ctx context.Context, projectID, id uuid.UUID) (model.ProjectRole, error) {
+// GetUsableRole reads a custom role a project's membership may name by its
+// slug: the project's own, or failing that its organization's. ErrNotFound
+// when neither has it.
+func (s *Store) GetUsableRole(ctx context.Context, projectID uuid.UUID, slug string) (model.ProjectRole, error) {
 	rows, err := s.pool.Query(ctx,
-		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.project_id = $1 AND r.id = $2", projectID, id)
-	if err != nil {
-		return model.ProjectRole{}, wrapErr(err)
-	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.ProjectRole])
-	return r, wrapErr(err)
-}
-
-// CreateProjectRole writes one. ErrConflict when the project already has that
-// slug.
-func (s *Store) CreateProjectRole(ctx context.Context, in NewProjectRole) (model.ProjectRole, error) {
-	rows, err := s.pool.Query(ctx,
-		"INSERT INTO project_roles AS r (project_id, name, slug, description, permissions) "+
-			"VALUES ($1, $2, $3, $4, $5) RETURNING "+projectRoleColumns,
-		in.ProjectID, in.Name, in.Slug, in.Description, in.Permissions)
-	if err != nil {
-		return model.ProjectRole{}, wrapErr(err)
-	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.ProjectRole])
-	return r, wrapErr(err)
-}
-
-// UpdateProjectRole changes one; a nil field is left alone. ErrNotFound when
-// the role is gone, ErrConflict when the new slug is taken in that project.
-func (s *Store) UpdateProjectRole(ctx context.Context, projectID uuid.UUID, slug string, in RolePatch) (model.ProjectRole, error) {
-	rows, err := s.pool.Query(ctx,
-		"UPDATE project_roles AS r SET name = COALESCE($3, r.name), slug = COALESCE($4, r.slug), "+
-			"description = COALESCE($5, r.description), permissions = COALESCE($6, r.permissions) "+
-			"WHERE r.project_id = $1 AND r.slug = $2 RETURNING "+projectRoleColumns,
-		projectID, slug, in.Name, in.Slug, in.Description, in.Permissions)
-	if err != nil {
-		return model.ProjectRole{}, wrapErr(err)
-	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.ProjectRole])
-	return r, wrapErr(err)
-}
-
-// DeleteProjectRole removes one and returns what it removed. ErrConflict when
-// a membership still names it: the foreign key is ON DELETE RESTRICT, because
-// deleting a role that is assigned would take somebody's access away quietly.
-func (s *Store) DeleteProjectRole(ctx context.Context, projectID uuid.UUID, slug string) (model.ProjectRole, error) {
-	rows, err := s.pool.Query(ctx,
-		"DELETE FROM project_roles AS r WHERE r.project_id = $1 AND r.slug = $2 RETURNING "+projectRoleColumns,
+		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.slug = $2 AND "+
+			"(r.project_id = $1 OR r.organization_id = "+projectOrganization("$1")+") ORDER BY r.organization_id NULLS FIRST LIMIT 1",
 		projectID, slug)
 	if err != nil {
 		return model.ProjectRole{}, wrapErr(err)
 	}
-	r, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[model.ProjectRole])
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// GetUsableRoleByID reads a custom role a project's membership may name, by
+// id: the project's own or its organization's. Anything else is ErrNotFound,
+// so a membership cannot be pointed at a role that belongs somewhere else.
+func (s *Store) GetUsableRoleByID(ctx context.Context, projectID, id uuid.UUID) (model.ProjectRole, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.id = $2 AND "+
+			"(r.project_id = $1 OR r.organization_id = "+projectOrganization("$1")+")", projectID, id)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// GetRoleByID reads one custom role of an owner by id. Anything else is
+// ErrNotFound.
+func (s *Store) GetRoleByID(ctx context.Context, owner RoleOwner, id uuid.UUID) (model.ProjectRole, error) {
+	args := []any{id}
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+projectRoleColumns+" FROM project_roles r WHERE r.id = $1 AND "+owner.predicate(&args), args...)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// CreateProjectRole writes one, for a project or, with OrganizationID, for an
+// organization. ErrConflict when its owner already has that slug.
+func (s *Store) CreateProjectRole(ctx context.Context, in NewProjectRole) (model.ProjectRole, error) {
+	var project *uuid.UUID
+	if in.OrganizationID == nil {
+		project = &in.ProjectID
+	}
+	rows, err := s.pool.Query(ctx,
+		"INSERT INTO project_roles AS r (project_id, organization_id, name, slug, description, permissions) "+
+			"VALUES ($1, $2, $3, $4, $5, $6) RETURNING "+projectRoleColumns,
+		project, in.OrganizationID, in.Name, in.Slug, in.Description, in.Permissions)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// UpdateProjectRole changes one of a project's own roles.
+func (s *Store) UpdateProjectRole(ctx context.Context, projectID uuid.UUID, slug string, in RolePatch) (model.ProjectRole, error) {
+	return s.UpdateRole(ctx, ProjectRoles(projectID), slug, in)
+}
+
+// UpdateRole changes one; a nil field is left alone. ErrNotFound when the role
+// is gone, ErrConflict when the new slug is taken where it belongs.
+func (s *Store) UpdateRole(ctx context.Context, owner RoleOwner, slug string, in RolePatch) (model.ProjectRole, error) {
+	args := []any{slug, in.Name, in.Slug, in.Description, in.Permissions}
+	rows, err := s.pool.Query(ctx,
+		"UPDATE project_roles AS r SET name = COALESCE($2, r.name), slug = COALESCE($3, r.slug), "+
+			"description = COALESCE($4, r.description), permissions = COALESCE($5, r.permissions) "+
+			"WHERE r.slug = $1 AND "+owner.predicate(&args)+" RETURNING "+projectRoleColumns, args...)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
+	return r, wrapErr(err)
+}
+
+// DeleteProjectRole removes one of a project's own roles.
+func (s *Store) DeleteProjectRole(ctx context.Context, projectID uuid.UUID, slug string) (model.ProjectRole, error) {
+	return s.DeleteRole(ctx, ProjectRoles(projectID), slug)
+}
+
+// DeleteRole removes one and returns what it removed. ErrConflict when a
+// membership still names it: the foreign key is ON DELETE RESTRICT, because
+// deleting a role that is assigned would take somebody's access away quietly.
+func (s *Store) DeleteRole(ctx context.Context, owner RoleOwner, slug string) (model.ProjectRole, error) {
+	args := []any{slug}
+	rows, err := s.pool.Query(ctx,
+		"DELETE FROM project_roles AS r WHERE r.slug = $1 AND "+owner.predicate(&args)+" RETURNING "+projectRoleColumns, args...)
+	if err != nil {
+		return model.ProjectRole{}, wrapErr(err)
+	}
+	r, err := pgx.CollectExactlyOneRow(rows, scanProjectRole)
 	return r, wrapErr(err)
 }
 
@@ -148,12 +265,14 @@ func (s *Store) CountCustomRoleAssignments(ctx context.Context, roleIDs []uuid.U
 	return out, nil
 }
 
-// CountCustomRoles returns how many custom roles live projects hold, for the
+// CountCustomRoles returns how many custom roles live projects and live
+// organizations hold, for the
 // metrics gauge. It is a total: no label names a project.
 func (s *Store) CountCustomRoles(ctx context.Context) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
-		"SELECT count(*) FROM project_roles r JOIN projects p ON p.id = r.project_id WHERE p.deleted_at IS NULL").Scan(&n)
+		"SELECT count(*) FROM project_roles r LEFT JOIN projects p ON p.id = r.project_id LEFT JOIN organizations o ON o.id = r.organization_id "+
+			"WHERE p.deleted_at IS NULL AND o.deleted_at IS NULL AND (p.id IS NOT NULL OR o.id IS NOT NULL)").Scan(&n)
 	return n, wrapErr(err)
 }
 

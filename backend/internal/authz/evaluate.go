@@ -108,10 +108,16 @@ func allows(rules Document, subject Subject, action Action, resource Resource) b
 
 // Decide answers the same question and says which rules produced the answer.
 func Decide(rules Document, subject Subject, action Action, resource Resource) Decision {
-	d := Decision{Reason: ReasonNoRule}
 	if !KnownSubject(subject) || !KnownAction(subject, action) {
-		return d
+		return Decision{Reason: ReasonNoRule}
 	}
+	return decide(rules, subject, action, resource)
+}
+
+// decide is Decide once the subject table of the scope being asked about has
+// said the question is one it has.
+func decide(rules Document, subject Subject, action Action, resource Resource) Decision {
+	d := Decision{Reason: ReasonNoRule}
 	var allowed, forbidden bool
 	for i, r := range rules {
 		if !applies(r, subject, action, resource) {

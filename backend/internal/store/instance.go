@@ -113,7 +113,7 @@ func (s *Store) CountBuiltInRoleAssignments(ctx context.Context, roles []string,
 	rows, err := s.pool.Query(ctx,
 		"SELECT mr.role, count(*) FROM memberships m "+
 			"JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.project_id IS NOT NULL AND mr.custom_role_id IS NULL "+
+			"WHERE (m.project_id IS NOT NULL OR mr.target = '"+model.TargetProjects+"') AND mr.custom_role_id IS NULL "+
 			"AND mr.role = ANY($1) AND "+liveRole("$2")+" "+
 			"GROUP BY mr.role",
 		roles, at)

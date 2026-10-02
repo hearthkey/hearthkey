@@ -34,7 +34,7 @@ func TestOrganizationLifecycle(t *testing.T) {
 	o := created.Organization
 	if res.StatusCode != http.StatusCreated || o.Slug != "acme-corp" || o.Name != "Acme Corp" || o.Description != "anvils" ||
 		!o.IsMember || !slices.Equal(o.Roles, []string{"admin"}) || o.CreatedBy == nil || o.CreatedBy.ID != ada.ID ||
-		created.Invite != nil || string(o.Privileges) != "[]" || o.ProjectRoles == nil || o.Admins != nil {
+		created.Invite != nil || o.Privileges == nil || len(o.Privileges) != 0 || o.ProjectRoles == nil || o.Admins != nil {
 		t.Fatalf("create: %d %+v", res.StatusCode, created)
 	}
 	var bad httpx.ErrorResponse

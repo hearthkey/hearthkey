@@ -60,8 +60,15 @@ const InvalidNotGrantable InvalidReason = "not_grantable"
 // privilege is granted here and now and must mean exactly what it says. The
 // error names the rule at fault and why, as everywhere else.
 func ValidateInstanceDocument(d Document) error {
+	return validateGrant(d, GrantableInstancePermission)
+}
+
+// validateGrant is the check a privilege that hands out one permission gets,
+// at the instance and at an organization: every rule well formed and naming a
+// permission grantable there, and exactly one of them.
+func validateGrant(d Document, grantable func(Subject, Action) bool) error {
 	for i, r := range d {
-		if reason := invalidInstanceRule(r); reason != "" {
+		if reason := invalidGrantRule(r, grantable); reason != "" {
 			return invalid(i, reason)
 		}
 	}
@@ -77,22 +84,22 @@ func ValidateInstanceDocument(d Document) error {
 	return nil
 }
 
-// invalidInstanceRule returns what is wrong with one rule of an instance
-// document, or the empty reason.
-func invalidInstanceRule(r Rule) InvalidReason {
+// invalidGrantRule returns what is wrong with one rule of a grant, or the
+// empty reason.
+func invalidGrantRule(r Rule, grantable func(Subject, Action) bool) InvalidReason {
 	switch {
 	case r.Inverted:
 		// A forbid rule would take away what nobody holds by default.
 		return InvalidInverted
 	case r.Conditions != nil || r.rawConditions != nil:
-		// An instance permission is not about a resource, so there is nothing
+		// A grantable permission is not about a resource, so there is nothing
 		// for a condition to narrow; accepting one would mean ignoring it.
 		return InvalidConditions
 	case len(r.Action) == 0:
 		return InvalidAction
 	}
 	for _, a := range r.Action {
-		if !GrantableInstancePermission(r.Subject, a) {
+		if !grantable(r.Subject, a) {
 			return InvalidNotGrantable
 		}
 	}

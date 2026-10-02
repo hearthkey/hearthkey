@@ -42,10 +42,15 @@ type ProjectFilter struct {
 	// administrator asks for: they are what a restore or a purge names.
 	IncludeDeleted bool
 	// MemberOf, when set, keeps only the projects this principal holds a
-	// membership of, their own or one through a group they are in. It is a
-	// predicate in the query rather than a pass over its rows, so a page is a
-	// page of what the caller can see.
+	// membership of, their own or one through a group they are in, or reaches
+	// through a membership of the organization that owns it carrying a live
+	// project role or project privilege at At. It is a predicate in the query
+	// rather than a pass over its rows, so a page is a page of what the caller
+	// can see.
 	MemberOf *model.Principal
+	// At is the moment a temporary project role of an organization's
+	// membership is judged at.
+	At time.Time
 	// Search keeps the projects whose name or slug contains it, matched
 	// case-insensitively; empty keeps every one.
 	Search string
@@ -159,7 +164,8 @@ func (s *Store) ListProjects(ctx context.Context, f ProjectFilter, page PageQuer
 		if !ok {
 			return Paged[model.Project]{Rows: []model.Project{}}, nil
 		}
-		l.where("EXISTS (SELECT 1 FROM memberships m WHERE m.project_id = p.id AND " + held + ")")
+		at := l.bind(f.At)
+		l.where("EXISTS (SELECT 1 FROM memberships m WHERE " + reachesProject("p.id") + " AND " + held + " AND " + carriesIntoProjects(at) + ")")
 	}
 	if f.Organization != nil {
 		l.where("p.organization_id = " + l.bind(*f.Organization))

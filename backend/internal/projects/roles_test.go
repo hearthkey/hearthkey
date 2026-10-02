@@ -412,7 +412,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.GrantPrivilege(ctx, admin, p.ID, m, PrivilegeInput{
+	if _, err := svc.GrantPrivilege(ctx, admin, m, PrivilegeInput{
 		Slug: "prod-tz", Permissions: json.RawMessage(readProd)}); err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 		raw, _ := json.Marshal(role.Permissions)
 		t.Fatalf("the role still names the old slug: %s", raw)
 	}
-	privileges, _, err := unpage(svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10}))
+	privileges, _, err := unpage(svc.Privileges(ctx, m, httpx.Page{Limit: 10}))
 	if err != nil || len(privileges) != 1 || !authz.NamesEnvironment(privileges[0].Document, "live") {
 		t.Fatalf("the privilege was not rewritten: %+v %v", privileges, err)
 	}
@@ -475,7 +475,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	granted, err := svc.GrantPrivilege(ctx, admin, p.ID, m, PrivilegeInput{
+	granted, err := svc.GrantPrivilege(ctx, admin, m, PrivilegeInput{
 		Slug: "prod-tz", Permissions: json.RawMessage(readProd), IsTemporary: true, TemporaryRange: "1h"})
 	if err != nil {
 		t.Fatal(err)
@@ -491,14 +491,14 @@ func TestPrivilegeLifecycle(t *testing.T) {
 		t.Fatalf("the privilege granted nothing: %+v %v", rules, err)
 	}
 	// One slug per membership.
-	if _, err := svc.GrantPrivilege(ctx, admin, p.ID, m, PrivilegeInput{
+	if _, err := svc.GrantPrivilege(ctx, admin, m, PrivilegeInput{
 		Slug: "prod-tz", Permissions: json.RawMessage(`[]`)}); !errors.Is(err, ErrPrivilegeExists) {
 		t.Fatalf("a second privilege with that slug: %v", err)
 	}
 
 	// An unchanged range keeps the window; the membership shows the count.
 	now = now.Add(30 * time.Minute)
-	same, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatch{
+	same, err := svc.PatchPrivilege(ctx, admin, m, "prod-tz", PrivilegePatch{
 		TemporaryRange: ptr("1h"), IsTemporary: ptr(true)})
 	if err != nil || same.Temporary == nil || !same.Temporary.End.Equal(granted.Temporary.End) {
 		t.Fatalf("the window restarted: %+v %v", same, err)
@@ -514,16 +514,16 @@ func TestPrivilegeLifecycle(t *testing.T) {
 	if err != nil || len(rules.Rules) != 0 {
 		t.Fatalf("after the window: %+v %v", rules, err)
 	}
-	list, _, err := unpage(svc.Privileges(ctx, m.ID, httpx.Page{Limit: 10}))
+	list, _, err := unpage(svc.Privileges(ctx, m, httpx.Page{Limit: 10}))
 	if err != nil || len(list) != 1 || !list[0].Expired {
 		t.Fatalf("listing %+v %v", list, err)
 	}
 	// Clearing the range makes it permanent again.
-	permanent, err := svc.PatchPrivilege(ctx, admin, p.ID, m, "prod-tz", PrivilegePatch{TemporaryRange: ptr("")})
+	permanent, err := svc.PatchPrivilege(ctx, admin, m, "prod-tz", PrivilegePatch{TemporaryRange: ptr("")})
 	if err != nil || permanent.Temporary != nil || permanent.Expired {
 		t.Fatalf("made permanent: %+v %v", permanent, err)
 	}
-	if err := svc.RevokePrivilege(ctx, admin, p.ID, m, "prod-tz"); err != nil {
+	if err := svc.RevokePrivilege(ctx, admin, m, "prod-tz"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Privilege(ctx, m.ID, "prod-tz"); !errors.Is(err, ErrPrivilegeNotFound) {

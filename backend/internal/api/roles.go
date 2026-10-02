@@ -26,6 +26,13 @@ type RoleResponse struct {
 	HiddenBy  *string     `json:"hiddenBy"`
 	CreatedAt *httpx.Time `json:"createdAt"`
 	UpdatedAt *httpx.Time `json:"updatedAt"`
+	// Scope is where the role grants: "project" for every project role,
+	// an organization's custom ones included, and "organization" for the
+	// organization roles.
+	Scope string `json:"scope"`
+	// Organization names the organization that defined a custom role it
+	// owns; null for a project's own and for a built-in role.
+	Organization *OrganizationRef `json:"organization"`
 }
 
 // RoleListResponse is returned by GET …/roles: the built-in roles first,
@@ -53,6 +60,7 @@ func NewRoleResponse(r projects.Role) RoleResponse {
 	res := RoleResponse{
 		Slug: r.Slug, Name: r.Name, Description: r.Description, BuiltIn: r.BuiltIn,
 		Permissions: r.Permissions, AssignedCount: r.AssignedCount, Hidden: r.Hidden,
+		Scope: r.Scope, Organization: NewOrganizationRef(r.Organization),
 	}
 	if res.Permissions == nil {
 		res.Permissions = authz.Document{}

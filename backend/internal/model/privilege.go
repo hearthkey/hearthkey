@@ -13,11 +13,14 @@ import (
 type AdditionalPrivilege struct {
 	ID           uuid.UUID
 	MembershipID uuid.UUID
-	Slug         string
-	Permissions  []byte
-	Temporary    *TemporaryWindow
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Target is TargetScope, or TargetProjects for a privilege an
+	// organization membership applies in every project the organization owns.
+	Target      string
+	Slug        string
+	Permissions []byte
+	Temporary   *TemporaryWindow
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	// Expired says the window has closed. The store leaves it false; the
 	// service that serves the privilege sets it against its own clock. The row
 	// is kept and listed, marked, because "who could do this last Tuesday" is a

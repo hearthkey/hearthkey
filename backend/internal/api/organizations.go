@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
@@ -22,11 +21,11 @@ type OrganizationResponse struct {
 	// of the groups any of them came through and IsMember whether they hold
 	// an organization membership at all. Privileges and ProjectRoles are what
 	// they hold beyond a role and in every project the organization owns.
-	Roles        []string        `json:"roles"`
-	Privileges   json.RawMessage `json:"privileges"`
-	ProjectRoles []string        `json:"projectRoles"`
-	ViaGroups    []string        `json:"viaGroups"`
-	IsMember     bool            `json:"isMember"`
+	Roles        []string       `json:"roles"`
+	Privileges   authz.Document `json:"privileges"`
+	ProjectRoles []string       `json:"projectRoles"`
+	ViaGroups    []string       `json:"viaGroups"`
+	IsMember     bool           `json:"isMember"`
 	// Counts is what it owns that is live.
 	Counts    OrganizationCountsResponse `json:"counts"`
 	DeletedAt *httpx.Time                `json:"deletedAt"`
@@ -47,16 +46,12 @@ type OrganizationCountsResponse struct {
 	Groups     int `json:"groups"`
 }
 
-// emptyDocument is a document with no rules, which is what a caller holds
-// beyond their roles until organization privileges exist.
-var emptyDocument = json.RawMessage("[]")
-
 // NewOrganizationResponse renders an organization with where the caller stands
 // in it, what it owns, and who created it (nil once that row is gone).
 func NewOrganizationResponse(o model.Organization, standing authz.OrganizationResolution, counts model.OrganizationCounts, createdBy *model.User) OrganizationResponse {
 	res := OrganizationResponse{
 		ID: o.ID.String(), Slug: o.Slug, Name: o.Name, Description: o.Description,
-		Roles: roleSlugs(standing.Roles), Privileges: emptyDocument, ProjectRoles: []string{},
+		Roles: roleSlugs(standing.Roles), Privileges: standing.Privileges, ProjectRoles: roleSlugs(standing.ProjectRoles),
 		ViaGroups: groupSlugs(standing.ViaGroups), IsMember: standing.Member,
 		Counts: OrganizationCountsResponse{
 			Projects: counts.Projects, Users: counts.Users, Identities: counts.Identities, Groups: counts.Groups,

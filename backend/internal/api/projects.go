@@ -1,6 +1,8 @@
 package api
 
 import (
+	"slices"
+
 	"github.com/google/uuid"
 
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
@@ -230,10 +232,15 @@ func roleSlugs(roles []authz.RoleSlug) []string {
 
 // groupSlugs names the groups a caller's access comes through, which is what
 // viaGroups is wherever it is a list of slugs rather than of slugs and roles.
+//
+// A group that reaches a project both through its own membership and through
+// its organization's is named once.
 func groupSlugs(groups []authz.GroupRoles) []string {
 	out := make([]string, 0, len(groups))
 	for _, g := range groups {
-		out = append(out, g.Slug)
+		if !slices.Contains(out, g.Slug) {
+			out = append(out, g.Slug)
+		}
 	}
 	return out
 }

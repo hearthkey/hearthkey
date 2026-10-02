@@ -226,40 +226,15 @@ func (s *Store) MemberOrganizations(ctx context.Context, p model.Principal) ([]m
 // temporary assignment is filtered by its window here, never by a job: the
 // planned cleanup is housekeeping and this filter stays as the enforcement.
 func (s *Store) OrganizationStandingsOfUsers(ctx context.Context, ids []uuid.UUID, org *uuid.UUID, at time.Time) (map[uuid.UUID]authz.Standing, error) {
-	out := map[uuid.UUID]authz.Standing{}
 	if len(ids) == 0 {
-		return out, nil
+		return map[uuid.UUID]authz.Standing{}, nil
 	}
-	rows, err := s.pool.Query(ctx,
-		"SELECT u.id AS user_id, g.slug AS group_slug, mr.role AS role, NULL::jsonb AS permissions, "+
-			"mr.temporary_access_end_time AS ends_at FROM users u "+
+	return s.organizationStandings(ctx,
+		"SELECT u.id AS key, m.id AS id, m.organization_id AS organization_id, g.slug AS group_slug FROM users u "+
 			"JOIN memberships m ON m.organization_id = COALESCE($2::uuid, u.organization_id) AND "+
 			"(m.user_id = u.id OR m.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.user_id = u.id)) "+
-			"LEFT JOIN groups g ON g.id = m.group_id "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+" "+
-			"WHERE u.id = ANY($1)",
+			"LEFT JOIN groups g ON g.id = m.group_id WHERE u.id = ANY($1)",
 		ids, org, at)
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	type row struct {
-		UserID uuid.UUID
-		standingRow
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByName[row])
-	if err != nil {
-		return nil, wrapErr(err)
-	}
-	byUser := map[uuid.UUID][]standingRow{}
-	for _, r := range list {
-		byUser[r.UserID] = append(byUser[r.UserID], r.standingRow)
-	}
-	for id, rows := range byUser {
-		if out[id], err = standing(rows); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // CountOwned returns what each organization named owns that is live: its
@@ -335,9 +310,9 @@ func (s *Store) OrganizationsLastAdminOf(ctx context.Context, userID uuid.UUID, 
 	rows, err := s.pool.Query(ctx,
 		"SELECT o.id, o.slug, o.name FROM organizations o WHERE o.deleted_at IS NULL "+
 			"AND EXISTS (SELECT 1 FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.organization_id = o.id AND m.user_id = $1 AND mr.role = $2 AND NOT mr.is_temporary) "+
+			"WHERE m.organization_id = o.id AND m.user_id = $1 AND mr.target = '"+model.TargetScope+"' AND mr.role = $2 AND NOT mr.is_temporary) "+
 			"AND NOT EXISTS (SELECT 1 FROM memberships m JOIN membership_roles mr ON mr.membership_id = m.id "+
-			"WHERE m.organization_id = o.id AND mr.role = $2 AND NOT mr.is_temporary AND EXISTS ("+
+			"WHERE m.organization_id = o.id AND mr.target = '"+model.TargetScope+"' AND mr.role = $2 AND NOT mr.is_temporary AND EXISTS ("+
 			"SELECT 1 FROM users u WHERE u.status = $3 AND u.id <> $1 AND "+
 			"(u.id = m.user_id OR u.id IN (SELECT gm.user_id FROM group_members gm WHERE gm.group_id = m.group_id)))) "+
 			"ORDER BY o.slug", userID, role, model.UserActive)

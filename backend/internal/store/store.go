@@ -17,6 +17,14 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict is returned when a unique constraint rejects a write.
 var ErrConflict = errors.New("store: conflict")
 
+// ErrTargetInvalid is a grant for the projects of an organization written on
+// a membership that is not an organization's.
+var ErrTargetInvalid = errors.New("store: target invalid")
+
+// ErrRoleOutOfScope is a role assignment naming a custom role that does not
+// belong where the membership may use it.
+var ErrRoleOutOfScope = errors.New("store: role out of scope")
+
 // ErrNotEmpty is returned when a folder that still holds something is
 // deleted without asking for the subtree.
 var ErrNotEmpty = errors.New("store: not empty")

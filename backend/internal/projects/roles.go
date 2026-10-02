@@ -75,7 +75,20 @@ type Role struct {
 	HiddenBy  string
 	CreatedAt *time.Time
 	UpdatedAt *time.Time
+	// Scope is where the role grants: RoleScopeProject for every project
+	// role, built-in or custom, an organization's included, and
+	// RoleScopeOrganization for the organization roles.
+	Scope string
+	// Organization names the organization that defined a custom role it owns,
+	// nil for a project's own and for a built-in role.
+	Organization *model.OrganizationRef
 }
+
+// Where a role grants, which is what scope answers.
+const (
+	RoleScopeProject      = "project"
+	RoleScopeOrganization = "organization"
+)
 
 // RoleInput is a request to write a custom role. Permissions is the raw
 // document from the body: it is parsed by internal/authz rather than by the
@@ -145,10 +158,16 @@ func hideable(slugs []string) []string {
 // Roles returns one page of a project's roles whose name or slug contains
 // search, and how many roles that is across every page. The built-in ones
 // come first, in their fixed order and marked, then the project's own in slug
-// order; they are one sequence, so a page may hold both and the cursor may
-// point into either part.
+// order, then its organization's, marked by the organization, in slug order;
+// they are one sequence, so a page may hold several parts and the cursor may
+// point into any of them. An organization's roles are usable here and are
+// edited only at the organization.
 func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string, page httpx.Page) (httpx.Listing[Role], error) {
 	hid, err := s.hiddenRoles(ctx, projectID)
+	if err != nil {
+		return httpx.Listing[Role]{}, err
+	}
+	at, err := s.projectPlace(ctx, projectID)
 	if err != nil {
 		return httpx.Listing[Role]{}, err
 	}
@@ -158,6 +177,17 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 			builtIns = append(builtIns, role)
 		}
 	}
+	return s.pageRoles(ctx, builtIns, page, at.organization,
+		func(q store.PageQuery) (store.Paged[model.ProjectRole], error) {
+			return s.st.ListProjectRoles(ctx, projectID, search, q)
+		})
+}
+
+// pageRoles pages a role sequence: the built-in roles given, which are Go
+// values, then the custom roles list reads, an organization's ones named by
+// organization.
+func (s *Service) pageRoles(ctx context.Context, builtIns []Role, page httpx.Page, organization *model.OrganizationRef,
+	list func(store.PageQuery) (store.Paged[model.ProjectRole], error)) (httpx.Listing[Role], error) {
 	// Where the cursor falls: none, into the built-ins (whose position is
 	// found here, since they are Go values), or into the custom roles.
 	part, after, _ := strings.Cut(page.After, "\x1f")
@@ -178,7 +208,7 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 		custom, customAfter = true, page.After
 	}
 
-	list := make([]Role, 0, page.Rows())
+	rows := make([]Role, 0, page.Rows())
 	var query store.PageQuery
 	if custom {
 		// The page is custom roles alone, and so, as far as it reaches back
@@ -187,10 +217,10 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 	} else {
 		// The built-ins after the cursor, and custom roles from their start
 		// for whatever room is left; everything before the page is built-in.
-		list = append(list, builtIns[start:min(len(builtIns), start+page.Rows())]...)
-		query = store.PageQuery{Limit: page.Rows() - len(list)}
+		rows = append(rows, builtIns[start:min(len(builtIns), start+page.Rows())]...)
+		query = store.PageQuery{Limit: page.Rows() - len(rows)}
 	}
-	got, err := s.st.ListProjectRoles(ctx, projectID, search, query)
+	got, err := list(query)
 	if err != nil {
 		return httpx.Listing[Role]{}, fmt.Errorf("list roles: %w", err)
 	}
@@ -203,11 +233,15 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 		return httpx.Listing[Role]{}, fmt.Errorf("count assignments: %w", err)
 	}
 	for _, r := range got.Rows {
-		role, err := customRole(r, counts[r.ID])
+		var owner *model.OrganizationRef
+		if r.OrganizationID != nil {
+			owner = organization
+		}
+		role, err := customRole(r, counts[r.ID], owner)
 		if err != nil {
 			return httpx.Listing[Role]{}, err
 		}
-		list = append(list, role)
+		rows = append(rows, role)
 	}
 
 	// The row the previous page follows is page.Limit+1 rows back from the
@@ -217,13 +251,17 @@ func (s *Service) Roles(ctx context.Context, projectID uuid.UUID, search string,
 	if custom {
 		offset = len(builtIns) + got.Offset
 		if got.Before != nil {
-			before = &Role{Slug: got.Before.Slug}
+			b := Role{Slug: got.Before.Slug}
+			if got.Before.OrganizationID != nil {
+				b.Organization = &model.OrganizationRef{ID: *got.Before.OrganizationID}
+			}
+			before = &b
 		}
 	}
 	if at := offset - page.Limit - 1; before == nil && at >= 0 && at < len(builtIns) {
 		before = &builtIns[at]
 	}
-	return httpx.PageOf(list, len(builtIns)+got.Total, offset, before, page, roleCursorKey), nil
+	return httpx.PageOf(rows, len(builtIns)+got.Total, offset, before, page, roleCursorKey), nil
 }
 
 // The two parts of the role sequence a cursor can point into.
@@ -233,12 +271,17 @@ const (
 )
 
 // roleCursorKey is the sort key a role listing pages on: which part of the
-// sequence the role is in, and its slug.
+// sequence the role is in, and, for a custom role, the store's key for it,
+// which says whether it is an organization's.
 func roleCursorKey(r Role) string {
 	if r.BuiltIn {
 		return roleCursorBuiltIn + "\x1f" + r.Slug
 	}
-	return roleCursorCustom + "\x1f" + r.Slug
+	row := model.ProjectRole{Slug: r.Slug}
+	if r.Organization != nil {
+		row.OrganizationID = &r.Organization.ID
+	}
+	return roleCursorCustom + "\x1f" + store.ProjectRoleCursorKey(row)
 }
 
 // containsFold is ?search= for rows that are Go values rather than rows of a
@@ -257,7 +300,8 @@ func containsFold(search string, fields ...string) bool {
 	return false
 }
 
-// Role returns one role of a project by slug, built-in or custom.
+// Role returns one role a project may use by slug: built-in, its own, or, when
+// it has none by that slug, its organization's.
 func (s *Service) Role(ctx context.Context, projectID uuid.UUID, slug string) (Role, error) {
 	if b, ok := authz.BuiltInProjectRole(authz.RoleSlug(slug)); ok {
 		hid, err := s.hiddenRoles(ctx, projectID)
@@ -266,18 +310,34 @@ func (s *Service) Role(ctx context.Context, projectID uuid.UUID, slug string) (R
 		}
 		return builtInRole(b, hid), nil
 	}
-	row, err := s.st.GetProjectRole(ctx, projectID, slug)
+	row, err := s.st.GetUsableRole(ctx, projectID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Role{}, authz.ErrRoleNotFound
 	case err != nil:
 		return Role{}, fmt.Errorf("get role: %w", err)
 	}
+	return s.counted(ctx, row)
+}
+
+// counted is one stored role as the routes serve it, with how many
+// assignments name it and the organization that owns it, if one does.
+func (s *Service) counted(ctx context.Context, row model.ProjectRole) (Role, error) {
 	counts, err := s.st.CountCustomRoleAssignments(ctx, []uuid.UUID{row.ID})
 	if err != nil {
 		return Role{}, fmt.Errorf("count assignments: %w", err)
 	}
-	return customRole(row, counts[row.ID])
+	var org *model.OrganizationRef
+	if row.OrganizationID != nil {
+		refs, err := s.st.OrganizationRefs(ctx, []uuid.UUID{*row.OrganizationID})
+		if err != nil {
+			return Role{}, fmt.Errorf("organization: %w", err)
+		}
+		if ref, ok := refs[*row.OrganizationID]; ok {
+			org = &ref
+		}
+	}
+	return customRole(row, counts[row.ID], org)
 }
 
 // CreateRole writes a custom role.
@@ -310,8 +370,8 @@ func (s *Service) CreateRole(ctx context.Context, c auth.Caller, projectID uuid.
 	case err != nil:
 		return Role{}, fmt.Errorf("create role: %w", err)
 	}
-	s.recordRole(ctx, c, audit.RoleCreated, projectID, row.Slug, nil, row.Permissions)
-	return customRole(row, 0)
+	s.recordRole(ctx, c, audit.RoleCreated, projectPlace(projectID), row.Slug, nil, row.Permissions)
+	return customRole(row, 0, nil)
 }
 
 // PatchRole changes a custom role. A built-in one is not editable: the routes
@@ -327,33 +387,9 @@ func (s *Service) PatchRole(ctx context.Context, c auth.Caller, projectID uuid.U
 	case err != nil:
 		return Role{}, fmt.Errorf("get role: %w", err)
 	}
-	patch := store.RolePatch{}
-	if in.Name != nil {
-		name, err := model.NormalizeName(*in.Name)
-		if err != nil {
-			return Role{}, err
-		}
-		patch.Name = &name
-	}
-	if in.Description != nil {
-		description, err := model.NormalizeDescription(*in.Description)
-		if err != nil {
-			return Role{}, err
-		}
-		patch.Description = &description
-	}
-	if in.Slug != nil {
-		if err := validateRoleSlug(*in.Slug); err != nil {
-			return Role{}, err
-		}
-		patch.Slug = in.Slug
-	}
-	if in.Permissions != nil {
-		document, err := parseDocument(in.Permissions)
-		if err != nil {
-			return Role{}, err
-		}
-		patch.Permissions = document
+	patch, err := rolePatch(in)
+	if err != nil {
+		return Role{}, err
 	}
 	row, err := s.st.UpdateProjectRole(ctx, projectID, slug, patch)
 	switch {
@@ -364,12 +400,41 @@ func (s *Service) PatchRole(ctx context.Context, c auth.Caller, projectID uuid.U
 	case err != nil:
 		return Role{}, fmt.Errorf("update role: %w", err)
 	}
-	s.recordRole(ctx, c, audit.RoleUpdated, projectID, row.Slug, before.Permissions, row.Permissions)
-	counts, err := s.st.CountCustomRoleAssignments(ctx, []uuid.UUID{row.ID})
-	if err != nil {
-		return Role{}, fmt.Errorf("count assignments: %w", err)
+	s.recordRole(ctx, c, audit.RoleUpdated, projectPlace(projectID), row.Slug, before.Permissions, row.Permissions)
+	return s.counted(ctx, row)
+}
+
+// rolePatch validates what a PATCH changes in a custom role.
+func rolePatch(in RolePatch) (store.RolePatch, error) {
+	patch := store.RolePatch{}
+	if in.Name != nil {
+		name, err := model.NormalizeName(*in.Name)
+		if err != nil {
+			return store.RolePatch{}, err
+		}
+		patch.Name = &name
 	}
-	return customRole(row, counts[row.ID])
+	if in.Description != nil {
+		description, err := model.NormalizeDescription(*in.Description)
+		if err != nil {
+			return store.RolePatch{}, err
+		}
+		patch.Description = &description
+	}
+	if in.Slug != nil {
+		if err := validateRoleSlug(*in.Slug); err != nil {
+			return store.RolePatch{}, err
+		}
+		patch.Slug = in.Slug
+	}
+	if in.Permissions != nil {
+		document, err := parseDocument(in.Permissions)
+		if err != nil {
+			return store.RolePatch{}, err
+		}
+		patch.Permissions = document
+	}
+	return patch, nil
 }
 
 // DeleteRole removes a custom role. One that is assigned anywhere stays, with
@@ -403,7 +468,7 @@ func (s *Service) DeleteRole(ctx context.Context, c auth.Caller, projectID uuid.
 		}
 		return fmt.Errorf("delete role: %w", err)
 	}
-	s.recordRole(ctx, c, audit.RoleDeleted, projectID, slug, row.Permissions, nil)
+	s.recordRole(ctx, c, audit.RoleDeleted, projectPlace(projectID), slug, row.Permissions, nil)
 	return nil
 }
 
@@ -449,7 +514,7 @@ func (s *Service) SetRoleHidden(ctx context.Context, c auth.Caller, projectID uu
 	if hide {
 		action = audit.RoleHidden
 	}
-	s.recordRole(ctx, c, action, projectID, slug, nil, nil)
+	s.recordRole(ctx, c, action, projectPlace(projectID), slug, nil, nil)
 	hid.project = list
 	return builtInRole(role, hid), nil
 }
@@ -458,7 +523,7 @@ func (s *Service) SetRoleHidden(ctx context.Context, c auth.Caller, projectID uu
 func builtInRole(b authz.BuiltInRole, hid hidden) Role {
 	role := Role{
 		Slug: string(b.Slug), Name: b.Name, Description: b.Description, BuiltIn: true,
-		Permissions: b.Permissions,
+		Permissions: b.Permissions, Scope: RoleScopeProject,
 	}
 	if role.Permissions == nil {
 		role.Permissions = authz.Document{}
@@ -469,7 +534,7 @@ func builtInRole(b authz.BuiltInRole, hid hidden) Role {
 
 // customRole is one stored role as the routes serve it. A stored document was
 // validated on the way in, so anything unreadable here is a broken row.
-func customRole(r model.ProjectRole, assigned int) (Role, error) {
+func customRole(r model.ProjectRole, assigned int, organization *model.OrganizationRef) (Role, error) {
 	var document authz.Document
 	if err := json.Unmarshal(r.Permissions, &document); err != nil {
 		return Role{}, fmt.Errorf("read role permissions: %w", err)
@@ -479,6 +544,7 @@ func customRole(r model.ProjectRole, assigned int) (Role, error) {
 		ID: &id, Slug: r.Slug, Name: r.Name, Description: r.Description,
 		Permissions: document, AssignedCount: assigned,
 		CreatedAt: &created, UpdatedAt: &updated,
+		Scope: RoleScopeProject, Organization: organization,
 	}, nil
 }
 
@@ -500,13 +566,19 @@ func validateRoleSlug(slug string) error {
 // than as the request spelled it. A missing document is an empty rule list: a
 // role that grants nothing yet is a reasonable thing to create.
 func parseDocument(raw json.RawMessage) ([]byte, error) {
+	return parseDocumentWith(raw, authz.Document.Validate)
+}
+
+// parseDocumentWith is parseDocument under a stricter grammar where one
+// applies, such as an organization's privilege on itself.
+func parseDocumentWith(raw json.RawMessage, validate func(authz.Document) error) ([]byte, error) {
 	document := authz.Document{}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &document); err != nil {
 			return nil, err
 		}
 	}
-	if err := document.Validate(); err != nil {
+	if err := validate(document); err != nil {
 		return nil, err
 	}
 	out, err := json.Marshal(document)
@@ -519,10 +591,10 @@ func parseDocument(raw json.RawMessage) ([]byte, error) {
 // recordRole reports a change to a role: who did it, which role, and a hash of
 // the documents before and after rather than the documents themselves. A
 // stored audit log, when it exists, can hold the whole diff.
-func (s *Service) recordRole(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, slug string, before, after []byte) {
+func (s *Service) recordRole(ctx context.Context, c auth.Caller, action string, at auditPlace, slug string, before, after []byte) {
 	s.audit.Record(ctx, audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		ProjectID: projectID, Role: slug, At: s.now(),
+		ProjectID: at.project, OrganizationID: at.organization, Role: slug, At: s.now(),
 		DocumentBefore: documentHash(before), DocumentAfter: documentHash(after),
 	})
 }

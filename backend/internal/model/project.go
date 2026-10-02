@@ -205,13 +205,16 @@ func NormalizeDescription(description string) (string, error) {
 	return description, nil
 }
 
-// ProjectRole is one custom role as it is stored.
+// ProjectRole is one custom role as it is stored. It belongs to one project,
+// or to one organization, whose roles are usable in every project it owns;
+// exactly one of ProjectID and OrganizationID is set.
 type ProjectRole struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Name        string
-	Slug        string
-	Description string
+	ID             uuid.UUID
+	ProjectID      *uuid.UUID
+	OrganizationID *uuid.UUID
+	Name           string
+	Slug           string
+	Description    string
 	// Permissions is the raw document, exactly as it was written.
 	Permissions []byte
 	CreatedAt   time.Time

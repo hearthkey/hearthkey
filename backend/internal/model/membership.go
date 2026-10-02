@@ -65,12 +65,26 @@ func (m Membership) Subject() Subject {
 	return PrincipalSubject(m.Principal())
 }
 
+// What a role assignment or an additional privilege is for. Every grant on a
+// project or instance membership is TargetScope; an organization membership
+// carries both: its organization roles and privileges (TargetScope) and the
+// project roles and privileges it applies in every project the organization
+// owns (TargetProjects).
+const (
+	TargetScope    = "scope"
+	TargetProjects = "projects"
+)
+
 // RoleAssignment is one role a membership carries. Temporary is nil on an
 // assignment that does not expire.
 type RoleAssignment struct {
 	ID           uuid.UUID
 	MembershipID uuid.UUID
-	Role         string
+	// Target is TargetScope for a role held where the membership attaches,
+	// and TargetProjects for one an organization membership applies in every
+	// project the organization owns.
+	Target string
+	Role   string
 	// CustomRoleID and CustomRoleSlug are the custom role the assignment names,
 	// both nil when Role is a built-in slug. The slug is read back beside the
 	// id because that is what a client shows and what a rule would name.

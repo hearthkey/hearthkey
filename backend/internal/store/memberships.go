@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -94,7 +96,7 @@ func (s *Store) SetInstanceRole(ctx context.Context, userID uuid.UUID, role stri
 		return wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx,
-		"INSERT INTO membership_roles (membership_id, role) VALUES ($1, $2) ON CONFLICT (membership_id, role, custom_role_id) DO NOTHING",
+		"INSERT INTO membership_roles (membership_id, role) VALUES ($1, $2) ON CONFLICT (membership_id, target, role, custom_role_id) DO NOTHING",
 		membershipID, role); err != nil {
 		return wrapErr(err)
 	}
@@ -127,7 +129,7 @@ func (s *Store) SetGroupInstanceRole(ctx context.Context, groupID uuid.UUID, rol
 		return wrapErr(err)
 	}
 	if _, err := tx.Exec(ctx,
-		"INSERT INTO membership_roles (membership_id, role) VALUES ($1, $2) ON CONFLICT (membership_id, role, custom_role_id) DO NOTHING",
+		"INSERT INTO membership_roles (membership_id, role) VALUES ($1, $2) ON CONFLICT (membership_id, target, role, custom_role_id) DO NOTHING",
 		membershipID, role); err != nil {
 		return wrapErr(err)
 	}
@@ -188,7 +190,7 @@ func insertInstanceMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 
 const membershipColumns = "m.id, m.project_id, m.organization_id, m.user_id, m.identity_id, m.group_id, m.created_at"
 
-const membershipRoleColumns = "mr.id, mr.membership_id, mr.role, mr.custom_role_id, cr.slug AS custom_role_slug, " +
+const membershipRoleColumns = "mr.id, mr.membership_id, mr.target, mr.role, mr.custom_role_id, cr.slug AS custom_role_slug, " +
 	"mr.is_temporary, mr.temporary_mode, " +
 	"mr.temporary_range, mr.temporary_access_start_time, mr.temporary_access_end_time, mr.created_at"
 
@@ -198,6 +200,7 @@ const membershipRoleColumns = "mr.id, mr.membership_id, mr.role, mr.custom_role_
 type membershipRoleRow struct {
 	ID                       uuid.UUID
 	MembershipID             uuid.UUID
+	Target                   string
 	Role                     string
 	CustomRoleID             *uuid.UUID
 	CustomRoleSlug           *string
@@ -211,7 +214,7 @@ type membershipRoleRow struct {
 
 func (r membershipRoleRow) assignment() model.RoleAssignment {
 	return model.RoleAssignment{
-		ID: r.ID, MembershipID: r.MembershipID, Role: r.Role,
+		ID: r.ID, MembershipID: r.MembershipID, Target: r.Target, Role: r.Role,
 		CustomRoleID: r.CustomRoleID, CustomRoleSlug: r.CustomRoleSlug,
 		Temporary: temporaryWindow(r.IsTemporary, r.TemporaryMode, r.TemporaryRange,
 			r.TemporaryAccessStartTime, r.TemporaryAccessEndTime),
@@ -242,11 +245,24 @@ func (r membershipRow) membership() model.Membership {
 // not expire; the window is derived by the service from the range the request
 // named, never sent by a client.
 type NewRole struct {
-	Role string
+	// Target is model.TargetScope, which the empty string also means, or
+	// model.TargetProjects for a project role an organization membership
+	// applies in every project the organization owns.
+	Target string
+	Role   string
 	// CustomRoleID is the role row this assignment names, set only when Role
-	// is the custom marker. The schema keeps the two in step.
+	// is the custom marker. The schema keeps the two in step, and the store
+	// checks that the row belongs where the membership can use it.
 	CustomRoleID *uuid.UUID
 	Temporary    *model.TemporaryWindow
+}
+
+// target is the assignment's target, the empty string read as the scope.
+func (r NewRole) target() string {
+	if r.Target == "" {
+		return model.TargetScope
+	}
+	return r.Target
 }
 
 // MembershipFilter narrows a listing to the kinds of subject asked for. No
@@ -267,6 +283,10 @@ type MembershipFilter struct {
 	Role string
 	// At is the moment a group's temporary assignment is judged at.
 	At time.Time
+	// External, on an organization's listing, keeps the memberships held by
+	// an instance-level principal (true) or by the organization's own
+	// (false); nil keeps both.
+	External *bool
 }
 
 // principalColumn is the membership column that holds this kind of principal.
@@ -307,10 +327,17 @@ func heldBy(p model.Principal, param string) (string, bool) {
 // caller holds, the group it came through when it was not their own, the
 // document when the role is a custom one, and when the assignment runs out.
 type standingRow struct {
-	GroupSlug   *string
-	Role        *string
-	Permissions []byte
-	EndsAt      *time.Time
+	GroupSlug *string
+	// OrganizationSlug is the organization whose membership carried the
+	// grant into a project, NULL when the project's own membership did.
+	OrganizationSlug *string
+	// CustomRoleID is the custom role's row, NULL for a built-in role and for
+	// a custom role that does not belong where it is held, which then grants
+	// nothing.
+	CustomRoleID *uuid.UUID
+	Role         *string
+	Permissions  []byte
+	EndsAt       *time.Time
 }
 
 // standing folds the rows of one project into an authz.Standing. A document
@@ -320,11 +347,13 @@ type standingRow struct {
 func standing(rows []standingRow) (authz.Standing, error) {
 	out := authz.Standing{Member: len(rows) > 0, Roles: []authz.RoleSlug{}}
 	seen := map[string]bool{}
-	byGroup := map[string][]authz.RoleSlug{}
+	type via struct{ group, organization string }
+	byGroup := map[via][]authz.RoleSlug{}
 	for _, r := range rows {
+		key := via{deref(r.GroupSlug), deref(r.OrganizationSlug)}
 		if r.GroupSlug != nil {
-			if _, ok := byGroup[*r.GroupSlug]; !ok {
-				byGroup[*r.GroupSlug] = []authz.RoleSlug{}
+			if _, ok := byGroup[key]; !ok {
+				byGroup[key] = []authz.RoleSlug{}
 			}
 		}
 		if r.Role == nil {
@@ -334,17 +363,28 @@ func standing(rows []standingRow) (authz.Standing, error) {
 			seen[*r.Role] = true
 			out.Roles = append(out.Roles, authz.RoleSlug(*r.Role))
 		}
-		g, err := grant(*r.Role, deref(r.GroupSlug), r.Permissions, r.EndsAt)
+		g, err := grant(*r.Role, key.group, r.Permissions, r.EndsAt)
 		if err != nil {
 			return authz.Standing{}, err
 		}
+		g.Organization, g.CustomRoleID = key.organization, r.CustomRoleID
 		out.RoleGrants = append(out.RoleGrants, g)
 		if r.GroupSlug != nil {
-			byGroup[*r.GroupSlug] = append(byGroup[*r.GroupSlug], authz.RoleSlug(*r.Role))
+			byGroup[key] = append(byGroup[key], authz.RoleSlug(*r.Role))
 		}
 	}
-	for _, slug := range sortedKeys(byGroup) {
-		out.Groups = append(out.Groups, authz.GroupRoles{Slug: slug, Roles: byGroup[slug]})
+	keys := make([]via, 0, len(byGroup))
+	for k := range byGroup {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b via) int {
+		if c := strings.Compare(a.group, b.group); c != 0 {
+			return c
+		}
+		return strings.Compare(a.organization, b.organization)
+	})
+	for _, k := range keys {
+		out.Groups = append(out.Groups, authz.GroupRoles{Slug: k.group, Organization: k.organization, Roles: byGroup[k]})
 	}
 	return out, nil
 }
@@ -364,30 +404,97 @@ func grant(slug, group string, permissions []byte, endsAt *time.Time) (authz.Gra
 
 // liveRoleColumns is what every query that reads the roles in force selects:
 // the slug a client sees, which is the custom role's own where the assignment
-// names one, that role's document, and when the grant runs out. A custom role
-// whose row has gone (which ON DELETE RESTRICT prevents) reads as the bare
-// marker and grants nothing, rather than as the role it used to be.
-const liveRoleColumns = "COALESCE(cr.slug, mr.role) AS role, cr.permissions AS permissions, " +
+// names one, that role's row and document, and when the grant runs out. A
+// custom role whose row does not join — gone, which ON DELETE RESTRICT
+// prevents, or no longer belonging where the assignment is held — reads as
+// the bare marker and grants nothing, rather than as the role it used to be.
+const liveRoleColumns = "cr.id AS custom_role_id, COALESCE(cr.slug, mr.role) AS role, cr.permissions AS permissions, " +
 	"mr.temporary_access_end_time AS ends_at"
 
 // liveRoleSlugColumns is liveRoleColumns for a listing that shows what
 // somebody holds and never evaluates it, so the documents are not fetched.
-const liveRoleSlugColumns = "COALESCE(cr.slug, mr.role) AS role, NULL::jsonb AS permissions, " +
+const liveRoleSlugColumns = "cr.id AS custom_role_id, COALESCE(cr.slug, mr.role) AS role, NULL::jsonb AS permissions, " +
 	"mr.temporary_access_end_time AS ends_at"
 
+// projectOrganization is the organization that owns the project named by the
+// expression project, NULL for an instance-level one and while that
+// organization is deleted: what a project inherits from.
+func projectOrganization(project string) string {
+	return "(SELECT rp.organization_id FROM projects rp JOIN organizations ro ON ro.id = rp.organization_id " +
+		"AND ro.deleted_at IS NULL WHERE rp.id = " + project + ")"
+}
+
 // joinCustomRole attaches the custom role an assignment names, if it names one,
-// pinned to the project that assignment is in: project is the expression that
-// names it, a bound parameter or a column. A role of another project would be a
-// row the write path cannot produce, and if one ever existed it would resolve
-// to the bare marker, which grants nothing, rather than to that project's rules.
+// pinned to where an assignment in the project named by project (a bound
+// parameter or a column) may use one: that project's own roles and its
+// organization's. A role from anywhere else would be a row the write path
+// refuses to produce, and if one ever existed — a project that has since left
+// its organization — it resolves to the bare marker, which grants nothing,
+// rather than to rules that no longer belong there.
 func joinCustomRole(project string) string {
-	return " LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND cr.project_id = " + project
+	return " LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND (cr.project_id = " + project +
+		" OR cr.organization_id = " + projectOrganization(project) + ")"
+}
+
+// joinMembershipCustomRole is joinCustomRole for a membership m of any scope:
+// a project membership may use its project's roles and its organization's,
+// and an organization membership the organization's own.
+const joinMembershipCustomRole = " LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND (cr.project_id = m.project_id" +
+	" OR cr.organization_id = COALESCE(m.organization_id, (SELECT cp.organization_id FROM projects cp WHERE cp.id = m.project_id)))"
+
+// reachesProject is the predicate "membership m reaches the project named by
+// project": the project's own membership, or a membership of the live
+// organization that owns it. Of the second kind only the project roles and
+// project privileges count, which is what heldTarget selects; whether one
+// carries any is reachesWith's.
+func reachesProject(project string) string {
+	return "(m.project_id = " + project + " OR m.organization_id = " + projectOrganization(project) + ")"
+}
+
+// heldTarget is the target of the grants on membership m that apply in a
+// project it reaches: everything on the project's own membership, and the
+// project roles and privileges of an organization's.
+const heldTarget = "(CASE WHEN m.project_id IS NULL THEN '" + model.TargetProjects + "' ELSE '" + model.TargetScope + "' END)"
+
+// carriesIntoProjects is the predicate "membership m, which reaches a project,
+// makes its holder a member there at at": a project's own membership always
+// does, whatever it carries; an organization's only while it carries a live
+// project role or project privilege, because an organization role alone makes
+// nobody a member of a project.
+func carriesIntoProjects(at string) string {
+	return "(m.project_id IS NOT NULL" +
+		" OR EXISTS (SELECT 1 FROM membership_roles mr WHERE mr.membership_id = m.id AND mr.target = '" + model.TargetProjects +
+		"' AND " + liveRole(at) + ")" +
+		" OR EXISTS (SELECT 1 FROM additional_privileges ap WHERE ap.membership_id = m.id AND ap.target = '" + model.TargetProjects +
+		"' AND " + livePrivilege(at) + "))"
 }
 
 // MembershipCursorKey is the sort key a membership listing pages on. Two
 // memberships made in the same instant are ordinary — one request attaches a
 // person to several projects — so the id settles the tie.
-func MembershipCursorKey(m model.Membership) string { return timeCursorKey(m.CreatedAt, m.ID) }
+//
+// A project's listing holds its own memberships first and then the ones its
+// organization's memberships reach it with, so the key leads with which of the
+// two the row is.
+func MembershipCursorKey(m model.Membership) string {
+	part := "0"
+	if m.ProjectID == nil {
+		part = "1"
+	}
+	return part + "\x1f" + timeCursorKey(m.CreatedAt, m.ID)
+}
+
+// splitMembershipCursor reads a key made by MembershipCursorKey. Anything else
+// resumes at the start, as every made-up cursor does.
+func splitMembershipCursor(after string) (bool, time.Time, uuid.UUID) {
+	part, rest, _ := strings.Cut(after, "\x1f")
+	at, id := splitTimeCursor(rest)
+	return part == "1", at, id
+}
+
+// membershipOrder is the order a membership listing pages in: a project's own
+// first, then what reaches it through its organization, each oldest first.
+const membershipOrder = "m.project_id IS NULL, m.created_at, m.id"
 
 // projectStandingRow is one thing a membership the caller holds carries: a
 // role assignment, or one additional privilege, or neither for a membership
@@ -414,6 +521,7 @@ func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 			if err != nil {
 				return authz.Standing{}, err
 			}
+			g.Organization = deref(r.OrganizationSlug)
 			privileges = append(privileges, g)
 			continue
 		}
@@ -423,6 +531,9 @@ func projectStanding(rows []projectStandingRow) (authz.Standing, error) {
 	if err != nil {
 		return authz.Standing{}, err
 	}
+	// An organization membership that reaches the project with privileges
+	// alone emits no role row, and is a member all the same.
+	out.Member = len(rows) > 0
 	out.Privileges = privileges
 	return out, nil
 }
@@ -447,21 +558,28 @@ func (s *Store) ProjectStanding(ctx context.Context, projectID uuid.UUID, p mode
 	if !ok {
 		return authz.Standing{}, nil
 	}
-	// held is the memberships of this project the principal holds: their own
-	// and the ones held by the groups they are in, which is the only part of
-	// this query a group changes. Both halves below read from it rather than
-	// repeating the lookup, and each row carries the slug of the group it
-	// came through, or NULL when the membership is the caller's own.
+	// held is the memberships that reach this project and that the principal
+	// holds: the project's own and its organization's, their own and the ones
+	// held by the groups they are in, which is the only part of this query a
+	// group or an organization changes. Both halves below read from it rather
+	// than repeating the lookup; each row carries the slug of the group it came
+	// through and of the organization whose membership it is, NULL for the
+	// caller's own and for the project's own, and the target whose grants
+	// apply here. An organization's membership with no live project grant
+	// emits nothing, which is what keeps an organization role alone from
+	// making anybody a member.
 	rows, err := s.pool.Query(ctx,
-		"WITH held AS (SELECT m.id AS id, g.slug AS group_slug FROM memberships m "+
-			"LEFT JOIN groups g ON g.id = m.group_id "+
-			"WHERE m.project_id = $1 AND "+held+") "+
-			"SELECT held.group_slug AS group_slug, "+liveRoleColumns+", NULL::text AS privilege FROM held "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND "+liveRole("$3")+joinCustomRole("$1")+" "+
+		"WITH held AS (SELECT m.id AS id, g.slug AS group_slug, o.slug AS organization_slug, "+heldTarget+" AS target "+
+			"FROM memberships m LEFT JOIN groups g ON g.id = m.group_id LEFT JOIN organizations o ON o.id = m.organization_id "+
+			"WHERE "+reachesProject("$1")+" AND "+held+") "+
+			"SELECT held.group_slug AS group_slug, held.organization_slug AS organization_slug, "+liveRoleColumns+
+			", NULL::text AS privilege FROM held "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = held.id AND mr.target = held.target AND "+liveRole("$3")+joinCustomRole("$1")+" "+
+			"WHERE held.organization_slug IS NULL OR mr.id IS NOT NULL "+
 			"UNION ALL "+
-			"SELECT held.group_slug AS group_slug, NULL::text AS role, ap.permissions AS permissions, "+
-			"ap.temporary_access_end_time AS ends_at, ap.slug AS privilege FROM held "+
-			"JOIN additional_privileges ap ON ap.membership_id = held.id AND "+livePrivilege("$3"),
+			"SELECT held.group_slug AS group_slug, held.organization_slug AS organization_slug, NULL::uuid AS custom_role_id, "+
+			"NULL::text AS role, ap.permissions AS permissions, ap.temporary_access_end_time AS ends_at, ap.slug AS privilege FROM held "+
+			"JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = held.target AND "+livePrivilege("$3"),
 		projectID, p.ID, at)
 	if err != nil {
 		return authz.Standing{}, wrapErr(err)
@@ -485,10 +603,11 @@ func (s *Store) ProjectRolesOf(ctx context.Context, p model.Principal, projectID
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT m.project_id AS project_id, g.slug AS group_slug, "+liveRoleSlugColumns+" FROM memberships m "+
-			"LEFT JOIN groups g ON g.id = m.group_id "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$3")+joinCustomRole("m.project_id")+" "+
-			"WHERE m.project_id = ANY($1) AND "+held,
+		"SELECT pp.id AS project_id, g.slug AS group_slug, o.slug AS organization_slug, "+liveRoleSlugColumns+" "+
+			"FROM unnest($1::uuid[]) AS pp(id) "+
+			"JOIN memberships m ON "+reachesProject("pp.id")+" AND "+held+" AND "+carriesIntoProjects("$3")+" "+
+			"LEFT JOIN groups g ON g.id = m.group_id LEFT JOIN organizations o ON o.id = m.organization_id "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND mr.target = "+heldTarget+" AND "+liveRole("$3")+joinCustomRole("pp.id"),
 		projectIDs, p.ID, at)
 	if err != nil {
 		return nil, wrapErr(err)
@@ -534,14 +653,19 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 		return nil, nil, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"WITH held AS (SELECT m.id AS id, m.project_id AS project_id FROM memberships m "+
-			"JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL WHERE "+held+") "+
+		"WITH held AS (SELECT m.id AS id, m.project_id AS project_id, m.organization_id AS organization_id, "+heldTarget+" AS target "+
+			"FROM memberships m "+
+			"LEFT JOIN projects pr ON pr.id = m.project_id AND pr.deleted_at IS NULL "+
+			"LEFT JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL "+
+			"WHERE (pr.id IS NOT NULL OR o.id IS NOT NULL) AND "+held+") "+
 			"SELECT DISTINCT COALESCE(cr.slug, mr.role) AS slug, cr.permissions AS permissions, false AS privilege "+
-			"FROM held JOIN membership_roles mr ON mr.membership_id = held.id"+joinCustomRole("held.project_id")+" "+
+			"FROM held JOIN membership_roles mr ON mr.membership_id = held.id AND mr.target = held.target "+
+			"LEFT JOIN project_roles cr ON cr.id = mr.custom_role_id AND (cr.project_id = held.project_id OR cr.organization_id = "+
+			"COALESCE(held.organization_id, (SELECT cp.organization_id FROM projects cp WHERE cp.id = held.project_id))) "+
 			"WHERE "+liveRole("$2")+" "+
 			"UNION ALL "+
 			"SELECT DISTINCT ap.slug AS slug, ap.permissions AS permissions, true AS privilege "+
-			"FROM held JOIN additional_privileges ap ON ap.membership_id = held.id "+
+			"FROM held JOIN additional_privileges ap ON ap.membership_id = held.id AND ap.target = held.target "+
 			"WHERE "+livePrivilege("$2")+" "+
 			"ORDER BY privilege, slug",
 		p.ID, at)
@@ -572,9 +696,14 @@ func (s *Store) ProjectGrantsOfPrincipal(ctx context.Context, p model.Principal,
 	return roles, privileges, nil
 }
 
-// ListProjectMemberships returns the memberships of one project, oldest first,
-// one page of them narrowed by the filter, and how many memberships the filter selects across every page. The
-// roles of the page are read in a second query rather than one per row.
+// ListProjectMemberships returns the memberships of one project, one page of
+// them narrowed by the filter, and how many memberships the filter selects
+// across every page: the project's own first, oldest first, then the
+// memberships of its organization that reach it — the ones carrying a project
+// role or a project privilege, expired ones included as a listing shows them —
+// oldest first. The second kind are the organization's rows, OrganizationID set
+// and ProjectID nil. The roles of the page are read in a second query rather
+// than one per row.
 func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID, f MembershipFilter, page PageQuery) (Paged[model.Membership], error) {
 	if !f.Users && !f.Identities && !f.Groups {
 		return Paged[model.Membership]{Rows: []model.Membership{}}, nil
@@ -591,22 +720,26 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 	}
 	l := newListing("memberships m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN identities i ON i.id = m.identity_id "+
 		"LEFT JOIN groups g ON g.id = m.group_id", projectID)
-	l.where("m.project_id = $1", "("+join(kinds, " OR ")+")",
+	l.where(reachesProject("$1"), "(m.project_id IS NOT NULL OR "+carriesAnyIntoProjects+")", "("+join(kinds, " OR ")+")",
 		searchAny(f.Search, &l.args, "u.display_name", "u.first_name", "u.last_name", "u.email", "i.name", "g.name", "g.slug"))
 	if f.Role != "" {
 		role := l.bind(f.Role)
-		// Its own assignments, as the row lists them, and the live ones of
-		// every group of the project the principal is in, as viaGroups does.
-		l.where("(EXISTS (SELECT 1 FROM membership_roles mr" + joinCustomRole("m.project_id") +
-			" WHERE mr.membership_id = m.id AND COALESCE(cr.slug, mr.role) = " + role + ")" +
-			" OR EXISTS (SELECT 1 FROM group_members gm JOIN memberships gms ON gms.group_id = gm.group_id AND gms.project_id = m.project_id" +
-			" JOIN membership_roles mr ON mr.membership_id = gms.id" + joinCustomRole("gms.project_id") +
+		// Its own assignments that apply here, as the row lists them, and the
+		// live ones of every group the principal is in that reaches the
+		// project, as viaGroups does.
+		l.where("(EXISTS (SELECT 1 FROM membership_roles mr" + joinMembershipCustomRole +
+			" WHERE mr.membership_id = m.id AND mr.target = " + heldTarget + " AND COALESCE(cr.slug, mr.role) = " + role + ")" +
+			" OR EXISTS (SELECT 1 FROM group_members gm JOIN memberships gms ON gms.group_id = gm.group_id" +
+			" AND (gms.project_id = $1 OR gms.organization_id = " + projectOrganization("$1") + ")" +
+			" JOIN membership_roles mr ON mr.membership_id = gms.id AND mr.target = (CASE WHEN gms.project_id IS NULL THEN '" +
+			model.TargetProjects + "' ELSE '" + model.TargetScope + "' END)" + joinCustomRole("$1") +
 			" WHERE (gm.user_id = m.user_id OR gm.identity_id = m.identity_id) AND " + liveRole(l.bind(f.At)) +
 			" AND COALESCE(cr.slug, mr.role) = " + role + "))")
 	}
-	at, id := splitTimeCursor(page.After)
-	raw, err := listPage(ctx, s, l, columns(membershipColumns), "m.created_at, m.id",
-		afterPair("m.created_at", "m.id", at, id), page, pgx.RowToStructByName[membershipRow])
+	inherited, at, id := splitMembershipCursor(page.After)
+	raw, err := listPage(ctx, s, l, columns(membershipColumns), membershipOrder,
+		afterTuple([]string{"m.project_id IS NULL", "m.created_at", "m.id"}, []any{inherited, at, id}), page,
+		pgx.RowToStructByName[membershipRow])
 	if err != nil {
 		return Paged[model.Membership]{}, err
 	}
@@ -614,6 +747,36 @@ func (s *Store) ListProjectMemberships(ctx context.Context, projectID uuid.UUID,
 	list := mapPaged(raw, membershipRow.membership)
 	list.Rows, err = s.withRoles(ctx, list.Rows)
 	return list, err
+}
+
+// carriesAnyIntoProjects is the predicate "organization membership m carries a
+// project role or a project privilege", expired ones included: which of an
+// organization's memberships a project's listing shows, marked, as it shows an
+// expired assignment until somebody removes it.
+const carriesAnyIntoProjects = "(EXISTS (SELECT 1 FROM membership_roles xr WHERE xr.membership_id = m.id AND xr.target = '" +
+	model.TargetProjects + "') OR EXISTS (SELECT 1 FROM additional_privileges xp WHERE xp.membership_id = m.id AND xp.target = '" +
+	model.TargetProjects + "'))"
+
+// GetInheritedMembership reads one membership of the organization that owns a
+// project, by id, when it reaches that project — it carries a project role or a
+// project privilege — with its roles: the row a project's listing shows as
+// inherited. Anything else is ErrNotFound.
+func (s *Store) GetInheritedMembership(ctx context.Context, projectID, id uuid.UUID) (model.Membership, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+membershipColumns+" FROM memberships m WHERE m.id = $1 AND m.organization_id = "+projectOrganization("$2")+
+			" AND "+carriesAnyIntoProjects, id, projectID)
+	if err != nil {
+		return model.Membership{}, wrapErr(err)
+	}
+	raw, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[membershipRow])
+	if err != nil {
+		return model.Membership{}, wrapErr(err)
+	}
+	list, err := s.withRoles(ctx, []model.Membership{raw.membership()})
+	if err != nil {
+		return model.Membership{}, err
+	}
+	return list[0], nil
 }
 
 // withRoles fills in the role assignments of a page of memberships.
@@ -645,8 +808,8 @@ func (s *Store) membershipRoles(ctx context.Context, ids []uuid.UUID) (map[uuid.
 	}
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+membershipRoleColumns+" FROM membership_roles mr "+
-			"JOIN memberships m ON m.id = mr.membership_id"+joinCustomRole("m.project_id")+
-			" WHERE mr.membership_id = ANY($1) ORDER BY mr.role, cr.slug", ids)
+			"JOIN memberships m ON m.id = mr.membership_id"+joinMembershipCustomRole+
+			" WHERE mr.membership_id = ANY($1) ORDER BY mr.target DESC, mr.role, cr.slug", ids)
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -674,11 +837,13 @@ func (s *Store) ViaGroups(ctx context.Context, projectID uuid.UUID, users, ident
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		"SELECT COALESCE(gm.user_id, gm.identity_id) AS principal_id, g.slug AS group_slug, "+liveRoleSlugColumns+" "+
+		"SELECT COALESCE(gm.user_id, gm.identity_id) AS principal_id, g.slug AS group_slug, o.slug AS organization_slug, "+
+			liveRoleSlugColumns+" "+
 			"FROM group_members gm "+
 			"JOIN groups g ON g.id = gm.group_id "+
-			"JOIN memberships m ON m.group_id = gm.group_id AND m.project_id = $1 "+
-			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND "+liveRole("$4")+joinCustomRole("m.project_id")+" "+
+			"JOIN memberships m ON m.group_id = gm.group_id AND "+reachesProject("$1")+" AND "+carriesIntoProjects("$4")+" "+
+			"LEFT JOIN organizations o ON o.id = m.organization_id "+
+			"LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND mr.target = "+heldTarget+" AND "+liveRole("$4")+joinCustomRole("$1")+" "+
 			"WHERE gm.user_id = ANY($2) OR gm.identity_id = ANY($3) "+
 			"ORDER BY g.slug, mr.role",
 		projectID, users, identities, at)
@@ -778,50 +943,131 @@ func insertProjectMembership(ctx context.Context, tx pgx.Tx, projectID uuid.UUID
 	return id, nil
 }
 
-// insertMembershipRoles writes the assignments of one membership.
+// insertMembershipRoles writes the assignments of one membership, after
+// checking that each belongs on it.
 func insertMembershipRoles(ctx context.Context, tx pgx.Tx, membershipID uuid.UUID, roles []NewRole) error {
+	if err := checkRoles(ctx, tx, membershipID, roles); err != nil {
+		return err
+	}
 	for _, r := range roles {
 		mode, rng, start, end := windowColumns(r.Temporary)
 		if _, err := tx.Exec(ctx,
-			"INSERT INTO membership_roles (membership_id, role, custom_role_id, is_temporary, temporary_mode, temporary_range, "+
-				"temporary_access_start_time, temporary_access_end_time) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-			membershipID, r.Role, r.CustomRoleID, r.Temporary != nil, mode, rng, start, end); err != nil {
+			"INSERT INTO membership_roles (membership_id, target, role, custom_role_id, is_temporary, temporary_mode, temporary_range, "+
+				"temporary_access_start_time, temporary_access_end_time) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			membershipID, r.target(), r.Role, r.CustomRoleID, r.Temporary != nil, mode, rng, start, end); err != nil {
 			return wrapErr(err)
 		}
 	}
 	return nil
 }
 
-// ReplaceMembershipRoles makes the membership carry exactly these roles, in
-// one transaction: what a PATCH means, since the request sends the set rather
-// than a change to it.
+// membershipScope reads where a membership attaches, inside the caller's
+// transaction: its project, its organization, or neither for the instance.
+func membershipScope(ctx context.Context, q rowQuerier, membershipID uuid.UUID) (project, organization *uuid.UUID, err error) {
+	err = q.QueryRow(ctx, "SELECT project_id, organization_id FROM memberships WHERE id = $1", membershipID).Scan(&project, &organization)
+	return project, organization, wrapErr(err)
+}
+
+// checkTarget refuses a grant for the projects of an organization on anything
+// but an organization's membership, which is the only kind that has projects
+// to apply it in.
+func checkTarget(target string, organization *uuid.UUID) error {
+	switch {
+	case target == model.TargetScope:
+		return nil
+	case target == model.TargetProjects && organization != nil:
+		return nil
+	}
+	return ErrTargetInvalid
+}
+
+// checkRoles is what the store holds every assignment to, whatever the service
+// above decided: a project role for the projects of an organization only on an
+// organization's membership, and a custom role only where it may be used — a
+// project's own roles and its organization's on a project's membership, and
+// the organization's own as one of its memberships' project roles. Anything
+// else is ErrRoleOutOfScope, which the service answers as role_not_found.
+func checkRoles(ctx context.Context, tx pgx.Tx, membershipID uuid.UUID, roles []NewRole) error {
+	if len(roles) == 0 {
+		return nil
+	}
+	project, organization, err := membershipScope(ctx, tx, membershipID)
+	if err != nil {
+		return err
+	}
+	for _, r := range roles {
+		if err := checkTarget(r.target(), organization); err != nil {
+			return err
+		}
+		if r.CustomRoleID == nil {
+			continue
+		}
+		var usable bool
+		switch {
+		case organization != nil && r.target() == model.TargetProjects:
+			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM project_roles WHERE id = $1 AND organization_id = $2)",
+				*r.CustomRoleID, *organization).Scan(&usable)
+		case project != nil:
+			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM project_roles cr WHERE cr.id = $1 AND (cr.project_id = $2 "+
+				"OR cr.organization_id = (SELECT p.organization_id FROM projects p WHERE p.id = $2)))",
+				*r.CustomRoleID, *project).Scan(&usable)
+		}
+		if err != nil {
+			return wrapErr(err)
+		}
+		if !usable {
+			return ErrRoleOutOfScope
+		}
+	}
+	return nil
+}
+
+// ReplaceMembershipRoles makes a project's membership carry exactly these
+// roles, in one transaction: what a PATCH means, since the request sends the
+// set rather than a change to it.
 func (s *Store) ReplaceMembershipRoles(ctx context.Context, projectID, id uuid.UUID, roles []NewRole) (model.Membership, error) {
+	if err := s.replaceRoles(ctx, "project_id", projectID, id, map[string][]NewRole{model.TargetScope: roles}); err != nil {
+		return model.Membership{}, err
+	}
+	return s.GetProjectMembership(ctx, projectID, id)
+}
+
+// replaceRoles replaces, for each target named, the assignments of that target
+// on one membership of the scope column names (a literal, never a request's),
+// in one transaction, leaving the other target alone.
+func (s *Store) replaceRoles(ctx context.Context, column string, scope, id uuid.UUID, sets map[string][]NewRole) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return model.Membership{}, wrapErr(err)
+		return wrapErr(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var found uuid.UUID
-	err = tx.QueryRow(ctx, "SELECT m.id FROM memberships m WHERE m.id = $1 AND m.project_id = $2 FOR UPDATE", id, projectID).Scan(&found)
+	err = tx.QueryRow(ctx, "SELECT m.id FROM memberships m WHERE m.id = $1 AND m."+column+" = $2 FOR UPDATE", id, scope).Scan(&found) //nolint:gosec // column is a literal
 	if err != nil {
-		return model.Membership{}, wrapErr(err)
+		return wrapErr(err)
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1", id); err != nil {
-		return model.Membership{}, wrapErr(err)
-	}
-	if err := insertMembershipRoles(ctx, tx, id, roles); err != nil {
-		return model.Membership{}, err
+	for _, target := range []string{model.TargetScope, model.TargetProjects} {
+		roles, ok := sets[target]
+		if !ok {
+			continue
+		}
+		for i := range roles {
+			roles[i].Target = target
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM membership_roles WHERE membership_id = $1 AND target = $2", id, target); err != nil {
+			return wrapErr(err)
+		}
+		if err := insertMembershipRoles(ctx, tx, id, roles); err != nil {
+			return err
+		}
 	}
 	// The membership itself is touched so that its updated_at moves with the
 	// access it carries, which is what a cache key would key on one day.
 	if _, err := tx.Exec(ctx, "UPDATE memberships SET updated_at = now() WHERE id = $1", id); err != nil {
-		return model.Membership{}, wrapErr(err)
+		return wrapErr(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return model.Membership{}, wrapErr(err)
-	}
-	return s.GetProjectMembership(ctx, projectID, id)
+	return wrapErr(tx.Commit(ctx))
 }
 
 // DeleteProjectMembership removes one membership of a project and returns what

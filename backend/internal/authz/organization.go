@@ -53,6 +53,39 @@ var organizationSubjects = map[Subject]subjectSpec{
 	SubjectAuditLogs:    {actions: []Action{ActionRead}},
 }
 
+// grantableOrganizationPermissions is what an organization privilege that
+// governs the organization itself may carry: creating projects in it and
+// creating machine identities it owns. Reading the audit log joins them when
+// the audit log exists, so nobody holds a grant that does nothing.
+var grantableOrganizationPermissions = map[Subject][]Action{
+	SubjectProject:  {ActionCreate},
+	SubjectIdentity: {ActionCreate},
+}
+
+// GrantableOrganizationPermission reports whether this subject and action can
+// be given to someone as an organization privilege.
+func GrantableOrganizationPermission(subject Subject, action Action) bool {
+	return slices.Contains(grantableOrganizationPermissions[subject], action)
+}
+
+// ValidateOrganizationDocument checks a document offered as an organization
+// privilege on the organization itself. It is as strict as an instance
+// privilege's, for the same reason: exactly one rule, naming a grantable
+// organization permission, with no forbid and no conditions; anything else is
+// permissions_invalid with not_grantable beside the usual reasons. A privilege
+// an organization membership applies in its projects is a project document
+// and is validated as one.
+func ValidateOrganizationDocument(d Document) error {
+	return validateGrant(d, GrantableOrganizationPermission)
+}
+
+// KnownOrganizationSubject reports whether the organization's subject table
+// has the subject.
+func KnownOrganizationSubject(s Subject) bool {
+	_, ok := organizationSubjects[s]
+	return ok
+}
+
 // KnownOrganizationAction reports whether an organization-scope subject takes
 // the action. Anything else allows nothing there, however many rules name it.
 func KnownOrganizationAction(s Subject, a Action) bool {
@@ -127,8 +160,8 @@ type OrganizationGrants interface {
 
 // OrganizationResolution is what a caller may do at one organization: whether
 // they hold a membership of it at all, the organization roles they hold, and
-// the flat rule list those stand for. Handlers ask it questions; they never
-// read the rules themselves.
+// the flat rule list those and their organization privileges stand for.
+// Handlers ask it questions; they never read the rules themselves.
 type OrganizationResolution struct {
 	// Member says the caller holds an organization membership, their own or a
 	// group's. Holding one that carries nothing is a member who may do
@@ -138,14 +171,27 @@ type OrganizationResolution struct {
 	Roles []RoleSlug
 	// ViaGroups is which of them came through a group, in slug order.
 	ViaGroups []GroupRoles
-	// Rules is every role's document, concatenated. Order never changes a
-	// verdict, because a forbid rule always wins.
+	// Rules is every role's document and every organization privilege's,
+	// concatenated. Order never changes a verdict, because a forbid rule
+	// always wins.
 	Rules Document
+	// Privileges is the organization privileges in force alone, concatenated:
+	// what the caller holds there beyond their roles.
+	Privileges Document
+	// ProjectRoles are the slugs of the project roles the caller's
+	// memberships apply in every project the organization owns, sorted, each
+	// once. They decide nothing at the organization.
+	ProjectRoles []RoleSlug
+	// Origins says where each stretch of Rules came from, for the explainer.
+	Origins []Origin
 }
 
 // ResolveOrganization reads where a caller stands in one organization and
 // expands it into rules. Nothing is cached, so a membership removed or a role
-// expired lands on the caller's next call.
+// expired lands on the caller's next call. It is the resolution of a project
+// without the project half: the organization memberships the caller holds,
+// directly or through a group, their organization roles and their
+// organization privileges.
 func ResolveOrganization(ctx context.Context, g OrganizationGrants, organization uuid.UUID, principal model.Principal) (OrganizationResolution, error) {
 	standing, err := g.OrganizationStanding(ctx, organization, principal)
 	if err != nil {
@@ -159,6 +205,7 @@ func ResolveOrganization(ctx context.Context, g OrganizationGrants, organization
 func OrganizationResolutionOf(standing Standing) OrganizationResolution {
 	res := OrganizationResolution{
 		Member: standing.Member, Roles: slices.Clone(standing.Roles), ViaGroups: slices.Clone(standing.Groups),
+		ProjectRoles: slices.Clone(standing.ProjectRoles), Privileges: Document{},
 	}
 	if res.Roles == nil {
 		res.Roles = []RoleSlug{}
@@ -166,15 +213,28 @@ func OrganizationResolutionOf(standing Standing) OrganizationResolution {
 	if res.ViaGroups == nil {
 		res.ViaGroups = []GroupRoles{}
 	}
+	if res.ProjectRoles == nil {
+		res.ProjectRoles = []RoleSlug{}
+	}
 	slices.Sort(res.Roles)
 	res.Roles = slices.Compact(res.Roles)
+	slices.Sort(res.ProjectRoles)
+	res.ProjectRoles = slices.Compact(res.ProjectRoles)
+	// A slug that is not an organization role grants nothing, as an unknown
+	// subject in a document does. Organization roles are built-in only, so a
+	// custom role on this side reads as nothing.
+	grants := slices.Clone(standing.RoleGrants)
 	for _, slug := range res.Roles {
-		// A slug that is not an organization role grants nothing, as an
-		// unknown subject in a document does.
-		if role, ok := BuiltInOrganizationRole(slug); ok {
-			res.Rules = append(res.Rules, role.Permissions...)
+		// A role named with no grant beside it is held directly.
+		if !slices.ContainsFunc(grants, func(g Grant) bool { return g.Slug == slug && g.CustomRoleID == nil }) {
+			grants = append(grants, Grant{Slug: slug})
 		}
 	}
+	res.Rules, res.Origins = expandRoles(grants, BuiltInOrganizationRole)
+	for _, p := range standing.Privileges {
+		res.Privileges = append(res.Privileges, p.Permissions...)
+	}
+	res.Rules, res.Origins = appendGrants(res.Rules, res.Origins, SourcePrivilege, standing.Privileges)
 	return res
 }
 
@@ -186,6 +246,21 @@ func (r OrganizationResolution) Allowed(subject Subject, action Action) bool {
 		return false
 	}
 	return allows(r.Rules, subject, action, nil)
+}
+
+// Decide is Allowed with the rules that produced the answer, for the
+// organization's explainer.
+func (r OrganizationResolution) Decide(subject Subject, action Action) Decision {
+	if !KnownOrganizationAction(subject, action) {
+		return Decision{Reason: ReasonNoRule}
+	}
+	return decide(r.Rules, subject, action, nil)
+}
+
+// Explain says which role or privilege the rule at this index of Rules came
+// from, and where that rule sits in that document.
+func (r OrganizationResolution) Explain(index int) (Origin, int, bool) {
+	return explain(r.Origins, index)
 }
 
 // Require is Allowed as a refusal naming the subject and the action.

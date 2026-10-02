@@ -23,12 +23,29 @@ type MembershipResponse struct {
 	// not at all.
 	ViaGroups []ViaGroupResponse `json:"viaGroups"`
 	CreatedAt httpx.Time         `json:"createdAt"`
+	// Scope is where the membership attaches: "project", or "organization"
+	// for an organization's own and for one a project inherits from it.
+	Scope string `json:"scope"`
+	// Organization names the organization when Scope is "organization".
+	Organization *OrganizationRef `json:"organization"`
+	// Inherited marks, on a project's listing, a membership of its
+	// organization whose project roles apply there; Roles are those.
+	Inherited bool `json:"inherited"`
+	// External says the subject is instance-level and the membership is in
+	// an organization or one of its projects.
+	External bool `json:"external"`
+	// ProjectRoles are the project roles an organization's membership
+	// applies in every project it owns; empty on every other row.
+	ProjectRoles []RoleAssignmentResponse `json:"projectRoles"`
 }
 
-// ViaGroupResponse is a group a principal's access also comes through.
+// ViaGroupResponse is a group a principal's access also comes through, and
+// the organization whose membership the group holds when that is how it
+// reaches.
 type ViaGroupResponse struct {
-	Slug  string   `json:"slug"`
-	Roles []string `json:"roles"`
+	Slug         string           `json:"slug"`
+	Roles        []string         `json:"roles"`
+	Organization *OrganizationRef `json:"organization"`
 }
 
 // RoleAssignmentResponse is one role a membership carries, with the five
@@ -50,10 +67,12 @@ type MembershipListResponse struct {
 }
 
 // MembershipRequest is the body of POST …/memberships: the principal to add
-// and the roles they arrive with.
+// and the roles they arrive with, and, at an organization only, the project
+// roles their membership applies in its projects.
 type MembershipRequest struct {
-	Subject Subject                 `json:"subject"`
-	Roles   []RoleAssignmentRequest `json:"roles"`
+	Subject      Subject                 `json:"subject"`
+	Roles        []RoleAssignmentRequest `json:"roles"`
+	ProjectRoles []RoleAssignmentRequest `json:"projectRoles"`
 }
 
 // RoleAssignmentRequest is one role a request asks a membership to carry: a
@@ -66,10 +85,19 @@ type RoleAssignmentRequest struct {
 }
 
 // PatchMembershipRequest is the body of PATCH …/memberships/{id}, which
-// replaces the roles a membership carries.
+// replaces the roles a membership carries, and, at an organization, the
+// project roles it applies in its projects; each set is replaced when it is
+// present and left alone when it is absent.
 type PatchMembershipRequest struct {
-	Roles []RoleAssignmentRequest `json:"roles"`
+	Roles        []RoleAssignmentRequest `json:"roles"`
+	ProjectRoles []RoleAssignmentRequest `json:"projectRoles"`
 }
+
+// Where a membership attaches, which is what scope answers.
+const (
+	MembershipScopeProject      = "project"
+	MembershipScopeOrganization = "organization"
+)
 
 // NewMembershipResponse renders one membership.
 func NewMembershipResponse(m projects.Membership) MembershipResponse {
@@ -78,6 +106,14 @@ func NewMembershipResponse(m projects.Membership) MembershipResponse {
 		Roles: make([]RoleAssignmentResponse, 0, len(m.Roles)), PrivilegeCount: m.Privileges,
 		ViaGroups: []ViaGroupResponse{},
 		CreatedAt: httpx.NewTime(m.CreatedAt),
+		Scope:     MembershipScopeProject, Inherited: m.Inherited, External: m.External,
+		ProjectRoles: make([]RoleAssignmentResponse, 0, len(m.ProjectRoles)),
+	}
+	if m.OrganizationID != nil {
+		res.Scope, res.Organization = MembershipScopeOrganization, NewOrganizationRef(m.Organization)
+	}
+	for _, role := range m.ProjectRoles {
+		res.ProjectRoles = append(res.ProjectRoles, NewRoleAssignmentResponse(role))
 	}
 	if m.User != nil {
 		person := NewUserRef(*m.User)
@@ -92,7 +128,9 @@ func NewMembershipResponse(m projects.Membership) MembershipResponse {
 		res.Group = &group
 	}
 	for _, g := range m.ViaGroups {
-		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{Slug: g.Slug, Roles: roleSlugs(g.Roles)})
+		res.ViaGroups = append(res.ViaGroups, ViaGroupResponse{
+			Slug: g.Slug, Roles: roleSlugs(g.Roles), Organization: NewOrganizationRef(g.Organization),
+		})
 	}
 	for _, role := range m.Roles {
 		res.Roles = append(res.Roles, NewRoleAssignmentResponse(role))

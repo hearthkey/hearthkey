@@ -269,6 +269,9 @@ func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 // may see: their own projects, or, for an instance administrator who asked,
 // every project including the deleted ones.
 func (s *Service) List(ctx context.Context, filter store.ProjectFilter, page httpx.Page) (httpx.Listing[Project], error) {
+	if filter.At.IsZero() {
+		filter.At = s.now()
+	}
 	got, err := s.st.ListProjects(ctx, filter, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Project]{}, fmt.Errorf("list projects: %w", err)

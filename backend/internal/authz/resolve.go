@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,9 +39,19 @@ type Grants interface {
 // Standing is storage's answer: whether there is a membership at all, the role
 // slugs its live assignments name, the grants behind them, the additional
 // privileges in force, and the groups any of them came through.
+//
+// For a project, the memberships that reach it are its own, held directly or
+// through a group, and, when an organization owns it, that organization's
+// memberships held the same way, of which only the project roles and project
+// privileges count here. An organization role alone makes nobody a member of
+// a project. For an organization, the roles and privileges are the ones that
+// govern the organization itself, and ProjectRoles names what it applies in
+// its projects.
 type Standing struct {
 	// Member is true when the principal holds a membership of the project,
-	// whatever it carries — their own, or one held by a group they are in.
+	// whatever it carries — their own, or one held by a group they are in — or
+	// an organization membership whose project roles or project privileges
+	// reach it.
 	Member bool
 	// Roles are the slugs of the assignments in force, in no particular order,
 	// each named once. They are the union of the direct membership's and every
@@ -54,7 +65,7 @@ type Standing struct {
 	Groups []GroupRoles
 	// RoleGrants is one entry per assignment in force, which is what says where
 	// each of them came from and carries a custom role's document. The same
-	// slug can appear twice, held directly and through a group; its rules are
+	// role can appear twice, held directly and through a group; its rules are
 	// still read once.
 	RoleGrants []Grant
 	// Privileges are the additional privileges in force: a rule list attached
@@ -63,17 +74,34 @@ type Standing struct {
 	// every group's, as the roles are. An expired one is not here, because the
 	// query that read it filtered by its window.
 	Privileges []Grant
+	// ProjectRoles is asked of an organization only: the slugs of the project
+	// roles its memberships the principal holds apply, live, in every project
+	// it owns. It decides nothing at the organization.
+	ProjectRoles []RoleSlug
+	// Guardrails are forbid-only rule lists the project's organization binds
+	// this principal's type with, appended after everything else when the
+	// rules are expanded. Storage fills it; empty until an organization has
+	// guardrails to read.
+	Guardrails []Grant
 }
 
 // Grant is one thing a membership carries in force right now: a role
-// assignment or an additional privilege.
+// assignment, an additional privilege, or an organization's guardrail.
 type Grant struct {
 	// Slug is the role's slug — a built-in one, or a custom role's own — or the
-	// privilege's slug on its membership.
+	// privilege's or the guardrail's slug.
 	Slug RoleSlug
+	// CustomRoleID is the custom role's row, nil for a built-in role and for
+	// anything that is not a role. A project's role and its organization's can
+	// share a slug, so a custom role is told apart by its id.
+	CustomRoleID *uuid.UUID
 	// Group is the slug of the group whose membership carries it, empty when
 	// the principal's own membership does.
 	Group string
+	// Organization is the slug of the organization whose membership carries
+	// it, empty when the project's own membership does. A guardrail names the
+	// organization that binds it.
+	Organization string
 	// Permissions is the document: a custom role's rule list, or a privilege's.
 	// It is nil for a built-in role, whose rules are Go values rather than
 	// stored bytes.
@@ -85,10 +113,14 @@ type Grant struct {
 }
 
 // GroupRoles is one group a principal's access comes through and the roles
-// that group's membership of the project carries.
+// that group's membership carries.
 type GroupRoles struct {
-	Slug  string
-	Roles []RoleSlug
+	Slug string
+	// Organization is the slug of the organization whose membership the group
+	// holds, when its access to the project comes through that organization
+	// rather than through a membership of the project itself.
+	Organization string
+	Roles        []RoleSlug
 }
 
 // Resolution is what a caller may do in one project: whether they are a member
@@ -115,14 +147,16 @@ type Resolution struct {
 	Origins []Origin
 }
 
-// Origin is one role or privilege and the stretch of Rules it contributed.
+// Origin is one role, privilege or guardrail and the stretch of Rules it
+// contributed.
 type Origin struct {
-	// Source is SourceRole or SourcePrivilege.
+	// Source is SourceRole, SourcePrivilege or SourceGuardrail.
 	Source string
-	// Slug is the role's or the privilege's slug.
+	// Slug is the role's, the privilege's or the guardrail's slug.
 	Slug string
-	// Via is ViaDirect, or "group:" and the slug of the group the grant came
-	// through.
+	// Via is how it is held: ViaDirect, "group:" and a group's slug,
+	// "organization:" and an organization's slug, the two together, or, for a
+	// guardrail, "guardrail:" and the organization and guardrail slugs.
 	Via string
 	// Start is where this document's rules begin in Rules and Count how many
 	// of them there are.
@@ -135,20 +169,48 @@ const (
 	SourceRole = "role"
 	// SourcePrivilege is a rule from an additional privilege.
 	SourcePrivilege = "privilege"
+	// SourceGuardrail is a rule from an organization's guardrail.
+	SourceGuardrail = "guardrail"
 	// ViaDirect is a grant the principal's own membership carries.
 	ViaDirect = "direct"
 	// ViaGroupPrefix and a group's slug is a grant that group's membership
 	// carries.
 	ViaGroupPrefix = "group:"
+	// ViaOrganizationPrefix and an organization's slug is a grant that
+	// organization's membership carries into one of its projects; with a group
+	// after it, the group holds that membership.
+	ViaOrganizationPrefix = "organization:"
+	// ViaGuardrailPrefix, the organization's slug, a slash and the
+	// guardrail's slug is a forbid rule the organization binds.
+	ViaGuardrailPrefix = "guardrail:"
 )
 
-// via is how a grant is reported: directly, or through the group that carries
-// it.
-func via(group string) string {
-	if group == "" {
-		return ViaDirect
+// via is how a grant is reported: directly, through the group that carries
+// it, through the organization whose membership carries it, or through a group
+// holding that organization membership.
+func via(g Grant) string {
+	switch {
+	case g.Organization != "" && g.Group != "":
+		return ViaOrganizationPrefix + g.Organization + " " + ViaGroupPrefix + g.Group
+	case g.Organization != "":
+		return ViaOrganizationPrefix + g.Organization
+	case g.Group != "":
+		return ViaGroupPrefix + g.Group
 	}
-	return ViaGroupPrefix + group
+	return ViaDirect
+}
+
+// indirection orders the ways a grant can be held, nearest first, which is
+// the one the explainer reports when the same role is held several ways.
+func indirection(g Grant) int {
+	n := 0
+	if g.Group != "" {
+		n++
+	}
+	if g.Organization != "" {
+		n += 2
+	}
+	return n
 }
 
 // Standing is the resolution read back as storage reported it, for a response
@@ -161,7 +223,12 @@ func (r Resolution) Standing() Standing {
 // from, and where that rule sits in that document. It is what turns a Decision
 // into the answer "why can this person see that".
 func (r Resolution) Explain(index int) (Origin, int, bool) {
-	for _, o := range r.Origins {
+	return explain(r.Origins, index)
+}
+
+// explain finds the origin whose stretch holds the rule at index.
+func explain(origins []Origin, index int) (Origin, int, bool) {
+	for _, o := range origins {
 		if index >= o.Start && index < o.Start+o.Count {
 			return o, index - o.Start, true
 		}
@@ -172,6 +239,12 @@ func (r Resolution) Explain(index int) (Origin, int, bool) {
 // Resolve reads where a caller stands in one project and expands it into
 // rules. An empty Resolution — not a member — is not an error: it is the
 // answer every project route turns into project_not_found.
+//
+// The expansion is one flat rule list: every role held, built-in ones from Go
+// and custom ones — the project's and its organization's — by id, then every
+// additional privilege, then the organization's guardrails for this
+// principal. Temporary grants arrive already filtered by their windows. There
+// is no precedence between them: a forbid rule anywhere wins.
 func Resolve(ctx context.Context, g Grants, project uuid.UUID, principal model.Principal) (Resolution, error) {
 	standing, err := g.ProjectStanding(ctx, project, principal)
 	if err != nil {
@@ -188,61 +261,93 @@ func Resolve(ctx context.Context, g Grants, project uuid.UUID, principal model.P
 		res.ViaGroups = []GroupRoles{}
 	}
 	slices.Sort(res.Roles)
-	// One stretch of rules per role, in slug order, so that a resolution reads
-	// the same way twice. A role held both directly and through a group is one
-	// stretch, reported as the direct one: its rules are the same either way.
-	for _, slug := range res.Roles {
-		grant, ok := roleGrant(standing.RoleGrants, slug)
-		if !ok {
-			continue
-		}
-		var rules Document
-		switch role, builtIn := BuiltInProjectRole(slug); {
-		case builtIn:
-			// The built-in documents are shared and must not be modified, so
-			// they are appended into a list of this resolution's own.
-			rules = role.Permissions
-		case grant.Permissions != nil:
-			rules = grant.Permissions
-		default:
-			// A slug this server has no role for grants nothing, as an unknown
-			// subject in a document does: a custom role that was deleted from
-			// under an assignment, or a slug from a newer server.
-			continue
-		}
-		res.Origins = append(res.Origins, Origin{
-			Source: SourceRole, Slug: string(slug), Via: via(grant.Group),
-			Start: len(res.Rules), Count: len(rules),
-		})
-		res.Rules = append(res.Rules, rules...)
-	}
+	res.Rules, res.Origins = expandRoles(standing.RoleGrants, func(slug RoleSlug) (BuiltInRole, bool) {
+		return BuiltInProjectRole(slug)
+	})
 	// An additional privilege is rules on the membership itself, and they join
 	// the roles' in the same flat list. Which came from where never changes a
 	// verdict, because a forbid rule always wins: a privilege can widen what a
 	// role grants, and a forbid rule in either still holds.
-	for _, p := range standing.Privileges {
-		res.Origins = append(res.Origins, Origin{
-			Source: SourcePrivilege, Slug: string(p.Slug), Via: via(p.Group),
-			Start: len(res.Rules), Count: len(p.Permissions),
-		})
-		res.Rules = append(res.Rules, p.Permissions...)
-	}
+	res.Rules, res.Origins = appendGrants(res.Rules, res.Origins, SourcePrivilege, standing.Privileges)
+	// An organization's guardrails come last and only ever forbid; where in
+	// the list they sit changes nothing, for the same reason.
+	res.Rules, res.Origins = appendGrants(res.Rules, res.Origins, SourceGuardrail, standing.Guardrails)
 	return res, nil
 }
 
-// roleGrant picks the assignment a slug's rules are read from: the principal's
-// own where they hold it themselves, otherwise the first group's. Both carry
-// the same rules, so this decides only what the explainer reports.
-func roleGrant(grants []Grant, slug RoleSlug) (Grant, bool) {
-	var found Grant
-	ok := false
+// expandRoles turns the role assignments in force into one stretch of rules
+// per role, in slug order so that a resolution reads the same way twice. A
+// role held several ways — directly, through a group, through an
+// organization — is one stretch, reported as the nearest of them: its rules
+// are the same either way. A custom role is told apart by its id, because a
+// project's role and its organization's may share a slug.
+func expandRoles(grants []Grant, builtIn func(RoleSlug) (BuiltInRole, bool)) (Document, []Origin) {
+	type held struct {
+		key   string
+		grant Grant
+	}
+	var roles []held
 	for _, g := range grants {
-		if g.Slug != slug {
-			continue
+		key := string(g.Slug)
+		if g.CustomRoleID != nil {
+			key = g.CustomRoleID.String()
 		}
-		if !ok || (found.Group != "" && g.Group == "") {
-			found, ok = g, true
+		i := slices.IndexFunc(roles, func(h held) bool { return h.key == key })
+		switch {
+		case i < 0:
+			roles = append(roles, held{key: key, grant: g})
+		case indirection(g) < indirection(roles[i].grant):
+			roles[i].grant = g
 		}
 	}
-	return found, ok
+	slices.SortFunc(roles, func(a, b held) int {
+		if c := strings.Compare(string(a.grant.Slug), string(b.grant.Slug)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	var (
+		rules   Document
+		origins []Origin
+	)
+	for _, h := range roles {
+		var doc Document
+		switch role, ok := builtIn(h.grant.Slug); {
+		case h.grant.CustomRoleID == nil && ok:
+			// The built-in documents are shared and must not be modified, so
+			// they are appended into a list of this resolution's own.
+			doc = role.Permissions
+		case h.grant.Permissions != nil:
+			doc = h.grant.Permissions
+		default:
+			// A slug this server has no role for grants nothing, as an unknown
+			// subject in a document does: a custom role that was deleted from
+			// under an assignment, one that no longer belongs where it is
+			// held, or a slug from a newer server.
+			continue
+		}
+		origins = append(origins, Origin{
+			Source: SourceRole, Slug: string(h.grant.Slug), Via: via(h.grant),
+			Start: len(rules), Count: len(doc),
+		})
+		rules = append(rules, doc...)
+	}
+	return rules, origins
+}
+
+// appendGrants adds documents that are not roles — privileges, guardrails —
+// to the flat list, each as its own stretch.
+func appendGrants(rules Document, origins []Origin, source string, grants []Grant) (Document, []Origin) {
+	for _, g := range grants {
+		v := via(g)
+		if source == SourceGuardrail {
+			v = ViaGuardrailPrefix + g.Organization + "/" + string(g.Slug)
+		}
+		origins = append(origins, Origin{
+			Source: source, Slug: string(g.Slug), Via: v,
+			Start: len(rules), Count: len(g.Permissions),
+		})
+		rules = append(rules, g.Permissions...)
+	}
+	return rules, origins
 }

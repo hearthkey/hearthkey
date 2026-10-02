@@ -15,6 +15,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
@@ -48,6 +49,10 @@ type Privilege struct {
 // a rule this server will not accept answers permissions_invalid naming the
 // rule, not a malformed body.
 type PrivilegeInput struct {
+	// Target is model.TargetScope, which empty also means, or
+	// model.TargetProjects for a privilege an organization's membership
+	// applies in every project the organization owns.
+	Target      string
 	Slug        string
 	Permissions json.RawMessage
 	// TemporaryRange, when set, limits the grant to that long from now.
@@ -59,6 +64,9 @@ type PrivilegeInput struct {
 // PrivilegePatch changes one; a nil field is left alone. An empty
 // temporary range clears the window, which is how a grant is made permanent.
 type PrivilegePatch struct {
+	// Target cannot change: a privilege for the organization and one for its
+	// projects are different grants, and one is revoked to grant the other.
+	Target         *string
 	Slug           *string
 	Permissions    json.RawMessage
 	TemporaryRange *string
@@ -67,9 +75,14 @@ type PrivilegePatch struct {
 }
 
 // Privileges returns one page of the privileges a membership carries, oldest
-// first, expired ones included and marked.
-func (s *Service) Privileges(ctx context.Context, membershipID uuid.UUID, page httpx.Page) (httpx.Listing[Privilege], error) {
-	got, err := s.st.ListAdditionalPrivileges(ctx, membershipID, store.PageAt(page.After, page.Limit))
+// first, expired ones included and marked: on a membership a project
+// inherits, the ones it applies in the organization's projects.
+func (s *Service) Privileges(ctx context.Context, m Membership, page httpx.Page) (httpx.Listing[Privilege], error) {
+	target := ""
+	if m.Inherited {
+		target = model.TargetProjects
+	}
+	got, err := s.st.ListAdditionalPrivileges(ctx, m.ID, target, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[Privilege]{}, fmt.Errorf("list privileges: %w", err)
 	}
@@ -99,22 +112,39 @@ func (s *Service) Privilege(ctx context.Context, membershipID uuid.UUID, slug st
 }
 
 // GrantPrivilege attaches a rule list to one membership, optionally for a
-// limited time.
-func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, projectID uuid.UUID, m Membership, in PrivilegeInput) (Privilege, error) {
+// limited time. On an organization's membership it is for the organization
+// itself — one grantable permission, creating projects or identities there —
+// or, with the projects target, a project document applied in every project
+// the organization owns; either grows the organization, so it needs the
+// licence.
+func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, m Membership, in PrivilegeInput) (Privilege, error) {
+	if m.Inherited {
+		return Privilege{}, Inherited(m)
+	}
+	target := in.Target
+	if target == "" {
+		target = model.TargetScope
+	}
+	if target != model.TargetScope && (target != model.TargetProjects || m.OrganizationID == nil) {
+		return Privilege{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "target"})
+	}
 	slug := in.Slug
 	if err := model.ValidateSlug(slug); err != nil {
 		return Privilege{}, err
 	}
-	document, err := parseDocument(in.Permissions)
+	document, err := parseDocumentWith(in.Permissions, privilegeGrammar(m, target))
 	if err != nil {
 		return Privilege{}, err
+	}
+	if m.OrganizationID != nil && !s.lic.OrganizationsEnabled() {
+		return Privilege{}, organizations.LicenseRequired()
 	}
 	window, err := s.privilegeWindow(in.IsTemporary, in.TemporaryMode, in.TemporaryRange, nil)
 	if err != nil {
 		return Privilege{}, err
 	}
 	row, err := s.st.CreateAdditionalPrivilege(ctx, store.NewAdditionalPrivilege{
-		MembershipID: m.ID, Slug: slug, Permissions: document, Temporary: window,
+		MembershipID: m.ID, Target: target, Slug: slug, Permissions: document, Temporary: window,
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -122,22 +152,36 @@ func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, projectID u
 	case errors.Is(err, store.ErrNotFound):
 		return Privilege{}, ErrMembershipNotFound
 	case err != nil:
+		if refusal := roleWriteError(err); refusal != nil {
+			return Privilege{}, refusal
+		}
 		return Privilege{}, fmt.Errorf("grant privilege: %w", err)
 	}
-	s.recordPrivilege(ctx, c, audit.PrivilegeGranted, projectID, m, row.ID, row.Slug)
+	s.recordPrivilege(ctx, c, audit.PrivilegeGranted, m, row.ID, row.Slug)
 	return privilege(row, s.now())
 }
 
 // PatchPrivilege changes one. An unchanged temporary range keeps the window it
 // is already running, as an unchanged role assignment does: asking for the same
 // four hours again must not start them over.
-func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID uuid.UUID, m Membership, slug string, in PrivilegePatch) (Privilege, error) {
+func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, m Membership, slug string, in PrivilegePatch) (Privilege, error) {
+	if m.Inherited {
+		return Privilege{}, Inherited(m)
+	}
 	current, err := s.st.GetAdditionalPrivilege(ctx, m.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return Privilege{}, ErrPrivilegeNotFound
 	case err != nil:
 		return Privilege{}, fmt.Errorf("get privilege: %w", err)
+	}
+	if in.Target != nil && *in.Target != current.Target {
+		return Privilege{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "target"})
+	}
+	// Changing a grant at an organization is a grant there, so it needs the
+	// licence as making one does.
+	if m.OrganizationID != nil && !s.lic.OrganizationsEnabled() {
+		return Privilege{}, organizations.LicenseRequired()
 	}
 	patch := store.PrivilegePatch{}
 	if in.Slug != nil {
@@ -147,7 +191,7 @@ func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID u
 		patch.Slug = in.Slug
 	}
 	if in.Permissions != nil {
-		document, err := parseDocument(in.Permissions)
+		document, err := parseDocumentWith(in.Permissions, privilegeGrammar(m, current.Target))
 		if err != nil {
 			return Privilege{}, err
 		}
@@ -186,13 +230,18 @@ func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, projectID u
 	case err != nil:
 		return Privilege{}, fmt.Errorf("update privilege: %w", err)
 	}
-	s.recordPrivilege(ctx, c, audit.PrivilegeGranted, projectID, m, row.ID, row.Slug)
+	s.recordPrivilege(ctx, c, audit.PrivilegeGranted, m, row.ID, row.Slug)
 	return privilege(row, s.now())
 }
 
 // RevokePrivilege removes one. The holder loses it on their next request,
 // because nothing caches what they hold.
-func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, projectID uuid.UUID, m Membership, slug string) error {
+//
+// It is a reduction, so no licence state ever refuses it.
+func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, m Membership, slug string) error {
+	if m.Inherited {
+		return Inherited(m)
+	}
 	row, err := s.st.DeleteAdditionalPrivilege(ctx, m.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -200,8 +249,19 @@ func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, projectID 
 	case err != nil:
 		return fmt.Errorf("revoke privilege: %w", err)
 	}
-	s.recordPrivilege(ctx, c, audit.PrivilegeRevoked, projectID, m, row.ID, row.Slug)
+	s.recordPrivilege(ctx, c, audit.PrivilegeRevoked, m, row.ID, row.Slug)
 	return nil
+}
+
+// privilegeGrammar is how a privilege's document is checked: a privilege on
+// an organization itself names one grantable organization permission, and
+// every other — a project's, or one an organization applies in its projects —
+// is a project document.
+func privilegeGrammar(m Membership, target string) func(authz.Document) error {
+	if m.OrganizationID != nil && target == model.TargetScope {
+		return authz.ValidateOrganizationDocument
+	}
+	return authz.Document.Validate
 }
 
 // privilegeWindow derives the window a privilege runs for. It is never taken
@@ -245,10 +305,16 @@ func privilege(r model.AdditionalPrivilege, at time.Time) (Privilege, error) {
 // recordPrivilege reports a grant or a revocation: who did it, whose access
 // changed, which privilege and under what slug. A group is not a principal, so
 // it is named as the group the change was about rather than as the target.
-func (s *Service) recordPrivilege(ctx context.Context, c auth.Caller, action string, projectID uuid.UUID, m Membership, id uuid.UUID, slug string) {
+func (s *Service) recordPrivilege(ctx context.Context, c auth.Caller, action string, m Membership, id uuid.UUID, slug string) {
 	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		ProjectID: projectID, PrivilegeID: id, Role: slug, At: s.now(),
+		PrivilegeID: id, Role: slug, At: s.now(),
+	}
+	switch {
+	case m.ProjectID != nil:
+		e.ProjectID = *m.ProjectID
+	case m.OrganizationID != nil:
+		e.OrganizationID = *m.OrganizationID
 	}
 	if target := m.Subject(); target.Kind == model.SubjectGroup {
 		e.GroupID = target.ID
