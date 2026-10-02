@@ -18,9 +18,14 @@ type AdminUserResponse struct {
 	Name string `json:"name"`
 	// PhotoURL is the versioned address of their photo, null when they have
 	// none and a client draws initials instead.
-	PhotoURL     *string `json:"photoUrl"`
-	Status       string  `json:"status"`
-	InstanceRole string  `json:"instanceRole"`
+	PhotoURL *string `json:"photoUrl"`
+	Status   string  `json:"status"`
+	// InstanceRole is the role their instance membership carries, null for a
+	// person an organization owns, who holds nothing on the instance.
+	InstanceRole *string `json:"instanceRole"`
+	// Organization names the organization that owns them, null for an
+	// instance-level person.
+	Organization *OrganizationRef `json:"organization"`
 	// CanCreateProjects is the resolved answer, so no client evaluates the
 	// rule: today that is exactly the administrators.
 	CanCreateProjects bool `json:"canCreateProjects"`
@@ -79,7 +84,8 @@ func NewAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		Name:                d.Name(),
 		PhotoURL:            photoURL(d.ID, d.PhotoVersion),
 		Status:              string(d.Status),
-		InstanceRole:        d.InstanceRole,
+		InstanceRole:        roleOrNull(d.InstanceRole),
+		Organization:        NewOrganizationRef(d.Organization),
 		CanCreateProjects:   d.CanCreateProjects,
 		CanCreateIdentities: d.CanCreateIdentities,
 		MFA:                 MFASummaryResponse{TOTP: d.TOTP, Passkeys: d.Passkeys},
@@ -88,6 +94,95 @@ func NewAdminUserResponse(d auth.UserDetails) AdminUserResponse {
 		LastLoginAt:         httpx.NewTimePtr(d.LastLoginAt),
 		CreatedAt:           httpx.NewTime(d.CreatedAt), UpdatedAt: httpx.NewTime(d.UpdatedAt),
 	}
+}
+
+// roleOrNull is a role slug, or null for none.
+func roleOrNull(role string) *string {
+	if role == "" {
+		return nil
+	}
+	return &role
+}
+
+// OrganizationUserResponse is one of an organization's people: a person it
+// owns, or an external member. The instance role is always null here, the
+// groups are the organization's own, and what they may create is answered in
+// the organization.
+type OrganizationUserResponse struct {
+	AdminUserResponse
+	// External is an instance-level person who holds a membership in the
+	// organization or one of its projects. Their account is not the
+	// organization's to change.
+	External bool `json:"external"`
+}
+
+// OrganizationUserListResponse is returned by GET /organizations/{org}/users.
+type OrganizationUserListResponse struct {
+	Users []OrganizationUserResponse `json:"users"`
+	httpx.PageInfo
+}
+
+// OrganizationInviteResponse is returned by POST /organizations/{org}/users:
+// InviteResponse with the person as an organization's.
+type OrganizationInviteResponse struct {
+	User          OrganizationUserResponse `json:"user"`
+	Link          string                   `json:"link"`
+	LinkExpiresAt httpx.Time               `json:"linkExpiresAt"`
+	MailSent      bool                     `json:"mailSent"`
+}
+
+// NewOrganizationUserResponse renders one of an organization's people. full
+// says the caller may see what only the organization's administrators and the
+// instance's do — when they last signed in, when their invitation runs out,
+// their groups and what they may create; anybody else who may read the
+// organization's people sees their name, address, status, second factors and
+// whether they are external.
+func NewOrganizationUserResponse(d auth.OrganizationUserDetails, full bool) OrganizationUserResponse {
+	res := OrganizationUserResponse{AdminUserResponse: NewAdminUserResponse(d.UserDetails), External: d.External}
+	res.InstanceRole = nil
+	if !full {
+		res.LastLoginAt, res.InviteExpiresAt = nil, nil
+		res.Groups = []GroupRef{}
+		res.CanCreateProjects, res.CanCreateIdentities = false, false
+	}
+	return res
+}
+
+// NewOrganizationUserListResponse renders one page of an organization's
+// people.
+func NewOrganizationUserListResponse(list httpx.Listing[auth.OrganizationUserDetails], full bool) OrganizationUserListResponse {
+	res := OrganizationUserListResponse{Users: make([]OrganizationUserResponse, 0, len(list.Rows)), PageInfo: list.Info()}
+	for _, d := range list.Rows {
+		res.Users = append(res.Users, NewOrganizationUserResponse(d, full))
+	}
+	return res
+}
+
+// NewOrganizationInviteResponse renders a person an organization invited and
+// the link to give them.
+func NewOrganizationInviteResponse(user auth.OrganizationUserDetails, link auth.Link) OrganizationInviteResponse {
+	return OrganizationInviteResponse{
+		User: NewOrganizationUserResponse(user, true), Link: link.URL,
+		LinkExpiresAt: httpx.NewTime(link.ExpiresAt), MailSent: link.MailSent,
+	}
+}
+
+// InviteOrganizationUserRequest is the body of POST
+// /organizations/{org}/users. InstanceRole is read only to refuse it: a person
+// an organization owns holds nothing on the instance.
+type InviteOrganizationUserRequest struct {
+	Email        string                     `json:"email"`
+	OrgRole      string                     `json:"orgRole"`
+	InstanceRole *string                    `json:"instanceRole"`
+	Groups       []string                   `json:"groups"`
+	Projects     []ProjectAssignmentRequest `json:"projects"`
+	SendMail     *bool                      `json:"sendMail"`
+}
+
+// TransferRequest is the body of the three :transfer routes: the
+// organization the principal moves into, or null for out to the instance.
+type TransferRequest struct {
+	OrganizationID Nullable[string] `json:"organizationId,omitzero"`
 }
 
 // NewLinkResponse renders a reissued link and whether it went out by mail.

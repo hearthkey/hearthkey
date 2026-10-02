@@ -11,7 +11,9 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
@@ -23,10 +25,15 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	owner, ok := s.ownerFilter(w, r)
+	if !ok {
+		return
+	}
 	filter := store.UserFilter{
 		Status: model.UserStatus(q.Get("status")),
 		Role:   q.Get("role"),
 		Search: q.Get("search"),
+		Owner:  owner,
 	}
 	list, err := s.users.List(r.Context(), filter, page)
 	if err != nil {
@@ -57,27 +64,45 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	in := auth.InviteInput{
 		Email: req.Email, InstanceRole: req.InstanceRole, Groups: req.Groups, SendMail: req.SendMail,
 	}
-	c, _ := auth.CallerFrom(r.Context())
-	assignments, ok := s.invitedProjects(w, r, c, req.Projects)
+	user, link, ok := s.InviteUser(w, r, in, req.Projects)
 	if !ok {
 		return
+	}
+	httpx.JSON(w, http.StatusCreated, api.NewInviteResponse(user, link))
+}
+
+// InviteUser is the whole of an invitation — the projects it names checked,
+// the person made, the link issued and the memberships given — for the
+// instance's route and an organization's alike, writing the refusal itself
+// when there is one. An organization's names it in in.Organization, and the
+// projects are then held to the organization by the same check every
+// membership is.
+func (s *Server) InviteUser(w http.ResponseWriter, r *http.Request, in auth.InviteInput, asked []api.ProjectAssignmentRequest) (auth.UserDetails, auth.Link, bool) {
+	c, _ := auth.CallerFrom(r.Context())
+	var owner *uuid.UUID
+	if in.Organization != nil {
+		owner = &in.Organization.ID
+	}
+	assignments, ok := s.invitedProjects(w, r, c, asked, owner)
+	if !ok {
+		return auth.UserDetails{}, auth.Link{}, false
 	}
 	user, link, err := s.users.Invite(r.Context(), c, in)
 	if err == nil {
 		s.recordInvitation(linkIssued)
 	}
 	if s.userError(w, r, err) {
-		return
+		return auth.UserDetails{}, auth.Link{}, false
 	}
 	for _, a := range assignments {
 		if _, err := s.projects.AddMembership(r.Context(), c, a.project, projects.MembershipInput{
 			SubjectType: string(model.PrincipalUser), SubjectID: user.ID.String(), Roles: a.roles,
 		}); err != nil {
 			s.membershipError(w, r, err)
-			return
+			return auth.UserDetails{}, auth.Link{}, false
 		}
 	}
-	httpx.JSON(w, http.StatusCreated, api.NewInviteResponse(user, link))
+	return user, link, true
 }
 
 // invitedProject is one membership an invitation asks for, resolved and
@@ -94,8 +119,11 @@ type invitedProject struct {
 // are put to projects.Service.ValidateRoles, the same code AddMembership
 // decides with, so that nothing it would refuse is discovered after the
 // account exists; the same project twice is the one refusal left that is about
-// the membership rather than the roles.
-func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []api.ProjectAssignmentRequest) ([]invitedProject, bool) {
+// the membership rather than the roles. Each project is also asked whether a
+// person owned by owner (nil for an instance-level one) may hold a membership
+// there at all, which is confinement, and the licence question an external
+// member raises.
+func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []api.ProjectAssignmentRequest, owner *uuid.UUID) ([]invitedProject, bool) {
 	out := make([]invitedProject, 0, len(asked))
 	seen := make(map[uuid.UUID]bool, len(asked))
 	for _, a := range asked {
@@ -132,6 +160,10 @@ func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.
 			roles = append(roles, projects.RoleAssignmentInput{Role: role})
 		}
 		if err := s.projects.ValidateRoles(r.Context(), project.ID, roles); err != nil {
+			s.membershipError(w, r, err)
+			return nil, false
+		}
+		if err := s.projects.CheckPlacement(r.Context(), project.ID, owner); err != nil {
 			s.membershipError(w, r, err)
 			return nil, false
 		}
@@ -255,7 +287,7 @@ func (s *Server) directoryUsers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	list, err := s.users.Directory(r.Context(), r.URL.Query().Get("query"))
+	list, err := s.users.Directory(r.Context(), c, r.URL.Query().Get("query"), admin)
 	if s.userError(w, r, err) {
 		return
 	}
@@ -302,8 +334,14 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 		errors.Is(err, auth.ErrMailNotConfigured), errors.Is(err, auth.ErrGroupSlugTaken),
 		errors.Is(err, auth.ErrGroupMemberExists), errors.Is(err, auth.ErrGroupReadOnly):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrForbidden):
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, license.ErrRequired), errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.Is(err, organizations.ErrNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
+	case errors.Is(err, model.ErrExternalMembersNotAllowed), errors.Is(err, model.ErrPrincipalHasOutsideAccess):
+		httpx.Fail(w, http.StatusConflict, err)
+	case errors.Is(err, model.ErrPrincipalOutOfScope):
+		httpx.Fail(w, http.StatusBadRequest, err)
 	case errors.As(err, &limited):
 		rateLimited(w, retryAfterSeconds(limited.RetryAfter))
 	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, auth.ErrInvitationInvalid),

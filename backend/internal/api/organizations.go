@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/license"
@@ -79,6 +80,36 @@ func (r OrganizationResponse) WithAdmins(admins []model.User) OrganizationRespon
 	}
 	r.Admins = &refs
 	return r
+}
+
+// OrganizationStandingResponse is one organization the caller holds a
+// membership of, on /auth/me and /account: the organization, its built-in
+// roles they hold, the groups those came through, whether it owns them, and
+// what they may create there, resolved.
+type OrganizationStandingResponse struct {
+	ID                  string   `json:"id"`
+	Slug                string   `json:"slug"`
+	Name                string   `json:"name"`
+	Roles               []string `json:"roles"`
+	ViaGroups           []string `json:"viaGroups"`
+	Owner               bool     `json:"owner"`
+	CanCreateProjects   bool     `json:"canCreateProjects"`
+	CanCreateIdentities bool     `json:"canCreateIdentities"`
+}
+
+// NewOrganizationStandingResponses renders where the caller stands in each of
+// their organizations.
+func NewOrganizationStandingResponses(list []auth.OrganizationStanding) []OrganizationStandingResponse {
+	out := make([]OrganizationStandingResponse, 0, len(list))
+	for _, s := range list {
+		out = append(out, OrganizationStandingResponse{
+			ID: s.Organization.ID.String(), Slug: s.Organization.Slug, Name: s.Organization.Name,
+			Roles: roleSlugs(s.Resolution.Roles), ViaGroups: groupSlugs(s.Resolution.ViaGroups), Owner: s.Owner,
+			CanCreateProjects:   s.Resolution.Allowed(authz.SubjectProject, authz.ActionCreate),
+			CanCreateIdentities: s.Resolution.Allowed(authz.SubjectIdentity, authz.ActionCreate),
+		})
+	}
+	return out
 }
 
 // LicenseBannerResponse is the licence state an organization page shows a
@@ -206,9 +237,9 @@ func durationSeconds(d *time.Duration) *int64 {
 // absent field is left alone and a null duration puts back the instance's.
 type PatchPolicyRequest struct {
 	RequireMFA           *string         `json:"requireMfa"`
-	SessionIdleTimeout   Nullable[int64] `json:"sessionIdleTimeout"`
-	SessionMaxLifetime   Nullable[int64] `json:"sessionMaxLifetime"`
-	IdentityTokenTTL     Nullable[int64] `json:"identityTokenTtl"`
+	SessionIdleTimeout   Nullable[int64] `json:"sessionIdleTimeout,omitzero"`
+	SessionMaxLifetime   Nullable[int64] `json:"sessionMaxLifetime,omitzero"`
+	IdentityTokenTTL     Nullable[int64] `json:"identityTokenTtl,omitzero"`
 	AllowExternalMembers *bool           `json:"allowExternalMembers"`
 	HiddenRoles          *[]string       `json:"hiddenRoles"`
 }

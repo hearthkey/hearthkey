@@ -625,11 +625,11 @@ func TestListAndDirectory(t *testing.T) {
 		t.Fatalf("unknown role filter: %v", err)
 	}
 
-	found, err := f.users.Directory(ctx, "Dan")
+	found, err := f.users.Directory(ctx, f.admin, "Dan", true)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("directory: %+v %v", found, err)
 	}
-	if empty, err := f.users.Directory(ctx, ""); err != nil || len(empty) != 0 {
+	if empty, err := f.users.Directory(ctx, f.admin, "", true); err != nil || len(empty) != 0 {
 		t.Fatalf("empty query: %+v %v", empty, err)
 	}
 }

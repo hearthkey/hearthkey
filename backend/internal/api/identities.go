@@ -16,20 +16,24 @@ type IdentityResponse struct {
 	LastLoginAt *httpx.Time `json:"lastLoginAt"`
 	// CreatedBy is the person who made it, who manages it beside the
 	// instance administrators; null when nobody is recorded.
-	CreatedBy *UserRef   `json:"createdBy"`
-	CreatedAt httpx.Time `json:"createdAt"`
-	UpdatedAt httpx.Time `json:"updatedAt"`
+	CreatedBy *UserRef `json:"createdBy"`
+	// Organization names the organization that owns it, null for an
+	// instance-level one.
+	Organization *OrganizationRef `json:"organization"`
+	CreatedAt    httpx.Time       `json:"createdAt"`
+	UpdatedAt    httpx.Time       `json:"updatedAt"`
 }
 
 // NewIdentityResponse renders a machine identity, never its secret.
 func NewIdentityResponse(i auth.Identity) IdentityResponse {
 	res := IdentityResponse{
-		ID:          i.ID.String(),
-		Name:        i.Name,
-		ClientID:    i.ClientID.String(),
-		LastLoginAt: httpx.NewTimePtr(i.LastLoginAt),
-		CreatedAt:   httpx.NewTime(i.CreatedAt),
-		UpdatedAt:   httpx.NewTime(i.UpdatedAt),
+		ID:           i.ID.String(),
+		Name:         i.Name,
+		ClientID:     i.ClientID.String(),
+		LastLoginAt:  httpx.NewTimePtr(i.LastLoginAt),
+		Organization: NewOrganizationRef(i.Organization),
+		CreatedAt:    httpx.NewTime(i.CreatedAt),
+		UpdatedAt:    httpx.NewTime(i.UpdatedAt),
 	}
 	if i.CreatedBy != nil {
 		ref := NewUserRef(*i.CreatedBy)
@@ -68,9 +72,12 @@ type IdentityLoginRequest struct {
 	ClientSecret string `json:"clientSecret"`
 }
 
-// IdentityRequest is the body of POST /identities.
+// IdentityRequest is the body of POST /identities. OrganizationID names the
+// organization that will own it; absent is the caller's own default (the
+// organization that owns them, else the instance) and null the instance.
 type IdentityRequest struct {
-	Name string `json:"name"`
+	Name           string           `json:"name"`
+	OrganizationID Nullable[string] `json:"organizationId,omitzero"`
 }
 
 // PatchIdentityRequest is the body of PATCH /identities/{id}; an absent

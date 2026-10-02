@@ -51,7 +51,7 @@ var (
 )
 
 // FeatureOrganizations is the name a licence refusal gives the feature.
-const FeatureOrganizations = "organizations"
+const FeatureOrganizations = license.FeatureOrganizations
 
 // LicenseRequired is the refusal of an organization write while the licence
 // does not let organizations grow.
@@ -73,6 +73,10 @@ type Layer interface {
 	// permission_denied without its project: create, license_required while
 	// the licence does not let organizations grow.
 	PlaceProject(ctx context.Context, c auth.Caller, organization uuid.UUID) (model.OrganizationRef, error)
+	// PlaceIdentity is PlaceProject for a machine identity the organization
+	// will own: it answers the organization, or organization_not_found,
+	// permission_denied without its identity: create, or license_required.
+	PlaceIdentity(ctx context.Context, c auth.Caller, organization uuid.UUID) (model.OrganizationRef, error)
 	// MoveProject is asked before a project's organization changes to, which
 	// is nil for out to the instance. The caller already holds project: edit
 	// on the project. It answers nil, or why not.
@@ -92,6 +96,11 @@ func (Community) SignInRequiresMFA(context.Context, uuid.UUID) (bool, error) { r
 
 // PlaceProject is refused: there is no organization to place one in.
 func (Community) PlaceProject(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
+	return model.OrganizationRef{}, LicenseRequired()
+}
+
+// PlaceIdentity is refused: there is no organization to own one.
+func (Community) PlaceIdentity(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
 	return model.OrganizationRef{}, LicenseRequired()
 }
 

@@ -21,7 +21,9 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
@@ -63,12 +65,41 @@ var DefaultEnvironments = []store.NewEnvironment{
 type Service struct {
 	st    *store.Store
 	audit audit.Sink
-	now   func() time.Time
+	// lic answers whether organizations may grow: adding an external member
+	// to a project an organization owns is growth. The community answer is
+	// no.
+	lic license.Features
+	now func() time.Time
 }
 
 // NewService wires the store and the audit sink every write reports to.
 func NewService(st *store.Store, sink audit.Sink) *Service {
-	return &Service{st: st, audit: sink, now: time.Now}
+	return &Service{st: st, audit: sink, lic: license.Community{}, now: time.Now}
+}
+
+// UseLicense wires the licence's feature checks in place of the community
+// answer.
+func (s *Service) UseLicense(f license.Features) {
+	if f != nil {
+		s.lic = f
+	}
+}
+
+// Organization looks a live organization up by id or slug, for a request
+// that names one as the owner of something; anything that is not one is
+// organization_not_found.
+func (s *Service) Organization(ctx context.Context, ref string) (model.Organization, error) {
+	if _, err := uuid.Parse(ref); err != nil && model.ValidateSlug(ref) != nil {
+		return model.Organization{}, organizations.ErrNotFound
+	}
+	org, err := s.st.GetOrganization(ctx, ref, false)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return model.Organization{}, organizations.ErrNotFound
+	case err != nil:
+		return model.Organization{}, fmt.Errorf("get organization: %w", err)
+	}
+	return org, nil
 }
 
 // Project is a project with its environments, which is how every route
@@ -348,6 +379,17 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 	project, err := s.resolveDeleted(ctx, ref)
 	if err != nil {
 		return Project{}, err
+	}
+	// A project whose organization has been deleted would come back inside
+	// an organization every route answers organization_not_found for, so it
+	// does not come back until the organization does; its owner can restore
+	// that first, or purge it, which lets the project go to the instance.
+	if project.OrganizationID != nil {
+		if _, err := s.st.GetOrganization(ctx, project.OrganizationID.String(), false); errors.Is(err, store.ErrNotFound) {
+			return Project{}, organizations.ErrNotFound
+		} else if err != nil {
+			return Project{}, fmt.Errorf("get organization: %w", err)
+		}
 	}
 	if slug != nil {
 		if err := model.ValidateSlug(*slug); err != nil {

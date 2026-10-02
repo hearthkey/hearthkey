@@ -56,9 +56,9 @@ type MeResponse struct {
 	FirstName   string `json:"firstName,omitempty"`
 	LastName    string `json:"lastName,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
-	// InstanceRole is the role a user holds on the instance; empty for an
-	// identity, which holds none.
-	InstanceRole string `json:"instanceRole,omitempty"`
+	// InstanceRole is the role a user holds on the instance, null for one an
+	// organization owns, who holds none; absent for an identity.
+	InstanceRole OptionalNullable[string] `json:"instanceRole,omitzero"`
 	// Locale is the language a user chose, null when they chose none.
 	Locale *string `json:"locale"`
 	// PhotoURL is a user's photo, null when they have none and for an
@@ -74,6 +74,15 @@ type MeResponse struct {
 	// which a client asks before offering the control. Always false for an
 	// identity.
 	CanCreateIdentities bool `json:"canCreateIdentities"`
+	// CanCreateOrganizations is the instance's organization: create, while
+	// the licence lets organizations grow. Always false for an identity.
+	CanCreateOrganizations bool `json:"canCreateOrganizations"`
+	// Organization names the organization that owns the caller, null for an
+	// instance-level user or identity.
+	Organization *OrganizationRef `json:"organization"`
+	// Organizations is every organization the caller holds a membership of,
+	// directly or through a group, with where they stand there.
+	Organizations []OrganizationStandingResponse `json:"organizations"`
 	// AuthMethods is what this session proved when it was made: "pwd", and
 	// whatever second step went with it. Always present.
 	AuthMethods    []string   `json:"authMethods"`
@@ -121,6 +130,9 @@ type InvitationResponse struct {
 	Email         string     `json:"email"`
 	InvitedByName string     `json:"invitedByName"`
 	ExpiresAt     httpx.Time `json:"expiresAt"`
+	// Organization is the organization the account will belong to, null for
+	// an instance-level one.
+	Organization *OrganizationRef `json:"organization"`
 }
 
 // AcceptInvitationRequest is the body of POST /invitations/{token}:accept.
@@ -144,31 +156,44 @@ type ResetPasswordRequest struct {
 	NewPassword string `json:"newPassword"`
 }
 
-// MeCapabilities is what the caller may do on the instance, resolved by
-// internal/authz before the response is built.
+// MeCapabilities is what the caller may do, resolved by internal/authz before
+// the response is built.
 type MeCapabilities struct {
-	CanCreateProjects   bool
-	CanCreateIdentities bool
+	CanCreateProjects      bool
+	CanCreateIdentities    bool
+	CanCreateOrganizations bool
+}
+
+// MeOrganizations is where the caller stands with organizations: the one that
+// owns them, nil for an instance-level caller, and every one they hold a
+// membership of.
+type MeOrganizations struct {
+	Owner     *model.OrganizationRef
+	Standings []auth.OrganizationStanding
 }
 
 // NewMeResponse describes the calling principal. can is the resolved answers
-// for them and role the instance role a user holds, empty for an identity.
-func NewMeResponse(c auth.Caller, can MeCapabilities, role authz.InstanceRole) MeResponse {
+// for them, role the instance role a user holds (empty for none, which an
+// identity always is) and orgs where they stand with organizations.
+func NewMeResponse(c auth.Caller, can MeCapabilities, role authz.InstanceRole, orgs MeOrganizations) MeResponse {
 	res := MeResponse{
-		Type:                c.Principal.Type,
-		ID:                  c.Principal.ID.String(),
-		Name:                c.Name(),
-		CanCreateProjects:   can.CanCreateProjects,
-		CanCreateIdentities: can.CanCreateIdentities,
-		AuthMethods:         c.Token.AuthMethods.Strings(),
-		TokenExpiresAt:      httpx.NewTime(c.Token.ExpiresAt),
+		Type:                   c.Principal.Type,
+		ID:                     c.Principal.ID.String(),
+		Name:                   c.Name(),
+		CanCreateProjects:      can.CanCreateProjects,
+		CanCreateIdentities:    can.CanCreateIdentities,
+		CanCreateOrganizations: can.CanCreateOrganizations,
+		Organization:           NewOrganizationRef(orgs.Owner),
+		Organizations:          NewOrganizationStandingResponses(orgs.Standings),
+		AuthMethods:            c.Token.AuthMethods.Strings(),
+		TokenExpiresAt:         httpx.NewTime(c.Token.ExpiresAt),
 	}
 	switch {
 	case c.User != nil:
 		res.Email, res.FirstName, res.LastName, res.DisplayName = c.User.Email, c.User.FirstName, c.User.LastName, c.User.DisplayName
 		res.Locale = c.User.Locale
 		res.PhotoURL = photoURL(c.User.ID, c.User.PhotoVersion)
-		res.InstanceRole = string(role)
+		res.InstanceRole = OptionalNullable[string]{Present: true, Value: roleOrNull(string(role))}
 	case c.Identity != nil:
 		res.ClientID = c.Identity.ClientID.String()
 	}
@@ -182,5 +207,8 @@ type ForgotPasswordResponse struct{}
 // NewInvitationResponse renders what an invitation link tells whoever opens
 // it.
 func NewInvitationResponse(inv auth.Invitation) InvitationResponse {
-	return InvitationResponse{Email: inv.Email, InvitedByName: inv.InvitedByName, ExpiresAt: httpx.NewTime(inv.ExpiresAt)}
+	return InvitationResponse{
+		Email: inv.Email, InvitedByName: inv.InvitedByName, ExpiresAt: httpx.NewTime(inv.ExpiresAt),
+		Organization: NewOrganizationRef(inv.Organization),
+	}
 }

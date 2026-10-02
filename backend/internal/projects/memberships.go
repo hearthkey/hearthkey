@@ -16,6 +16,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/organizations"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
@@ -278,12 +279,21 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 	if err != nil {
 		return Membership{}, err
 	}
+	// Confinement is the store's, asked again inside the write; asking first
+	// is what tells an external member, whom only a licence lets in, apart.
+	placement, err := s.st.Placement(ctx, store.ProjectPlace(projectID), subject)
+	if err != nil {
+		return Membership{}, placementError(err)
+	}
+	if placement == model.PlacementExternal && !s.lic.OrganizationsEnabled() {
+		return Membership{}, organizations.LicenseRequired()
+	}
 	row, err := s.st.CreateProjectMembership(ctx, projectID, subject, rows(roles))
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return Membership{}, ErrMembershipExists
 	case err != nil:
-		return Membership{}, fmt.Errorf("create membership: %w", err)
+		return Membership{}, placementError(err)
 	}
 	s.recordMembership(ctx, c, audit.MembershipCreated, projectID, subject, slugs(roles))
 	list, err := s.named(ctx, projectID, []model.Membership{row})
@@ -291,6 +301,36 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 		return Membership{}, err
 	}
 	return list[0], nil
+}
+
+// CheckPlacement answers whether a person owned by owner (nil for an
+// instance-level one) who does not exist yet could be given a membership of
+// this project, writing nothing: what an invitation asks before it makes the
+// account. The organization's own are let in; an instance-level person in a
+// project an organization owns is an external member, refused by its policy
+// or, while the licence does not let organizations grow, as growth; anybody
+// else is outside their scope.
+func (s *Service) CheckPlacement(ctx context.Context, projectID uuid.UUID, owner *uuid.UUID) error {
+	placement, err := s.st.PlacementOf(ctx, store.ProjectPlace(projectID), owner)
+	if err != nil {
+		return placementError(err)
+	}
+	if placement == model.PlacementExternal && !s.lic.OrganizationsEnabled() {
+		return organizations.LicenseRequired()
+	}
+	return nil
+}
+
+// placementError is the answer for a confinement refusal from the store, or
+// a failure to report.
+func placementError(err error) error {
+	switch {
+	case errors.Is(err, model.ErrPrincipalOutOfScope), errors.Is(err, model.ErrExternalMembersNotAllowed):
+		return err
+	case errors.Is(err, store.ErrNotFound):
+		return ErrProjectNotFound
+	}
+	return fmt.Errorf("create membership: %w", err)
 }
 
 // ValidateRoles answers whether the roles of a membership that does not exist

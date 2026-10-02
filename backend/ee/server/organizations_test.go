@@ -207,13 +207,42 @@ func TestCreatingAnOrganization(t *testing.T) {
 		"name": "Nobody", "firstAdmin": map[string]any{"type": "user", "id": uuid.NewString()},
 	}, &bad)
 	e.want(res, &bad, http.StatusNotFound, "user_not_found")
-	// Inviting a new person owned by the organization is not served yet.
+	// An address invites a new person the organization owns, as its first
+	// administrator, with the organization; the link comes back with it,
+	// mailed or not, and the person signs in as anybody does.
 	res = e.call(http.MethodPost, "/api/v1/organizations", admin.Token, map[string]any{
-		"name": "Invited", "firstAdmin": map[string]any{"type": "email", "email": "new@example.com"},
+		"name": "Invited", "firstAdmin": map[string]any{"type": "email", "email": "New@Example.com"}, "sendMail": false,
+	}, &created)
+	if res.StatusCode != http.StatusCreated || created.Invite == nil || created.Invite.Link == "" || created.Invite.MailSent ||
+		created.Invite.User.Email != "new@example.com" || created.Invite.User.Status != "invited" ||
+		created.Invite.User.Organization == nil || created.Invite.User.Organization.Slug != "invited" ||
+		created.Invite.User.InstanceRole != nil || created.Organization.Counts.Users != 1 {
+		t.Fatalf("emailed first admin: %d %+v %+v", res.StatusCode, created.Organization, created.Invite)
+	}
+	token := created.Invite.Link[strings.LastIndex(created.Invite.Link, "/")+1:]
+	var inv api.InvitationResponse
+	if res := e.call(http.MethodGet, "/api/v1/invitations/"+token, "", nil, &inv); res.StatusCode != http.StatusOK ||
+		inv.Organization == nil || inv.Organization.Slug != "invited" {
+		t.Fatalf("invitation page: %d %+v", res.StatusCode, inv)
+	}
+	var sess api.SessionResponse
+	if res := e.call(http.MethodPost, "/api/v1/invitations/"+token+":accept", "",
+		map[string]any{"firstName": "Nia", "lastName": "New", "password": adminPassword}, &sess); res.StatusCode != http.StatusOK {
+		t.Fatalf("accept: %d", res.StatusCode)
+	}
+	var me api.MeResponse
+	if res := e.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, &me); res.StatusCode != http.StatusOK ||
+		me.Organization == nil || me.Organization.Slug != "invited" || !me.InstanceRole.Present || me.InstanceRole.Value != nil ||
+		len(me.Organizations) != 1 || !me.Organizations[0].Owner || !slices.Equal(me.Organizations[0].Roles, []string{"admin"}) ||
+		!me.Organizations[0].CanCreateProjects || !me.CanCreateProjects || !me.CanCreateIdentities || me.CanCreateOrganizations {
+		t.Fatalf("the invited admin's me: %d %+v", res.StatusCode, me)
+	}
+	res = e.call(http.MethodPost, "/api/v1/organizations", admin.Token, map[string]any{
+		"name": "Again", "firstAdmin": map[string]any{"type": "email", "email": "new@example.com"},
 	}, &bad)
-	e.want(res, &bad, http.StatusBadRequest, "field_not_supported")
-	if bad.Error.Params["field"] != "firstAdmin" {
-		t.Fatalf("params: %+v", bad.Error)
+	e.want(res, &bad, http.StatusConflict, "email_taken")
+	if res := e.call(http.MethodGet, "/api/v1/organizations/again", admin.Token, nil, &bad); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("an organization was left behind by a refused invitation: %d", res.StatusCode)
 	}
 	res = e.call(http.MethodPost, "/api/v1/organizations", admin.Token, map[string]any{
 		"name": "Odd", "firstAdmin": map[string]any{"type": "robot"},

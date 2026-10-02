@@ -57,6 +57,9 @@ type GroupDetails struct {
 	// user-session route.
 	CanCreateProjects bool
 	MemberCount       int
+	// Organization names the organization that owns the group, nil for an
+	// instance-level one.
+	Organization *model.OrganizationRef
 }
 
 // GroupMemberDetails is one principal in a group, named as they are shown to
@@ -70,12 +73,15 @@ type GroupMemberDetails struct {
 }
 
 // GroupInput is a request to create a group. An empty slug is derived from the
-// name, as a project's is.
+// name, as a project's is. Organization, when set, is the organization that
+// will own it, which the caller has settled the creator may do; a group it
+// owns holds nothing on the instance, so InstanceRole must then be empty.
 type GroupInput struct {
 	Name         string
 	Slug         string
 	Description  string
 	InstanceRole string
+	Organization *model.OrganizationRef
 }
 
 // GroupPatch changes a group. A nil field is left alone; an InstanceRole
@@ -87,10 +93,10 @@ type GroupPatch struct {
 	InstanceRole *string
 }
 
-// Groups returns one page of groups in slug order whose name or slug
-// contains search, and how many groups that is across every page.
-func (u *Users) Groups(ctx context.Context, search string, page httpx.Page) (httpx.Listing[GroupDetails], error) {
-	got, err := u.st.ListGroups(ctx, store.GroupFilter{Search: search}, store.PageAt(page.After, page.Limit))
+// Groups returns one page of groups in slug order narrowed by the filter, and
+// how many groups that is across every page.
+func (u *Users) Groups(ctx context.Context, f store.GroupFilter, page httpx.Page) (httpx.Listing[GroupDetails], error) {
+	got, err := u.st.ListGroups(ctx, f, store.PageAt(page.After, page.Limit))
 	if err != nil {
 		return httpx.Listing[GroupDetails]{}, fmt.Errorf("list groups: %w", err)
 	}
@@ -169,8 +175,15 @@ func (u *Users) CreateGroup(ctx context.Context, c Caller, in GroupInput) (Group
 	if err != nil {
 		return GroupDetails{}, err
 	}
+	var owner *uuid.UUID
+	if in.Organization != nil {
+		if role != "" {
+			return GroupDetails{}, model.ErrPrincipalOutOfScope
+		}
+		owner = &in.Organization.ID
+	}
 
-	group, err := u.st.CreateGroup(ctx, store.NewGroup{Name: name, Slug: slug, Description: description})
+	group, err := u.st.CreateGroup(ctx, store.NewGroup{Name: name, Slug: slug, Description: description, OrganizationID: owner})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return GroupDetails{}, ErrGroupSlugTaken
@@ -182,8 +195,8 @@ func (u *Users) CreateGroup(ctx context.Context, c Caller, in GroupInput) (Group
 			return GroupDetails{}, fmt.Errorf("set group instance role: %w", err)
 		}
 	}
-	u.recordGroup(ctx, c, audit.GroupCreated, group.ID, nil)
-	u.log.Info("group created", "group", group.ID, "slug", group.Slug, "role", role, "by", c.User.ID)
+	u.recordGroup(ctx, c, audit.GroupCreated, group, nil)
+	u.log.Info("group created", "group", group.ID, "slug", group.Slug, "role", role, "organization", owner, "by", c.User.ID)
 	return u.Group(ctx, group.ID)
 }
 
@@ -225,6 +238,11 @@ func (u *Users) UpdateGroup(ctx context.Context, c Caller, id uuid.UUID, in Grou
 		if role, err = instanceRole(*in.InstanceRole); err != nil {
 			return GroupDetails{}, err
 		}
+		// A group an organization owns holds nothing on the instance; the
+		// store refuses it too, and asking here refuses the whole patch.
+		if role != "" && current.OrganizationID != nil {
+			return GroupDetails{}, model.ErrPrincipalOutOfScope
+		}
 	}
 
 	if patch != (store.GroupPatch{}) {
@@ -250,7 +268,7 @@ func (u *Users) UpdateGroup(ctx context.Context, c Caller, id uuid.UUID, in Grou
 			return GroupDetails{}, fmt.Errorf("set group instance role: %w", err)
 		}
 	}
-	u.recordGroup(ctx, c, audit.GroupUpdated, current.ID, nil)
+	u.recordGroup(ctx, c, audit.GroupUpdated, current, nil)
 	u.log.Info("group updated", "group", current.ID, "by", c.User.ID)
 	return u.Group(ctx, current.ID)
 }
@@ -272,7 +290,7 @@ func (u *Users) DeleteGroup(ctx context.Context, c Caller, id uuid.UUID) error {
 		}
 		return fmt.Errorf("delete group: %w", err)
 	}
-	u.recordGroup(ctx, c, audit.GroupDeleted, current.ID, nil)
+	u.recordGroup(ctx, c, audit.GroupDeleted, current, nil)
 	u.log.Info("group deleted", "group", current.ID, "slug", current.Slug, "by", c.User.ID)
 	return nil
 }
@@ -309,14 +327,19 @@ func (u *Users) AddGroupMember(ctx context.Context, c Caller, id uuid.UUID, kind
 	if err != nil {
 		return GroupMemberDetails{}, err
 	}
+	// Confinement is the store's, asked again in the write; asking first is
+	// what tells an external member, whom only a licence lets in, apart.
+	if err := u.admitToGroup(ctx, group.ID, model.PrincipalSubject(principal), nil); err != nil {
+		return GroupMemberDetails{}, err
+	}
 	row, err := u.st.AddGroupMember(ctx, group.ID, principal)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return GroupMemberDetails{}, ErrGroupMemberExists
 	case err != nil:
-		return GroupMemberDetails{}, fmt.Errorf("add group member: %w", err)
+		return GroupMemberDetails{}, groupMemberError(err)
 	}
-	u.recordGroup(ctx, c, audit.GroupMemberAdded, group.ID, &principal)
+	u.recordGroup(ctx, c, audit.GroupMemberAdded, group, &principal)
 	u.log.Info("group member added", "group", group.ID,
 		"member_type", principal.Type, "member", principal.ID, "by", c.User.ID)
 	list, err := u.namedGroupMembers(ctx, []store.GroupMember{row})
@@ -344,16 +367,18 @@ func (u *Users) RemoveGroupMember(ctx context.Context, c Caller, id, memberID uu
 		return fmt.Errorf("remove group member: %w", err)
 	}
 	principal := row.Principal()
-	u.recordGroup(ctx, c, audit.GroupMemberRemoved, group.ID, &principal)
+	u.recordGroup(ctx, c, audit.GroupMemberRemoved, group, &principal)
 	u.log.Info("group member removed", "group", group.ID,
 		"member_type", principal.Type, "member", principal.ID, "by", c.User.ID)
 	return nil
 }
 
 // resolveGroups reads the groups an invitation names, before anything is
-// written, so that a request naming one that does not exist creates no account
-// and attaches nobody to anything.
-func (u *Users) resolveGroups(ctx context.Context, ids []string) ([]model.Group, error) {
+// written, and asks of each whether a person owned by owner (nil for an
+// instance-level one) may sit in it, so that a request naming one that does
+// not exist or one they may not join creates no account and attaches nobody
+// to anything.
+func (u *Users) resolveGroups(ctx context.Context, ids []string, owner *uuid.UUID) ([]model.Group, error) {
 	groups := make([]model.Group, 0, len(ids))
 	for _, id := range ids {
 		parsed, err := uuid.Parse(id)
@@ -364,15 +389,54 @@ func (u *Users) resolveGroups(ctx context.Context, ids []string) ([]model.Group,
 		if err != nil {
 			return nil, err
 		}
+		if err := u.admitToGroup(ctx, group.ID, model.Subject{}, owner); err != nil {
+			return nil, err
+		}
 		groups = append(groups, group)
 	}
 	return groups, nil
 }
 
+// admitToGroup asks confinement whether a principal may sit in a group: the
+// subject named, or, with a zero subject, a person owned by owner who does not
+// exist yet. An external member of a group an organization owns is growth,
+// which a licence that does not let organizations grow refuses.
+func (u *Users) admitToGroup(ctx context.Context, group uuid.UUID, subject model.Subject, owner *uuid.UUID) error {
+	var (
+		placement model.Placement
+		err       error
+	)
+	if subject.ID == uuid.Nil {
+		placement, err = u.st.PlacementOf(ctx, store.GroupPlace(group), owner)
+	} else {
+		placement, err = u.st.Placement(ctx, store.GroupPlace(group), subject)
+	}
+	switch {
+	case err != nil:
+		return groupMemberError(err)
+	case placement == model.PlacementExternal && !u.lic.OrganizationsEnabled():
+		return organizationsRequired()
+	}
+	return nil
+}
+
+// groupMemberError is the answer for a store failure writing a seat in a
+// group: the confinement refusals as they are, a vanished group or principal
+// as not found, and anything else wrapped.
+func groupMemberError(err error) error {
+	switch {
+	case errors.Is(err, model.ErrPrincipalOutOfScope), errors.Is(err, model.ErrExternalMembersNotAllowed):
+		return err
+	case errors.Is(err, store.ErrNotFound):
+		return ErrGroupNotFound
+	}
+	return fmt.Errorf("add group member: %w", err)
+}
+
 // attachGroups puts a user in each of the groups already resolved, which is
 // what an invitation's "groups" does.
-func (u *Users) attachGroups(ctx context.Context, c Caller, userID uuid.UUID, groups []model.Group) error {
-	principal := model.Principal{Type: model.PrincipalUser, ID: userID}
+func (u *Users) attachGroups(ctx context.Context, c Caller, user model.User, groups []model.Group) error {
+	principal := model.Principal{Type: model.PrincipalUser, ID: user.ID}
 	for _, group := range groups {
 		_, err := u.st.AddGroupMember(ctx, group.ID, principal)
 		switch {
@@ -381,9 +445,9 @@ func (u *Users) attachGroups(ctx context.Context, c Caller, userID uuid.UUID, gr
 			// asked-for state is what is there.
 			continue
 		case err != nil:
-			return fmt.Errorf("add group member: %w", err)
+			return groupMemberError(err)
 		}
-		u.recordGroup(ctx, c, audit.GroupMemberAdded, group.ID, &principal)
+		u.recordGroup(ctx, c, audit.GroupMemberAdded, group, &principal)
 	}
 	return nil
 }
@@ -462,6 +526,16 @@ func (u *Users) groupDetails(ctx context.Context, rows []model.Group) ([]GroupDe
 	if err != nil {
 		return nil, fmt.Errorf("count group members: %w", err)
 	}
+	owners := make([]uuid.UUID, 0, len(rows))
+	for _, g := range rows {
+		if g.OrganizationID != nil {
+			owners = append(owners, *g.OrganizationID)
+		}
+	}
+	refs, err := u.st.OrganizationRefs(ctx, owners)
+	if err != nil {
+		return nil, fmt.Errorf("organization refs: %w", err)
+	}
 	list := make([]GroupDetails, 0, len(rows))
 	for _, g := range rows {
 		standing := standings[g.ID]
@@ -470,11 +544,17 @@ func (u *Users) groupDetails(ctx context.Context, rows []model.Group) ([]GroupDe
 			return nil, err
 		}
 		role := authz.InstanceRole(standing.Role)
-		list = append(list, GroupDetails{
+		d := GroupDetails{
 			Group: g, InstanceRole: role,
 			CanCreateProjects: authz.GrantsProjectCreation(role, docs),
 			MemberCount:       counts[g.ID],
-		})
+		}
+		if g.OrganizationID != nil {
+			if ref, ok := refs[*g.OrganizationID]; ok {
+				d.Organization = &ref
+			}
+		}
+		list = append(list, d)
 	}
 	return list, nil
 }
@@ -538,11 +618,16 @@ func instanceRole(name string) (authz.InstanceRole, error) {
 	return role, nil
 }
 
-// recordGroup reports a change to a group: who did it, which group, and the
-// principal whose access changed when one did.
-func (u *Users) recordGroup(ctx context.Context, c Caller, action string, group uuid.UUID, target *model.Principal) {
-	u.audit.Record(ctx, audit.Event{
+// recordGroup reports a change to a group: who did it, which group and the
+// organization that owns it, and the principal whose access changed when one
+// did.
+func (u *Users) recordGroup(ctx context.Context, c Caller, action string, group model.Group, target *model.Principal) {
+	e := audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		GroupID: group, Target: target, At: u.now(),
-	})
+		GroupID: group.ID, Target: target, At: u.now(),
+	}
+	if group.OrganizationID != nil {
+		e.OrganizationID = *group.OrganizationID
+	}
+	u.audit.Record(ctx, e)
 }

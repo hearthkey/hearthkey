@@ -315,3 +315,7 @@ func TestAnOrganizationRequirementAtSignIn(t *testing.T) {
 	res = s.call(http.MethodDelete, "/api/v1/account/mfa/totp", admin.Token, nil, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "mfa_required_by_policy")
 }
+
+func (f *fakeOrganizations) PlaceIdentity(ctx context.Context, c auth.Caller, org uuid.UUID) (model.OrganizationRef, error) {
+	return f.PlaceProject(ctx, c, org)
+}

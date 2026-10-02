@@ -11,6 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // Groups are instance-level: an administrator makes them and decides who is in
@@ -26,7 +27,11 @@ func (s *Server) listGroups(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
-	list, err := s.users.Groups(r.Context(), r.URL.Query().Get("search"), page)
+	owner, ok := s.ownerFilter(w, r)
+	if !ok {
+		return
+	}
+	list, err := s.users.Groups(r.Context(), store.GroupFilter{Search: r.URL.Query().Get("search"), Owner: owner}, page)
 	if s.groupError(w, r, err) {
 		return
 	}

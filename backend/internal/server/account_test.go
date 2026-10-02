@@ -27,7 +27,7 @@ func TestAccountProfileAndLocale(t *testing.T) {
 
 	var acct api.AccountResponse
 	res := s.call(http.MethodGet, "/api/v1/account", admin.Token, nil, &acct)
-	if res.StatusCode != http.StatusOK || acct.User.Email != "admin@example.com" || acct.User.InstanceRole != "admin" {
+	if res.StatusCode != http.StatusOK || acct.User.Email != "admin@example.com" || deref(acct.User.InstanceRole) != "admin" {
 		t.Fatalf("account: %d %+v", res.StatusCode, acct.User)
 	}
 	if acct.Locale != nil || acct.PendingEmail != nil || acct.PasswordChangedAt == nil {
@@ -51,7 +51,7 @@ func TestAccountProfileAndLocale(t *testing.T) {
 	// The language follows the person, not the browser, so it is on /auth/me.
 	var me api.MeResponse
 	s.call(http.MethodGet, "/api/v1/auth/me", admin.Token, nil, &me)
-	if me.Locale == nil || *me.Locale != "pt-BR" || me.InstanceRole != "admin" || me.PhotoURL != nil {
+	if me.Locale == nil || *me.Locale != "pt-BR" || deref(me.InstanceRole.Value) != "admin" || me.PhotoURL != nil {
 		t.Fatalf("me %+v", me)
 	}
 

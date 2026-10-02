@@ -27,6 +27,11 @@ type AccountResponse struct {
 	// read-only either way.
 	Groups   []GroupRef               `json:"groups"`
 	Projects []AccountProjectResponse `json:"projects"`
+	// Organization names the organization that owns the account and manages
+	// it, null for an instance-level one; Organizations is every organization
+	// the caller holds a membership of, directly or through a group.
+	Organization  *OrganizationRef               `json:"organization"`
+	Organizations []OrganizationStandingResponse `json:"organizations"`
 }
 
 // PendingEmailResponse is an address waiting to be confirmed.
@@ -38,12 +43,15 @@ type PendingEmailResponse struct {
 // AccountProjectResponse is one project the caller can reach, with the roles
 // they hold in it and where each comes from.
 type AccountProjectResponse struct {
-	ID        string                `json:"id"`
-	Slug      string                `json:"slug"`
-	Name      string                `json:"name"`
-	Color     model.ProjectColor    `json:"color"`
-	ViaGroups []string              `json:"viaGroups"`
-	Roles     []AccountRoleResponse `json:"roles"`
+	ID    string             `json:"id"`
+	Slug  string             `json:"slug"`
+	Name  string             `json:"name"`
+	Color model.ProjectColor `json:"color"`
+	// Organization names the organization that owns the project, null for an
+	// instance-level one.
+	Organization *OrganizationRef      `json:"organization"`
+	ViaGroups    []string              `json:"viaGroups"`
+	Roles        []AccountRoleResponse `json:"roles"`
 }
 
 // AccountRoleResponse is one role assignment, with its expiry when it is
@@ -63,6 +71,8 @@ func NewAccountResponse(a auth.Account, mine []projects.Project, roles map[uuid.
 		PasswordChangedAt: httpx.NewTimePtr(a.PasswordChangedAt),
 		Groups:            NewGroupRefs(a.Groups),
 		Projects:          make([]AccountProjectResponse, 0, len(mine)),
+		Organization:      NewOrganizationRef(a.Organization),
+		Organizations:     NewOrganizationStandingResponses(a.Organizations),
 	}
 	if a.PendingEmail != nil {
 		pending := NewPendingEmailResponse(*a.PendingEmail)
@@ -79,7 +89,8 @@ func NewAccountResponse(a auth.Account, mine []projects.Project, roles map[uuid.
 func NewAccountProjectResponse(p projects.Project, standing authz.Standing) AccountProjectResponse {
 	res := AccountProjectResponse{
 		ID: p.ID.String(), Slug: p.Slug, Name: p.Name, Color: p.Color,
-		ViaGroups: groupSlugs(standing.Groups), Roles: []AccountRoleResponse{},
+		Organization: NewOrganizationRef(p.Organization),
+		ViaGroups:    groupSlugs(standing.Groups), Roles: []AccountRoleResponse{},
 	}
 	for _, role := range standing.Roles {
 		res.Roles = append(res.Roles, AccountRoleResponse{

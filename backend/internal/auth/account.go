@@ -10,6 +10,7 @@ import (
 
 	"github.com/hearthkey/hearthkey-backend/internal/apierr"
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -42,12 +43,49 @@ var (
 )
 
 // Account is a person's own record as their account page reads it: the user
-// row with the instance role beside it, and the address they have asked to
-// move to but not yet confirmed. The groups and projects the page also shows
-// arrive with groups and project memberships.
+// row with the instance role beside it, the address they have asked to move to
+// but not yet confirmed, and the organizations they hold a membership of.
 type Account struct {
 	UserDetails
-	PendingEmail *PendingEmail
+	PendingEmail  *PendingEmail
+	Organizations []OrganizationStanding
+}
+
+// OrganizationStanding is one organization a principal holds a membership of,
+// their own or through a group: what they may do there, resolved, and whether
+// it is the organization that owns them.
+type OrganizationStanding struct {
+	Organization model.OrganizationRef
+	Resolution   authz.OrganizationResolution
+	Owner        bool
+}
+
+// OrganizationStandings returns every live organization the principal holds a
+// membership of, in slug order, with where they stand in each. owner is the
+// organization that owns them, nil for an instance-level principal. Nothing
+// here is cached, so a membership given or taken shows on the next call.
+func (u *Users) OrganizationStandings(ctx context.Context, p model.Principal, owner *uuid.UUID) ([]OrganizationStanding, error) {
+	orgs, err := u.st.MemberOrganizations(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("member organizations: %w", err)
+	}
+	ids := make([]uuid.UUID, 0, len(orgs))
+	for _, o := range orgs {
+		ids = append(ids, o.ID)
+	}
+	standings, err := u.st.OrganizationStandings(ctx, p, ids, u.now())
+	if err != nil {
+		return nil, fmt.Errorf("organization standings: %w", err)
+	}
+	out := make([]OrganizationStanding, 0, len(orgs))
+	for _, o := range orgs {
+		out = append(out, OrganizationStanding{
+			Organization: o,
+			Resolution:   authz.OrganizationResolutionOf(standings[o.ID]),
+			Owner:        owner != nil && *owner == o.ID,
+		})
+	}
+	return out, nil
 }
 
 // PendingEmail is an address someone has asked to move to and has not
@@ -80,7 +118,11 @@ func (u *Users) Account(ctx context.Context, c Caller) (Account, error) {
 	if err != nil {
 		return Account{}, err
 	}
-	return Account{UserDetails: details, PendingEmail: pending}, nil
+	orgs, err := u.OrganizationStandings(ctx, c.Principal, c.User.OrganizationID)
+	if err != nil {
+		return Account{}, err
+	}
+	return Account{UserDetails: details, PendingEmail: pending, Organizations: orgs}, nil
 }
 
 // UpdateAccount changes the caller's own names, display name and language.
@@ -130,7 +172,7 @@ func (u *Users) UpdateAccount(ctx context.Context, c Caller, in AccountPatch) (A
 			}
 			return Account{}, fmt.Errorf("update account: %w", err)
 		}
-		u.record(ctx, c, audit.AccountProfileUpdated, c.User.ID)
+		u.record(ctx, c, audit.AccountProfileUpdated, *c.User)
 		u.log.Info("account updated", "user", c.User.ID)
 	}
 	return u.Account(ctx, c)
@@ -189,7 +231,7 @@ func (u *Users) StartEmailChange(ctx context.Context, c Caller, newEmail, curren
 		mail.EmailConfirmParams{Link: u.links.EmailConfirm(token), ExpiresAt: expires})
 	u.mail.Send(ctx, mail.Recipient{Address: c.User.Email, UserID: c.User.ID},
 		mail.EmailChangeRequestedParams{NewEmail: email})
-	u.record(ctx, c, audit.AccountEmailChangeRequested, c.User.ID)
+	u.record(ctx, c, audit.AccountEmailChangeRequested, *c.User)
 	u.log.Info("email change requested", "user", c.User.ID)
 	return PendingEmail{Email: email, ExpiresAt: expires}, nil
 }
@@ -369,7 +411,7 @@ func (u *Users) RevokeSession(ctx context.Context, c Caller, id uuid.UUID) error
 	case err != nil:
 		return fmt.Errorf("revoke session: %w", err)
 	}
-	u.record(ctx, c, audit.AccountSessionRevoked, c.User.ID)
+	u.record(ctx, c, audit.AccountSessionRevoked, *c.User)
 	u.log.Info("session revoked", "user", c.User.ID, "session", id, "current", id == c.Token.ID)
 	return nil
 }
@@ -386,7 +428,7 @@ func (u *Users) RevokeOtherSessions(ctx context.Context, c Caller) (int64, error
 		return 0, fmt.Errorf("revoke sessions: %w", err)
 	}
 	if revoked > 0 {
-		u.record(ctx, c, audit.AccountSessionRevoked, c.User.ID)
+		u.record(ctx, c, audit.AccountSessionRevoked, *c.User)
 	}
 	u.log.Info("other sessions revoked", "user", c.User.ID, "sessions_revoked", revoked)
 	return revoked, nil

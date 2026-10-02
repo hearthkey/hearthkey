@@ -13,6 +13,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/audit"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/mail"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -87,14 +88,41 @@ type Users struct {
 	// place a URL comes from: neither reads a request.
 	mail  *mail.Mailer
 	links mail.Links
-	log   *slog.Logger
-	now   func() time.Time
+	// lic answers whether organizations may grow, which is the one licence
+	// question asked here: adding an external member to a group an
+	// organization owns is growth. The community answer is no.
+	lic license.Features
+	log *slog.Logger
+	now func() time.Time
 }
 
 // NewUsers wires the lifecycle over the store, the credential service, the
 // audit sink and the mailer.
 func NewUsers(st *store.Store, svc *Service, sink audit.Sink, mailer *mail.Mailer, links mail.Links, log *slog.Logger) *Users {
-	return &Users{st: st, auth: svc, audit: sink, mail: mailer, links: links, log: log, now: time.Now}
+	return &Users{st: st, auth: svc, audit: sink, mail: mailer, links: links, lic: license.Community{}, log: log, now: time.Now}
+}
+
+// UseLicense wires the licence's feature checks in place of the community
+// answer.
+func (u *Users) UseLicense(f license.Features) {
+	if f != nil {
+		u.lic = f
+	}
+}
+
+// organizationsRequired is the refusal of growth while the licence does not
+// let organizations grow.
+func organizationsRequired() error {
+	return license.ErrRequired.With(map[string]any{"feature": license.FeatureOrganizations})
+}
+
+// owner is the organization that owns a person, the zero id for an
+// instance-level one, which is how an audit event names it.
+func owner(u model.User) uuid.UUID {
+	if u.OrganizationID == nil {
+		return uuid.Nil
+	}
+	return *u.OrganizationID
 }
 
 // UserDetails is a user as the administrative routes see them: the row, the
@@ -117,23 +145,54 @@ type UserDetails struct {
 	// Groups are the groups they are in, in slug order. What each group
 	// reaches is the group's own business; this only says who is in what.
 	Groups []model.Group
+	// Organization names the organization that owns them, nil for an
+	// instance-level person.
+	Organization *model.OrganizationRef
 }
 
 func details(row model.UserWithRole) UserDetails {
 	return UserDetails{UserWithRole: row}
 }
 
+// OrganizationUserDetails is one of an organization's people as its routes
+// serve them: a person it owns or an external member, with what they may
+// create answered in that organization.
+type OrganizationUserDetails struct {
+	UserDetails
+	External bool
+}
+
 // resolved is details with canCreateProjects filled in for a whole page of
 // people: the grants in force are read in one query rather than one per
-// person, and the verdict is authz's either way.
+// person, and the verdict is authz's either way. For a person an
+// organization owns the answers are that organization's, since that is where
+// they create things; for anybody else the instance's.
 func (u *Users) resolved(ctx context.Context, rows []model.UserWithRole) ([]UserDetails, error) {
+	return u.resolvedIn(ctx, rows, nil)
+}
+
+// resolvedIn is resolved, with the answers given in one organization for
+// everybody when in is set: what an organization's people listing shows.
+func (u *Users) resolvedIn(ctx context.Context, rows []model.UserWithRole, in *uuid.UUID) ([]UserDetails, error) {
 	ids := make([]uuid.UUID, 0, len(rows))
+	owners := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
+		if row.OrganizationID != nil {
+			owners = append(owners, *row.OrganizationID)
+		}
 	}
 	live, err := u.st.LiveInstancePermissions(ctx, ids, u.now())
 	if err != nil {
 		return nil, fmt.Errorf("live instance privileges: %w", err)
+	}
+	refs, err := u.st.OrganizationRefs(ctx, owners)
+	if err != nil {
+		return nil, fmt.Errorf("organization refs: %w", err)
+	}
+	inOrganization, err := u.st.OrganizationStandingsOfUsers(ctx, ids, in, u.now())
+	if err != nil {
+		return nil, fmt.Errorf("organization standings: %w", err)
 	}
 	// The second factors and the groups are read for the page in one query
 	// each too, for the same reason: a listing must not cost one query per
@@ -153,12 +212,23 @@ func (u *Users) resolved(ctx context.Context, rows []model.UserWithRole) ([]User
 	list := make([]UserDetails, 0, len(rows))
 	for _, row := range rows {
 		d := details(row)
-		docs, err := documents(live[row.ID])
-		if err != nil {
-			return nil, err
+		if row.OrganizationID != nil {
+			if ref, ok := refs[*row.OrganizationID]; ok {
+				d.Organization = &ref
+			}
 		}
-		d.CanCreateProjects = authz.GrantsProjectCreation(authz.InstanceRole(d.InstanceRole), docs)
-		d.CanCreateIdentities = authz.GrantsIdentityCreation(authz.InstanceRole(d.InstanceRole), docs)
+		if in != nil || row.OrganizationID != nil {
+			res := authz.OrganizationResolutionOf(inOrganization[row.ID])
+			d.CanCreateProjects = res.Allowed(authz.SubjectProject, authz.ActionCreate)
+			d.CanCreateIdentities = res.Allowed(authz.SubjectIdentity, authz.ActionCreate)
+		} else {
+			docs, err := documents(live[row.ID])
+			if err != nil {
+				return nil, err
+			}
+			d.CanCreateProjects = authz.GrantsProjectCreation(authz.InstanceRole(d.InstanceRole), docs)
+			d.CanCreateIdentities = authz.GrantsIdentityCreation(authz.InstanceRole(d.InstanceRole), docs)
+		}
 		d.TOTP = totp[row.ID]
 		d.Passkeys = passkeys[row.ID]
 		d.Groups = groups[row.ID]
@@ -183,13 +253,23 @@ type Invitation struct {
 	Email         string
 	InvitedByName string
 	ExpiresAt     time.Time
+	// Organization is the organization the account will belong to, nil for
+	// an instance-level one.
+	Organization *model.OrganizationRef
 }
 
 // InviteInput is a request to invite someone.
 type InviteInput struct {
 	Email string
-	// InstanceRole is admin or member; empty means member.
+	// InstanceRole is admin or member; empty means member. It is for an
+	// instance-level person only.
 	InstanceRole string
+	// Organization, when set, is the organization that will own the person,
+	// and OrganizationRole the role their home membership of it carries
+	// (admin, member or no-access; empty means member). They get no instance
+	// membership. The caller has settled that the inviter may do this.
+	Organization     *model.OrganizationRef
+	OrganizationRole string
 	// Groups are the groups to put them in at once, by id, so that somebody
 	// can be given a team's access before they have ever signed in. The
 	// projects an invitation names are memberships, and are written by whoever
@@ -246,14 +326,85 @@ func (u *Users) List(ctx context.Context, f store.UserFilter, page httpx.Page) (
 	return httpx.ListingOf(l, list), nil
 }
 
+// ListOrganization returns one page of an organization's people — the ones it
+// owns, then its external members, each by name — with what each may create
+// answered in that organization.
+func (u *Users) ListOrganization(ctx context.Context, org uuid.UUID, f store.OrganizationUserFilter, page httpx.Page) (httpx.Listing[OrganizationUserDetails], error) {
+	if f.Status != "" && !f.Status.Valid() {
+		return httpx.Listing[OrganizationUserDetails]{}, statusInvalid(f.Status)
+	}
+	got, err := u.st.ListOrganizationUsers(ctx, org, f, store.PageAt(page.After, page.Limit), u.now())
+	if err != nil {
+		return httpx.Listing[OrganizationUserDetails]{}, fmt.Errorf("list organization users: %w", err)
+	}
+	l := httpx.PageOf(got.Rows, got.Total, got.Offset, got.Before, page, store.OrganizationUserCursorKey)
+	list, err := u.organizationDetails(ctx, org, l.Rows)
+	if err != nil {
+		return httpx.Listing[OrganizationUserDetails]{}, err
+	}
+	return httpx.ListingOf(l, list), nil
+}
+
+// GetInOrganization returns one of an organization's people: a person it owns
+// or one of its external members. Anybody else is user_not_found, as a person
+// who does not exist is.
+func (u *Users) GetInOrganization(ctx context.Context, org, id uuid.UUID) (OrganizationUserDetails, error) {
+	row, err := u.st.GetOrganizationUser(ctx, org, id, u.now())
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return OrganizationUserDetails{}, ErrUserNotFound
+	case err != nil:
+		return OrganizationUserDetails{}, fmt.Errorf("get organization user: %w", err)
+	}
+	list, err := u.organizationDetails(ctx, org, []store.OrganizationUser{row})
+	if err != nil {
+		return OrganizationUserDetails{}, err
+	}
+	return list[0], nil
+}
+
+// organizationDetails resolves a page of an organization's people in that
+// organization, keeping of their groups only the ones it owns: an external
+// member's other groups are not its business.
+func (u *Users) organizationDetails(ctx context.Context, org uuid.UUID, rows []store.OrganizationUser) ([]OrganizationUserDetails, error) {
+	plain := make([]model.UserWithRole, 0, len(rows))
+	for _, r := range rows {
+		plain = append(plain, r.UserWithRole)
+	}
+	resolved, err := u.resolvedIn(ctx, plain, &org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]OrganizationUserDetails, 0, len(rows))
+	for i, r := range rows {
+		d := resolved[i]
+		groups := make([]model.Group, 0, len(d.Groups))
+		for _, g := range d.Groups {
+			if g.OrganizationID != nil && *g.OrganizationID == org {
+				groups = append(groups, g)
+			}
+		}
+		d.Groups = groups
+		out = append(out, OrganizationUserDetails{UserDetails: d, External: r.External})
+	}
+	return out, nil
+}
+
 // Directory answers "who is this person" for a caller who needs to find
 // someone without being an administrator: a name prefix or an exact address,
-// at most DirectoryLimit matches, never a partial address.
-func (u *Users) Directory(ctx context.Context, query string) ([]UserDetails, error) {
+// at most DirectoryLimit matches, never a partial address. Who they may find
+// is scoped: an instance administrator (everyone) anybody; a person an
+// organization owns its people and external members; anybody else the
+// instance-level people and those of the organizations they belong to.
+func (u *Users) Directory(ctx context.Context, c Caller, query string, everyone bool) ([]UserDetails, error) {
 	if query == "" {
 		return []UserDetails{}, nil
 	}
-	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit, u.now(), store.DirectoryScope{Everyone: true})
+	scope := store.DirectoryScope{Everyone: everyone, Viewer: c.Principal}
+	if c.User != nil {
+		scope.Organization = c.User.OrganizationID
+	}
+	rows, err := u.st.SearchUsers(ctx, query, DirectoryLimit, u.now(), scope)
 	if err != nil {
 		return nil, fmt.Errorf("search users: %w", err)
 	}
@@ -286,29 +437,45 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 	if err != nil {
 		return UserDetails{}, Link{}, err
 	}
-	role := authz.InstanceMember
-	if in.InstanceRole != "" {
-		role = authz.InstanceRole(in.InstanceRole)
-		if !role.Valid() {
+	var home *uuid.UUID
+	role := string(authz.InstanceMember)
+	if in.Organization != nil {
+		home = &in.Organization.ID
+		role = string(authz.OrgRoleMember)
+		if in.OrganizationRole != "" {
+			if _, ok := authz.BuiltInOrganizationRole(authz.RoleSlug(in.OrganizationRole)); !ok {
+				return UserDetails{}, Link{}, authz.ErrRoleNotFound
+			}
+			role = in.OrganizationRole
+		}
+	} else if in.InstanceRole != "" {
+		if !authz.InstanceRole(in.InstanceRole).Valid() {
 			return UserDetails{}, Link{}, authz.ErrRoleNotFound
 		}
+		role = in.InstanceRole
 	}
-	// The groups are read before the account is made, so a request naming one
-	// that is not there leaves nothing behind.
-	groups, err := u.resolveGroups(ctx, in.Groups)
+	// The groups are read before the account is made, and each asked whether
+	// the new person may sit in it, so a request naming one that is not there
+	// or one they may not join leaves nothing behind.
+	groups, err := u.resolveGroups(ctx, in.Groups, home)
 	if err != nil {
 		return UserDetails{}, Link{}, err
 	}
 
-	user, err := u.st.CreateInvitedUser(ctx, email, string(role), c.User.ID)
+	var user model.User
+	if home != nil {
+		user, err = u.st.CreateOwnedUser(ctx, email, *home, role, c.User.ID)
+	} else {
+		user, err = u.st.CreateInvitedUser(ctx, email, role, c.User.ID)
+	}
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return UserDetails{}, Link{}, ErrEmailTaken
 	case err != nil:
 		return UserDetails{}, Link{}, fmt.Errorf("create user: %w", err)
 	}
-	u.record(ctx, c, audit.UserInvited, user.ID)
-	if err := u.attachGroups(ctx, c, user.ID, groups); err != nil {
+	u.record(ctx, c, audit.UserInvited, user)
+	if err := u.attachGroups(ctx, c, user, groups); err != nil {
 		return UserDetails{}, Link{}, err
 	}
 
@@ -316,7 +483,7 @@ func (u *Users) Invite(ctx context.Context, c Caller, in InviteInput) (UserDetai
 	if err != nil {
 		return UserDetails{}, Link{}, err
 	}
-	u.log.Info("user invited", "user", user.ID, "by", c.User.ID, "role", role, "mail_sent", link.MailSent)
+	u.log.Info("user invited", "user", user.ID, "by", c.User.ID, "role", role, "organization", home, "mail_sent", link.MailSent)
 	// Their own row holds no grant yet, so their instance role and whatever
 	// the groups they were put in carry is the whole answer to what they may
 	// do; Get resolves both from the database rather than guessing here.
@@ -345,24 +512,69 @@ func (u *Users) ResendInvite(ctx context.Context, c Caller, id uuid.UUID, sendMa
 	if err != nil {
 		return Link{}, err
 	}
-	u.record(ctx, c, audit.UserInvited, user.ID)
+	u.record(ctx, c, audit.UserInvited, user)
 	u.log.Info("invitation resent", "user", user.ID, "by", c.User.ID, "mail_sent", link.MailSent)
 	return link, nil
 }
 
+// SendInvitation issues the invitation link of a person invited outside this
+// type's own Invite — an organization's first administrator, made with the
+// organization — and, unless sendMail says otherwise, mails it.
+func (u *Users) SendInvitation(ctx context.Context, c Caller, user model.User, sendMail *bool) (Link, error) {
+	if c.User == nil {
+		return Link{}, ErrForbidden
+	}
+	link, err := u.invitationLink(ctx, c, user, sendMail)
+	if err != nil {
+		return Link{}, err
+	}
+	u.record(ctx, c, audit.UserInvited, user)
+	return link, nil
+}
+
 // invitationLink issues the token, builds the link and, unless the request
-// asked otherwise, mails it.
+// asked otherwise, mails it. The message names the organization that owns the
+// account, when one does.
 func (u *Users) invitationLink(ctx context.Context, c Caller, user model.User, sendMail *bool) (Link, error) {
 	token, expires, err := u.issueToken(ctx, user.ID, model.PurposeInvite, InvitationTTL, &c.Principal.ID)
 	if err != nil {
 		return Link{}, err
 	}
+	org, err := u.ownerRef(ctx, user)
+	if err != nil {
+		return Link{}, err
+	}
 	link := Link{URL: u.links.Invitation(token), ExpiresAt: expires}
 	if sendMail == nil || *sendMail {
-		link.MailSent = u.mail.Send(ctx, mail.Recipient{Address: user.Email, UserID: user.ID},
-			mail.InvitationParams{InviterName: c.Name(), Link: link.URL, ExpiresAt: expires})
+		params := mail.InvitationParams{InviterName: c.Name(), Link: link.URL, ExpiresAt: expires}
+		if org != nil {
+			params.Organization = org.Name
+		}
+		link.MailSent = u.mail.Send(ctx, mail.Recipient{Address: user.Email, UserID: user.ID}, params)
 	}
 	return link, nil
+}
+
+// ownerRef names the organization that owns a person, nil for an
+// instance-level one.
+func (u *Users) ownerRef(ctx context.Context, user model.User) (*model.OrganizationRef, error) {
+	return u.OrganizationRef(ctx, user.OrganizationID)
+}
+
+// OrganizationRef names the organization with this id, deleted or not; nil
+// for a nil id, which is what an instance-level principal's owner is.
+func (u *Users) OrganizationRef(ctx context.Context, id *uuid.UUID) (*model.OrganizationRef, error) {
+	if id == nil {
+		return nil, nil
+	}
+	refs, err := u.st.OrganizationRefs(ctx, []uuid.UUID{*id})
+	if err != nil {
+		return nil, fmt.Errorf("organization refs: %w", err)
+	}
+	if ref, ok := refs[*id]; ok {
+		return &ref, nil
+	}
+	return nil, nil
 }
 
 // Invitation describes a link to whoever opens it: the address it was sent
@@ -383,6 +595,9 @@ func (u *Users) Invitation(ctx context.Context, token string) (Invitation, error
 		return Invitation{}, ErrInvitationInvalid
 	}
 	inv := Invitation{Email: user.Email, ExpiresAt: row.ExpiresAt}
+	if inv.Organization, err = u.ownerRef(ctx, user); err != nil {
+		return Invitation{}, err
+	}
 	if row.CreatedBy != nil {
 		if inviter, err := u.st.GetUser(ctx, *row.CreatedBy); err == nil {
 			inv.InvitedByName = inviter.Name()
@@ -442,7 +657,7 @@ func (u *Users) Accept(ctx context.Context, token, firstName, lastName, password
 	u.audit.Record(ctx, audit.Event{
 		Action: audit.UserInvitationAccepted,
 		Actor:  model.Principal{Type: model.PrincipalUser, ID: user.ID}, ActorName: user.Name(),
-		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, At: now,
+		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, OrganizationID: owner(user), At: now,
 	})
 	u.log.Info("invitation accepted", "user", user.ID)
 
@@ -481,7 +696,7 @@ func (u *Users) IssueResetLink(ctx context.Context, c Caller, id uuid.UUID, send
 	if err != nil {
 		return Link{}, err
 	}
-	u.record(ctx, c, audit.UserPasswordResetIssued, user.ID)
+	u.record(ctx, c, audit.UserPasswordResetIssued, user)
 	u.log.Info("password reset issued", "user", user.ID, "by", c.User.ID, "mail_sent", link.MailSent)
 	return link, nil
 }
@@ -510,7 +725,7 @@ func (u *Users) ResetLinkFor(ctx context.Context, email string) (model.User, Lin
 	u.audit.Record(ctx, audit.Event{
 		Action: audit.UserPasswordResetIssued,
 		Actor:  model.Principal{Type: audit.ActorServerCLI}, ActorName: string(audit.ActorServerCLI),
-		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, At: u.now(),
+		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, OrganizationID: owner(user), At: u.now(),
 	})
 	return user, link, nil
 }
@@ -573,7 +788,7 @@ func (u *Users) Forgot(ctx context.Context, email, addr string) error {
 	u.audit.Record(ctx, audit.Event{
 		Action: audit.UserPasswordResetIssued,
 		Actor:  model.Principal{Type: model.PrincipalUser, ID: user.ID}, ActorName: user.Name(),
-		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, At: now,
+		Target: &model.Principal{Type: model.PrincipalUser, ID: user.ID}, OrganizationID: owner(user), At: now,
 	})
 	return nil
 }
@@ -616,7 +831,7 @@ func (u *Users) ResetPassword(ctx context.Context, token, password string) error
 	}
 	u.audit.Record(ctx, audit.Event{
 		Action: audit.AccountPasswordReset, Actor: principal, ActorName: user.Name(),
-		Target: &principal, At: now,
+		Target: &principal, OrganizationID: owner(user), At: now,
 	})
 	u.mail.Send(ctx, mail.Recipient{Address: user.Email, UserID: user.ID}, mail.PasswordChangedParams{})
 	u.log.Info("password reset", "user", user.ID, "sessions_revoked", revoked)
@@ -645,6 +860,12 @@ func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in UserPatch)
 		if !role.Valid() {
 			return UserDetails{}, authz.ErrRoleNotFound
 		}
+		// A person an organization owns holds nothing on the instance. The
+		// store refuses the write too; asking here refuses the whole patch
+		// before any of it is written.
+		if user.OrganizationID != nil {
+			return UserDetails{}, model.ErrPrincipalOutOfScope
+		}
 	}
 	var status model.UserStatus
 	if in.Status != nil {
@@ -667,6 +888,13 @@ func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in UserPatch)
 			return UserDetails{}, ErrLastAdmin
 		}
 	}
+	// Disabling the last administrator of an organization leaves it with
+	// nobody to run it, as it would the instance.
+	if status == model.UserDisabled {
+		if err := u.refuseLastOrganizationAdmin(ctx, user.ID); err != nil {
+			return UserDetails{}, err
+		}
+	}
 
 	if patch != (store.UserPatch{}) {
 		if err := u.updateProfile(ctx, c, user, patch); err != nil {
@@ -677,7 +905,7 @@ func (u *Users) Patch(ctx context.Context, c Caller, id uuid.UUID, in UserPatch)
 		if err := u.st.SetInstanceRole(ctx, user.ID, string(role)); err != nil {
 			return UserDetails{}, fmt.Errorf("set instance role: %w", err)
 		}
-		u.record(ctx, c, audit.UserRoleUpdated, user.ID)
+		u.record(ctx, c, audit.UserRoleUpdated, user)
 		u.log.Info("instance role changed", "user", user.ID, "role", role, "by", c.Principal.ID)
 	}
 	if status != "" {
@@ -729,7 +957,7 @@ func (u *Users) updateProfile(ctx context.Context, c Caller, user model.User, pa
 	case err != nil:
 		return fmt.Errorf("update user: %w", err)
 	}
-	u.record(ctx, c, audit.AccountProfileUpdated, user.ID)
+	u.record(ctx, c, audit.AccountProfileUpdated, user)
 	return nil
 }
 
@@ -741,14 +969,14 @@ func (u *Users) setStatus(ctx context.Context, c Caller, user model.User, status
 		if _, err := u.st.DisableUser(ctx, user.ID, u.now()); err != nil {
 			return fmt.Errorf("disable user: %w", err)
 		}
-		u.record(ctx, c, audit.UserDisabled, user.ID)
+		u.record(ctx, c, audit.UserDisabled, user)
 		u.log.Info("user disabled", "user", user.ID, "by", c.Principal.ID)
 		return nil
 	}
 	if _, err := u.st.EnableUser(ctx, user.ID); err != nil {
 		return fmt.Errorf("enable user: %w", err)
 	}
-	u.record(ctx, c, audit.UserEnabled, user.ID)
+	u.record(ctx, c, audit.UserEnabled, user)
 	u.log.Info("user enabled", "user", user.ID, "by", c.Principal.ID)
 	return nil
 }
@@ -777,6 +1005,9 @@ func (u *Users) Delete(ctx context.Context, c Caller, id uuid.UUID, confirm stri
 	} else if last {
 		return ErrLastAdmin
 	}
+	if err := u.refuseLastOrganizationAdmin(ctx, user.ID); err != nil {
+		return err
+	}
 	placeholder := "deleted-" + user.ID.String() + "@" + deletedEmailDomain
 	switch err := u.st.AnonymiseUser(ctx, user.ID, placeholder, u.now()); {
 	case errors.Is(err, store.ErrNotFound):
@@ -784,7 +1015,7 @@ func (u *Users) Delete(ctx context.Context, c Caller, id uuid.UUID, confirm stri
 	case err != nil:
 		return fmt.Errorf("delete user: %w", err)
 	}
-	u.record(ctx, c, audit.UserDeleted, user.ID)
+	u.record(ctx, c, audit.UserDeleted, user)
 	u.log.Info("user deleted", "user", user.ID, "by", c.Principal.ID)
 	return nil
 }
@@ -807,6 +1038,20 @@ func (u *Users) isLastAdmin(ctx context.Context, id uuid.UUID) (bool, error) {
 		return false, fmt.Errorf("count admins: %w", err)
 	}
 	return others == 0, nil
+}
+
+// refuseLastOrganizationAdmin answers last_admin when taking this person away
+// would leave an organization with no permanent administrator who is an active
+// person: the organization half of the guard isLastAdmin is for the instance.
+func (u *Users) refuseLastOrganizationAdmin(ctx context.Context, id uuid.UUID) error {
+	orgs, err := u.st.OrganizationsLastAdminOf(ctx, id, string(authz.OrgRoleAdmin))
+	if err != nil {
+		return fmt.Errorf("organization administrators: %w", err)
+	}
+	if len(orgs) > 0 {
+		return ErrLastAdmin
+	}
+	return nil
 }
 
 // user loads a row or answers ErrUserNotFound.
@@ -854,10 +1099,11 @@ func (u *Users) liveToken(ctx context.Context, token string, purpose model.UserA
 }
 
 // record reports one change about a person: who did it and, as the target,
-// who it was about, by id. Never an address.
-func (u *Users) record(ctx context.Context, c Caller, action string, target uuid.UUID) {
+// who it was about, by id, with the organization that owns them. Never an
+// address.
+func (u *Users) record(ctx context.Context, c Caller, action string, target model.User) {
 	u.audit.Record(ctx, audit.Event{
 		Action: action, Actor: c.Principal, ActorName: c.Name(),
-		Target: &model.Principal{Type: model.PrincipalUser, ID: target}, At: u.now(),
+		Target: &model.Principal{Type: model.PrincipalUser, ID: target.ID}, OrganizationID: owner(target), At: u.now(),
 	})
 }

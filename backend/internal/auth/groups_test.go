@@ -12,6 +12,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 // page is the page size these tests read with.
@@ -81,7 +82,7 @@ func TestGroupLifecycle(t *testing.T) {
 	if err != nil || updated.Name != "Platform" || updated.Slug != "platform" {
 		t.Fatalf("patched: %+v %v", updated, err)
 	}
-	if list, _, err := unpage(f.users.Groups(ctx, "", page())); err != nil || len(list) != 1 || list[0].Slug != "platform" {
+	if list, _, err := unpage(f.users.Groups(ctx, store.GroupFilter{}, page())); err != nil || len(list) != 1 || list[0].Slug != "platform" {
 		t.Fatalf("listing: %+v %v", list, err)
 	}
 
@@ -218,7 +219,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 	if named, err := f.users.Group(ctx, ops.ID); err != nil || !named.CanCreateProjects {
 		t.Fatalf("the group's own answer: %+v %v", named, err)
 	}
-	identity, _, err := f.auth.CreateIdentity(ctx, f.admin, "jellyfin")
+	identity, _, err := f.auth.CreateIdentity(ctx, f.admin, "jellyfin", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

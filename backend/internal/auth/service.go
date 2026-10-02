@@ -143,7 +143,10 @@ type Service struct {
 	// organizations is what organizations ask of a person at sign-in; the
 	// community answer asks nothing. UseOrganizations wires the other one.
 	organizations OrganizationPolicy
-	now           func() time.Time
+	// door is each organization's policy at its door, asked before an
+	// identity it owns is managed through the instance's identity routes.
+	door authz.Door
+	now  func() time.Time
 }
 
 // hashWait is how long a request waits for a hash slot before it is told to
@@ -196,6 +199,7 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 		hashSlots:     make(chan struct{}, runtime.GOMAXPROCS(0)),
 		dummyHash:     dummy,
 		organizations: noOrganizations{},
+		door:          authz.OpenDoor{},
 		now:           time.Now,
 	}
 }

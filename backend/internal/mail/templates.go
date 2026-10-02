@@ -24,8 +24,11 @@ func expiry(t time.Time) string {
 // InvitationParams renders the message an invited person receives.
 type InvitationParams struct {
 	InviterName string
-	Link        string
-	ExpiresAt   time.Time
+	// Organization is the name of the organization the account belongs to,
+	// empty for an instance-level one.
+	Organization string
+	Link         string
+	ExpiresAt    time.Time
 }
 
 // Name identifies this template for the audit log and the mail-attempts metric.
@@ -33,6 +36,14 @@ func (InvitationParams) Name() string { return "invitation" }
 
 // Render renders the invitation message.
 func (p InvitationParams) Render() Message {
+	if p.Organization != "" {
+		return Message{
+			Subject: "You're invited to " + p.Organization + " on Hearthkey",
+			Text: fmt.Sprintf(
+				"%s has invited you to join %s on Hearthkey. Your account will belong to %s.\n\nAccept your invitation:\n%s\n\nThis link expires %s.\n",
+				p.InviterName, p.Organization, p.Organization, p.Link, expiry(p.ExpiresAt)),
+		}
+	}
 	return Message{
 		Subject: "You're invited to Hearthkey",
 		Text: fmt.Sprintf(

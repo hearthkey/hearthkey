@@ -68,6 +68,13 @@ func (s *Service) UseOrganizations(p OrganizationPolicy) {
 		p = noOrganizations{}
 	}
 	s.organizations = p
+	// The layer that answers at sign-in is also the door at each
+	// organization, which managing an identity an organization owns passes
+	// through as acting on its projects does.
+	s.door = authz.OpenDoor{}
+	if d, ok := p.(authz.Door); ok {
+		s.door = d
+	}
 }
 
 // The instance_settings keys. They are the field names of the API, because

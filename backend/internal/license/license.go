@@ -39,6 +39,10 @@ var (
 	ErrReadOnly = apierr.New("license_read_only", "the licence key is set by the server's environment")
 )
 
+// FeatureOrganizations is the name a licence refusal gives the organizations
+// feature, in its params.
+const FeatureOrganizations = "organizations"
+
 // State is where an instance stands with its licence.
 type State string
 

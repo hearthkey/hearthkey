@@ -39,25 +39,32 @@ func newClientSecret() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-// Identity is a machine identity as the routes serve it: the row, and the
-// person who made it, named, nil when nobody is recorded or their row is gone.
+// Identity is a machine identity as the routes serve it: the row, the person
+// who made it, named, nil when nobody is recorded or their row is gone, and
+// the organization that owns it, nil for an instance-level one.
 type Identity struct {
 	model.Identity
-	CreatedBy *model.User
+	CreatedBy    *model.User
+	Organization *model.OrganizationRef
 }
 
-// Who manages an identity: the person who made it, and every instance
-// administrator, who also manages the ones whose maker is unknown. Making one
-// is the instance permission identity: create, which administrators hold and
-// anybody else may be granted. Which identities a caller manages is a filter
-// in every query that reads or writes one, so one they do not manage is not
-// found, exactly as one that does not exist, and nothing is fetched to be
-// thrown away.
+// Who manages an identity: the person who made it; every instance
+// administrator, who also manages the ones whose maker is unknown; and, for
+// one an organization owns, whoever holds that organization's identity
+// permission for what they are doing (read, edit, delete), through its door.
+// Making an instance-level one is the instance permission identity: create,
+// which administrators hold and anybody else may be granted; making one an
+// organization owns is that organization's, asked by the caller before
+// CreateIdentity. Which identities a caller manages is a filter in every
+// query that reads or writes one, so one they do not manage is not found,
+// exactly as one that does not exist, and nothing is fetched to be thrown
+// away.
 
-// identityFilter is the identities this caller manages. It is asked on every
-// call and cached nowhere, so becoming or ceasing to be an administrator takes
-// effect on the next one. An identity manages no identities.
-func (s *Service) identityFilter(ctx context.Context, c Caller) (store.IdentityFilter, error) {
+// identityFilter is the identities this caller manages for action, narrowed
+// to owner. It is asked on every call and cached nowhere, so becoming or
+// ceasing to be an administrator takes effect on the next one. An identity
+// manages no identities.
+func (s *Service) identityFilter(ctx context.Context, c Caller, action authz.Action, owner store.OwnerFilter) (store.IdentityFilter, error) {
 	if c.User == nil {
 		return store.IdentityFilter{}, ErrForbidden
 	}
@@ -66,10 +73,50 @@ func (s *Service) identityFilter(ctx context.Context, c Caller) (store.IdentityF
 		return store.IdentityFilter{}, fmt.Errorf("instance role: %w", err)
 	}
 	if authz.ManagesEveryIdentity(authz.InstanceRole(role)) {
-		return store.IdentityFilter{}, nil
+		return store.IdentityFilter{Owner: owner}, nil
+	}
+	orgs, err := s.managingOrganizations(ctx, c, action)
+	if err != nil {
+		return store.IdentityFilter{}, err
 	}
 	id := c.User.ID
-	return store.IdentityFilter{ManagedBy: &id}, nil
+	return store.IdentityFilter{ManagedBy: &id, Organizations: orgs, Owner: owner}, nil
+}
+
+// managingOrganizations is the live organizations where the caller holds the
+// identity permission action and whose door lets this session in: the ones
+// whose identities they manage beside their own.
+func (s *Service) managingOrganizations(ctx context.Context, c Caller, action authz.Action) ([]uuid.UUID, error) {
+	member, err := s.st.MemberOrganizations(ctx, c.Principal)
+	if err != nil {
+		return nil, fmt.Errorf("member organizations: %w", err)
+	}
+	if len(member) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(member))
+	for _, o := range member {
+		ids = append(ids, o.ID)
+	}
+	standings, err := s.st.OrganizationStandings(ctx, c.Principal, ids, s.now())
+	if err != nil {
+		return nil, fmt.Errorf("organization standings: %w", err)
+	}
+	doors, err := s.door.DoorPolicies(ctx, c.Principal, ids)
+	if err != nil {
+		return nil, fmt.Errorf("organization doors: %w", err)
+	}
+	var out []uuid.UUID
+	for _, id := range ids {
+		if !authz.OrganizationResolutionOf(standings[id]).Allowed(authz.SubjectIdentity, action) {
+			continue
+		}
+		if doors[id].Refusal(c.Token) != nil {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // InstanceStanding is where a user stands on the instance itself, for the
@@ -86,10 +133,10 @@ func (s *Service) CanCreateIdentities(ctx context.Context, caller model.Principa
 }
 
 // ListIdentities returns one page of the identities this caller manages, in
-// name order, whose name contains search, and how many that is across every
-// page.
-func (s *Service) ListIdentities(ctx context.Context, c Caller, search string, page httpx.Page) (httpx.Listing[Identity], error) {
-	f, err := s.identityFilter(ctx, c)
+// name order, whose name contains search and whose owner owner keeps, and how
+// many that is across every page.
+func (s *Service) ListIdentities(ctx context.Context, c Caller, search string, owner store.OwnerFilter, page httpx.Page) (httpx.Listing[Identity], error) {
+	f, err := s.identityFilter(ctx, c, authz.ActionRead, owner)
 	if err != nil {
 		return httpx.Listing[Identity]{}, err
 	}
@@ -105,9 +152,10 @@ func (s *Service) ListIdentities(ctx context.Context, c Caller, search string, p
 	return httpx.ListingOf(l, list), nil
 }
 
-// GetIdentity returns one identity this caller manages.
-func (s *Service) GetIdentity(ctx context.Context, c Caller, id uuid.UUID) (Identity, error) {
-	f, err := s.identityFilter(ctx, c)
+// GetIdentity returns one identity this caller manages among those owner
+// keeps.
+func (s *Service) GetIdentity(ctx context.Context, c Caller, id uuid.UUID, owner store.OwnerFilter) (Identity, error) {
+	f, err := s.identityFilter(ctx, c, authz.ActionRead, owner)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -123,21 +171,27 @@ func (s *Service) GetIdentity(ctx context.Context, c Caller, id uuid.UUID) (Iden
 
 // CreateIdentity creates an identity made by the caller and returns its
 // client secret, the only time the secret is available in clear. Only its
-// Argon2id hash is stored. It needs identity: create on the instance.
-func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (Identity, string, error) {
+// Argon2id hash is stored. An instance-level one (owner nil) needs
+// identity: create on the instance, asked here. One an organization owns is
+// placed there by the organization layer, which has already answered that
+// the caller holds that organization's identity: create and passed its door;
+// owner is the organization it answered with.
+func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string, owner *model.OrganizationRef) (Identity, string, error) {
 	if c.User == nil {
 		return Identity{}, "", ErrForbidden
 	}
-	allowed, err := s.CanCreateIdentities(ctx, c.Principal)
-	if err != nil {
-		return Identity{}, "", fmt.Errorf("may create identities: %w", err)
+	if owner == nil {
+		allowed, err := s.CanCreateIdentities(ctx, c.Principal)
+		if err != nil {
+			return Identity{}, "", fmt.Errorf("may create identities: %w", err)
+		}
+		if !allowed {
+			s.log.Warn("instance permission denied", "user", c.User.ID,
+				"subject", authz.SubjectIdentity, "action", authz.ActionCreate)
+			return Identity{}, "", authz.Denied(authz.SubjectIdentity, authz.ActionCreate)
+		}
 	}
-	if !allowed {
-		s.log.Warn("instance permission denied", "user", c.User.ID,
-			"subject", authz.SubjectIdentity, "action", authz.ActionCreate)
-		return Identity{}, "", authz.Denied(authz.SubjectIdentity, authz.ActionCreate)
-	}
-	name, err = model.NormalizeIdentityName(name)
+	name, err := model.NormalizeIdentityName(name)
 	if err != nil {
 		return Identity{}, "", err
 	}
@@ -146,7 +200,11 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (Id
 		return Identity{}, "", err
 	}
 	maker := c.User.ID
-	i, err := s.st.CreateIdentity(ctx, name, hash, &maker, nil)
+	var org *uuid.UUID
+	if owner != nil {
+		org = &owner.ID
+	}
+	i, err := s.st.CreateIdentity(ctx, name, hash, &maker, org)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		return Identity{}, "", ErrIdentityNameTaken
@@ -154,14 +212,15 @@ func (s *Service) CreateIdentity(ctx context.Context, c Caller, name string) (Id
 		return Identity{}, "", fmt.Errorf("create identity: %w", err)
 	}
 	s.logIdentity(c, "identity created", i)
-	return Identity{Identity: i, CreatedBy: c.User}, secret, nil
+	return Identity{Identity: i, CreatedBy: c.User, Organization: owner}, secret, nil
 }
 
-// UpdateIdentity renames an identity the caller manages; a nil name leaves it
-// alone. What the identity may do is its project memberships' answer,
-// resolved on every request, so a change of access lands on its next one.
-func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, name *string) (Identity, error) {
-	f, err := s.identityFilter(ctx, c)
+// UpdateIdentity renames an identity the caller manages among those owner
+// keeps; a nil name leaves it alone. What the identity may do is its project
+// memberships' answer, resolved on every request, so a change of access lands
+// on its next one.
+func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, owner store.OwnerFilter, name *string) (Identity, error) {
+	f, err := s.identityFilter(ctx, c, authz.ActionEdit, owner)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -186,10 +245,10 @@ func (s *Service) UpdateIdentity(ctx context.Context, c Caller, id uuid.UUID, na
 }
 
 // RotateIdentitySecret issues a new client secret for an identity the caller
-// manages. The old one stops working at once; tokens already issued live out
-// their hour.
-func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UUID) (Identity, string, error) {
-	f, err := s.identityFilter(ctx, c)
+// manages among those owner keeps. The old one stops working at once; tokens
+// already issued live out their hour.
+func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UUID, owner store.OwnerFilter) (Identity, string, error) {
+	f, err := s.identityFilter(ctx, c, authz.ActionEdit, owner)
 	if err != nil {
 		return Identity{}, "", err
 	}
@@ -209,10 +268,11 @@ func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UU
 	return named, secret, err
 }
 
-// DeleteIdentity removes an identity the caller manages and revokes its
-// tokens.
-func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID) error {
-	f, err := s.identityFilter(ctx, c)
+// DeleteIdentity removes an identity the caller manages among those owner
+// keeps and revokes its tokens. Deleting is a way out, which the licence
+// never refuses.
+func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID, owner store.OwnerFilter) error {
+	f, err := s.identityFilter(ctx, c, authz.ActionDelete, owner)
 	if err != nil {
 		return err
 	}
@@ -236,14 +296,22 @@ func (s *Service) identity(ctx context.Context, i model.Identity) (Identity, err
 	return list[0], nil
 }
 
-// identities names the makers of a page of identities in one query rather
-// than one per row.
+// identities names the makers and owners of a page of identities in one
+// query each rather than one per row.
 func (s *Service) identities(ctx context.Context, rows []model.Identity) ([]Identity, error) {
 	ids := make([]uuid.UUID, 0, len(rows))
+	owners := make([]uuid.UUID, 0, len(rows))
 	for _, i := range rows {
 		if i.CreatedByID != nil {
 			ids = append(ids, *i.CreatedByID)
 		}
+		if i.OrganizationID != nil {
+			owners = append(owners, *i.OrganizationID)
+		}
+	}
+	refs, err := s.st.OrganizationRefs(ctx, owners)
+	if err != nil {
+		return nil, fmt.Errorf("organization refs: %w", err)
 	}
 	people, err := s.st.GetUsersByID(ctx, ids)
 	if err != nil {
@@ -256,6 +324,11 @@ func (s *Service) identities(ctx context.Context, rows []model.Identity) ([]Iden
 	list := make([]Identity, 0, len(rows))
 	for _, i := range rows {
 		named := Identity{Identity: i}
+		if i.OrganizationID != nil {
+			if ref, ok := refs[*i.OrganizationID]; ok {
+				named.Organization = &ref
+			}
+		}
 		if i.CreatedByID != nil {
 			if maker, ok := byID[*i.CreatedByID]; ok {
 				named.CreatedBy = &maker
@@ -329,8 +402,9 @@ func (s *Service) newSecretAndHash(ctx context.Context) (secret, hash string, er
 	return secret, hash, nil
 }
 
-// logIdentity is the audit line for identity changes: who did it, to which identity.
+// logIdentity is the audit line for identity changes: who did it, to which
+// identity, and the organization that owns it.
 func (s *Service) logIdentity(c Caller, msg string, i model.Identity) {
 	s.log.Info(msg, "actor_type", c.Principal.Type, "actor_id", c.Principal.ID, "actor", c.Name(),
-		"identity_id", i.ID, "identity", i.Name)
+		"identity_id", i.ID, "identity", i.Name, "organization", i.OrganizationID)
 }

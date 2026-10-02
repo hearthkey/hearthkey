@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/hearthkey/hearthkey-backend/internal/api"
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
@@ -215,11 +217,34 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// me describes the calling principal.
+// me describes the calling principal: who they are, the organization that
+// owns them and every one they hold a membership of, and what they may
+// create. canCreateProjects is what POST /projects with no organization named
+// would answer them — the instance's project: create, or for a person an
+// organization owns that organization's — and canCreateIdentities the
+// instance's identity: create or any organization's.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	c, _ := auth.CallerFrom(r.Context())
-	var can api.MeCapabilities
-	var err error
+	var (
+		can   api.MeCapabilities
+		orgs  api.MeOrganizations
+		owner *uuid.UUID
+		err   error
+	)
+	switch {
+	case c.User != nil:
+		owner = c.User.OrganizationID
+	case c.Identity != nil:
+		owner = c.Identity.OrganizationID
+	}
+	if orgs.Owner, err = s.users.OrganizationRef(r.Context(), owner); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if orgs.Standings, err = s.users.OrganizationStandings(r.Context(), c.Principal, owner); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	if can.CanCreateProjects, err = s.users.CanCreateProjects(r.Context(), c.Principal); err != nil {
 		s.internalError(w, r, err)
 		return
@@ -228,8 +253,23 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	if c.User != nil {
+		for _, o := range orgs.Standings {
+			can.CanCreateIdentities = can.CanCreateIdentities || o.Resolution.Allowed(authz.SubjectIdentity, authz.ActionCreate)
+			if o.Owner {
+				can.CanCreateProjects = o.Resolution.Allowed(authz.SubjectProject, authz.ActionCreate)
+			}
+		}
+		if s.license.OrganizationsEnabled() {
+			if can.CanCreateOrganizations, err = authz.CanCreateOrganizations(r.Context(), s.users, c.Principal); err != nil {
+				s.internalError(w, r, err)
+				return
+			}
+		}
+	}
 	// The instance role answers "may I see the administration at all", which
-	// every client asks straight after signing in; an identity holds none.
+	// every client asks straight after signing in; an identity holds none,
+	// and neither does a person an organization owns.
 	var role authz.InstanceRole
 	if c.User != nil {
 		if role, err = s.users.InstanceRole(r.Context(), c.User.ID); err != nil {
@@ -237,7 +277,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpx.JSON(w, http.StatusOK, api.NewMeResponse(c, can, role))
+	httpx.JSON(w, http.StatusOK, api.NewMeResponse(c, can, role, orgs))
 }
 
 // changePassword replaces the caller's password and revokes their other sessions.

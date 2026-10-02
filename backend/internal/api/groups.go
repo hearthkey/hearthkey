@@ -20,10 +20,13 @@ type GroupResponse struct {
 	CanCreateProjects bool `json:"canCreateProjects"`
 	// Source is local for a group made here. A group a directory owns is read
 	// only and answers group_read_only to every write.
-	Source      string     `json:"source"`
-	MemberCount int        `json:"memberCount"`
-	CreatedAt   httpx.Time `json:"createdAt"`
-	UpdatedAt   httpx.Time `json:"updatedAt"`
+	Source      string `json:"source"`
+	MemberCount int    `json:"memberCount"`
+	// Organization names the organization that owns the group, null for an
+	// instance-level one.
+	Organization *OrganizationRef `json:"organization"`
+	CreatedAt    httpx.Time       `json:"createdAt"`
+	UpdatedAt    httpx.Time       `json:"updatedAt"`
 }
 
 // GroupDetailResponse is one group with the projects it reaches, which is what
@@ -96,7 +99,8 @@ func NewGroupResponse(g auth.GroupDetails) GroupResponse {
 		ID: g.ID.String(), Name: g.Name, Slug: g.Slug, Description: g.Description,
 		CanCreateProjects: g.CanCreateProjects,
 		Source:            string(g.Source), MemberCount: g.MemberCount,
-		CreatedAt: httpx.NewTime(g.CreatedAt), UpdatedAt: httpx.NewTime(g.UpdatedAt),
+		Organization: NewOrganizationRef(g.Organization),
+		CreatedAt:    httpx.NewTime(g.CreatedAt), UpdatedAt: httpx.NewTime(g.UpdatedAt),
 	}
 	if g.InstanceRole != "" {
 		role := string(g.InstanceRole)

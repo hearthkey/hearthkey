@@ -13,6 +13,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey-backend/internal/store"
 )
 
 func adminCaller(t *testing.T, svc *Service) Caller {
@@ -34,7 +35,7 @@ func TestIdentityLifecycle(t *testing.T) {
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
 
-	jf, secret, err := svc.CreateIdentity(ctx, admin, " jellyfin ")
+	jf, secret, err := svc.CreateIdentity(ctx, admin, " jellyfin ", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +45,10 @@ func TestIdentityLifecycle(t *testing.T) {
 	if ok, _ := VerifyPassword(jf.ClientSecretHash, secret); !ok {
 		t.Fatal("stored hash does not verify the returned secret")
 	}
-	if _, _, err := svc.CreateIdentity(ctx, admin, "jellyfin"); !errors.Is(err, ErrIdentityNameTaken) {
+	if _, _, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil); !errors.Is(err, ErrIdentityNameTaken) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	if _, _, err := svc.CreateIdentity(ctx, admin, ""); !errors.Is(err, model.ErrIdentityNameEmpty) {
+	if _, _, err := svc.CreateIdentity(ctx, admin, "", nil); !errors.Is(err, model.ErrIdentityNameEmpty) {
 		t.Fatalf("blank name: %v", err)
 	}
 
@@ -77,28 +78,28 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 
 	// An identity may not manage identities.
-	if _, _, err := svc.CreateIdentity(ctx, c, "x"); !errors.Is(err, ErrForbidden) {
+	if _, _, err := svc.CreateIdentity(ctx, c, "x", nil); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity create: %v", err)
 	}
-	if err := svc.DeleteIdentity(ctx, c, jf.ID); !errors.Is(err, ErrForbidden) {
+	if err := svc.DeleteIdentity(ctx, c, jf.ID, store.OwnerFilter{}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("identity delete: %v", err)
 	}
 
 	// Patch: a token already issued sees the new name on its next request.
 	name := "Jellyfin Server"
-	upd, err := svc.UpdateIdentity(ctx, admin, jf.ID, &name)
+	upd, err := svc.UpdateIdentity(ctx, admin, jf.ID, store.OwnerFilter{}, &name)
 	if err != nil || upd.Name != name || upd.ClientID != jf.ClientID {
 		t.Fatalf("rename: %+v %v", upd, err)
 	}
 	if c, _ = svc.Authenticate(ctx, sess.Token); c.Identity.Name != name {
 		t.Fatalf("token did not pick up the new name: %v", c.Identity.Name)
 	}
-	if _, err := svc.UpdateIdentity(ctx, admin, uuid.New(), &name); !errors.Is(err, ErrIdentityNotFound) {
+	if _, err := svc.UpdateIdentity(ctx, admin, uuid.New(), store.OwnerFilter{}, &name); !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("update missing: %v", err)
 	}
 
 	// Rotate: the old secret stops working, the token issued earlier survives.
-	rot, secret2, err := svc.RotateIdentitySecret(ctx, admin, jf.ID)
+	rot, secret2, err := svc.RotateIdentitySecret(ctx, admin, jf.ID, store.OwnerFilter{})
 	if err != nil || secret2 == "" || secret2 == secret || rot.ClientID != jf.ClientID {
 		t.Fatalf("rotate: %+v %q %v", rot, secret2, err)
 	}
@@ -113,16 +114,16 @@ func TestIdentityLifecycle(t *testing.T) {
 	}
 
 	// Delete revokes the token.
-	if err := svc.DeleteIdentity(ctx, admin, jf.ID); err != nil {
+	if err := svc.DeleteIdentity(ctx, admin, jf.ID, store.OwnerFilter{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Authenticate(ctx, sess.Token); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("token survived delete: %v", err)
 	}
-	if err := svc.DeleteIdentity(ctx, admin, jf.ID); !errors.Is(err, ErrIdentityNotFound) {
+	if err := svc.DeleteIdentity(ctx, admin, jf.ID, store.OwnerFilter{}); !errors.Is(err, ErrIdentityNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
-	if list, _ := svc.ListIdentities(ctx, admin, "", httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
+	if list, _ := svc.ListIdentities(ctx, admin, "", store.OwnerFilter{}, httpx.Page{Limit: 10}); len(list.Rows) != 0 || list.Total != 0 {
 		t.Fatalf("list after delete: %+v", list)
 	}
 }
@@ -131,7 +132,7 @@ func TestIdentityLoginBackoff(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
-	jf, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin")
+	jf, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
-	jf, _, err := svc.CreateIdentity(ctx, admin, "jellyfin")
+	jf, _, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func TestCreatingIdentitiesIsAGrant(t *testing.T) {
 	ernaRow := f.accept(t, "erna@example.com", memberPassword)
 	erna := Caller{Principal: model.Principal{Type: model.PrincipalUser, ID: ernaRow.ID}, User: &ernaRow}
 
-	if _, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot"); !errors.Is(err, authz.ErrPermissionDenied) {
+	if _, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot", nil); !errors.Is(err, authz.ErrPermissionDenied) {
 		t.Fatalf("a member with no grant: %v", err)
 	}
 	if ok, err := f.auth.CanCreateIdentities(ctx, dana.Principal); err != nil || ok {
@@ -216,7 +217,7 @@ func TestCreatingIdentitiesIsAGrant(t *testing.T) {
 	}
 
 	// The administrator's own, and one made before makers were recorded.
-	adminBot, _, err := f.auth.CreateIdentity(ctx, f.admin, "admins-bot")
+	adminBot, _, err := f.auth.CreateIdentity(ctx, f.admin, "admins-bot", nil)
 	if err != nil || adminBot.CreatedBy == nil || adminBot.CreatedBy.ID != f.admin.User.ID {
 		t.Fatalf("the administrator's: %+v %v", adminBot, err)
 	}
@@ -239,17 +240,17 @@ func TestCreatingIdentitiesIsAGrant(t *testing.T) {
 	if d, err := f.users.Get(ctx, danaRow.ID); err != nil || !d.CanCreateIdentities || d.CanCreateProjects {
 		t.Fatalf("details after the grant: %+v %v", d, err)
 	}
-	mine, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot")
+	mine, _, err := f.auth.CreateIdentity(ctx, dana, "danas-bot", nil)
 	if err != nil || mine.CreatedByID == nil || *mine.CreatedByID != danaRow.ID {
 		t.Fatalf("granted: %+v %v", mine, err)
 	}
-	ernas, _, err := f.auth.CreateIdentity(ctx, erna, "ernas-bot")
+	ernas, _, err := f.auth.CreateIdentity(ctx, erna, "ernas-bot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Dana manages hers and nothing else; the others are not found.
-	list, err := f.auth.ListIdentities(ctx, dana, "", httpx.Page{Limit: 10})
+	list, err := f.auth.ListIdentities(ctx, dana, "", store.OwnerFilter{}, httpx.Page{Limit: 10})
 	if err != nil || len(list.Rows) != 1 || list.Rows[0].ID != mine.ID || list.Total != 1 {
 		t.Fatalf("dana's listing: %+v %v", list, err)
 	}
@@ -258,38 +259,38 @@ func TestCreatingIdentitiesIsAGrant(t *testing.T) {
 	}
 	name := "taken-over"
 	for _, other := range []uuid.UUID{adminBot.ID, old.ID, ernas.ID} {
-		if _, err := f.auth.GetIdentity(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+		if _, err := f.auth.GetIdentity(ctx, dana, other, store.OwnerFilter{}); !errors.Is(err, ErrIdentityNotFound) {
 			t.Errorf("get %s: %v", other, err)
 		}
-		if _, err := f.auth.UpdateIdentity(ctx, dana, other, &name); !errors.Is(err, ErrIdentityNotFound) {
+		if _, err := f.auth.UpdateIdentity(ctx, dana, other, store.OwnerFilter{}, &name); !errors.Is(err, ErrIdentityNotFound) {
 			t.Errorf("rename %s: %v", other, err)
 		}
-		if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+		if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, other, store.OwnerFilter{}); !errors.Is(err, ErrIdentityNotFound) {
 			t.Errorf("rotate %s: %v", other, err)
 		}
-		if err := f.auth.DeleteIdentity(ctx, dana, other); !errors.Is(err, ErrIdentityNotFound) {
+		if err := f.auth.DeleteIdentity(ctx, dana, other, store.OwnerFilter{}); !errors.Is(err, ErrIdentityNotFound) {
 			t.Errorf("delete %s: %v", other, err)
 		}
 	}
-	if _, err := f.auth.UpdateIdentity(ctx, dana, mine.ID, &name); err != nil {
+	if _, err := f.auth.UpdateIdentity(ctx, dana, mine.ID, store.OwnerFilter{}, &name); err != nil {
 		t.Fatalf("renaming her own: %v", err)
 	}
-	if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, mine.ID); err != nil {
+	if _, _, err := f.auth.RotateIdentitySecret(ctx, dana, mine.ID, store.OwnerFilter{}); err != nil {
 		t.Fatalf("rotating her own: %v", err)
 	}
 
 	// The administrator manages every one, the unrecorded one included.
-	all, err := f.auth.ListIdentities(ctx, f.admin, "", httpx.Page{Limit: 10})
+	all, err := f.auth.ListIdentities(ctx, f.admin, "", store.OwnerFilter{}, httpx.Page{Limit: 10})
 	if err != nil || all.Total != 4 {
 		t.Fatalf("the administrator's listing: %+v %v", all, err)
 	}
-	if got, err := f.auth.GetIdentity(ctx, f.admin, old.ID); err != nil || got.CreatedBy != nil {
+	if got, err := f.auth.GetIdentity(ctx, f.admin, old.ID, store.OwnerFilter{}); err != nil || got.CreatedBy != nil {
 		t.Fatalf("the unrecorded one: %+v %v", got, err)
 	}
-	if err := f.auth.DeleteIdentity(ctx, f.admin, mine.ID); err != nil {
+	if err := f.auth.DeleteIdentity(ctx, f.admin, mine.ID, store.OwnerFilter{}); err != nil {
 		t.Fatalf("the administrator deleting dana's: %v", err)
 	}
-	if err := f.auth.DeleteIdentity(ctx, erna, ernas.ID); err != nil {
+	if err := f.auth.DeleteIdentity(ctx, erna, ernas.ID, store.OwnerFilter{}); err != nil {
 		t.Fatalf("erna deleting hers: %v", err)
 	}
 }

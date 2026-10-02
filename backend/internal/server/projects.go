@@ -178,8 +178,18 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	for _, e := range req.Environments {
 		in.Environments = append(in.Environments, store.NewEnvironment{Name: e.Name, Slug: e.Slug})
 	}
-	if req.OrganizationID != nil {
-		org, err := s.orgs.PlaceProject(r.Context(), c, *req.OrganizationID)
+	// A person an organization owns creates projects there and nowhere
+	// else: naming no organization means theirs.
+	target := req.OrganizationID.Value
+	if owner := c.User.OrganizationID; owner != nil {
+		if req.OrganizationID.Set && (target == nil || *target != *owner) {
+			httpx.Fail(w, http.StatusBadRequest, organizations.ErrPrincipalOutOfScope)
+			return
+		}
+		target = owner
+	}
+	if target != nil {
+		org, err := s.orgs.PlaceProject(r.Context(), c, *target)
 		if s.projectError(w, r, err) {
 			return
 		}

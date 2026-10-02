@@ -97,6 +97,14 @@ const (
 	// taking every second factor away from somebody who lost them all.
 	UserMFAReset = "user.mfa_reset"
 
+	// A user, an identity or a group changing owner: into an organization or
+	// out of one to the instance. OrganizationID is where it went (zero for
+	// the instance) and FromOrganizationID where it came from; a person or an
+	// identity is the Target, a group the GroupID.
+	UserTransferred     = "user.transferred"
+	IdentityTransferred = "identity.transferred"
+	GroupTransferred    = "group.transferred"
+
 	AccountProfileUpdated       = "account.profile_updated"
 	AccountPasswordChanged      = "account.password_changed"
 	AccountPasswordReset        = "account.password_reset"
@@ -187,8 +195,9 @@ type Event struct {
 	// owns, or inside one of its projects, carries it, so an organization's
 	// view of the log is a filter. Zero for anything instance-level.
 	OrganizationID uuid.UUID
-	// FromOrganizationID is where a project moved from, on
-	// project.organization_changed alone; zero for the instance.
+	// FromOrganizationID is where a project or a principal moved from, on
+	// project.organization_changed and the three *.transferred alone; zero
+	// for the instance.
 	FromOrganizationID uuid.UUID
 	// Environment is the environment slug the change is inside, or the
 	// environment that changed. Empty when none applies.

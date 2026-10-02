@@ -41,7 +41,8 @@ func TestIdentitiesCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusBadRequest, "identity_name_empty")
 
 	// An identity's record carries no access of its own: it is a name, a
-	// client id and when it last signed in, and the secret is never in it.
+	// client id, who made it and who owns it, and when it last signed in, and
+	// the secret is never in it.
 	var listed struct {
 		Identities []map[string]json.RawMessage `json:"identities"`
 	}
@@ -50,7 +51,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 		t.Fatalf("list: %+v", listed)
 	}
 	fields := slices.Sorted(maps.Keys(listed.Identities[0]))
-	if strings.Join(fields, ",") != "clientId,createdAt,createdBy,id,lastLoginAt,name,updatedAt" {
+	if strings.Join(fields, ",") != "clientId,createdAt,createdBy,id,lastLoginAt,name,organization,updatedAt" {
 		t.Fatalf("identity fields: %v", fields)
 	}
 	var one api.IdentityResponse

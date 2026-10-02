@@ -102,7 +102,7 @@ func TestIdentityTokenKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := Caller{Token: sess.AccessToken, Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, User: &user}
-	ident, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin")
+	ident, secret, err := svc.CreateIdentity(ctx, admin, "jellyfin", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

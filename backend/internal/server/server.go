@@ -136,7 +136,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
+		s.users.UseLicense(opts.License)
 		s.projects = projects.NewService(st, opts.Audit)
+		s.projects.UseLicense(opts.License)
 		s.photos = photos.NewService(st, opts.Audit, log)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)

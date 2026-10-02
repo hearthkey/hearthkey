@@ -137,9 +137,10 @@ type ProjectRequest struct {
 	// EnvironmentsFrom names a project to copy the list from.
 	Environments     []ProjectEnvironmentRequest `json:"environments"`
 	EnvironmentsFrom string                      `json:"environmentsFrom"`
-	// OrganizationID places the project in an organization; absent or null
-	// makes it instance-level.
-	OrganizationID *uuid.UUID `json:"organizationId"`
+	// OrganizationID places the project in an organization and null makes
+	// it instance-level. Absent is the caller's default: the organization
+	// that owns them, else the instance.
+	OrganizationID Nullable[uuid.UUID] `json:"organizationId,omitzero"`
 }
 
 // ProjectEnvironmentRequest is one environment a new project starts with.
@@ -158,7 +159,7 @@ type PatchProjectRequest struct {
 	// the instance with null. It takes effect on the next request anybody
 	// makes, because what a caller may do here is resolved per request and
 	// cached nowhere.
-	OrganizationID Nullable[uuid.UUID] `json:"organizationId"`
+	OrganizationID Nullable[uuid.UUID] `json:"organizationId,omitzero"`
 	// SecretOverwrite is "error", "warn" or "overwrite".
 	SecretOverwrite *model.SecretOverwrite `json:"secretOverwrite"`
 	// DefaultEnvironments replaces the whole set; [] clears it.

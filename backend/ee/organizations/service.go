@@ -185,6 +185,25 @@ func (s *Service) PlaceProject(ctx context.Context, c auth.Caller, orgID uuid.UU
 	return a.Organization.Ref(), nil
 }
 
+// PlaceIdentity implements organizations.Layer: an identity may be made owned
+// by an organization by somebody holding its identity: create, through its
+// door, while the licence lets organizations grow.
+func (s *Service) PlaceIdentity(ctx context.Context, c auth.Caller, orgID uuid.UUID) (model.OrganizationRef, error) {
+	if !s.lic.OrganizationsEnabled() {
+		return model.OrganizationRef{}, organizations.LicenseRequired()
+	}
+	a, err := s.accessByID(ctx, c, orgID)
+	if err != nil {
+		return model.OrganizationRef{}, err
+	}
+	if !a.InstanceAdmin {
+		if err := a.Standing.Require(authz.SubjectIdentity, authz.ActionCreate); err != nil {
+			return model.OrganizationRef{}, err
+		}
+	}
+	return a.Organization.Ref(), nil
+}
+
 // MoveProject implements organizations.Layer. The caller already holds
 // project: edit on the project. Into an organization needs its project: create
 // and a licence that lets organizations grow, and is refused while the project
@@ -238,27 +257,17 @@ func (s *Service) moveOut(ctx context.Context, c auth.Caller, project model.Proj
 	if err := standing.Require(authz.SubjectOrganization, authz.ActionEdit); err != nil {
 		return err
 	}
-	owned := s.ownedMembers(project, orgID)
-	if !owned.none() {
-		return organizations.ErrPrincipalOutOfScope.With(map[string]any{
-			"users": owned.users, "identities": owned.identities, "groups": owned.groups,
-		})
+	// Who a project moving out would strand outside the organization: its
+	// own users, identities and groups among the direct members. The store
+	// asks again with the project locked when it moves it.
+	owned, err := s.st.CountOwnedMembers(ctx, project.ID)
+	if err != nil {
+		return fmt.Errorf("count owned members: %w", err)
+	}
+	if !owned.None() {
+		return organizations.ErrPrincipalOutOfScope.With(owned.Params())
 	}
 	return nil
-}
-
-// ownedPrincipals counts the direct members of a project that an organization
-// owns, by kind.
-type ownedPrincipals struct{ users, identities, groups int }
-
-func (o ownedPrincipals) none() bool { return o.users == 0 && o.identities == 0 && o.groups == 0 }
-
-// ownedMembers is who a project moving out of an organization would strand
-// outside it: the organization's own users, identities and groups among its
-// direct members. No principal can be owned by an organization yet, so there
-// are none; the refusal above is in place for when there are.
-func (s *Service) ownedMembers(model.Project, uuid.UUID) ownedPrincipals {
-	return ownedPrincipals{}
 }
 
 // accessByID is Access for an organization named by id in a request body,
@@ -323,9 +332,9 @@ func (s *Service) detail(ctx context.Context, c auth.Caller, rows []model.Organi
 	if err != nil {
 		return nil, fmt.Errorf("organization standings: %w", err)
 	}
-	projectCounts, err := s.st.CountOrganizationProjects(ctx, ids)
+	counts, err := s.st.CountOwned(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("count projects: %w", err)
+		return nil, fmt.Errorf("count owned: %w", err)
 	}
 	var admins map[uuid.UUID][]uuid.UUID
 	if withAdmins {
@@ -349,7 +358,7 @@ func (s *Service) detail(ctx context.Context, c auth.Caller, rows []model.Organi
 		item := Organization{
 			Organization: o,
 			Standing:     authz.OrganizationResolutionOf(standings[o.ID]),
-			Counts:       model.OrganizationCounts{Projects: projectCounts[o.ID]},
+			Counts:       counts[o.ID],
 		}
 		if o.CreatedBy != nil {
 			if u, ok := byID[*o.CreatedBy]; ok {
@@ -397,50 +406,72 @@ type CreateInput struct {
 // Create makes an organization and its first administrator's membership in one
 // transaction, so none exists that nobody administers. mayCreate is the
 // caller's instance organization: create, which the route asked of
-// internal/authz; the licence is asked here, by name.
-func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in CreateInput) (Organization, error) {
+// internal/authz; the licence is asked here, by name. A first administrator
+// named by address is a new person the organization owns, invited in the same
+// transaction and answered beside the organization, so the caller can issue
+// their link.
+func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in CreateInput) (Organization, *model.User, error) {
 	if c.User == nil {
-		return Organization{}, auth.ErrForbidden
+		return Organization{}, nil, auth.ErrForbidden
 	}
 	if !mayCreate {
-		return Organization{}, authz.Denied(authz.SubjectOrganization, authz.ActionCreate)
+		return Organization{}, nil, authz.Denied(authz.SubjectOrganization, authz.ActionCreate)
 	}
 	if !s.lic.OrganizationsEnabled() {
-		return Organization{}, organizations.LicenseRequired()
+		return Organization{}, nil, organizations.LicenseRequired()
 	}
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
-		return Organization{}, err
+		return Organization{}, nil, err
 	}
 	description, err := model.NormalizeDescription(in.Description)
 	if err != nil {
-		return Organization{}, err
+		return Organization{}, nil, err
 	}
 	slug := in.Slug
 	if slug == "" {
 		slug = model.SlugFrom(name)
 	}
 	if err := model.ValidateSlug(slug); err != nil {
-		return Organization{}, err
-	}
-	first, err := s.firstAdmin(ctx, c, in.FirstAdmin)
-	if err != nil {
-		return Organization{}, err
+		return Organization{}, nil, err
 	}
 	creator := c.Principal.ID
-	org, err := s.st.CreateOrganization(ctx, store.NewOrganization{
-		Name: name, Slug: slug, Description: description, CreatedBy: &creator,
-		FirstAdmin: model.PrincipalSubject(first), AdminRole: string(authz.OrgRoleAdmin),
-	})
+	row := store.NewOrganization{
+		Name: name, Slug: slug, Description: description, CreatedBy: &creator, AdminRole: string(authz.OrgRoleAdmin),
+	}
+	var (
+		org     model.Organization
+		invited *model.User
+		first   model.Principal
+	)
+	if in.FirstAdmin.Kind == FirstAdminEmail {
+		email, err := auth.NormalizeEmail(in.FirstAdmin.Email)
+		if err != nil {
+			return Organization{}, nil, err
+		}
+		var u model.User
+		org, u, err = s.st.CreateOrganizationInviting(ctx, row, email, c.User.ID)
+		if errors.Is(err, store.ErrEmailConflict) {
+			return Organization{}, nil, auth.ErrEmailTaken
+		}
+		invited, first = &u, model.Principal{Type: model.PrincipalUser, ID: u.ID}
+	} else {
+		if first, err = s.firstAdmin(ctx, c, in.FirstAdmin); err != nil {
+			return Organization{}, nil, err
+		}
+		row.FirstAdmin = model.PrincipalSubject(first)
+		org, err = s.st.CreateOrganization(ctx, row)
+	}
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return Organization{}, organizations.ErrSlugTaken
+		return Organization{}, nil, organizations.ErrSlugTaken
 	case err != nil:
-		return Organization{}, fmt.Errorf("create organization: %w", err)
+		return Organization{}, nil, fmt.Errorf("create organization: %w", err)
 	}
 	s.record(ctx, c, audit.OrganizationCreated, org.ID, func(e *audit.Event) { e.Target = &first })
 	s.log.Info("organization created", "organization", org.ID, "by", c.Principal.ID)
-	return s.Get(ctx, c, org)
+	out, err := s.Get(ctx, c, org)
+	return out, invited, err
 }
 
 // firstAdmin resolves who administers a new organization from the start.
@@ -461,15 +492,15 @@ func (s *Service) firstAdmin(ctx context.Context, c auth.Caller, in FirstAdmin) 
 			return model.Principal{}, fmt.Errorf("get user: %w", err)
 		}
 		// An organization is kept by an active person, so its first
-		// administrator is one: somebody who can sign in today.
+		// administrator is one: somebody who can sign in today. Somebody
+		// another organization owns cannot be given a membership here.
 		if u.Status != model.UserActive {
 			return model.Principal{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "firstAdmin"})
 		}
+		if u.OrganizationID != nil {
+			return model.Principal{}, organizations.ErrPrincipalOutOfScope
+		}
 		return model.Principal{Type: model.PrincipalUser, ID: u.ID}, nil
-	case FirstAdminEmail:
-		// Inviting a new person owned by the organization needs people an
-		// organization can own, which this server does not have yet.
-		return model.Principal{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "firstAdmin"})
 	}
 	return model.Principal{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "firstAdmin"})
 }
@@ -551,14 +582,14 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, a Access, confirm s
 	return nil
 }
 
-// counts is what an organization owns that is live. People, identities and
-// groups cannot be owned by an organization yet, so only its projects count.
+// counts is what an organization owns that is live: its projects, people,
+// identities and groups.
 func (s *Service) counts(ctx context.Context, org uuid.UUID) (model.OrganizationCounts, error) {
-	projects, err := s.st.CountOrganizationProjects(ctx, []uuid.UUID{org})
+	counts, err := s.st.CountOwned(ctx, []uuid.UUID{org})
 	if err != nil {
-		return model.OrganizationCounts{}, fmt.Errorf("count projects: %w", err)
+		return model.OrganizationCounts{}, fmt.Errorf("count owned: %w", err)
 	}
-	return model.OrganizationCounts{Projects: projects[org]}, nil
+	return counts[org], nil
 }
 
 // Join gives an instance administrator the organization's admin role and no
@@ -634,10 +665,15 @@ func (s *Service) Purge(ctx context.Context, c auth.Caller, ref, confirm string)
 }
 
 // Leave removes the caller's own organization membership. The last
-// administrator may not leave, for the same reason nobody may remove them.
+// administrator may not leave, for the same reason nobody may remove them, and
+// nor may a person the organization owns: their home membership is where they
+// belong, and a transfer is how they leave.
 func (s *Service) Leave(ctx context.Context, c auth.Caller, a Access) error {
 	if c.User == nil {
 		return auth.ErrForbidden
+	}
+	if c.User.OrganizationID != nil && *c.User.OrganizationID == a.Organization.ID {
+		return organizations.ErrPrincipalOutOfScope
 	}
 	m, err := s.st.FindOrganizationMembership(ctx, a.Organization.ID, c.Principal)
 	switch {
@@ -663,6 +699,55 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, a Access) error {
 	}
 	target := c.Principal
 	s.record(ctx, c, audit.MembershipDeleted, a.Organization.ID, func(e *audit.Event) { e.Target = &target })
+	return nil
+}
+
+// Transfer moves a user, an identity or a group into an organization or out of
+// one to the instance: an instance administrator's alone, which the route has
+// settled. from is the organization that owns it now, nil for the instance.
+// Into an organization is growth, which needs a licence that lets
+// organizations grow; out to the instance is a way out, which never does.
+// What may move and what must stay behind is the store's, in one transaction
+// with the principal locked.
+func (s *Service) Transfer(ctx context.Context, c auth.Caller, subject model.Subject, from, to *uuid.UUID) error {
+	if c.User == nil {
+		return auth.ErrForbidden
+	}
+	if to != nil {
+		if !s.lic.OrganizationsEnabled() {
+			return organizations.LicenseRequired()
+		}
+		if _, err := s.resolve(ctx, to.String(), false); err != nil {
+			return err
+		}
+	}
+	err := s.st.TransferPrincipal(ctx, store.Transfer{
+		Subject: subject, To: to,
+		MemberRole: string(authz.OrgRoleMember), InstanceRole: string(authz.InstanceMember), AdminRole: string(authz.InstanceAdmin),
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return organizations.ErrNotFound
+	case err != nil:
+		return err
+	}
+	e := audit.Event{Actor: c.Principal, ActorName: c.Name(), At: s.now()}
+	if to != nil {
+		e.OrganizationID = *to
+	}
+	if from != nil {
+		e.FromOrganizationID = *from
+	}
+	switch subject.Kind {
+	case model.SubjectGroup:
+		e.Action, e.GroupID = audit.GroupTransferred, subject.ID
+	case string(model.PrincipalIdentity):
+		e.Action, e.Target = audit.IdentityTransferred, &model.Principal{Type: model.PrincipalIdentity, ID: subject.ID}
+	default:
+		e.Action, e.Target = audit.UserTransferred, &model.Principal{Type: model.PrincipalUser, ID: subject.ID}
+	}
+	s.audit.Record(ctx, e)
+	s.log.Info("principal transferred", "kind", subject.Kind, "id", subject.ID, "from", from, "to", to, "by", c.Principal.ID)
 	return nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/hearthkey/hearthkey-backend/internal/auth"
 	"github.com/hearthkey/hearthkey-backend/internal/authz"
 	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey-backend/internal/license"
 	"github.com/hearthkey/hearthkey-backend/internal/model"
 	"github.com/hearthkey/hearthkey-backend/internal/projects"
 	"github.com/hearthkey/hearthkey-backend/internal/store"
@@ -257,12 +258,15 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 		errors.Is(err, auth.ErrIdentityNotFound), errors.Is(err, auth.ErrGroupNotFound),
 		errors.Is(err, authz.ErrRoleNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
-	case errors.Is(err, projects.ErrMembershipExists), errors.Is(err, auth.ErrLastAdmin):
+	case errors.Is(err, projects.ErrMembershipExists), errors.Is(err, auth.ErrLastAdmin),
+		errors.Is(err, model.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrFieldNotSupported):
+	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, model.ErrPrincipalOutOfScope):
 		httpx.Fail(w, http.StatusBadRequest, err)
-	case errors.Is(err, authz.ErrPermissionDenied):
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
 		httpx.Fail(w, http.StatusForbidden, err)
+	case errors.Is(err, projects.ErrProjectNotFound):
+		httpx.Fail(w, http.StatusNotFound, err)
 	default:
 		// A role or a temporary range the body named is answered where those
 		// codes live, which is also where a validation failure ends up.

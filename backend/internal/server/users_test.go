@@ -65,7 +65,7 @@ func TestInviteAcceptAndSignIn(t *testing.T) {
 	admin := s.setup().Token
 
 	inv := s.invite(admin, map[string]any{"email": "Dana@Example.com", "instanceRole": "member"})
-	if inv.User.Email != "dana@example.com" || inv.User.Status != "invited" || inv.User.InstanceRole != "member" {
+	if inv.User.Email != "dana@example.com" || inv.User.Status != "invited" || deref(inv.User.InstanceRole) != "member" {
 		t.Fatalf("invited %+v", inv.User)
 	}
 	if inv.User.CanCreateProjects || len(inv.User.Groups) != 0 || inv.User.MFA.TOTP || inv.User.MFA.Passkeys != 0 {
@@ -368,7 +368,7 @@ func TestDisableAndEnableOverHTTP(t *testing.T) {
 	// Nothing about them was lost: names, address and role are as they were.
 	var got api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &got)
-	if got.Name != "Dana Okafor" || got.Email != "dana@example.com" || got.InstanceRole != "member" {
+	if got.Name != "Dana Okafor" || got.Email != "dana@example.com" || deref(got.InstanceRole) != "member" {
 		t.Fatalf("after enabling %+v", got)
 	}
 }
@@ -395,7 +395,7 @@ func TestDeleteUserOverHTTP(t *testing.T) {
 	}
 	var gone api.AdminUserResponse
 	s.call(http.MethodGet, "/api/v1/users/"+id, admin, nil, &gone)
-	if gone.Email != "deleted-"+id+"@users.invalid" || gone.Name != "" || gone.InstanceRole != "" {
+	if gone.Email != "deleted-"+id+"@users.invalid" || gone.Name != "" || gone.InstanceRole != nil {
 		t.Fatalf("anonymised %+v", gone)
 	}
 }

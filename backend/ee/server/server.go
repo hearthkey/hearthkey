@@ -74,6 +74,7 @@ func (rt *Routes) Mount(r chi.Router, host server.Host) {
 	r.Get("/organizations/{org}/projects", h.projects)
 	r.Get("/organizations/{org}/policy", h.policy)
 	r.Patch("/organizations/{org}/policy", h.patchPolicy)
+	h.mountPrincipals(r)
 }
 
 // requireUser refuses a machine identity on a route that belongs to a person.
@@ -192,11 +193,28 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	if req.FirstAdmin != nil {
 		in.FirstAdmin = eeorgs.FirstAdmin{Kind: req.FirstAdmin.Type, UserID: req.FirstAdmin.ID, Email: req.FirstAdmin.Email}
 	}
-	o, err := h.orgs.Create(r.Context(), c, may, in)
+	o, invited, err := h.orgs.Create(r.Context(), c, may, in)
 	if h.fail(w, r, err) {
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, api.CreateOrganizationResponse{Organization: organizationResponse(o)})
+	res := api.CreateOrganizationResponse{Organization: organizationResponse(o)}
+	if invited != nil {
+		// The first administrator was invited with the organization; their
+		// link is issued now and returned whether or not a message went out,
+		// as POST /users does.
+		link, err := h.host.Users().SendInvitation(r.Context(), c, *invited, req.SendMail)
+		if h.host.UserError(w, r, err) {
+			return
+		}
+		user, err := h.host.Users().Get(r.Context(), invited.ID)
+		if h.host.UserError(w, r, err) {
+			return
+		}
+		user.InviteExpiresAt = &link.ExpiresAt
+		inv := api.NewInviteResponse(user, link)
+		res.Invite = &inv
+	}
+	httpx.JSON(w, http.StatusCreated, res)
 }
 
 // get answers with one organization: to its members, and to an instance
@@ -382,7 +400,8 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, auth.ErrUserNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)
 	case errors.Is(err, organizations.ErrSlugTaken), errors.Is(err, organizations.ErrNotEmpty),
-		errors.Is(err, auth.ErrLastAdmin):
+		errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrEmailTaken),
+		errors.Is(err, organizations.ErrExternalMembersNotAllowed), errors.Is(err, organizations.ErrPrincipalHasOutsideAccess):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
 		errors.Is(err, authz.ErrMfaRequiredByOrganization), errors.Is(err, auth.ErrForbidden):
@@ -396,7 +415,8 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, model.ErrNameEmpty), errors.Is(err, model.ErrNameTooLong), errors.Is(err, model.ErrNameInvalid),
 		errors.Is(err, model.ErrDescriptionTooLong), errors.Is(err, auth.ErrSettingInvalid),
 		errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, organizations.ErrPolicyExceedsInstance),
-		errors.Is(err, authz.ErrRoleCannotBeHidden):
+		errors.Is(err, authz.ErrRoleCannotBeHidden), errors.Is(err, organizations.ErrPrincipalOutOfScope),
+		errors.Is(err, auth.ErrInvalidEmail):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
 		h.host.InternalError(w, r, err)

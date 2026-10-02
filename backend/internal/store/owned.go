@@ -80,7 +80,8 @@ type OrganizationUser struct {
 	model.UserWithRole
 	External bool
 	// SortName is the name the listing orders by, the one model.User.Name
-	// gives, spelled in SQL so a cursor can carry it.
+	// gives or the address when there is none, spelled in SQL so a cursor
+	// can carry it.
 	SortName string
 }
 
@@ -97,9 +98,11 @@ func OrganizationUserCursorKey(u OrganizationUser) string {
 
 // organizationPeople is the FROM of an organization's people: the users with
 // the two sort keys computed beside them, so the listing can order and page
-// on plain columns.
+// on plain columns. The name is the one model.User.Name gives, or the address
+// for somebody invited who has none yet, which is how they are shown.
 const organizationPeople = "(SELECT uu.*, (uu.organization_id IS NULL) AS external, " +
-	"COALESCE(NULLIF(uu.display_name, ''), btrim(uu.first_name || ' ' || uu.last_name)) AS sort_name FROM users uu) u"
+	"COALESCE(NULLIF(COALESCE(NULLIF(uu.display_name, ''), btrim(uu.first_name || ' ' || uu.last_name)), ''), uu.email) AS sort_name " +
+	"FROM users uu) u"
 
 // ListOrganizationUsers returns one page of an organization's people — those
 // it owns, then its external members, each by name — narrowed by the filter,
