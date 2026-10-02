@@ -31,6 +31,7 @@ export * from './QrCode';
 export * from './RecoveryCodesDialog';
 export * from './RoleChips';
 export * from './RoleDialog';
+export * from './RoleEditor';
 export * from './RolePicker';
 export * from './RouteError';
 export * from './RuleCard';

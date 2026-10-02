@@ -37,6 +37,7 @@ import { Route as AccountEmailConfirmIndexRouteImport } from './routes/account_/
 import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_/email/confirm/$token';
 import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport } from './ee/routes/organizations/index';
 import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport } from './ee/routes/organizations/$org/index';
+import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport } from './ee/routes/organizations/$org/roles/$slug';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -185,6 +186,12 @@ const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute =
     path: '/admin/organizations/$org/',
     getParentRoute: () => rootRouteImport,
   } as any);
+const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute =
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport.update({
+    id: '/admin/(ee)/organizations/$org/roles/$slug',
+    path: '/admin/organizations/$org/roles/$slug',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
@@ -214,6 +221,7 @@ export interface FileRoutesByFullPath {
   '/account/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/admin/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
@@ -242,6 +250,7 @@ export interface FileRoutesByTo {
   '/account/email/confirm': typeof AccountEmailConfirmIndexRoute;
   '/admin/organizations': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/organizations/$org': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -273,6 +282,7 @@ export interface FileRoutesById {
   '/account_/email/confirm/': typeof AccountEmailConfirmIndexRoute;
   '/admin/(ee)/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   '/admin/(ee)/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  '/admin/(ee)/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -303,7 +313,8 @@ export interface FileRouteTypes {
     | '/account/email/confirm/$token'
     | '/account/email/confirm/'
     | '/admin/organizations/'
-    | '/admin/organizations/$org/';
+    | '/admin/organizations/$org/'
+    | '/admin/organizations/$org/roles/$slug';
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
@@ -331,7 +342,8 @@ export interface FileRouteTypes {
     | '/account/email/confirm/$token'
     | '/account/email/confirm'
     | '/admin/organizations'
-    | '/admin/organizations/$org';
+    | '/admin/organizations/$org'
+    | '/admin/organizations/$org/roles/$slug';
   id:
     | '__root__'
     | '/'
@@ -361,7 +373,8 @@ export interface FileRouteTypes {
     | '/account_/email/confirm/$token'
     | '/account_/email/confirm/'
     | '/admin/(ee)/organizations/'
-    | '/admin/(ee)/organizations/$org/';
+    | '/admin/(ee)/organizations/$org/'
+    | '/admin/(ee)/organizations/$org/roles/$slug';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -387,6 +400,7 @@ export interface RootRouteChildren {
   AccountEmailConfirmIndexRoute: typeof AccountEmailConfirmIndexRoute;
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
 }
 
 declare module '@tanstack/react-router' {
@@ -587,6 +601,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/admin/(ee)/organizations/$org/roles/$slug': {
+      id: '/admin/(ee)/organizations/$org/roles/$slug';
+      path: '/admin/organizations/$org/roles/$slug';
+      fullPath: '/admin/organizations/$org/roles/$slug';
+      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
@@ -647,6 +668,8 @@ const rootRouteChildren: RootRouteChildren = {
     AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute,
   AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute:
     AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute,
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute:
+    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

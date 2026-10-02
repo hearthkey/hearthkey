@@ -1604,5 +1604,8 @@
   "org_access_empty_identities": "No machine identity belongs to this organization yet.",
   "org_access_empty_groups": "No group belongs to this organization yet.",
   "org_access_last_admin_note": "An organization keeps at least one administrator. Give someone else the Admin role first.",
-  "org_access_remove_title": "Remove <name>{name}</name> from this organization?"
+  "org_access_remove_title": "Remove <name>{name}</name> from this organization?",
+  "roles_forbid_only_note": "Every rule here forbids. A guardrail cannot allow anything, so it only ever narrows what roles and privileges give.",
+  "org_roles_built_in_note": "One of the organization's own roles: it decides what its holders may do in the organization itself, never inside its projects. It cannot be changed.",
+  "org_roles_custom_note": "A role the organization defines for its projects: its members' project roles can name it in every project the organization owns."
 }

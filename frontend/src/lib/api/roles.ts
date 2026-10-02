@@ -77,8 +77,9 @@ export const roleAssigneesQueryOptions = (project: AccessScope, slug: string) =>
         `${accessPath(project)}/memberships`,
         'memberships',
       );
+      // An organization's custom roles are held as project roles.
       return memberships.flatMap((m) =>
-        m.roles
+        [...m.roles, ...m.projectRoles]
           .filter((r) => r.role === slug || r.customRoleSlug === slug)
           .map((r): RoleAssignee => ({
             id: m.id,

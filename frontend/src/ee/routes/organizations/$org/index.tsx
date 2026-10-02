@@ -15,6 +15,7 @@ import {
   membershipPageQueryOptions,
   organizationKey,
   permissionsQueryOptions,
+  rolePageQueryOptions,
   rolesQueryOptions,
   statusQueryOptions,
   userCountQueryOptions,
@@ -46,6 +47,7 @@ import { GroupsTab } from './-components/GroupsTab';
 import { IdentitiesTab } from './-components/IdentitiesTab';
 import { PeopleTab } from './-components/PeopleTab';
 import { ProjectsTab } from './-components/ProjectsTab';
+import { RolesTab } from './-components/RolesTab';
 import { SettingsTab } from './-components/SettingsTab';
 import type { OrgPageAddress, OrgTab } from './-components/address';
 import { orgTabs } from './-components/address';
@@ -162,6 +164,12 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
         ]);
         break;
       }
+      case 'roles':
+        await Promise.all([
+          context.queryClient.ensureQueryData(permissionsQueryOptions(scope)),
+          page(context.queryClient.ensureQueryData(rolePageQueryOptions(scope, at))),
+        ]);
+        break;
       case 'identities':
         await page(context.queryClient.ensureQueryData(identityPageQueryOptions(at, scope)));
         break;
@@ -289,6 +297,10 @@ function OrganizationPage() {
           }}
         />
       ),
+    },
+    roles: {
+      label: () => m.org_tab_roles(),
+      render: () => <RolesTab organization={organization} address={tabAddress('roles')} />,
     },
     settings: {
       label: () => m.org_tab_settings(),

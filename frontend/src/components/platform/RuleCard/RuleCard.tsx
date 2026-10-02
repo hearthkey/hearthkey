@@ -48,6 +48,8 @@ export interface RuleCardProps {
   /** Every folder path in the project, for a path glob's live check; null while unknown. */
   folderPaths?: string[] | null;
   isReadOnly?: boolean;
+  /** A guardrail's rule: always a forbid, so the effect is shown and not offered. */
+  isForbidOnly?: boolean;
   /** What the server said about this rule, if it said anything. */
   error?: string | null;
   onChange?: (rule: Rule) => void;
@@ -70,6 +72,7 @@ function RuleCard({
   environments,
   folderPaths = null,
   isReadOnly = false,
+  isForbidOnly = false,
   error = null,
   onChange,
   onRemove,
@@ -105,7 +108,7 @@ function RuleCard({
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl
           value={isForbid ? 'forbid' : 'allow'}
-          readOnly={isReadOnly}
+          readOnly={isReadOnly || isForbidOnly}
           onValueChange={(v) => change(withInverted(rule, v === 'forbid'))}
           aria-label={m.roles_rule_effect()}
         >
