@@ -190,15 +190,31 @@ func TestHiddenRoleLists(t *testing.T) {
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev")
 
-	hidden, err := st.ProjectHiddenRoles(ctx, p.ID)
-	if err != nil || len(hidden) != 0 {
-		t.Fatalf("a new project hides nothing: %v %v", hidden, err)
+	hidden, inherited, err := st.ProjectHiddenRoles(ctx, p.ID)
+	if err != nil || len(hidden) != 0 || len(inherited) != 0 {
+		t.Fatalf("a new project hides nothing: %v %v %v", hidden, inherited, err)
 	}
 	if err := st.SetProjectHiddenRoles(ctx, p.ID, []string{"viewer"}); err != nil {
 		t.Fatal(err)
 	}
-	if hidden, err = st.ProjectHiddenRoles(ctx, p.ID); err != nil || !slices.Equal(hidden, []string{"viewer"}) {
+	if hidden, _, err = st.ProjectHiddenRoles(ctx, p.ID); err != nil || !slices.Equal(hidden, []string{"viewer"}) {
 		t.Fatalf("hidden %v %v", hidden, err)
+	}
+	// An organization's list reaches the projects it owns, beside their own.
+	org := newOrganization(t, st, by, "acme")
+	member := "member"
+	if _, err := st.UpdateOrganizationPolicy(ctx, org.ID, PolicyUpdate{HiddenRoles: &[]string{member}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetProjectOrganization(ctx, p.ID, &org.ID); err != nil {
+		t.Fatal(err)
+	}
+	if hidden, inherited, err = st.ProjectHiddenRoles(ctx, p.ID); err != nil || !slices.Equal(hidden, []string{"viewer"}) ||
+		!slices.Equal(inherited, []string{member}) {
+		t.Fatalf("in an organization: %v %v %v", hidden, inherited, err)
+	}
+	if list, err := st.OrganizationHiddenRoles(ctx, org.ID); err != nil || !slices.Equal(list, []string{member}) {
+		t.Fatalf("the organization's: %v %v", list, err)
 	}
 	if err := st.SetProjectHiddenRoles(ctx, uuid.New(), []string{"viewer"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a project that is not there: %v", err)

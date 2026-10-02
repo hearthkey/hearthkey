@@ -51,6 +51,9 @@ var (
 const (
 	// HiddenByInstance is hidden for every project by the instance settings.
 	HiddenByInstance = "instance"
+	// HiddenByOrganization is hidden in every project of an organization by
+	// its policy.
+	HiddenByOrganization = "organization"
 	// HiddenByProject is hidden by this project alone.
 	HiddenByProject = "project"
 )
@@ -110,38 +113,45 @@ type RolePatch struct {
 }
 
 // hidden is which built-in roles are out of the pickers: the instance's list,
-// which applies to every project, and this project's own. The instance list is
-// a ceiling, so a project can hide more and can never show what it hides.
+// which applies to every project, the list of the organization that owns the
+// project, which applies to every project it owns, and this project's own.
+// What is hidden is the union of the three, and each wider list is a ceiling:
+// a project can hide more and can never show what its organization or the
+// instance hides.
 type hidden struct {
-	instance []string
-	project  []string
+	instance     []string
+	organization []string
+	project      []string
 }
 
-// by reports whether a slug is hidden and at which level. The instance is
-// checked first because it is the one a project cannot undo.
+// by reports whether a slug is hidden and at which level, the widest first,
+// because that is the one the level below cannot undo.
 func (h hidden) by(slug authz.RoleSlug) (bool, string) {
 	switch {
 	case slices.Contains(h.instance, string(slug)):
 		return true, HiddenByInstance
+	case slices.Contains(h.organization, string(slug)):
+		return true, HiddenByOrganization
 	case slices.Contains(h.project, string(slug)):
 		return true, HiddenByProject
 	}
 	return false, ""
 }
 
-// hiddenRoles reads both lists. A slug that is not a hideable built-in role is
-// dropped from either of them: admin can never be hidden, and a custom role is
-// deleted rather than hidden, so a stray entry must not take a role away.
+// hiddenRoles reads the three lists. A slug that is not a hideable built-in
+// role is dropped from each of them: admin can never be hidden, and a custom
+// role is deleted rather than hidden, so a stray entry must not take a role
+// away.
 func (s *Service) hiddenRoles(ctx context.Context, projectID uuid.UUID) (hidden, error) {
 	instance, err := s.st.InstanceHiddenRoles(ctx)
 	if err != nil {
 		return hidden{}, fmt.Errorf("instance hidden roles: %w", err)
 	}
-	project, err := s.st.ProjectHiddenRoles(ctx, projectID)
+	project, organization, err := s.st.ProjectHiddenRoles(ctx, projectID)
 	if err != nil {
 		return hidden{}, fmt.Errorf("project hidden roles: %w", err)
 	}
-	return hidden{instance: hideable(instance), project: hideable(project)}, nil
+	return hidden{instance: hideable(instance), organization: hideable(organization), project: hideable(project)}, nil
 }
 
 // hideable keeps the slugs that name a built-in role that may be hidden.
@@ -487,9 +497,9 @@ func (s *Service) SetRoleHidden(ctx context.Context, c auth.Caller, projectID uu
 	if err != nil {
 		return Role{}, err
 	}
-	if !hide && slices.Contains(hid.instance, slug) {
-		// The instance list is a ceiling: a project may hide more and may not
-		// show what the instance hides.
+	if !hide && (slices.Contains(hid.instance, slug) || slices.Contains(hid.organization, slug)) {
+		// The instance's and the organization's lists are ceilings: a project
+		// may hide more and may not show what either of them hides.
 		return Role{}, ErrRoleHidden.With(map[string]any{"role": slug})
 	}
 	list := slices.Clone(hid.project)

@@ -69,16 +69,21 @@ func organizationRoleScope() roleScope {
 
 // organizationProjectRoleScope is the project roles an organization membership
 // applies in its projects: the built-in project roles and the organization's
-// own custom roles, under the instance's hidden list. A project's own custom
-// roles are usable only in that project, so they are not among them.
+// own custom roles, under the instance's hidden list and the organization's.
+// A project's own custom roles are usable only in that project, so they are
+// not among them, and nor is its own hidden list.
 func (s *Service) organizationProjectRoleScope(ctx context.Context, orgID uuid.UUID) (roleScope, error) {
 	instance, err := s.st.InstanceHiddenRoles(ctx)
 	if err != nil {
 		return roleScope{}, fmt.Errorf("instance hidden roles: %w", err)
 	}
+	organization, err := s.st.OrganizationHiddenRoles(ctx, orgID)
+	if err != nil {
+		return roleScope{}, fmt.Errorf("organization hidden roles: %w", err)
+	}
 	owner := store.OrganizationRoles(orgID)
 	return roleScope{
-		target: model.TargetProjects, hidden: hidden{instance: hideable(instance)},
+		target: model.TargetProjects, hidden: hidden{instance: hideable(instance), organization: hideable(organization)},
 		resolve: func(ctx context.Context, r RoleAssignmentInput) (store.NewRole, string, error) {
 			return s.resolveRole(ctx, r, authz.BuiltInRoleSlug,
 				func(slug string) (model.ProjectRole, error) { return s.st.GetRole(ctx, owner, slug) },

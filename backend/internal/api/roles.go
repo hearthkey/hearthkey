@@ -20,7 +20,7 @@ type RoleResponse struct {
 	// AssignedCount is how many memberships name it, expired grants included.
 	AssignedCount int `json:"assignedCount"`
 	// Hidden says the role is not offered and cannot be newly assigned;
-	// HiddenBy is "instance", "project" or null. Neither changes what the role
+	// HiddenBy is "instance", "organization", "project" or null. Neither changes what the role
 	// means to whoever already holds it.
 	Hidden    bool        `json:"hidden"`
 	HiddenBy  *string     `json:"hiddenBy"`

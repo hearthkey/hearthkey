@@ -277,12 +277,25 @@ func (s *Store) CountCustomRoles(ctx context.Context) (int, error) {
 }
 
 // ProjectHiddenRoles returns the built-in role slugs this project hides from
-// its pickers. Hiding is a choice removed, never access: no resolution query
-// reads this column.
-func (s *Store) ProjectHiddenRoles(ctx context.Context, projectID uuid.UUID) ([]string, error) {
-	var hidden []string
-	err := s.pool.QueryRow(ctx, "SELECT p.hidden_roles FROM projects p WHERE p.id = $1", projectID).Scan(&hidden)
+// its pickers, and those the live organization that owns it hides from every
+// project it owns (none for an instance-level project). Hiding is a choice
+// removed, never access: no resolution query reads either column.
+func (s *Store) ProjectHiddenRoles(ctx context.Context, projectID uuid.UUID) (project, organization []string, err error) {
+	err = s.pool.QueryRow(ctx,
+		"SELECT p.hidden_roles, COALESCE(o.hidden_roles, '{}') FROM projects p "+
+			"LEFT JOIN organizations o ON o.id = p.organization_id AND o.deleted_at IS NULL WHERE p.id = $1",
+		projectID).Scan(&project, &organization)
 	if err != nil {
+		return nil, nil, wrapErr(err)
+	}
+	return project, organization, nil
+}
+
+// OrganizationHiddenRoles returns the built-in role slugs an organization hides
+// from every project it owns and from its memberships' project roles.
+func (s *Store) OrganizationHiddenRoles(ctx context.Context, orgID uuid.UUID) ([]string, error) {
+	var hidden []string
+	if err := s.pool.QueryRow(ctx, "SELECT o.hidden_roles FROM organizations o WHERE o.id = $1", orgID).Scan(&hidden); err != nil {
 		return nil, wrapErr(err)
 	}
 	return hidden, nil
