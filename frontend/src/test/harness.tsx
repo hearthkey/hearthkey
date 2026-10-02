@@ -1286,8 +1286,8 @@ const projectRow = (p: FakeProject): Project => ({
   slug: p.slug,
   description: p.description,
   color: p.color ?? 'teal',
-  // Absent unless set, like on an older server: the settings page hides the
-  // toggle rather than assume what an older response's silence means.
+  // Absent unless set: the settings page hides the toggle rather than assume
+  // what a response without it means.
   ...(p.enforceMfa !== undefined ? { enforceMfa: p.enforceMfa } : {}),
   mfaRequired: p.mfaRequired ?? false,
   secretOverwrite: p.secretOverwrite ?? 'warn',
