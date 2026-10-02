@@ -32,8 +32,13 @@ import {
 import { Ember } from '../Ember';
 import { NavItem, NavSection, navItemVariants } from '../Nav';
 import { cn } from '@/lib/cn';
-import { meQueryOptions, permissionsQueryOptions, statusQueryOptions } from '@/lib/api';
-import type { Project, Session } from '@/lib/api';
+import {
+  anyOrganizationQueryOptions,
+  meQueryOptions,
+  permissionsQueryOptions,
+  statusQueryOptions,
+} from '@/lib/api';
+import type { OrganizationRef, Project, Session } from '@/lib/api';
 import { can } from '@/lib/can';
 import { useHeaderState } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
@@ -135,10 +140,9 @@ function Sidebar({
   onClose: () => void;
 }) {
   const status = useQuery(statusQueryOptions);
-  // Which organization owns this user, if one does; until it is known the
-  // section is simply not drawn.
-  const owner = useQuery(meQueryOptions).data?.organization ?? null;
   const { project } = useProjectContext();
+  const isInstanceAdmin = session.user.instanceRole === 'admin';
+  const organizations = useOrganizationsEntry(isInstanceAdmin, status.data?.features.organizations);
   return (
     <>
       {open ? (
@@ -184,62 +188,73 @@ function Sidebar({
               }
             />
           </NavSection>
-          {session.user.instanceRole === 'admin' ? (
+          {isInstanceAdmin || organizations.shown ? (
             <NavSection heading={m.shell_section_administration()}>
-              <NavItem
-                render={
-                  <Link to="/admin/users" onClick={onClose}>
-                    <UserRoundIcon />
-                    {m.shell_nav_users()}
-                  </Link>
-                }
-              />
-              <NavItem
-                render={
-                  <Link to="/admin/groups" onClick={onClose}>
-                    <UsersRoundIcon />
-                    {m.shell_nav_groups()}
-                  </Link>
-                }
-              />
-              <NavItem
-                render={
-                  <Link to="/admin/projects" onClick={onClose}>
-                    <LayoutGridIcon />
-                    {m.shell_nav_all_projects()}
-                  </Link>
-                }
-              />
-              <NavItem
-                render={
-                  <Link to="/admin/settings" onClick={onClose}>
-                    <ServerCogIcon />
-                    {m.shell_nav_instance_settings()}
-                  </Link>
-                }
-              />
-              <NavItem
-                render={
-                  <Link to="/admin/license" onClick={onClose}>
-                    <BadgeCheckIcon />
-                    {m.shell_nav_license()}
-                  </Link>
-                }
-              />
-            </NavSection>
-          ) : owner ? (
-            // A user an organization owns administers nothing of the
-            // instance's, so this section is their organization alone. Its
-            // pages are an enterprise addition, reached by address.
-            <NavSection heading={m.shell_section_administration()}>
-              <NavItem
-                render={
-                  <a href={organizationHref(owner.slug)} onClick={onClose}>
-                    <Building2Icon />
-                    <bdi className="truncate">{owner.name}</bdi>
-                  </a>
-                }
-              />
+              {organizations.shown ? (
+                <NavItem
+                  render={
+                    organizations.only ? (
+                      <Link
+                        to="/admin/organizations/$org"
+                        params={{ org: organizations.only.slug }}
+                        onClick={onClose}
+                      >
+                        <Building2Icon />
+                        <bdi className="truncate">{organizations.only.name}</bdi>
+                      </Link>
+                    ) : (
+                      <Link to="/admin/organizations" onClick={onClose}>
+                        <Building2Icon />
+                        {m.shell_nav_organizations()}
+                      </Link>
+                    )
+                  }
+                />
+              ) : null}
+              {isInstanceAdmin ? (
+                <>
+                  <NavItem
+                    render={
+                      <Link to="/admin/users" onClick={onClose}>
+                        <UserRoundIcon />
+                        {m.shell_nav_users()}
+                      </Link>
+                    }
+                  />
+                  <NavItem
+                    render={
+                      <Link to="/admin/groups" onClick={onClose}>
+                        <UsersRoundIcon />
+                        {m.shell_nav_groups()}
+                      </Link>
+                    }
+                  />
+                  <NavItem
+                    render={
+                      <Link to="/admin/projects" onClick={onClose}>
+                        <LayoutGridIcon />
+                        {m.shell_nav_all_projects()}
+                      </Link>
+                    }
+                  />
+                  <NavItem
+                    render={
+                      <Link to="/admin/settings" onClick={onClose}>
+                        <ServerCogIcon />
+                        {m.shell_nav_instance_settings()}
+                      </Link>
+                    }
+                  />
+                  <NavItem
+                    render={
+                      <Link to="/admin/license" onClick={onClose}>
+                        <BadgeCheckIcon />
+                        {m.shell_nav_license()}
+                      </Link>
+                    }
+                  />
+                </>
+              ) : null}
             </NavSection>
           ) : null}
         </nav>
@@ -279,7 +294,6 @@ function Sidebar({
 }
 
 /** Where an organization's own pages are. */
-const organizationHref = (slug: string) => `/organizations/${encodeURIComponent(slug)}`;
 
 /**
  * The project's own pages, for the project the address names, or on a page
@@ -336,4 +350,35 @@ function ProjectSection({
       ) : null}
     </NavSection>
   );
+}
+
+/**
+ * Whether the navigation offers the organization pages, and where to. A user
+ * an organization owns administers nothing of the instance's: the section is
+ * their organization alone, by name. Otherwise it is offered to anyone who
+ * holds an organization membership, to whoever may create one, and to an
+ * instance admin while the feature is licensed or any organization exists,
+ * since a lapsed instance still has its organizations to leave, empty or
+ * delete. Someone who is not an instance admin and is in exactly one
+ * organization goes straight to it (`only`), never to a list of one.
+ */
+function useOrganizationsEntry(isInstanceAdmin: boolean, licensed: boolean | undefined) {
+  const me = useQuery(meQueryOptions).data;
+  const memberships = me?.organizations ?? [];
+  const exists = useQuery({
+    ...anyOrganizationQueryOptions,
+    enabled: isInstanceAdmin && licensed === false,
+  }).data;
+  const owner = me?.organization ?? null;
+  const shown =
+    !!owner ||
+    memberships.length > 0 ||
+    !!me?.canCreateOrganizations ||
+    (isInstanceAdmin && (!!licensed || !!exists));
+  const only: OrganizationRef | null =
+    owner ??
+    (!isInstanceAdmin && memberships.length === 1 && !me?.canCreateOrganizations
+      ? memberships[0]!
+      : null);
+  return { shown, only };
 }

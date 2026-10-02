@@ -13,7 +13,7 @@ import {
   send,
   withQuery,
 } from '@/lib/api';
-import type { Page, PageAt, PageInfo, Project } from '@/lib/api';
+import type { CreateProjectRequest, Page, PageAt, PageInfo, Project } from '@/lib/api';
 import type {
   CreateOrganizationRequest,
   CreatedOrganization,
@@ -154,3 +154,9 @@ export const organizationProjectPageQueryOptions = (
  */
 export const moveProject = (project: string, organizationId: string | null) =>
   send<Project>('PATCH', projectPath(project), { organizationId });
+
+/** A new project the organization owns. */
+export const createOrganizationProject = (
+  organizationId: string,
+  input: Pick<CreateProjectRequest, 'name' | 'slug' | 'description'>,
+) => post<Project>(`${base}/projects`, { ...input, organizationId });

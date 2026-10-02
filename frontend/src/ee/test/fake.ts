@@ -98,7 +98,7 @@ export interface FakeOrganization {
   /** Whether this is the caller's owning organization. */
   owner?: boolean;
   admins?: UserRef[];
-  /** Slugs of the open fake's projects that it owns. */
+  /** Slugs of the open fake's projects that it owns, as it starts. */
   projects?: string[];
   users?: FakeOrgUser[];
   identities?: FakeOrgIdentity[];
@@ -178,7 +178,7 @@ export const communityLicense = (): License => ({
 
 const enabled = (state: LicenseState) => state === 'licensed' || state === 'grace';
 
-const orgRow = (o: FakeOrganization, withAdmins: boolean): Organization => ({
+const orgRow = (o: FakeOrganization, withAdmins: boolean, projects: number): Organization => ({
   id: o.id,
   slug: o.slug,
   name: o.name,
@@ -189,7 +189,7 @@ const orgRow = (o: FakeOrganization, withAdmins: boolean): Organization => ({
   viaGroups: [],
   isMember: (o.roles ?? []).length > 0,
   counts: {
-    projects: o.projects?.length ?? 0,
+    projects,
     users: (o.users ?? []).filter((u) => !u.external).length,
     identities: o.identities?.length ?? 0,
     groups: o.groups?.length ?? 0,
@@ -239,12 +239,36 @@ export function fakeEnterprise(api: FakeApi, options: FakeEnterpriseOptions = {}
     organizations: options.organizations ?? [],
     canCreateOrganizations: options.canCreateOrganizations,
   };
+  // Which organization owns a project is the open fake's own fact
+  // (`FakeProject.organization`), which its project routes already honour.
+  for (const o of ent.organizations) {
+    for (const slug of o.projects ?? []) {
+      const project = api.projects.find((p) => p.slug === slug);
+      if (project) project.organization = { id: o.id, slug: o.slug, name: o.name };
+    }
+  }
   const open = api.fetch;
   api.fetch = async (input, init) => {
-    const response = await open(input, init);
     const url = new URL(typeof input === 'string' ? input : (input as Request).url, 'http://ui');
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const method = init?.method ?? 'GET';
+    const sent =
+      typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    // The caller's standing in each organization, as the open fake's own
+    // routes (moving a project in) read it from the session.
+    if (api.session) api.session.organizations = standingsOf(ent);
+    // Moving a project into an organization is growth, which the open fake
+    // does not know a licence refuses.
+    if (
+      /^\/projects\/[^/:]+$/.test(path) &&
+      method === 'PATCH' &&
+      sent.organizationId &&
+      !enabled(ent.license.state)
+    ) {
+      api.calls.push({ method, path: url.pathname, query: url.searchParams, body: sent });
+      return needLicense(ent)!;
+    }
+    const response = await open(input, init);
     if (path === '/status' && response.ok) {
       const status = (await response.json()) as Record<string, unknown>;
       return fakeJson(200, {
@@ -257,12 +281,20 @@ export function fakeEnterprise(api: FakeApi, options: FakeEnterpriseOptions = {}
       const me = (await response.json()) as Record<string, unknown>;
       return fakeJson(200, {
         ...me,
-        organizations: ent.organizations
-          .filter((o) => !o.deleted && (o.roles ?? []).length > 0)
-          .map(standingRow),
+        organizations: standingsOf(ent),
         canCreateOrganizations:
           ent.canCreateOrganizations ?? (me.instanceRole === 'admin' && enabled(ent.license.state)),
       });
+    }
+    // A project made in an organization: the open fake makes it, and this
+    // one places it.
+    if (path === '/projects' && method === 'POST' && response.ok && sent.organizationId) {
+      const created = (await response.clone().json()) as { slug: string };
+      const owner = ent.organizations.find((o) => o.id === sent.organizationId);
+      const project = api.projects.find((p) => p.slug === created.slug);
+      if (owner && project)
+        project.organization = { id: owner.id, slug: owner.slug, name: owner.name };
+      return response;
     }
     if (response.status !== 404) return response;
     const refused = (await response.clone().json()) as { error?: { message?: string } };
@@ -274,6 +306,14 @@ export function fakeEnterprise(api: FakeApi, options: FakeEnterpriseOptions = {}
   };
   return ent;
 }
+
+/** The caller's standing in every organization they hold a membership in. */
+const standingsOf = (ent: FakeEnterprise) =>
+  ent.organizations.filter((o) => !o.deleted && (o.roles ?? []).length > 0).map(standingRow);
+
+/** The open fake's projects an organization owns. */
+const projectsOf = (ent: FakeEnterprise, o: FakeOrganization) =>
+  ent.api.projects.filter((p) => p.organization?.id === o.id);
 
 /** What the caller may do at an organization, as the server would resolve it. */
 function allows(o: FakeOrganization, subject: string, action: string) {
@@ -348,7 +388,7 @@ function handle(
     const rows = ent.organizations
       .filter((o) => (all ? true : !o.deleted && (o.roles ?? []).length > 0))
       .filter((o) => fakeMatches(q.get('search'), o.name, o.slug))
-      .map((o) => orgRow(o, all));
+      .map((o) => orgRow(o, all, projectsOf(ent, o).length));
     return fakePaged(ent.api, q, 'organizations', rows, (row) => row.slug, {
       license: bannerOf(ent.license),
     });
@@ -393,7 +433,7 @@ function handle(
           }
         : null;
     if (invite) (created.users ??= []).push({ ...invite.user, status: 'invited' });
-    return fakeJson(201, { organization: orgRow(created, false), invite });
+    return fakeJson(201, { organization: orgRow(created, false, 0), invite });
   }
 
   const orgMatch = /^\/organizations\/([^/:]+)(:[a-z-]+)?(\/.*)?$/.exec(path);
@@ -462,7 +502,7 @@ function handleOrganization(
     if (!isInstanceAdmin(ent)) return denied('organization', 'restore');
     org.deleted = false;
     if (body?.slug) org.slug = String(body.slug);
-    return fakeJson(200, orgRow(org, false));
+    return fakeJson(200, orgRow(org, false, projectsOf(ent, org).length));
   }
   if (action === ':purge' && method === 'POST') {
     if (!isInstanceAdmin(ent)) return denied('organization', 'purge');
@@ -475,7 +515,7 @@ function handleOrganization(
   if (action) return null;
 
   if (rest === '') {
-    if (method === 'GET') return fakeJson(200, orgRow(org, false));
+    if (method === 'GET') return fakeJson(200, orgRow(org, false, projectsOf(ent, org).length));
     if (method === 'PATCH') {
       if (!may('organization', 'edit')) return denied('organization', 'edit');
       if (body?.slug && ent.organizations.some((o) => o !== org && o.slug === body.slug)) {
@@ -486,7 +526,7 @@ function handleOrganization(
         ...(body?.slug !== undefined ? { slug: String(body.slug) } : {}),
         ...(body?.description !== undefined ? { description: String(body.description) } : {}),
       });
-      return fakeJson(200, orgRow(org, false));
+      return fakeJson(200, orgRow(org, false, projectsOf(ent, org).length));
     }
     if (method === 'DELETE') {
       if (!may('organization', 'delete') && !isInstanceAdmin(ent)) {
@@ -495,7 +535,7 @@ function handleOrganization(
       if (q.get('confirm') !== org.slug) {
         return fakeFail(400, 'confirmation_mismatch', 'type the slug');
       }
-      const counts = orgRow(org, false).counts;
+      const counts = orgRow(org, false, projectsOf(ent, org).length).counts;
       if (counts.projects + counts.users + counts.identities + counts.groups > 0) {
         return fakeFail(409, 'organization_not_empty', 'not empty', { ...counts });
       }
@@ -508,20 +548,13 @@ function handleOrganization(
     return fakeJson(200, { permissions: rulesOf(org), roles: org.roles ?? [] });
   }
   if (rest === '/projects' && method === 'GET') {
-    const rows = ent.api.projects
-      .filter((p) => org.projects?.includes(p.slug))
+    const rows = projectsOf(ent, org)
       .filter((p) => fakeMatches(q.get('search'), p.name, p.slug))
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
   return null;
 }
-
-/** The organization that owns a project, as a project names it. */
-const ownerOf = (ent: FakeEnterprise, slug: string) => {
-  const o = ent.organizations.find((x) => x.projects?.includes(slug));
-  return o ? { id: o.id, slug: o.slug, name: o.name } : null;
-};
 
 /** The open fake's own answer for one project, as `GET /organizations/{org}/projects` lists it. */
 function projectOf(ent: FakeEnterprise, slug: string): Project {
@@ -532,7 +565,7 @@ function projectOf(ent: FakeEnterprise, slug: string): Project {
     slug: p.slug,
     description: p.description,
     color: p.color ?? 'teal',
-    organization: ownerOf(ent, slug),
+    organization: p.organization ?? null,
     mfaRequiredBy: null,
     mfaRequired: false,
     secretOverwrite: 'warn',

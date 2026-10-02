@@ -35,6 +35,8 @@ import { Route as AdminGroupsSlugRouteRouteImport } from './routes/admin/groups/
 import { Route as ProjectAccessRolesSlugRouteRouteImport } from './routes/_project/access_/roles/$slug/route';
 import { Route as AccountEmailConfirmIndexRouteImport } from './routes/account_/email/confirm/index';
 import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_/email/confirm/$token';
+import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport } from './ee/routes/organizations/index';
+import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport } from './ee/routes/organizations/$org/index';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -171,6 +173,18 @@ const AccountEmailConfirmTokenRoute =
     path: '/account/email/confirm/$token',
     getParentRoute: () => rootRouteImport,
   } as any);
+const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute =
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport.update({
+    id: '/admin/(ee)/organizations/',
+    path: '/admin/organizations/',
+    getParentRoute: () => rootRouteImport,
+  } as any);
+const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute =
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport.update({
+    id: '/admin/(ee)/organizations/$org/',
+    path: '/admin/organizations/$org/',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
@@ -198,6 +212,8 @@ export interface FileRoutesByFullPath {
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm/': typeof AccountEmailConfirmIndexRoute;
+  '/admin/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
+  '/admin/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
@@ -224,6 +240,8 @@ export interface FileRoutesByTo {
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm': typeof AccountEmailConfirmIndexRoute;
+  '/admin/organizations': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
+  '/admin/organizations/$org': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -253,6 +271,8 @@ export interface FileRoutesById {
   '/_project/access_/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account_/email/confirm/': typeof AccountEmailConfirmIndexRoute;
+  '/admin/(ee)/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
+  '/admin/(ee)/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -281,7 +301,9 @@ export interface FileRouteTypes {
     | '/admin/groups/'
     | '/access/roles/$slug'
     | '/account/email/confirm/$token'
-    | '/account/email/confirm/';
+    | '/account/email/confirm/'
+    | '/admin/organizations/'
+    | '/admin/organizations/$org/';
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
@@ -307,7 +329,9 @@ export interface FileRouteTypes {
     | '/admin/groups'
     | '/access/roles/$slug'
     | '/account/email/confirm/$token'
-    | '/account/email/confirm';
+    | '/account/email/confirm'
+    | '/admin/organizations'
+    | '/admin/organizations/$org';
   id:
     | '__root__'
     | '/'
@@ -335,7 +359,9 @@ export interface FileRouteTypes {
     | '/admin/groups/'
     | '/_project/access_/roles/$slug'
     | '/account_/email/confirm/$token'
-    | '/account_/email/confirm/';
+    | '/account_/email/confirm/'
+    | '/admin/(ee)/organizations/'
+    | '/admin/(ee)/organizations/$org/';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -359,6 +385,8 @@ export interface RootRouteChildren {
   AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute;
   AccountEmailConfirmIndexRoute: typeof AccountEmailConfirmIndexRoute;
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
 }
 
 declare module '@tanstack/react-router' {
@@ -545,6 +573,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountEmailConfirmTokenRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/admin/(ee)/organizations/': {
+      id: '/admin/(ee)/organizations/';
+      path: '/admin/organizations';
+      fullPath: '/admin/organizations/';
+      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/admin/(ee)/organizations/$org/': {
+      id: '/admin/(ee)/organizations/$org/';
+      path: '/admin/organizations/$org';
+      fullPath: '/admin/organizations/$org/';
+      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
@@ -601,6 +643,10 @@ const rootRouteChildren: RootRouteChildren = {
     AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute,
   AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
   AccountEmailConfirmIndexRoute: AccountEmailConfirmIndexRoute,
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute:
+    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute,
+  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute:
+    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

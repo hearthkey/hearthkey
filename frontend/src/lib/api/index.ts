@@ -24,3 +24,4 @@ export * from './roles';
 export * from './users';
 export * from './groups';
 export * from './instance';
+export * from './organizations';

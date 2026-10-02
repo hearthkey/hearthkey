@@ -461,7 +461,7 @@ describe('the sidebar', () => {
     renderApp(owned, secretsPath());
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const link = await within(nav).findByRole('link', { name: 'Acme' });
-    expect(link).toHaveAttribute('href', '/organizations/acme');
+    expect(link).toHaveAttribute('href', '/admin/organizations/acme');
     expect(within(nav).getByText('Administration')).toBeInTheDocument();
     for (const page of ['Users', 'Groups', 'All projects', 'Instance settings']) {
       expect(within(nav).queryByRole('link', { name: page })).not.toBeInTheDocument();
