@@ -19,3 +19,15 @@ export function roleName(slug: string): string {
 
 /** Whether a role slug is one of the four the server ships. */
 export const isBuiltInRole = (slug: string) => slug in builtIn;
+
+/**
+ * What an organization's own built-in role is called. `member` is "Member"
+ * there, not the project role of that slug, which `roleName` calls
+ * "Developer".
+ */
+export function organizationRoleName(slug: string): string {
+  if (slug === 'admin') return m.org_role_admin();
+  if (slug === 'member') return m.org_role_member();
+  if (slug === 'no-access') return m.org_role_no_access();
+  return slug;
+}

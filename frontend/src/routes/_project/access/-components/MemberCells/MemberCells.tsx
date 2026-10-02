@@ -225,7 +225,9 @@ export function ActionsCell({
                   {m.access_menu_remove()}
                 </DropdownMenuItem>
                 {isLastAdmin ? (
-                  <DropdownMenuLabel>{m.access_last_admin_note()}</DropdownMenuLabel>
+                  <DropdownMenuLabel>
+                    {extension ? m.org_access_last_admin_note() : m.access_last_admin_note()}
+                  </DropdownMenuLabel>
                 ) : null}
               </>
             ) : null}

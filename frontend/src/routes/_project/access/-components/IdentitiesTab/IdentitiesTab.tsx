@@ -161,9 +161,11 @@ export function IdentitiesTab({
         <TableBody>
           {page.items.length === 0 ? (
             <TableEmpty colSpan={5 + columns.length}>
-              {typed === '' && role === ''
-                ? m.access_empty_identities()
-                : m.access_empty_filtered()}
+              {typed !== '' || role !== ''
+                ? m.access_empty_filtered()
+                : extension
+                  ? m.org_access_empty_identities()
+                  : m.access_empty_identities()}
             </TableEmpty>
           ) : (
             <MemberRows items={page.items} colSpan={5 + columns.length}>

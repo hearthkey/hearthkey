@@ -21,6 +21,7 @@ import { createMembership, describeError, membershipsKey } from '@/lib/api';
 import type { AccessScope, MemberKind, Role } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { DurationField } from '../DurationField';
+import { useAccessExtension } from '../extension';
 import { roleInput } from '../members';
 
 /** Who is about to be added, as the picker chose them. */
@@ -55,6 +56,7 @@ export function AddMemberDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const inOrganization = !!useAccessExtension();
   const [subject, setSubject] = useState<Candidate | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [range, setRange] = useState('');
@@ -91,7 +93,9 @@ export function AddMemberDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{m.access_intro()}</DialogDescription>
+          <DialogDescription>
+            {inOrganization ? m.org_access_intro() : m.access_intro()}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <form id="add-member" onSubmit={submit}>
@@ -124,7 +128,7 @@ export function AddMemberDialog({
             isPending={add.isPending}
             isDisabled={!subject || chosen.length === 0}
           >
-            {m.access_add_submit()}
+            {inOrganization ? m.org_access_add_submit() : m.access_add_submit()}
           </Button>
         </DialogFooter>
       </DialogContent>

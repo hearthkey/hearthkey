@@ -27,6 +27,7 @@ import {
 import type { AccessScope, Membership, Role } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
+import { useAccessExtension } from '../extension';
 import { memberName, roleInput } from '../members';
 
 export function ChangeRolesDialog({
@@ -43,6 +44,7 @@ export function ChangeRolesDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const inOrganization = !!useAccessExtension();
   const permanent = membership.roles.filter((role) => !role.isTemporary);
   const temporary = membership.roles.filter((role) => role.isTemporary);
   const [chosen, setChosen] = useState(permanent.map(assignmentSlug));
@@ -91,7 +93,9 @@ export function ChangeRolesDialog({
                 locked={isLastAdmin ? ['admin'] : []}
               />
               {isLastAdmin ? (
-                <FieldDescription>{m.access_last_admin_note()}</FieldDescription>
+                <FieldDescription>
+                  {inOrganization ? m.org_access_last_admin_note() : m.access_last_admin_note()}
+                </FieldDescription>
               ) : null}
             </Field>
             {temporary.length > 0 ? (

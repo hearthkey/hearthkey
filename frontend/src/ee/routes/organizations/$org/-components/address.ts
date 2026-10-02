@@ -24,6 +24,9 @@ export interface OrgPageAddress {
   status?: UserStatus;
   /** Groups: the open group's slug. */
   group?: string;
+  /** Access: the kind of member shown, and the role its table is narrowed to. */
+  kind?: 'users' | 'identities' | 'groups';
+  role?: string;
 }
 
 /**

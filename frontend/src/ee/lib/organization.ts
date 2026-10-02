@@ -2,21 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { statusQueryOptions } from '@/lib/api';
 import type { Rule } from '@/lib/api';
 import { can } from '@/lib/can';
-import { m } from '@/paraglide/messages';
+import { organizationRoleName } from '@/lib/roles';
 
 /** The three built-in organization roles, in the order a picker offers them. */
 export const orgRoles = ['admin', 'member', 'no-access'] as const;
 
-/**
- * What an organization role is called. `member` is "Member" here, not the
- * project role of that slug, which the role catalogue calls "Developer".
- */
-export function orgRoleName(slug: string): string {
-  if (slug === 'admin') return m.org_role_admin();
-  if (slug === 'member') return m.org_role_member();
-  if (slug === 'no-access') return m.org_role_no_access();
-  return slug;
-}
+/** What an organization role is called (`organizationRoleName`). */
+export const orgRoleName = organizationRoleName;
 
 /**
  * Whether the licence lets an organization grow: new organizations, people,

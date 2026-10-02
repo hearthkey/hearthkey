@@ -4,7 +4,7 @@ import { assignmentSlug } from '@/lib/api';
 import type { Role, RoleAssignment } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { durationLeft, shortDate } from '@/lib/format';
-import { isBuiltInRole, roleName } from '@/lib/roles';
+import { isBuiltInRole, organizationRoleName, roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
 
 /**
@@ -12,8 +12,12 @@ import { m } from '@/paraglide/messages';
  * slug, a custom role's is what someone named it, shown as entered.
  */
 export function roleDisplayName(slug: string, roles: Role[]): string {
+  const role = roles.find((r) => r.slug === slug);
+  // An organization's own three roles share slugs with the project's
+  // built-ins but not their names.
+  if (role?.builtIn && role.scope === 'organization') return organizationRoleName(slug);
   if (isBuiltInRole(slug)) return roleName(slug);
-  return roles.find((r) => r.slug === slug)?.name ?? slug;
+  return role?.name ?? slug;
 }
 
 /** Whether this project no longer offers the role, so it cannot be newly assigned. */

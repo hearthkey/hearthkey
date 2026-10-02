@@ -4,6 +4,7 @@ import { deleteMembership, membershipsKey } from '@/lib/api';
 import type { AccessScope, Membership } from '@/lib/api';
 import { Rich } from '@/lib/i18n';
 import { m } from '@/paraglide/messages';
+import { useAccessExtension } from '../extension';
 import { memberName } from '../members';
 
 export function RemoveDialog({
@@ -16,6 +17,7 @@ export function RemoveDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const inOrganization = !!useAccessExtension();
   const remove = useMutation({
     mutationFn: () => deleteMembership(project, membership.id),
     onSuccess: async () => {
@@ -32,7 +34,9 @@ export function RemoveDialog({
       onConfirm={() => remove.mutate()}
       title={
         <Rich
-          text={m.access_remove_title({ name: memberName(membership) })}
+          text={(inOrganization ? m.org_access_remove_title : m.access_remove_title)({
+            name: memberName(membership),
+          })}
           tags={{ name: (inner) => inner }}
         />
       }

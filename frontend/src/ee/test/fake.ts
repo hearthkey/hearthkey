@@ -8,6 +8,9 @@
  */
 import type {
   Group,
+  Membership,
+  Role,
+  RoleAssignment,
   GroupMember,
   Identity,
   OrganizationStanding,
@@ -562,7 +565,7 @@ function handleOrganization(
       .map((p) => projectOf(ent, p.slug));
     return fakePaged(ent.api, q, 'projects', rows, (row) => row.slug);
   }
-  const scoped = [handlePeople, handleIdentities, handleGroups];
+  const scoped = [handlePeople, handleIdentities, handleGroups, handleMemberships, handleRoles];
   for (const handler of scoped) {
     const answer = handler(ent, org, method, rest, q, body, may, denied);
     if (answer) return answer;
@@ -870,6 +873,410 @@ function handleGroups(
     if (!allowed('edit')) return denied('groups', 'edit');
     const id = decodeURIComponent(one[3]).replace(/^(user|identity):/, '');
     group.members = members.filter((m) => m !== id);
+    return fakeJson(204);
+  }
+  return null;
+}
+
+/** When a temporary range (`4h`, `7d`) runs out, from now. */
+function endOf(range: unknown): string | undefined {
+  const match = /^(\d+)([mhd])$/.exec(String(range ?? ''));
+  if (!match) return undefined;
+  const minutes = Number(match[1]) * { m: 1, h: 60, d: 1440 }[match[2] as 'm' | 'h' | 'd'];
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
+
+const isOver = (endsAt?: string) => endsAt !== undefined && Date.parse(endsAt) <= Date.now();
+
+/** One assignment as the server answers it, a custom role by its id and slug. */
+function assignmentRow(
+  org: FakeOrganization,
+  a: FakeOrgAssignment,
+  membershipId: string,
+  index: number,
+): RoleAssignment {
+  const custom = org.roleList?.find((r) => r.slug === a.role);
+  return {
+    id: `${membershipId}-${a.role}-${index}`,
+    role: custom ? 'custom' : a.role,
+    customRoleId: custom ? `r-${custom.slug}` : null,
+    customRoleSlug: custom ? custom.slug : null,
+    isTemporary: a.endsAt !== undefined,
+    temporaryMode: a.endsAt !== undefined ? 'relative' : '',
+    temporaryRange: a.endsAt !== undefined ? '4h' : '',
+    temporaryAccessStartTime: a.endsAt !== undefined ? now : null,
+    temporaryAccessEndTime: a.endsAt ?? null,
+    expired: isOver(a.endsAt),
+  };
+}
+
+/** A write's role assignments, as the fake keeps them. */
+function assignmentsOf(org: FakeOrganization, sent: unknown): FakeOrgAssignment[] {
+  return (Array.isArray(sent) ? sent : []).map((r: Record<string, unknown>) => {
+    const slug =
+      r.role === 'custom'
+        ? (org.roleList?.find((x) => `r-${x.slug}` === r.customRoleId)?.slug ?? 'custom')
+        : String(r.role);
+    const endsAt = endOf(r.temporaryRange);
+    return endsAt ? { role: slug, endsAt } : { role: slug };
+  });
+}
+
+/** Who a membership belongs to, as the organization knows them; null for a stranger. */
+function subjectOf(org: FakeOrganization, type: string, id: string) {
+  if (type === 'user') {
+    const u = org.users?.find((x) => x.id === id);
+    if (!u) return null;
+    const row = orgUserRow(org, u);
+    return {
+      user: { id, email: row.email, name: row.name, photoUrl: null, status: row.status },
+      identity: null,
+      group: null,
+      name: row.name,
+      external: !!u.external,
+    };
+  }
+  if (type === 'identity') {
+    const i = org.identities?.find((x) => x.id === id);
+    if (!i) return null;
+    return {
+      user: null,
+      identity: { id, name: i.name },
+      group: null,
+      name: i.name,
+      external: false,
+    };
+  }
+  const g = org.groups?.find((x) => x.id === id);
+  if (!g) return null;
+  return {
+    user: null,
+    identity: null,
+    group: { id, slug: g.slug, name: g.name, memberCount: g.members?.length ?? 0 },
+    name: g.name,
+    external: false,
+  };
+}
+
+function membershipRowOf(org: FakeOrganization, mem: FakeOrgMembership): Membership {
+  const who = subjectOf(org, mem.type, mem.subjectId)!;
+  return {
+    id: mem.id,
+    subject: { type: mem.type, id: mem.subjectId },
+    user: who.user,
+    identity: who.identity,
+    group: who.group,
+    roles: mem.roles.map((a, i) => assignmentRow(org, a, mem.id, i)),
+    privilegeCount: mem.privileges?.length ?? 0,
+    viaGroups: [],
+    scope: 'organization',
+    organization: { id: org.id, slug: org.slug, name: org.name },
+    inherited: false,
+    external: mem.external ?? who.external,
+    projectRoles: (mem.projectRoles ?? []).map((a, i) => assignmentRow(org, a, `${mem.id}-p`, i)),
+    createdAt: now,
+  };
+}
+
+/** Whether removing `without` from the memberships leaves no standing admin held by a person or a group with someone in it. */
+function leavesNoAdmin(
+  org: FakeOrganization,
+  without: FakeOrgMembership,
+  roles: FakeOrgAssignment[],
+) {
+  const standing = (mem: FakeOrgMembership, held: FakeOrgAssignment[]) =>
+    mem.type !== 'identity' &&
+    (mem.type !== 'group' ||
+      (org.groups?.find((g) => g.id === mem.subjectId)?.members?.length ?? 0) > 0) &&
+    held.some((a) => a.role === 'admin' && a.endsAt === undefined);
+  const before = (org.memberships ?? []).filter((mem) => standing(mem, mem.roles));
+  if (!before.includes(without)) return false;
+  return before.length === 1 && !standing(without, roles);
+}
+
+/** `/organizations/{org}/memberships…` and their privileges, and the explainer. */
+function handleMemberships(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  const memberships = (org.memberships ??= []);
+  const subjectFor = (type: string) =>
+    type === 'user' ? 'member' : type === 'identity' ? 'identity' : 'groups';
+  // Memberships need a membership: an instance admin joins first.
+  if ((org.roles ?? []).length === 0 && /^\/(memberships|permissions:check)/.test(rest)) {
+    return denied('member', 'read');
+  }
+  if (rest === '/memberships' && method === 'GET') {
+    const type = q.get('type');
+    const role = q.get('role');
+    const external = q.get('external');
+    const order = ['user', 'identity', 'group'];
+    const rows = memberships
+      .filter((mem) => !type || mem.type === type)
+      .filter((mem) => may(subjectFor(mem.type), 'read'))
+      .filter((mem) => !role || mem.roles.some((a) => a.role === role))
+      .map((mem) => membershipRowOf(org, mem))
+      .filter((row) => !external || String(row.external) === external)
+      .filter((row) =>
+        fakeMatches(
+          q.get('search'),
+          row.user?.name,
+          row.user?.email,
+          row.identity?.name,
+          row.group?.name,
+        ),
+      );
+    return fakePaged(
+      ent.api,
+      q,
+      'memberships',
+      rows,
+      (row) => `${order.indexOf(row.subject.type)}:${row.id}`,
+    );
+  }
+  if (rest === '/memberships' && method === 'POST') {
+    const type = String(body?.subject?.type ?? '');
+    if (!may(subjectFor(type), 'create') || !may(subjectFor(type), 'grant-privileges')) {
+      return denied(subjectFor(type), 'create');
+    }
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    const id = String(body?.subject?.id ?? '');
+    const who = subjectOf(org, type, id);
+    if (!who) return fakeFail(400, 'principal_out_of_scope', "not this organization's");
+    if (memberships.some((mem) => mem.type === type && mem.subjectId === id)) {
+      return fakeFail(409, 'membership_exists', 'already a member');
+    }
+    const made: FakeOrgMembership = {
+      id: `om-${memberships.length + 1}`,
+      type: type as FakeOrgMembership['type'],
+      subjectId: id,
+      roles: assignmentsOf(org, body?.roles),
+      projectRoles: assignmentsOf(org, body?.projectRoles),
+    };
+    memberships.push(made);
+    return fakeJson(201, membershipRowOf(org, made));
+  }
+  if (rest === '/permissions:check' && method === 'POST') {
+    const mem = memberships.find(
+      (x) => x.type === body?.subject?.type && x.subjectId === body?.subject?.id,
+    );
+    const on = String(body?.on ?? '');
+    const action = String(body?.action ?? '');
+    const matched = (mem?.roles ?? [])
+      .filter((a) => !isOver(a.endsAt))
+      .flatMap((a) =>
+        (orgRoleDocuments[a.role as OrgRole] ?? []).map((rule, ruleIndex) => ({
+          a,
+          rule,
+          ruleIndex,
+        })),
+      )
+      .filter(
+        ({ rule }) =>
+          rule.subject === on &&
+          (Array.isArray(rule.action) ? rule.action : [rule.action]).includes(action),
+      )
+      .map(({ a, rule, ruleIndex }) => ({
+        effect: rule.inverted ? 'forbid' : 'allow',
+        source: 'role',
+        slug: a.role,
+        via: 'direct',
+        ruleIndex,
+        rule,
+      }));
+    const forbidden = matched.some((x) => x.effect === 'forbid');
+    return fakeJson(200, {
+      allowed: matched.length > 0 && !forbidden,
+      reason: forbidden ? 'forbidden' : matched.length > 0 ? 'allowed' : 'no_rule',
+      matched,
+    });
+  }
+  const one = /^\/memberships\/([^/]+)(\/privileges(?:\/([^/]+))?)?$/.exec(rest);
+  if (!one) return null;
+  const mem = memberships.find((x) => x.id === decodeURIComponent(one[1]!));
+  if (!mem) return fakeFail(404, 'membership_not_found', 'no such membership');
+  const subject = subjectFor(mem.type);
+  if (one[2]) {
+    const privileges = (mem.privileges ??= []);
+    if (!one[3] && method === 'GET') {
+      return fakeJson(200, { privileges });
+    }
+    if (!one[3] && method === 'POST') {
+      if (!may(subject, 'grant-privileges')) return denied(subject, 'grant-privileges');
+      const refused = needLicense(ent);
+      if (refused) return refused;
+      const made: Privilege = {
+        id: `pv-${privileges.length + 1}`,
+        slug: String(body?.slug ?? ''),
+        permissions: body?.permissions ?? [],
+        target: body?.target ?? 'scope',
+        isTemporary: false,
+        temporaryMode: '',
+        temporaryRange: '',
+        temporaryAccessStartTime: null,
+        temporaryAccessEndTime: null,
+        expired: false,
+      };
+      privileges.push(made);
+      return fakeJson(201, made);
+    }
+    if (one[3] && method === 'DELETE') {
+      mem.privileges = privileges.filter((x) => x.slug !== decodeURIComponent(one[3]!));
+      return fakeJson(204);
+    }
+    return null;
+  }
+  if (method === 'GET') return fakeJson(200, membershipRowOf(org, mem));
+  if (method === 'PATCH') {
+    if (!may(subject, 'grant-privileges')) return denied(subject, 'grant-privileges');
+    const roles = body?.roles !== undefined ? assignmentsOf(org, body.roles) : mem.roles;
+    const projectRoles =
+      body?.projectRoles !== undefined
+        ? assignmentsOf(org, body.projectRoles)
+        : (mem.projectRoles ?? []);
+    const added =
+      roles.some((a) => !mem.roles.some((b) => b.role === a.role)) ||
+      projectRoles.some((a) => !(mem.projectRoles ?? []).some((b) => b.role === a.role));
+    if (added) {
+      const refused = needLicense(ent);
+      if (refused) return refused;
+    }
+    if (leavesNoAdmin(org, mem, roles)) {
+      return fakeFail(409, 'last_admin', 'the organization needs an admin');
+    }
+    mem.roles = roles;
+    mem.projectRoles = projectRoles;
+    return fakeJson(200, membershipRowOf(org, mem));
+  }
+  if (method === 'DELETE') {
+    if (!may(subject, 'delete')) return denied(subject, 'delete');
+    if (leavesNoAdmin(org, mem, [])) {
+      return fakeFail(409, 'last_admin', 'the organization needs an admin');
+    }
+    const person = mem.type === 'user' ? org.users?.find((u) => u.id === mem.subjectId) : null;
+    if (person && !person.external) {
+      return fakeFail(400, 'principal_out_of_scope', 'a home membership stays');
+    }
+    org.memberships = memberships.filter((x) => x !== mem);
+    return fakeJson(204);
+  }
+  return null;
+}
+
+/** The organization's roles: its three built-ins, then the custom roles it defines for its projects. */
+function orgRolesOf(org: FakeOrganization): Role[] {
+  const builtIns = (['admin', 'member', 'no-access'] as const).map((slug): Role => ({
+    id: null,
+    slug,
+    name: slug === 'no-access' ? 'No access' : slug[0]!.toUpperCase() + slug.slice(1),
+    description: '',
+    builtIn: true,
+    permissions: orgRoleDocuments[slug],
+    assignedCount: 0,
+    hidden: false,
+    hiddenBy: null,
+    scope: 'organization',
+    organization: null,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const custom = (org.roleList ?? [])
+    .slice()
+    .sort((a, b) => (a.slug < b.slug ? -1 : 1))
+    .map((r): Role => ({
+      id: `r-${r.slug}`,
+      slug: r.slug,
+      name: r.name ?? r.slug,
+      description: r.description ?? '',
+      builtIn: false,
+      permissions: r.permissions ?? [],
+      assignedCount: (org.memberships ?? []).filter((mem) =>
+        (mem.projectRoles ?? []).some((a) => a.role === r.slug),
+      ).length,
+      hidden: false,
+      hiddenBy: null,
+      scope: 'project',
+      organization: { id: org.id, slug: org.slug, name: org.name },
+      createdAt: now,
+      updatedAt: now,
+    }));
+  return [...builtIns, ...custom];
+}
+
+/** `/organizations/{org}/roles…`. */
+function handleRoles(
+  ent: FakeEnterprise,
+  org: FakeOrganization,
+  method: string,
+  rest: string,
+  q: URLSearchParams,
+  body: any, // eslint-disable-line @typescript-eslint/no-explicit-any -- as in handle
+  may: (subject: string, verb: string) => boolean,
+  denied: (subject: string, verb: string) => Response,
+): Response | null {
+  const list = (org.roleList ??= []);
+  if (rest === '/roles' && method === 'GET') {
+    if (!may('role', 'read')) return denied('role', 'read');
+    const rows = orgRolesOf(org).filter((r) => fakeMatches(q.get('search'), r.name, r.slug));
+    return fakePaged(ent.api, q, 'roles', rows, (_row, index) => String(index).padStart(6, '0'));
+  }
+  if (rest === '/roles' && method === 'POST') {
+    if (!may('role', 'create')) return denied('role', 'create');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    const slug = String(body?.slug ?? '');
+    if (['admin', 'member', 'viewer', 'no-access'].includes(slug)) {
+      return fakeFail(400, 'role_slug_reserved', 'reserved');
+    }
+    if (list.some((r) => r.slug === slug)) return fakeFail(409, 'role_slug_taken', 'taken');
+    list.push({
+      slug,
+      name: String(body?.name ?? slug),
+      description: String(body?.description ?? ''),
+      permissions: body?.permissions ?? [],
+    });
+    return fakeJson(
+      201,
+      orgRolesOf(org).find((r) => r.slug === slug),
+    );
+  }
+  const one = /^\/roles\/([^/]+)$/.exec(rest);
+  if (!one) return null;
+  const slug = decodeURIComponent(one[1]!);
+  const role = orgRolesOf(org).find((r) => r.slug === slug);
+  if (!role) return fakeFail(404, 'role_not_found', 'no such role');
+  if (method === 'GET') {
+    if (!may('role', 'read')) return denied('role', 'read');
+    return fakeJson(200, role);
+  }
+  if (role.builtIn) return fakeFail(400, 'field_not_supported', 'built-in', { field: 'hidden' });
+  const stored = list.find((r) => r.slug === slug)!;
+  if (method === 'PATCH') {
+    if (!may('role', 'edit')) return denied('role', 'edit');
+    const refused = needLicense(ent);
+    if (refused) return refused;
+    if (body?.name !== undefined) stored.name = String(body.name);
+    if (body?.slug !== undefined) stored.slug = String(body.slug);
+    if (body?.description !== undefined) stored.description = String(body.description);
+    if (body?.permissions !== undefined) stored.permissions = body.permissions;
+    return fakeJson(
+      200,
+      orgRolesOf(org).find((r) => r.slug === stored.slug),
+    );
+  }
+  if (method === 'DELETE') {
+    if (!may('role', 'delete')) return denied('role', 'delete');
+    if (role.assignedCount > 0) {
+      return fakeFail(409, 'role_in_use', 'in use', { count: role.assignedCount });
+    }
+    org.roleList = list.filter((r) => r !== stored);
     return fakeJson(204);
   }
   return null;

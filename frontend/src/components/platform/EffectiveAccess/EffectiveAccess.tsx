@@ -225,7 +225,7 @@ function EffectiveAccess({
           ) : (
             <ul className="space-y-2">
               {answer.matched.map((matched, index) => (
-                <RuleRow key={index} matched={matched} roles={roles} />
+                <MatchedRuleRow key={index} matched={matched} roles={roles} />
               ))}
             </ul>
           )}
@@ -245,7 +245,7 @@ function EffectiveAccess({
         {showAll ? (
           <ul className="space-y-2">
             {rules.map((rule, index) => (
-              <RuleRow key={index} matched={rule} roles={roles} />
+              <MatchedRuleRow key={index} matched={rule} roles={roles} />
             ))}
           </ul>
         ) : null}
@@ -323,7 +323,8 @@ function ViaWords({ via }: { via: Via }) {
  * One rule, with what it is in (a role, an additional privilege, or one of
  * the organization's guardrails) and how the principal comes to hold it.
  */
-function RuleRow({ matched, roles }: { matched: MatchedRule; roles: Role[] }) {
+/** One rule that matched, what it does, and where the principal holds it. */
+export function MatchedRuleRow({ matched, roles }: { matched: MatchedRule; roles: Role[] }) {
   const via = readVia(matched.via);
   return (
     <li className="flex gap-2">

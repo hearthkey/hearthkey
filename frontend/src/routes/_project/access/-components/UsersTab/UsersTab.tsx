@@ -124,7 +124,11 @@ export function UsersTab({
         <TableBody>
           {page.items.length === 0 ? (
             <TableEmpty colSpan={6 + columns.length}>
-              {typed === '' && role === '' ? m.access_empty_users() : m.access_empty_filtered()}
+              {typed !== '' || role !== ''
+                ? m.access_empty_filtered()
+                : extension
+                  ? m.org_access_empty_users()
+                  : m.access_empty_users()}
             </TableEmpty>
           ) : (
             <MemberRows items={page.items} colSpan={6 + columns.length}>

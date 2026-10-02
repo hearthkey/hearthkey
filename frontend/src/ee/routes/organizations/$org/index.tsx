@@ -5,13 +5,17 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tansta
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { ConfirmDialog, PageHeader } from '@/components/platform';
 import {
+  adminMembershipsQueryOptions,
   groupBySlug,
   groupListQueryOptions,
   groupMemberPageQueryOptions,
   groupQueryOptions,
   identityPageQueryOptions,
   meQueryOptions,
+  membershipPageQueryOptions,
   organizationKey,
+  permissionsQueryOptions,
+  rolesQueryOptions,
   statusQueryOptions,
   userCountQueryOptions,
   userPageQueryOptions,
@@ -22,6 +26,7 @@ import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { Rich } from '@/lib/i18n';
 import { cursorParam, ensurePage, storedPageSize, textParam } from '@/lib/pagination';
+import { can } from '@/lib/can';
 import { getSession, useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import {
@@ -36,6 +41,7 @@ import type { Organization } from '@/ee/api';
 import { LicenseNotice } from '@/ee/components/LicenseNotice';
 import { organizationAbility, orgRoleName } from '@/ee/lib/organization';
 import { openTabOf, shownTabs } from './-components/tabs';
+import { AccessTab, accessKinds } from './-components/AccessTab';
 import { GroupsTab } from './-components/GroupsTab';
 import { IdentitiesTab } from './-components/IdentitiesTab';
 import { PeopleTab } from './-components/PeopleTab';
@@ -59,6 +65,8 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
     cursor: cursorParam(search.cursor),
     status: userStatuses.find((s) => s === search.status),
     group: textParam(search.group),
+    kind: accessKinds.find((k) => k === search.kind),
+    role: textParam(search.role),
   }),
   beforeLoad: ({ location }) => requireSession(location.href),
   loaderDeps: ({ search }) => ({
@@ -67,6 +75,8 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
     cursor: search.cursor,
     status: search.status,
     group: search.group,
+    kind: search.kind,
+    role: search.role,
   }),
   loader: async ({ context, params, deps, location }) => {
     const [organization, permissions, , me] = await Promise.all([
@@ -120,6 +130,36 @@ export const Route = createFileRoute('/admin/(ee)/organizations/$org/')({
             ),
           ]);
         }
+        break;
+      }
+      case 'access': {
+        const [rules, roles] = await Promise.all([
+          context.queryClient.ensureQueryData(permissionsQueryOptions(scope)),
+          context.queryClient.ensureQueryData(rolesQueryOptions(scope)),
+        ]);
+        const kinds = (
+          [
+            ['users', 'user', 'member'],
+            ['identities', 'identity', 'identity'],
+            ['groups', 'group', 'groups'],
+          ] as const
+        ).filter(([, , subject]) => can(rules.permissions, subject, 'read'));
+        const open = kinds.find(([tab]) => tab === deps.kind) ?? kinds[0];
+        const role = roles.some((r) => r.slug === deps.role) ? (deps.role ?? '') : '';
+        await Promise.all([
+          open
+            ? page(
+                context.queryClient.ensureQueryData(
+                  membershipPageQueryOptions(scope, open[1], { ...at, role }),
+                ),
+              )
+            : null,
+          ...kinds
+            .filter(([, kind]) => kind !== 'identity')
+            .map(([, kind]) =>
+              context.queryClient.ensureQueryData(adminMembershipsQueryOptions(scope, kind)),
+            ),
+        ]);
         break;
       }
       case 'identities':
@@ -226,6 +266,26 @@ function OrganizationPage() {
             // Another group is a new entry, its members table from the start.
             onGroup: (group, replace = false) =>
               void navigate({ search: { tab: 'groups', group }, replace }),
+          }}
+        />
+      ),
+    },
+    access: {
+      label: () => m.org_tab_access(),
+      render: () => (
+        <AccessTab
+          organization={organization}
+          address={{
+            ...tabAddress('access'),
+            kind: openTab === 'access' ? address.kind : undefined,
+            role: openTab === 'access' ? address.role : undefined,
+            onRole: (role) =>
+              void navigate({
+                search: (prev) => ({ ...prev, role: role || undefined, cursor: undefined }),
+                replace: true,
+              }),
+            // Another kind is a new entry, starting with nothing of the last one's.
+            onKind: (kind) => void navigate({ search: { tab: 'access', kind } }),
           }}
         />
       ),
