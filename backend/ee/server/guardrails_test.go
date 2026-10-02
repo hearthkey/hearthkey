@@ -43,12 +43,12 @@ func (e *env) addIdentity(token, project, id, role string) {
 	}
 }
 
-// putIn writes one secret into an environment of a project.
-func (e *env) putIn(token, project, env, key, value string) {
+// putTZ writes TZ=UTC into an environment of a project.
+func (e *env) putTZ(token, project, env string) {
 	e.t.Helper()
-	if res := e.call(http.MethodPut, "/api/v1/projects/"+project+"/environments/"+env+"/secrets/"+key, token,
-		map[string]any{"value": value}, nil); res.StatusCode != http.StatusCreated {
-		e.t.Fatalf("put %s in %s/%s: %d", key, project, env, res.StatusCode)
+	if res := e.call(http.MethodPut, "/api/v1/projects/"+project+"/environments/"+env+"/secrets/TZ", token,
+		map[string]any{"value": "UTC"}, nil); res.StatusCode != http.StatusCreated {
+		e.t.Fatalf("put TZ in %s/%s: %d", project, env, res.StatusCode)
 	}
 }
 
@@ -81,12 +81,12 @@ func TestGuardrails(t *testing.T) {
 	grace := e.invite(admin.Token, "grace@example.com")
 	acme := e.organization(admin.Token, "acme")
 	e.project(admin.Token, "web", &acme.ID)
-	e.putIn(admin.Token, "web", "prod", "TZ", "UTC")
-	e.putIn(admin.Token, "web", "dev", "TZ", "UTC")
+	e.putTZ(admin.Token, "web", "prod")
+	e.putTZ(admin.Token, "web", "dev")
 	bot, botToken := e.identity(admin.Token, "deployer")
 	e.addIdentity(admin.Token, "web", bot.ID, "viewer")
 	e.project(admin.Token, "api", &acme.ID)
-	e.putIn(admin.Token, "api", "prod", "TZ", "UTC")
+	e.putTZ(admin.Token, "api", "prod")
 	e.addIdentity(admin.Token, "api", bot.ID, "admin")
 	if got := e.readTZ(botToken, "web", "prod"); got != http.StatusOK {
 		t.Fatalf("before any guardrail: %d", got)

@@ -106,6 +106,16 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	lic := &testLicense{enabled: true}
+	e := newEnvWith(t, func(*store.Store, *kms.Ring, *slog.Logger) license.Manager { return lic })
+	e.lic = lic
+	return e
+}
+
+// newEnvWith is newEnv with the licence the server runs on built by licence,
+// from the store and the key ring it runs on, as main builds it.
+func newEnvWith(t *testing.T, licence func(*store.Store, *kms.Ring, *slog.Logger) license.Manager) *env {
+	t.Helper()
 	pool := testdb.Open(t)
 	logs := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logs, nil))
@@ -118,14 +128,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lic := &testLicense{enabled: true}
+	lic := licence(st, ring, log)
 	orgs := eeorgs.New(eeorgs.Options{Store: st, License: lic, Log: log})
 	h := server.New(config.Config{}, pool, ring, log, server.Options{
 		License: lic, Organizations: orgs, Extensions: []server.Extension{New(orgs, lic, log)},
 	})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return &env{Server: ts, t: t, db: pool, st: st, lic: lic, orgs: orgs, logs: logs}
+	return &env{Server: ts, t: t, db: pool, st: st, orgs: orgs, logs: logs}
 }
 
 // call sends a JSON request and decodes the response into out when non-nil.
@@ -340,14 +350,7 @@ func (e *env) ownedPerson(token, email string) person {
 	if res := e.call(http.MethodPost, "/api/v1/organizations/acme/users", token, map[string]any{"email": email, "sendMail": false}, &inv); res.StatusCode != http.StatusCreated {
 		e.t.Fatalf("invite %s into acme: %d", email, res.StatusCode)
 	}
-	link := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
-	var sess api.SessionResponse
-	res := e.call(http.MethodPost, "/api/v1/invitations/"+link+":accept", "",
-		map[string]any{"firstName": "Wile", "lastName": "Coyote", "password": adminPassword}, &sess)
-	if res.StatusCode != http.StatusOK || sess.Token == "" {
-		e.t.Fatalf("accept %s: %d", email, res.StatusCode)
-	}
-	return person{ID: inv.User.ID, Email: email, Token: sess.Token}
+	return person{ID: inv.User.ID, Email: email, Token: e.accept(inv.Link, "Wile")}
 }
 
 // signIn is a whole sign-in with a password and no second step.
