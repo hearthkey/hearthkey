@@ -3,13 +3,8 @@ import type {
   GroupRef,
   InviteProjectGrant,
   IssuedLink,
-  Membership,
   OrganizationRef,
-  Privilege,
   RequireMfa,
-  Role,
-  RoleAssignment,
-  RoleAssignmentRequest,
   Rule,
   UserRef,
 } from '@/lib/api';
@@ -228,45 +223,4 @@ export interface OrganizationInviteRequest {
 
 export interface OrganizationInvite extends IssuedLink {
   user: OrganizationUser;
-}
-
-/**
- * A membership as the organization's routes answer it: the project
- * membership's fields, plus where it attaches, whether its holder comes from
- * outside, and the project roles it applies in every owned project.
- */
-export interface OrganizationMembership extends Membership {
-  scope: 'project' | 'organization';
-  organization: OrganizationRef | null;
-  inherited: boolean;
-  external: boolean;
-  projectRoles: RoleAssignment[];
-}
-
-/** An organization membership's write: its own roles, its project roles, or both. */
-export interface PatchOrganizationMembershipRequest {
-  roles?: RoleAssignmentRequest[];
-  projectRoles?: RoleAssignmentRequest[];
-}
-
-/**
- * A privilege on an organization membership: `scope` grants at the
- * organization (`project: create`, `identity: create`), `projects` a document
- * that applies in every project it owns.
- */
-export interface OrganizationPrivilege extends Privilege {
-  target: 'scope' | 'projects';
-}
-
-export interface CreateOrganizationPrivilegeRequest {
-  slug: string;
-  permissions: Rule[];
-  target: 'scope' | 'projects';
-  temporaryRange?: string;
-}
-
-/** A role on an organization's list: a built-in organization role, or a custom project role. */
-export interface OrganizationRole extends Role {
-  scope: 'project' | 'organization';
-  organization: OrganizationRef | null;
 }

@@ -76,17 +76,30 @@ export interface RoleAssignmentRequest {
 export interface CreateMembershipRequest {
   subject: Subject;
   roles: RoleAssignmentRequest[];
+  /** An organization membership only: the project roles it applies in every project it owns. */
+  projectRoles?: RoleAssignmentRequest[];
 }
 
-/** Replaces the membership's whole set of role assignments. */
+/**
+ * Replaces the membership's whole set of role assignments, its project roles
+ * (an organization membership only), or both: each set given is replaced
+ * whole, and one left out stays as it is.
+ */
 export interface UpdateMembershipRequest {
-  roles: RoleAssignmentRequest[];
+  roles?: RoleAssignmentRequest[];
+  projectRoles?: RoleAssignmentRequest[];
 }
 
 export interface CreatePrivilegeRequest {
   slug: string;
   permissions: Rule[];
   temporaryRange?: string;
+  /**
+   * An organization membership only: `scope` grants at the organization
+   * (`project: create`, `identity: create`), `projects` a document that applies
+   * in every project it owns. Absent is `scope`.
+   */
+  target?: 'scope' | 'projects';
 }
 
 /** The question the effective-access sheet asks about someone else. */

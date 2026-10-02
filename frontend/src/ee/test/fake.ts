@@ -6,7 +6,14 @@
  * route it does not know is answered here. `/status` and `/auth/me` gain the
  * licence's features and the caller's organizations.
  */
-import type { OrganizationStanding, Project, Rule, UserRef, UserStatus } from '@/lib/api';
+import type {
+  OrganizationStanding,
+  Privilege,
+  Project,
+  Rule,
+  UserRef,
+  UserStatus,
+} from '@/lib/api';
 import { fakeFail, fakeJson, fakeMatches, fakePaged } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 import type {
@@ -16,7 +23,6 @@ import type {
   LicenseState,
   Organization,
   OrganizationPolicy,
-  OrganizationPrivilege,
   OrganizationUser,
   OrgRole,
 } from '@/ee/api';
@@ -66,7 +72,7 @@ export interface FakeOrgMembership {
   roles: FakeOrgAssignment[];
   projectRoles?: FakeOrgAssignment[];
   external?: boolean;
-  privileges?: OrganizationPrivilege[];
+  privileges?: Privilege[];
 }
 
 export interface FakeOrgRole {
