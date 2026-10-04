@@ -12,8 +12,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 type fakeCounts struct {

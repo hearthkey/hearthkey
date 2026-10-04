@@ -12,7 +12,7 @@ import (
 	"log/slog"
 	"runtime"
 
-	"github.com/hearthkey/hearthkey-backend/internal/version"
+	"github.com/hearthkey/hearthkey/backend/internal/version"
 )
 
 // Event is one telemetry payload. The JSON field names are the wire

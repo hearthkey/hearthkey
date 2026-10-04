@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
 )
 
 // newKey is a signing key of the licence service's, for tests.

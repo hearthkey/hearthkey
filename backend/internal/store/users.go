@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const userColumns = "u.id, u.email, u.password_hash, u.first_name, u.last_name, u.display_name, " +

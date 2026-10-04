@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // sortedKeys is the keys of a map in order, so that a row built from one comes

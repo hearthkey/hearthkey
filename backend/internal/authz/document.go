@@ -23,7 +23,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // ErrPermissionsInvalid is returned for a document outside the grammar. Its

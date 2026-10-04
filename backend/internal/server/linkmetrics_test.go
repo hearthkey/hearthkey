@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/config"
-	"github.com/hearthkey/hearthkey-backend/internal/metrics"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/metrics"
 )
 
 // The two single-use-link counters are wired to the routes that make, replace,

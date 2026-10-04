@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // actionTokenBytes is the entropy in a single-use link, the same as a bearer

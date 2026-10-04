@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/ee/license"
+	"github.com/hearthkey/hearthkey/backend/ee/license"
 )
 
 // The key is made once, kept owner-only, and read back the same; a check-in

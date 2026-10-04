@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/version"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/version"
 )
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {

@@ -1,9 +1,9 @@
 package api
 
 import (
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/projects"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/projects"
 )
 
 // MembershipResponse is one membership as the routes serve it.

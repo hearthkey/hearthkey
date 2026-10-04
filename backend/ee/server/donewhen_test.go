@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	eelicense "github.com/hearthkey/hearthkey-backend/ee/license"
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/kms"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	eelicense "github.com/hearthkey/hearthkey/backend/ee/license"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/kms"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // licenceService is the private licence service as the server sees it: it

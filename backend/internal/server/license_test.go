@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/config"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
 )
 
 // fakeLicense is a license.Manager whose answers the test sets. The real one

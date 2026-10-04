@@ -3,9 +3,9 @@ package api
 import (
 	"encoding/json"
 
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/projects"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/projects"
 )
 
 // PrivilegeResponse is one additional privilege as the routes serve it.

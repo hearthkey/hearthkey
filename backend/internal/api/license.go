@@ -1,8 +1,8 @@
 package api
 
 import (
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
 )
 
 // FeaturesResponse is every licensed feature's named check, answered. A

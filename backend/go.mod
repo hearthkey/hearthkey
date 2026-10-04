@@ -1,4 +1,4 @@
-module github.com/hearthkey/hearthkey-backend
+module github.com/hearthkey/hearthkey/backend
 
 go 1.26.0
 

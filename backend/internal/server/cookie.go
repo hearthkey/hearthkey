@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
 )
 
 // A browser session is the same opaque token a bearer client would send,

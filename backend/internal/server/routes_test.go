@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
 )
 
 // The README's route table is what a client is written from, so it must name

@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const kmsKeyColumns = "id, version, wrapped_key, active, created_at"

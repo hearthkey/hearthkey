@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 // overviewFixture is a store with one project of three environments, dev,

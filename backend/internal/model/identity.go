@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // MaxIdentityNameLength bounds an identity's name.

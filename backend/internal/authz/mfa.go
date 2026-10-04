@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // Two-step verification is required by a level, never by a project: the

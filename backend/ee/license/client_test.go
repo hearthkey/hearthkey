@@ -18,10 +18,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // memSettings is instance_settings in memory.

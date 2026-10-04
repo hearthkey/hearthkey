@@ -6,13 +6,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/projects"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/projects"
 )
 
 // A project's roles: the four built-in ones, which are Go values, and the ones

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // A grant — a role assignment, a privilege, an instance privilege — can be

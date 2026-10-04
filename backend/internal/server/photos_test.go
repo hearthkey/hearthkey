@@ -21,15 +21,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/config"
-	"github.com/hearthkey/hearthkey-backend/internal/crypto"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/kms"
-	"github.com/hearthkey/hearthkey-backend/internal/metrics"
-	"github.com/hearthkey/hearthkey-backend/internal/photos"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/crypto"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/kms"
+	"github.com/hearthkey/hearthkey/backend/internal/metrics"
+	"github.com/hearthkey/hearthkey/backend/internal/photos"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 // upload sends raw bytes with a content type of its own, which no other

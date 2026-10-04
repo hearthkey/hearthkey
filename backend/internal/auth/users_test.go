@@ -15,15 +15,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/crypto"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/kms"
-	"github.com/hearthkey/hearthkey-backend/internal/mail"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/crypto"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/kms"
+	"github.com/hearthkey/hearthkey/backend/internal/mail"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 // recordingSender is a mail.Sender that keeps what it was given instead of

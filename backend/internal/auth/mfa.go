@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // A second factor turns signing in into two steps. The password step goes

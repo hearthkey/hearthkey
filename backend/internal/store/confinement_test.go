@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // The confinement rule itself, every combination of owner and place.

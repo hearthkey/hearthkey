@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const folderColumns = "f.id, f.project_id, f.parent_id, f.name, f.path, f.description, f.deleted_at, f.created_at, f.updated_at"

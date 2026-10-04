@@ -3,7 +3,7 @@ package version
 
 import "runtime"
 
-// Set with -ldflags "-X github.com/hearthkey/hearthkey-backend/internal/version.Version=..." (see the root Makefile).
+// Set with -ldflags "-X github.com/hearthkey/hearthkey/backend/internal/version.Version=..." (see the root Makefile).
 var (
 	Version = "dev"
 	Commit  = "none"

@@ -10,14 +10,14 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 // rolesFixture is the projects fixture with a project and a second person to

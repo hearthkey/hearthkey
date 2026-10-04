@@ -3,7 +3,7 @@ package authz
 import (
 	"slices"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // Resource is the thing an action is attempted on, as the properties a rule's

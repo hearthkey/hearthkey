@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // ErrInternal is the answer to anything the server did not expect. The

@@ -3,7 +3,7 @@ package server
 import (
 	"strings"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
 )
 
 // tokenPrefixes is the whole vocabulary of prefixes a token this server issues

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const identityColumns = "id, name, client_id, client_secret_hash, last_login_at, created_by AS created_by_id, organization_id, created_at, updated_at" //nolint:gosec // column list, not a credential

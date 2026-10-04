@@ -1,6 +1,6 @@
 package authz
 
-import "github.com/hearthkey/hearthkey-backend/internal/apierr"
+import "github.com/hearthkey/hearthkey/backend/internal/apierr"
 
 // A guardrail is an organization's rule list that binds every principal of
 // one kind in every project the organization owns, whatever roles they hold

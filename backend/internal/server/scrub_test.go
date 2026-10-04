@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/config"
-	"github.com/hearthkey/hearthkey-backend/internal/metrics"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/metrics"
 )
 
 // A single-use link is a page of the web UI, so its token arrives in the URL

@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hearthkey/hearthkey-backend/internal/db"
+	"github.com/hearthkey/hearthkey/backend/internal/db"
 )
 
 // EnvVar names the connection string the database-backed tests use.

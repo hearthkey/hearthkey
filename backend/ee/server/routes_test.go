@@ -11,8 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/config"
-	"github.com/hearthkey/hearthkey-backend/internal/server"
+	"github.com/hearthkey/hearthkey/backend/internal/config"
+	"github.com/hearthkey/hearthkey/backend/internal/server"
 )
 
 // The README's enterprise route table is what a client is written from, so it

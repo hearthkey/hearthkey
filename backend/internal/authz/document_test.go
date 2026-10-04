@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // exampleDocument is a hand-written document exercising $in, $glob, a bare

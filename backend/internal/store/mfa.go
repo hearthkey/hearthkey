@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const totpColumns = "user_id, sealed_secret, kms_key_version, confirmed_at, last_used_step, last_used_at, created_at" //nolint:gosec // column list, not a credential

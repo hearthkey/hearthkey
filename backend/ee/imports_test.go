@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/hearthkey/hearthkey-backend"
+const modulePath = "github.com/hearthkey/hearthkey/backend"
 
 // The open code must build, and mean the same, without the enterprise tree:
 // it defines the interfaces and ee/ plugs into them. So no package outside

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // A guardrail is the project grammar with every rule a forbid: an allow rule

@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const projectColumns = "p.id, p.name, p.slug, p.description, p.created_by, p.organization_id, p.secret_overwrite, p.color, p.deleted_at, p.created_at, p.updated_at"

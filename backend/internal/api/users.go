@@ -1,8 +1,8 @@
 package api
 
 import (
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 )
 
 // AdminUserResponse is a person as the administrative routes return them:

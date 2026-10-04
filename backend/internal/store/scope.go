@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
 )
 
 // Scope is what a caller may see. It becomes a condition in the WHERE clause

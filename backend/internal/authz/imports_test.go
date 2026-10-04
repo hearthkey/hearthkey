@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/hearthkey/hearthkey-backend/"
+const modulePath = "github.com/hearthkey/hearthkey/backend/"
 
 // The permission engine is the specification everything else is checked
 // against, so it stays a library: no HTTP, no database, no store. Anything it

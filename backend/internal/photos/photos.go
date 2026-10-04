@@ -31,8 +31,8 @@ import (
 	// The WebP decoder, registered the same way.
 	_ "golang.org/x/image/webp"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const (

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 )
 
 // A project does not leave its organization while its own memberships hold

@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const cliLoginColumns = "id, secret_hash, user_code, label, started_from, status, sealed_token, kms_key_version, access_token_id, approved_by, created_at, expires_at" //nolint:gosec // column list, not a credential

@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
 )
 
 // ?search= narrows the folder and secret listings to rows whose name or key

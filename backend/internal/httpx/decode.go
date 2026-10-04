@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // MaxBodyBytes bounds a JSON request body. Secret values are at most 64 KiB,

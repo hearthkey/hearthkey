@@ -3,8 +3,8 @@ package api
 import (
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 )
 
 // IdentityResponse is a machine identity as the API returns it. The client

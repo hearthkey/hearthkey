@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/ee/license"
+	"github.com/hearthkey/hearthkey/backend/ee/license"
 )
 
 func main() {

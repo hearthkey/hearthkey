@@ -3,7 +3,7 @@ package authz
 import (
 	"slices"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 var (

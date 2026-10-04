@@ -10,10 +10,10 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
-	"github.com/hearthkey/hearthkey-backend/internal/webauthntest"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/webauthntest"
 )
 
 // registerPasskey runs both halves of a registration for c and returns the

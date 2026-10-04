@@ -9,7 +9,7 @@ import (
 
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 )
 
 // MaxNameLength bounds a person's first and last name, each.

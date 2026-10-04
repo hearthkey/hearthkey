@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/crypto"
-	"github.com/hearthkey/hearthkey-backend/internal/kms"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
-	"github.com/hearthkey/hearthkey-backend/internal/testdb"
+	"github.com/hearthkey/hearthkey/backend/internal/crypto"
+	"github.com/hearthkey/hearthkey/backend/internal/kms"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
 
 // The same life against the real store and key ring: the key sealed under the

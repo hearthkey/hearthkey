@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/organizations"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/organizations"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // A user, an identity or a group is instance-level or owned by one

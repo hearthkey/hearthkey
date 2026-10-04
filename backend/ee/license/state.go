@@ -3,7 +3,7 @@ package license
 import (
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
 )
 
 // GracePeriod is how long an instance keeps behaving as licensed after its

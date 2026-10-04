@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
 )
 
 // Step-up is what stops a borrowed unlocked laptop from quietly adding the

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 const environmentColumns = "e.id, e.project_id, e.name, e.slug, e.position, e.secret_default, e.deleted_at, e.created_at, e.updated_at"

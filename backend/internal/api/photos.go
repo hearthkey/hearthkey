@@ -3,7 +3,7 @@ package api
 import (
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // PhotoResponse is returned by PUT /account/photo: the new versioned URL,

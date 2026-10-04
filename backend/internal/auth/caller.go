@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
 // Caller is the authenticated principal behind a request, as resolved by the

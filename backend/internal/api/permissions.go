@@ -1,7 +1,7 @@
 package api
 
 import (
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
 )
 
 // PermissionsResponse is returned by GET /projects/{project}/permissions: the

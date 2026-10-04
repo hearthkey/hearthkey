@@ -3,7 +3,7 @@ package server
 import (
 	"errors"
 
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
 )
 
 // LinkMetrics counts what becomes of the single-use links this server issues:

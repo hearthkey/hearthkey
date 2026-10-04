@@ -15,17 +15,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	eeorgs "github.com/hearthkey/hearthkey-backend/ee/organizations"
-	"github.com/hearthkey/hearthkey-backend/internal/api"
-	"github.com/hearthkey/hearthkey-backend/internal/auth"
-	"github.com/hearthkey/hearthkey-backend/internal/authz"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/license"
-	"github.com/hearthkey/hearthkey-backend/internal/model"
-	"github.com/hearthkey/hearthkey-backend/internal/organizations"
-	"github.com/hearthkey/hearthkey-backend/internal/projects"
-	"github.com/hearthkey/hearthkey-backend/internal/server"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
+	"github.com/hearthkey/hearthkey/backend/internal/api"
+	"github.com/hearthkey/hearthkey/backend/internal/auth"
+	"github.com/hearthkey/hearthkey/backend/internal/authz"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/license"
+	"github.com/hearthkey/hearthkey/backend/internal/model"
+	"github.com/hearthkey/hearthkey/backend/internal/organizations"
+	"github.com/hearthkey/hearthkey/backend/internal/projects"
+	"github.com/hearthkey/hearthkey/backend/internal/server"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // Routes is the organization routes, an internal/server Extension.

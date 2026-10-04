@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/hearthkey/hearthkey-backend/internal/apierr"
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/apierr"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 )
 
 // MaxExportPaths bounds the folder list of one export. Each path is one

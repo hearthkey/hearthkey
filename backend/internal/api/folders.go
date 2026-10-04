@@ -3,8 +3,8 @@ package api
 import (
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/httpx"
-	"github.com/hearthkey/hearthkey-backend/internal/store"
+	"github.com/hearthkey/hearthkey/backend/internal/httpx"
+	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
 // FolderResponse is one folder with what it holds.

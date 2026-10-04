@@ -3,7 +3,7 @@ package model
 import (
 	"testing"
 
-	"github.com/hearthkey/hearthkey-backend/internal/model/globtest"
+	"github.com/hearthkey/hearthkey/backend/internal/model/globtest"
 )
 
 // The table in globtest is the specification; the SQL predicate that filters

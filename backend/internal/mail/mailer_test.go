@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hearthkey/hearthkey-backend/internal/audit"
+	"github.com/hearthkey/hearthkey/backend/internal/audit"
 )
 
 // fakeSender is a Sender whose behaviour and observations are set by the
