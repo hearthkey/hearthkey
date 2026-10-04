@@ -1,7 +1,7 @@
 # Binary releases for the server. The Docker image is built separately in the release workflow.
 # Bundle the UI into internal/web/dist (make ui) before `goreleaser release` so it is embedded.
 version: 2
-project_name: hearthkey-backend
+project_name: hearthkey-server
 
 before:
   hooks:
