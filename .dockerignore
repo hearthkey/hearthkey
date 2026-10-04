@@ -1,0 +1,14 @@
+.git/
+.gitea/
+**/.env
+**/*.test
+backend/bin/
+backend/dist/
+backend/.dev-license.key
+backend/internal/web/dist/
+frontend/node_modules/
+frontend/dist/
+frontend/src/paraglide/
+frontend/messages/en-XA.json
+frontend/*.tar.gz
+frontend/.tanstack/

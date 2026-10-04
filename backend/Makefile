@@ -7,15 +7,9 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/internal/version.Commit=$(COMMIT) -X $(MODULE)/internal/version.Date=$(DATE)
 
-# Web UI, released separately from src.rnda.dev/hearthkey/hearthkey-frontend and embedded at build time.
-# Set GITEA_TOKEN to a token that can read that repo while it is private.
-FRONTEND_REPO    := hearthkey/hearthkey-frontend
-FRONTEND_VERSION ?= $(shell cat FRONTEND_VERSION)
-FRONTEND_URL     := https://src.rnda.dev/$(FRONTEND_REPO)/releases/download/v$(FRONTEND_VERSION)/hearthkey-frontend-$(FRONTEND_VERSION).tar.gz
-# The frontend's CI publishes every main build as the generic package hearthkey-frontend, version "dev".
-FRONTEND_DEV_URL := https://src.rnda.dev/api/packages/hearthkey/generic/hearthkey-frontend/dev/hearthkey-frontend.tar.gz
-UI_DIR           := internal/web/dist
-IMAGE            ?= src.rnda.dev/hearthkey/hearthkey-backend
+# Web UI, built from ../frontend and embedded at build time.
+UI_DIR := internal/web/dist
+IMAGE  ?= src.rnda.dev/hearthkey/hearthkey-backend
 
 .PHONY: help
 help: ## Show this help
@@ -58,8 +52,8 @@ build: ## Build bin/hearthkey-server
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/hearthkey-server ./cmd/hearthkey-server
 
 .PHONY: image
-image: ## Build the Docker image (bundles whatever is in internal/web/dist; run `make ui` first for a UI)
-	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t $(IMAGE):$(VERSION) .
+image: ## Build the Docker image, UI included, from the repository root's Dockerfile
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t $(IMAGE):$(VERSION) ..
 
 ## ---- development licence (never in production) ---------------------------
 
@@ -83,18 +77,8 @@ run-licensed: ## Run a devlicense build of the server licensed by `make dev-lice
 ## ---- web ui ----------------------------------------------------------------
 
 .PHONY: ui
-ui: ui-clean ## Download the frontend release pinned in FRONTEND_VERSION into internal/web/dist
-	@curl -fsSL $${GITEA_TOKEN:+-H "Authorization: token $$GITEA_TOKEN"} "$(FRONTEND_URL)" | tar -xz -C $(UI_DIR)
-	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
-
-.PHONY: ui-dev
-ui-dev: ui-clean ## Download the frontend's newest main build (generic package "dev") into internal/web/dist
-	@curl -fsSL $${GITEA_TOKEN:+-H "Authorization: token $$GITEA_TOKEN"} "$(FRONTEND_DEV_URL)" | tar -xz -C $(UI_DIR)
-	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
-
-.PHONY: ui-local
-ui-local: ui-clean ## Build ../frontend from source and bundle it (side-by-side checkout)
-	cd ../frontend && pnpm install --frozen-lockfile && pnpm build
+ui: ui-clean ## Build ../frontend and bundle it into internal/web/dist
+	cd ../frontend && pnpm install --frozen-lockfile && HEARTHKEY_UI_VERSION=$(VERSION) pnpm build
 	cp -r ../frontend/dist/. $(UI_DIR)/
 	@echo "bundled web ui $$(cat $(UI_DIR)/VERSION)"
 

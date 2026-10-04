@@ -1,6 +1,0 @@
-bin/
-dist/
-*.test
-.env
-.git/
-.github/

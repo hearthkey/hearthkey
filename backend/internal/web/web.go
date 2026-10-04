@@ -1,8 +1,8 @@
 // Package web serves the built frontend from the binary.
 //
-// The frontend is developed in a separate repository (hearthkey/hearthkey-frontend)
-// and released as a tarball of its Vite build. `make ui` unpacks the pinned
-// release into dist/ before `go build`, and go:embed picks it up. When dist/
+// The frontend lives beside this module in ../frontend. `make ui` (or the
+// repository's Dockerfile) copies its Vite build into dist/ before `go build`,
+// and go:embed picks it up. When dist/
 // holds no index.html, the server serves a small placeholder page instead, so
 // backend-only builds keep working.
 package web
