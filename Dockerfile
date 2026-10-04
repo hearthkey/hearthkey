@@ -6,12 +6,15 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine AS ui-build
 ARG VERSION=dev
 WORKDIR /src/frontend
+# The pnpm store lives on a cache mount, and install, build and the removal of
+# node_modules are one step, so no layer carries dependencies: the registry sits
+# behind Cloudflare, which refuses a request over 100 MB, and a layer is pushed
+# as one request.
+ENV npm_config_store_dir=/pnpm/store
 RUN corepack enable
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm fetch --frozen-lockfile
 COPY frontend/ ./
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile --offline && HEARTHKEY_UI_VERSION="$VERSION" pnpm build
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile && HEARTHKEY_UI_VERSION="$VERSION" pnpm build && rm -rf node_modules
 
 FROM scratch AS ui
 COPY --from=ui-build /src/frontend/dist/ /
