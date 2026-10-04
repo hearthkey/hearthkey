@@ -6,7 +6,7 @@
 
 The Hearthkey API server. Go, [chi](https://github.com/go-chi/chi) for routing, [pgx](https://github.com/jackc/pgx) for PostgreSQL, [goose](https://github.com/pressly/goose) for embedded SQL migrations, `log/slog` for logging.
 
-Hearthkey is self-hosted secrets management; the web UI lives in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and the CLI in [hearthkey/hearthkey-cli](https://src.rnda.dev/hearthkey/hearthkey-cli).
+Hearthkey is self-hosted secrets management; the web UI lives beside it in `../frontend` and the CLI in [hearthkey/hearthkey-cli](https://src.rnda.dev/hearthkey/hearthkey-cli).
 
 ## Layout
 
@@ -440,20 +440,17 @@ An organization membership is a `memberships` row with `organization_id` in plac
 
 ## Web UI
 
-The UI is developed and released separately in [hearthkey/hearthkey-frontend](https://src.rnda.dev/hearthkey/hearthkey-frontend) and embedded into this binary at build time, so a release is one file. The pinned UI version lives in `FRONTEND_VERSION`.
+The UI lives in `../frontend` and is embedded into this binary at build time, so a release is one file. The repository's root `Dockerfile` builds both, so images always carry the UI from the same commit.
 
 ```sh
-make ui         # download that release into internal/web/dist (uses gh if installed, else curl)
-make ui-local   # or build ../frontend from source and bundle that
+make ui         # build ../frontend and copy it into internal/web/dist
 make build      # embeds whatever is in internal/web/dist
 make ui-clean   # back to the placeholder page
 ```
 
 Without a bundled UI the server still runs and serves a placeholder page on non-API paths. `HEARTHKEY_STATIC_DIR` overrides the embedded UI with a directory on disk, which is handy when iterating on a frontend build. `GET /api/v1/status` reports the bundled UI version.
 
-When the UI runs somewhere else, set `HEARTHKEY_WEB_URL` to its origin (for development, `http://localhost:5173` with `pnpm dev` in the frontend repo, which proxies `/api` back here). Non-API requests then redirect there, status reports it as `webUrl`, and the CLI opens its browser login links there. The UI must reach the API on its own origin (the Vite dev server proxies `/api`; a separate host must do the same), because the session cookie is `SameSite=Strict` and is not sent cross-site.
-
-Bumping the UI is a one-line change to `FRONTEND_VERSION` and a new server tag.
+When the UI runs somewhere else, set `HEARTHKEY_WEB_URL` to its origin (for development, `http://localhost:5173` with `pnpm dev` in `../frontend`, which proxies `/api` back here). Non-API requests then redirect there, status reports it as `webUrl`, and the CLI opens its browser login links there. The UI must reach the API on its own origin (the Vite dev server proxies `/api`; a separate host must do the same), because the session cookie is `SameSite=Strict` and is not sent cross-site.
 
 ## Mail
 
@@ -517,9 +514,9 @@ That is the whole payload: the build version and the Go runtime's operating syst
 
 ## Releasing
 
-Push a tag like `v0.1.0`. The release workflow on Gitea downloads the pinned UI, runs the tests, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `read:repository` (to fetch the frontend release while that repo is private) and `write:package` (to push the image). Gitea's job token cannot do either, and is used only to create the release. Locally, `GITEA_TOKEN=... make ui` fetches the UI the same way.
+Push a tag like `v0.1.0` to the repository. The release workflow on Gitea (`.gitea/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-backend` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `write:package` (to push the image), which Gitea's job token cannot do; the job token only creates the release. One tag versions the server and the UI together.
 
-Every push to `main` also publishes a development image tagged `dev` and `sha-<commit>`. It bundles the frontend's newest `main` build, which the frontend's CI publishes as the generic package `hearthkey-frontend` version `dev`; `GITEA_TOKEN=... make ui-dev` fetches the same build locally. A newer UI reaches the dev image on the next backend push, or by running this workflow by hand. `latest` is written only by tagged releases.
+Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit. `latest` is written only by tagged releases.
 
 ## Deploy
 

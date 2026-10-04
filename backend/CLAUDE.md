@@ -1,4 +1,4 @@
-# hearthkey/hearthkey-backend
+# hearthkey/hearthkey: backend/
 
 Go API server for Hearthkey, a self-hosted secrets manager.
 
@@ -6,7 +6,7 @@ Go API server for Hearthkey, a self-hosted secrets manager.
 
 - `make run` (needs `.env` from `make env` and Postgres from `make db`), `make test`, `make lint`, `make build`.
 - Development only: `make dev-license` runs the stand-in licence service and `make run-licensed` a `devlicense` build of the server licensed by it, so organizations can be exercised end to end. Never ship a `devlicense` build.
-- Web UI: `make ui` (pinned release from `FRONTEND_VERSION`) or `make ui-local` (build `../frontend`) fills `internal/web/dist`, which is gitignored except `.gitkeep`. Never commit built UI files. Tests must pass with or without a bundled UI.
+- Web UI: `make ui` (builds `../frontend`) fills `internal/web/dist`, which is gitignored except `.gitkeep`. Never commit built UI files. Tests must pass with or without a bundled UI.
 
 ## Conventions
 
