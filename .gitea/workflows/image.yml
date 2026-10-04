@@ -1,0 +1,55 @@
+# Every push to main that touches the server or the UI, and a manual dispatch, builds
+# the image from the root Dockerfile (UI included) and pushes a development image
+# tagged dev and sha-<commit>. It runs beside the Backend and Frontend checks rather
+# than after them; a build that fails to compile or type-check fails here too.
+# Tagged releases go through release.yml and own the latest tag.
+#
+# Secrets, set on the hearthkey org: CI_USER, CI_TOKEN, a personal access token with
+# write:package. Gitea's job token cannot push packages.
+name: Image
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "frontend/**", "Dockerfile", ".dockerignore", ".gitea/workflows/image.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: vars
+        run: |
+          echo "now=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: src.rnda.dev
+          username: ${{ secrets.CI_USER }}
+          password: ${{ secrets.CI_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: src.rnda.dev/hearthkey/hearthkey-backend
+          tags: |
+            type=raw,value=dev
+            type=sha
+      - name: Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=main-${{ steps.vars.outputs.short }}
+            COMMIT=${{ gitea.sha }}
+            DATE=${{ steps.vars.outputs.now }}
+          cache-from: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-backend:buildcache
+          cache-to: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-backend:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
