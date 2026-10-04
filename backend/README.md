@@ -516,7 +516,7 @@ That is the whole payload: the build version and the Go runtime's operating syst
 
 Push a tag like `v0.1.0` to the repository. The release workflow on Gitea (`.gitea/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-server` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `write:package` (to push the image), which Gitea's job token cannot do; the job token only creates the release. One tag versions the server and the UI together.
 
-Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit. `latest` is written only by tagged releases.
+Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit once the server and UI checks in `.gitea/workflows/ci.yml` have passed. `latest` is written only by tagged releases.
 
 ## Deploy
 

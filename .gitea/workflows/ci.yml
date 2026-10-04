@@ -1,0 +1,195 @@
+# One workflow for pull requests, pushes to main and manual dispatch, so the order is fixed:
+# changes → backend and frontend checks → image. Every job always runs and reports, which
+# keeps required status checks satisfiable; a job whose directory did not change skips its
+# steps instead of the job. A manual dispatch, or a push whose base cannot be found, runs
+# everything.
+#
+# On main and on a manual dispatch, the image job builds the root Dockerfile (UI included)
+# and pushes a development image tagged dev and sha-<commit>, only after both checks pass.
+# Tagged releases go through release.yml and own the latest tag.
+#
+# Secrets, set on the hearthkey org: CI_USER, CI_TOKEN, a personal access token with
+# write:package. Gitea's job token cannot push packages.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ gitea.event_name }}
+          PR_BASE: ${{ gitea.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ gitea.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+            *) base="" ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$(git merge-base "$base" HEAD)" HEAD)"
+          else
+            files="ALL"
+          fi
+          echo "$files"
+          has() { [ "$files" = ALL ] || grep -qE "$1" <<< "$files"; }
+          ci='^\.gitea/workflows/ci\.yml$'
+          has "^backend/|$ci" && be=true || be=false
+          has "^frontend/|$ci" && fe=true || fe=false
+          has '^(Dockerfile|\.dockerignore)$' && root=true || root=false
+          { echo "backend=$be"; echo "frontend=$fe"
+            [ $be = true ] || [ $fe = true ] || [ $root = true ] && echo image=true || echo image=false
+          } | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.backend }}
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: hearthkey
+          POSTGRES_PASSWORD: hearthkey
+          POSTGRES_DB: hearthkey
+        options: >-
+          --health-cmd "pg_isready -U hearthkey -d hearthkey"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - if: env.RUN != 'true'
+        working-directory: .
+        run: echo "backend/ unchanged; skipped"
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: env.RUN == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - if: env.RUN == 'true'
+        run: go vet ./...
+      - name: Tests, including migrations against a fresh database
+        if: env.RUN == 'true'
+        env:
+          # The job runs in a container next to the service container, so the
+          # database is reached by service name, not localhost. The tests drop
+          # and recreate the public schema of this database.
+          HEARTHKEY_TEST_DATABASE_URL: postgres://hearthkey:hearthkey@postgres:5432/hearthkey?sslmode=disable
+        run: go test ./...
+      - if: env.RUN == 'true'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.13
+          working-directory: backend
+
+  # Actions are pinned by commit and the checkout keeps no credentials, since
+  # `pnpm install` runs third-party code.
+  frontend:
+    needs: changes
+    runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.frontend }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - if: env.RUN != 'true'
+        working-directory: .
+        run: echo "frontend/ unchanged; skipped"
+      - if: env.RUN == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - if: env.RUN == 'true'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: frontend/package.json
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - if: env.RUN == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: env.RUN == 'true'
+        run: pnpm lint
+      - if: env.RUN == 'true'
+        run: pnpm format:check
+      - if: env.RUN == 'true'
+        run: pnpm test
+      - if: env.RUN == 'true'
+        run: pnpm build
+
+  image:
+    needs: [changes, backend, frontend]
+    if: gitea.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      RUN: ${{ needs.changes.outputs.image }}
+    steps:
+      - if: env.RUN != 'true'
+        run: echo "nothing the image is built from changed; skipped"
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: vars
+        if: env.RUN == 'true'
+        run: |
+          echo "now=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - if: env.RUN == 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: env.RUN == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: env.RUN == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: src.rnda.dev
+          username: ${{ secrets.CI_USER }}
+          password: ${{ secrets.CI_TOKEN }}
+      - id: meta
+        if: env.RUN == 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: src.rnda.dev/hearthkey/hearthkey-server
+          tags: |
+            type=raw,value=dev
+            type=sha
+      - name: Image
+        if: env.RUN == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=main-${{ steps.vars.outputs.short }}
+            COMMIT=${{ gitea.sha }}
+            DATE=${{ steps.vars.outputs.now }}
+          cache-from: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-server:buildcache
+          cache-to: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-server:buildcache,mode=max,image-manifest=true,oci-mediatypes=true

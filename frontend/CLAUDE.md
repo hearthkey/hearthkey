@@ -13,7 +13,7 @@ Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack 
 
 ## Releasing
 
-- No separate release: the root `Dockerfile` builds the UI in its `ui` stage and the server embeds it, so keep the `dist/` layout stable (index.html at the root, hashed files under `assets/`, the `VERSION` file the build writes). CI for this directory is the root `.gitea/workflows/frontend.yml`.
+- No separate release: the root `Dockerfile` builds the UI in its `ui` stage and the server embeds it, so keep the `dist/` layout stable (index.html at the root, hashed files under `assets/`, the `VERSION` file the build writes). CI for this directory is the `frontend` job of the root `.gitea/workflows/ci.yml`.
 
 ## Conventions
 

@@ -19,8 +19,7 @@ For a local binary, `make ui build` in `backend/` builds `frontend/` and embeds 
 
 Gitea Actions workflows live in `.gitea/workflows/`:
 
-- `backend.yml` and `frontend.yml` check pull requests and pushes to `main`, each only when its directory changes.
-- `image.yml` pushes a development image, tagged `dev` and `sha-<commit>`, on every push to `main` that touches either directory.
+- `ci.yml` runs on pull requests, pushes to `main` and manual dispatch. A first job works out which directories changed; the backend and frontend checks then run their steps only for a changed directory, and on `main` the image job pushes a development image, tagged `dev` and `sha-<commit>`, only after both pass. Every job always reports, so all of them can be required checks.
 - `release.yml` runs on a `v*` tag: one version for the server and the UI, released as goreleaser binaries and a multi-arch image.
 
 ## Licence
