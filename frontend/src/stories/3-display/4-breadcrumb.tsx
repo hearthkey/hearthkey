@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -27,18 +27,20 @@ export default function BreadcrumbStory() {
               <BreadcrumbLink onClick={() => setPrefix('')}>Secrets</BreadcrumbLink>
             </BreadcrumbItem>
             {segments.map((seg, i) => (
-              <BreadcrumbItem key={i}>
+              <Fragment key={i}>
                 <BreadcrumbSeparator />
-                {i === segments.length - 1 ? (
-                  <BreadcrumbPage>{seg}/</BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink
-                    onClick={() => setPrefix(segments.slice(0, i + 1).join('/') + '/')}
-                  >
-                    {seg}/
-                  </BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
+                <BreadcrumbItem>
+                  {i === segments.length - 1 ? (
+                    <BreadcrumbPage>{seg}/</BreadcrumbPage>
+                  ) : (
+                    <BreadcrumbLink
+                      onClick={() => setPrefix(segments.slice(0, i + 1).join('/') + '/')}
+                    >
+                      {seg}/
+                    </BreadcrumbLink>
+                  )}
+                </BreadcrumbItem>
+              </Fragment>
             ))}
           </BreadcrumbList>
         </Breadcrumb>
