@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Organization } from '@/lib/api';
-import { NeedsLicense, RolesTab as SharedRolesTab } from '@/components/platform';
-import { useLicensedGrowth } from '@/lib/organization';
+import { OrganizationsOffReason, RolesTab as SharedRolesTab } from '@/components/platform';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import type { OrgTabAddress } from './address';
 
 /**
@@ -19,7 +19,7 @@ export function RolesTab({
   address: OrgTabAddress;
 }) {
   const navigate = useNavigate();
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const scope = useMemo(() => ({ organization: organization.slug }), [organization.slug]);
   return (
     <SharedRolesTab
@@ -40,7 +40,7 @@ export function RolesTab({
           params: { org: organization.slug, slug: role.slug },
         })
       }
-      createRefusal={growth ? undefined : <NeedsLicense />}
+      createRefusal={growth ? undefined : <OrganizationsOffReason />}
     />
   );
 }

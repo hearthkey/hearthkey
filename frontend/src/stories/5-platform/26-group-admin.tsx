@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Spinner } from '@/components/primitive';
-import { GroupDetail, GroupList } from '@/components/platform';
+import { GroupDetail, GroupList, OrganizationsOffReason } from '@/components/platform';
 import type { Group, GroupDetail as GroupDetailShape, GroupMember } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
@@ -127,11 +127,7 @@ function Demo({ organization }: { organization: boolean }) {
             </a>
           )}
           onCreated={() => {}}
-          createRefusal={
-            organization ? (
-              <span className="text-sm text-accent">Needs an enterprise licence</span>
-            ) : undefined
-          }
+          createRefusal={organization ? <OrganizationsOffReason /> : undefined}
         />
         <div className="min-w-0 flex-1">
           <GroupDetail
@@ -158,7 +154,7 @@ export default function GroupAdminStory() {
       <Example label="The instance">
         <Demo organization={false} />
       </Example>
-      <Example label="An organization whose licence has lapsed">
+      <Example label="An organization, with organizations turned off">
         <Demo organization />
       </Example>
     </QueryClientProvider>

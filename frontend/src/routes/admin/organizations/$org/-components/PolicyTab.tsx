@@ -47,7 +47,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, PrincipalLabel, memberName, NeedsLicense } from '@/components/platform';
+import {
+  ConfirmDialog,
+  PrincipalLabel,
+  memberName,
+  OrganizationsOffReason,
+} from '@/components/platform';
 import {
   deleteMembership,
   describeError,
@@ -80,7 +85,7 @@ import { Rich } from '@/lib/i18n';
 import { usePagination } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import type { OrgTabAddress } from './address';
 
 /**
@@ -88,8 +93,9 @@ import type { OrgTabAddress } from './address';
  * verification, how long sessions and tokens last under the instance's own
  * limits, whether members may come from outside it, which built-in project
  * roles its projects do not offer, and its guardrails. Members read it;
- * admins change it, while the licence is in force: loosening is a change
- * too, and an admin who must loosen without one moves projects out instead.
+ * admins change it, while organizations are turned on: loosening is a change
+ * too, and an admin who must loosen while they are off moves projects out
+ * instead.
  */
 export function PolicyTab({
   organization,
@@ -105,10 +111,10 @@ export function PolicyTab({
   /** The guardrails table's address. */
   address: OrgTabAddress;
 }) {
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const { data: policy } = useSuspenseQuery(organizationPolicyQueryOptions(organization.slug));
   const editable = mayEdit && growth;
-  const refusal = mayEdit && !growth ? <NeedsLicense /> : null;
+  const refusal = mayEdit && !growth ? <OrganizationsOffReason /> : null;
   return (
     <div className="max-w-3xl space-y-6">
       {refusal ? <div>{refusal}</div> : null}

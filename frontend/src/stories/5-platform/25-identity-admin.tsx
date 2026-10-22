@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Spinner } from '@/components/primitive';
-import { IdentityAdmin } from '@/components/platform';
+import { IdentityAdmin, OrganizationsOffReason } from '@/components/platform';
 import type { Identity } from '@/lib/api';
 import { Example } from '../gallery/helpers';
 
@@ -74,11 +74,7 @@ function Demo({ refused }: { refused: boolean }) {
           address={{ search, onSearch: setSearch, onCursor: () => {} }}
           mayCreate
           owners={refused ? undefined : [null, acme]}
-          createRefusal={
-            refused ? (
-              <span className="text-sm text-accent">Needs an enterprise licence</span>
-            ) : undefined
-          }
+          createRefusal={refused ? <OrganizationsOffReason /> : undefined}
         />
       </div>
     </Suspense>
@@ -95,7 +91,7 @@ export default function IdentityAdminStory() {
       <Example label="The instance">
         <Demo refused={false} />
       </Example>
-      <Example label="An organization whose licence has lapsed">
+      <Example label="An organization, with organizations turned off">
         <Demo refused />
       </Example>
     </QueryClientProvider>

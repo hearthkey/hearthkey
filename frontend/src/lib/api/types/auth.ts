@@ -113,7 +113,7 @@ export interface Me extends SessionUser {
   organizations: OrganizationStanding[];
   /** The instance's `identity: create`, or any organization's; false for an identity. */
   canCreateIdentities: boolean;
-  /** The instance's `organization: create` where the feature is licensed; false for an identity. */
+  /** The instance's `organization: create` while organizations are turned on; false for an identity. */
   canCreateOrganizations: boolean;
 }
 

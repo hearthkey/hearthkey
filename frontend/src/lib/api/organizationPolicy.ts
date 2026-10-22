@@ -59,6 +59,6 @@ export const createGuardrail = (organization: string, input: GuardrailRequest) =
 export const updateGuardrail = (organization: string, slug: string, input: GuardrailRequest) =>
   send<Guardrail>('PATCH', guardrailPath(organization, slug), input);
 
-/** A reduction: allowed whatever the licence says. */
+/** A reduction: allowed even while organizations are turned off. */
 export const deleteGuardrail = (organization: string, slug: string) =>
   send<void>('DELETE', guardrailPath(organization, slug));

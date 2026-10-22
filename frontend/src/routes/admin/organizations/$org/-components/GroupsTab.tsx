@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { GroupDetail, GroupList, NeedsLicense } from '@/components/platform';
+import { GroupDetail, GroupList, OrganizationsOffReason } from '@/components/platform';
 import { groupBySlug, groupListQueryOptions } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import type { Organization } from '@/lib/api';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import type { OrgTabAddress } from './address';
 
 /** The Groups tab's address: the open group, beside its members table's own. */
@@ -18,8 +18,8 @@ export interface GroupsAddress extends OrgTabAddress {
 /**
  * The groups one organization owns: the instance's two panes, at its scope.
  * Its groups hold its own people and identities, and members from outside it
- * while it allows them. Making a group is growth, which a lapsed licence
- * turns off; changing and deleting one are not.
+ * while it allows them. Making a group is growth, which is off while
+ * organizations are turned off; changing and deleting one are not.
  */
 export function GroupsTab({
   organization,
@@ -30,7 +30,7 @@ export function GroupsTab({
   may: (subject: string, action: string) => boolean;
   address: GroupsAddress;
 }) {
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const scope = useMemo(() => ({ organization: organization.slug }), [organization.slug]);
   const { data: groups } = useSuspenseQuery(groupListQueryOptions(scope));
   const open = address.group ? groupBySlug(groups, address.group) : undefined;
@@ -52,7 +52,7 @@ export function GroupsTab({
         )}
         onCreated={(group) => address.onGroup(group.slug)}
         mayCreate={may('groups', 'create')}
-        createRefusal={growth ? undefined : <NeedsLicense />}
+        createRefusal={growth ? undefined : <OrganizationsOffReason />}
       />
       <div className="min-w-0 flex-1">
         {open ? (

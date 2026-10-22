@@ -40,7 +40,7 @@ import {
   UsersTab,
   memberName,
   roleInput,
-  NeedsLicense,
+  OrganizationsOffReason,
 } from '@/components/platform';
 import type { AccessExtension, TabAddress } from '@/components/platform';
 import {
@@ -61,7 +61,7 @@ import { Rich } from '@/lib/i18n';
 import { usePageSize } from '@/lib/pagination';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import { EffectiveSheet } from './EffectiveSheet';
 
 /** The Access tab's own tabs, one per kind of member, as the address names them. */
@@ -142,8 +142,8 @@ function projectRoleOptions(listed: Role[], hidden: string[]): Role[] {
  * and the project roles it applies in every project the organization owns,
  * which the row menu edits. The last organization admin who is a person, or
  * a group with someone in it, keeps that role, as a project's last admin
- * does. Adding anything is growth, which a lapsed licence turns off;
- * removing is not.
+ * does. Adding anything is growth, which is off while organizations are
+ * turned off; removing is not.
  */
 export function AccessTab({
   organization,
@@ -153,7 +153,7 @@ export function AccessTab({
   address: AccessAddress;
 }) {
   const scope = useMemo(() => ({ organization: organization.slug }), [organization.slug]);
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(scope));
   const { data: listed } = useSuspenseQuery(rolesQueryOptions(scope));
   // Garnish: which built-in project roles the organization hides.
@@ -234,7 +234,7 @@ export function AccessTab({
           <EffectiveSheet scope={scope} membership={membership} onClose={onClose} />
         ),
       },
-      growthRefusal: growth ? undefined : <NeedsLicense />,
+      growthRefusal: growth ? undefined : <OrganizationsOffReason />,
     }),
     [organization, options, scope, growth],
   );
@@ -267,7 +267,8 @@ export function AccessTab({
  * A membership's project roles: the roles it holds in every project the
  * organization owns, as if held there directly. New ones can be given for a
  * while; ones given for a while are kept as they were granted unless taken
- * away here. While the licence is not in force, roles can only be taken away.
+ * away here. While organizations are turned off, roles can only be taken
+ * away.
  */
 function ProjectRolesDialog({
   scope,
@@ -289,7 +290,7 @@ function ProjectRolesDialog({
   const [chosen, setChosen] = useState(held);
   const [dropped, setDropped] = useState<string[]>([]);
   const [range, setRange] = useState('');
-  // Without a licence in force, only what is held is offered: taking a role
+  // While organizations are off, only what is held is offered: taking a role
   // away is a reduction, adding one is not.
   const offered = mayAdd ? roles : roles.filter((role) => held.includes(role.slug));
 
@@ -334,7 +335,7 @@ function ProjectRolesDialog({
                 onChange={setChosen}
                 held={held}
               />
-              {!mayAdd ? <NeedsLicense /> : null}
+              {!mayAdd ? <OrganizationsOffReason /> : null}
             </Field>
             {mayAdd ? (
               <DurationField id="org-project-roles-duration" value={range} onChange={setRange} />

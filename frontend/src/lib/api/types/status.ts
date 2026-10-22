@@ -29,11 +29,12 @@ export interface ServerStatus {
   mailConfigured: boolean;
   /** Passkeys need a public URL over HTTPS; without one they are absent, not broken. */
   passkeysAvailable: boolean;
-  /** The licensed features, one boolean each; false without a licence and once it lapses. */
-  features: LicensedFeatures;
+  /** The optional features the operator turned on, one boolean each. */
+  features: InstanceFeatures;
 }
 
-/** What a licence turns on, by name: a page asks about its feature, never a tier. */
-export interface LicensedFeatures {
+/** What the operator can turn on, by name: a page asks about its feature by name. */
+export interface InstanceFeatures {
+  /** `HEARTHKEY_ORGANIZATIONS` is set: organizations may grow. Off, what exists still works. */
   organizations: boolean;
 }

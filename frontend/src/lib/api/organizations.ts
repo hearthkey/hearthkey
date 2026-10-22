@@ -1,19 +1,16 @@
 import { queryOptions } from '@tanstack/react-query';
 import { ApiError, api, base, post, send } from './client';
-import { fetchPage, pageQuery, withQuery } from './paging';
+import { fetchPage } from './paging';
 import { projectPath } from './projects';
 import { organizationKey, organizationPath } from './scope';
 import type {
   CreateOrganizationRequest,
   CreateProjectRequest,
   CreatedOrganization,
-  LicenseBanner,
   Organization,
   OrganizationFilters,
   OrganizationPermissions,
-  Page,
   PageAt,
-  PageInfo,
   Project,
   UpdateOrganizationRequest,
 } from './types';
@@ -29,7 +26,7 @@ export const organizationsKey = ['organizations'];
 /**
  * Whether any organization exists on the instance, deleted ones included: one
  * row of an instance admin's `?all=true` listing, its total read. An instance
- * whose licence has lapsed still has its organizations to leave or empty.
+ * with organizations turned off still has its organizations to leave or empty.
  */
 export const anyOrganizationQueryOptions = queryOptions({
   queryKey: [...organizationsKey, 'any'],
@@ -42,47 +39,18 @@ export const anyOrganizationQueryOptions = queryOptions({
     ).then((page) => page.totalCount > 0),
 });
 
-/** One page of organizations, and the licence's state the banner reads beside them. */
-export interface OrganizationPage extends Page<Organization> {
-  license: LicenseBanner;
-}
-
-async function fetchOrganizationPage(
-  filters: OrganizationFilters,
-  at: PageAt,
-): Promise<OrganizationPage> {
-  const query = pageQuery({ search: filters.search, all: filters.all ? 'true' : '' }, at);
-  const r = await api<{ organizations: Organization[]; license: LicenseBanner } & PageInfo>(
-    withQuery(`${base}/organizations`, query),
-  );
-  return {
-    items: r.organizations ?? [],
-    nextCursor: r.nextCursor ?? null,
-    totalCount: r.totalCount ?? 0,
-    offset: r.offset ?? 0,
-    prevCursor: r.prevCursor ?? null,
-    license: r.license,
-  };
-}
-
 /** One page of the organization list; `all` is every one on the instance, for an instance admin. */
 export const organizationPageQueryOptions = (params: OrganizationFilters & PageAt) =>
   queryOptions({
     queryKey: [...organizationsKey, params],
-    queryFn: () => fetchOrganizationPage(params, params),
+    queryFn: () =>
+      fetchPage<Organization>(
+        `${base}/organizations`,
+        'organizations',
+        { search: params.search, all: params.all ? 'true' : '' },
+        params,
+      ),
   });
-
-/**
- * The licence's state as an organization admin may read it, for the banner
- * on every organization page: the list asked for one row, its `license` kept.
- */
-export const licenseBannerQueryOptions = queryOptions({
-  queryKey: [...organizationsKey, 'license'],
-  queryFn: () =>
-    fetchOrganizationPage({ search: '', all: false }, { limit: 1, cursor: null }).then(
-      (page) => page.license,
-    ),
-});
 
 export const organizationQueryOptions = (organization: string) =>
   queryOptions({

@@ -79,13 +79,13 @@ describe("an organization's groups", () => {
     expect(api.find('GET', '/api/v1/organizations/acme/identities').length).toBeGreaterThan(0);
   });
 
-  it('turns making a group off once the licence lapses, and keeps deleting one', async () => {
+  it('turns making a group off while organizations are off, and keeps deleting one', async () => {
     await openGroups('/admin/organizations/acme?tab=groups&group=ops', {
-      license: { state: 'lapsed' },
+      enabled: false,
     });
     await screen.findByRole('heading', { name: 'Members 1' });
     expect(screen.getByRole('button', { name: 'New group' })).toBeDisabled();
-    expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Organizations are turned off').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 });

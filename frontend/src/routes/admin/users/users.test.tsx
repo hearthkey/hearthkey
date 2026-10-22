@@ -98,7 +98,7 @@ describe('admin users', () => {
     expect(screen.getByText('Not set yet')).toBeInTheDocument();
     expect(screen.getByText('Platform')).toBeInTheDocument();
     expect(screen.getByText('App')).toBeInTheDocument(); // Sam's authenticator
-    // A community server where nobody belongs to an organization: no column for one.
+    // Organizations off and nobody belongs to one: no column for it.
     expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
   });
 

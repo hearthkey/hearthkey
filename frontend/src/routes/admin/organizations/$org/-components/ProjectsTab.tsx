@@ -34,7 +34,7 @@ import {
   TableRow,
   TextArea,
 } from '@/components/primitive';
-import { ProjectChip, ProjectMoveDialog, NeedsLicense } from '@/components/platform';
+import { ProjectChip, ProjectMoveDialog, OrganizationsOffReason } from '@/components/platform';
 import {
   describeError,
   isSlugInvalid,
@@ -52,7 +52,7 @@ import { usePagination, useSearchBox } from '@/lib/pagination';
 import { projectHome } from '@/lib/project';
 import { roleName } from '@/lib/roles';
 import { m } from '@/paraglide/messages';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import type { OrgTabAddress } from './address';
 
 /** A project as the caller's own list carries it, with the organization that owns it. */
@@ -78,7 +78,7 @@ export function ProjectsTab({
   mayRemove: boolean;
   address: OrgTabAddress;
 }) {
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const [search, setSearch] = useSearchBox(address.search, address.onSearch);
   const typed = address.search ?? '';
   const [panel, setPanel] = useState<null | 'new' | 'move'>(null);
@@ -102,7 +102,7 @@ export function ProjectsTab({
         />
         {mayCreate ? (
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            {!growth ? <NeedsLicense /> : null}
+            {!growth ? <OrganizationsOffReason /> : null}
             <Button isDisabled={!growth} onClick={() => setPanel('move')}>
               {m.org_projects_move_here()}
             </Button>
@@ -392,8 +392,8 @@ function MoveHereDialog({
 }
 
 /**
- * Taking a project out to the instance, a way out that works whatever the
- * licence says: the move dialog a project's settings use, which removes the
+ * Taking a project out to the instance, a way out that works even while
+ * organizations are turned off: the move dialog a project's settings use, which removes the
  * organization's own members first (they cannot stay in a project it no
  * longer owns) and names whoever holds a role the organization defines.
  */

@@ -89,7 +89,7 @@ export const errorCodes = [
   'user_session_required',
   'permission_denied',
   'step_up_required',
-  'license_required',
+  'organizations_disabled',
   'mfa_required_by_organization',
   'organization_session_expired',
   'organization_token_expired',

@@ -1,10 +1,10 @@
 /**
- * The organization routes on top of the fake API (`src/test/harness`):
- * the licence and the organizations. `fakeOrganizations(api, options)` wraps the
+ * The organization routes on top of the fake API (`src/test/harness`).
+ * `fakeOrganizations(api, options)` wraps the
  * fake's `fetch`, so every call is still recorded in `api.calls`, `api.fails`
- * still refuses one, and anything the open fake answers is answered there; a
+ * still refuses one, and anything the base fake answers is answered there; a
  * route it does not know is answered here. `/status` and `/auth/me` gain the
- * licence's features and the caller's organizations.
+ * organizations feature and the caller's organizations.
  */
 import type {
   Group,
@@ -21,8 +21,6 @@ import type {
   UserStatus,
   Guardrail,
   GuardrailAppliesTo,
-  LicenseBanner,
-  LicenseState,
   Organization,
   OrganizationPolicy,
   OrganizationUser,
@@ -108,7 +106,7 @@ export interface FakeOrganization {
   /** Whether this is the caller's owning organization. */
   owner?: boolean;
   admins?: UserRef[];
-  /** Slugs of the open fake's projects that it owns, as it starts. */
+  /** Slugs of the base fake's projects that it owns, as it starts. */
   projects?: string[];
   users?: FakeOrgUser[];
   identities?: FakeOrgIdentity[];
@@ -120,7 +118,8 @@ export interface FakeOrganization {
 }
 
 export interface FakeOrganizationsOptions {
-  license?: Partial<LicenseBanner>;
+  /** `HEARTHKEY_ORGANIZATIONS`: left out, organizations are on. Off refuses growth. */
+  enabled?: boolean;
   organizations?: FakeOrganization[];
   /** `/auth/me`'s `canCreateOrganizations`; left out, an instance admin with the feature. */
   canCreateOrganizations?: boolean;
@@ -128,7 +127,7 @@ export interface FakeOrganizationsOptions {
 
 export interface FakeOrganizations {
   api: FakeApi;
-  license: LicenseBanner;
+  enabled: boolean;
   organizations: FakeOrganization[];
   canCreateOrganizations: boolean | undefined;
 }
@@ -151,8 +150,6 @@ export const orgRoleDocuments: Record<OrgRole, Rule[]> = {
   ],
   'no-access': [],
 };
-
-const enabled = (state: LicenseState) => state === 'licensed' || state === 'grace';
 
 const orgRow = (o: FakeOrganization, withAdmins: boolean, projects: number): Organization => ({
   id: o.id,
@@ -208,11 +205,11 @@ export function fakeOrganizations(
 ): FakeOrganizations {
   const orgs: FakeOrganizations = {
     api,
-    license: { state: 'licensed', lapsesAt: null, ...options.license },
+    enabled: options.enabled ?? true,
     organizations: options.organizations ?? [],
     canCreateOrganizations: options.canCreateOrganizations,
   };
-  // Which organization owns a project is the open fake's own fact
+  // Which organization owns a project is the base fake's own fact
   // (`FakeProject.organization`), which its project routes already honour.
   for (const o of orgs.organizations) {
     for (const slug of o.projects ?? []) {
@@ -227,26 +224,26 @@ export function fakeOrganizations(
     const method = init?.method ?? 'GET';
     const sent =
       typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
-    // The caller's standing in each organization, as the open fake's own
+    // The caller's standing in each organization, as the base fake's own
     // routes (moving a project in) read it from the session.
     if (api.session) api.session.organizations = standingsOf(orgs);
-    // Moving a project into an organization is growth, which the open fake
-    // does not know a licence refuses.
+    // Moving a project into an organization is growth, which the base fake
+    // does not know is refused while organizations are off.
     if (
       /^\/projects\/[^/:]+$/.test(path) &&
       method === 'PATCH' &&
       sent.organizationId &&
-      !enabled(orgs.license.state)
+      !orgs.enabled
     ) {
       api.calls.push({ method, path: url.pathname, query: url.searchParams, body: sent });
-      return needLicense(orgs)!;
+      return refuseWhenOff(orgs)!;
     }
     const response = await open(input, init);
     if (path === '/status' && response.ok) {
       const status = (await response.json()) as Record<string, unknown>;
       return fakeJson(200, {
         ...status,
-        features: { organizations: enabled(orgs.license.state) },
+        features: { organizations: orgs.enabled },
       });
     }
     if (path === '/auth/me' && response.ok) {
@@ -255,11 +252,10 @@ export function fakeOrganizations(
         ...me,
         organizations: standingsOf(orgs),
         canCreateOrganizations:
-          orgs.canCreateOrganizations ??
-          (me.instanceRole === 'admin' && enabled(orgs.license.state)),
+          orgs.canCreateOrganizations ?? (me.instanceRole === 'admin' && orgs.enabled),
       });
     }
-    // A project made in an organization: the open fake makes it, and this
+    // A project made in an organization: the base fake makes it, and this
     // one places it.
     if (path === '/projects' && method === 'POST' && response.ok && sent.organizationId) {
       const created = (await response.clone().json()) as { slug: string };
@@ -271,7 +267,7 @@ export function fakeOrganizations(
     }
     if (response.status !== 404) return response;
     const refused = (await response.clone().json()) as { error?: { message?: string } };
-    // Only a route the open fake has no handler for; a refusal `api.fails`
+    // Only a route the base fake has no handler for; a refusal `api.fails`
     // set up stands.
     if (refused.error?.message !== 'no such route') return response;
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
@@ -300,12 +296,11 @@ function allows(o: FakeOrganization, subject: string, action: string) {
 
 const isInstanceAdmin = (orgs: FakeOrganizations) => orgs.api.session?.instanceRole === 'admin';
 
-const needLicense = (orgs: FakeOrganizations) =>
-  enabled(orgs.license.state)
+/** Growth while organizations are off: refused, as the server does. */
+const refuseWhenOff = (orgs: FakeOrganizations) =>
+  orgs.enabled
     ? null
-    : fakeFail(403, 'license_required', 'an enterprise licence is required', {
-        feature: 'organizations',
-      });
+    : fakeFail(403, 'organizations_disabled', 'organizations are not enabled on this instance');
 
 function handle(
   orgs: FakeOrganizations,
@@ -322,12 +317,10 @@ function handle(
       .filter((o) => (all ? true : !o.deleted && (o.roles ?? []).length > 0))
       .filter((o) => fakeMatches(q.get('search'), o.name, o.slug))
       .map((o) => orgRow(o, all, projectsOf(orgs, o).length));
-    return fakePaged(orgs.api, q, 'organizations', rows, (row) => row.slug, {
-      license: orgs.license,
-    });
+    return fakePaged(orgs.api, q, 'organizations', rows, (row) => row.slug);
   }
   if (path === '/organizations' && method === 'POST') {
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     if (!isInstanceAdmin(orgs) && !orgs.canCreateOrganizations) {
       return fakeFail(403, 'permission_denied', 'organization: create needed', {
@@ -553,7 +546,7 @@ function handlePeople(
   }
   if (rest === '/users' && method === 'POST') {
     if (!allowed('create')) return denied('member', 'create');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     if (body?.instanceRole !== undefined) {
       return fakeFail(400, 'field_not_supported', 'no instance role here', {
@@ -654,7 +647,7 @@ function handleIdentities(
   }
   if (rest === '/identities' && method === 'POST') {
     if (!allowed('create')) return denied('identity', 'create');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     const name = String(body?.name ?? '').trim();
     if (!name) return fakeFail(400, 'identity_name_empty', 'a name is required');
@@ -749,7 +742,7 @@ function handleGroups(
   }
   if (rest === '/groups' && method === 'POST') {
     if (!allowed('create')) return denied('groups', 'create');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     if (body?.instanceRole) return fakeFail(400, 'principal_out_of_scope', 'no instance role');
     const slug = String(body?.slug ?? '');
@@ -984,7 +977,7 @@ function handleMemberships(
     if (!may(subjectFor(type), 'create') || !may(subjectFor(type), 'grant-privileges')) {
       return denied(subjectFor(type), 'create');
     }
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     const id = String(body?.subject?.id ?? '');
     const who = subjectOf(org, type, id);
@@ -1049,7 +1042,7 @@ function handleMemberships(
     }
     if (!one[3] && method === 'POST') {
       if (!may(subject, 'grant-privileges')) return denied(subject, 'grant-privileges');
-      const refused = needLicense(orgs);
+      const refused = refuseWhenOff(orgs);
       if (refused) return refused;
       const made: Privilege = {
         id: `pv-${privileges.length + 1}`,
@@ -1084,7 +1077,7 @@ function handleMemberships(
       roles.some((a) => !mem.roles.some((b) => b.role === a.role)) ||
       projectRoles.some((a) => !(mem.projectRoles ?? []).some((b) => b.role === a.role));
     if (added) {
-      const refused = needLicense(orgs);
+      const refused = refuseWhenOff(orgs);
       if (refused) return refused;
     }
     if (leavesNoAdmin(org, mem, roles)) {
@@ -1168,7 +1161,7 @@ function handleRoles(
   }
   if (rest === '/roles' && method === 'POST') {
     if (!may('role', 'create')) return denied('role', 'create');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     const slug = String(body?.slug ?? '');
     if (['admin', 'member', 'viewer', 'no-access'].includes(slug)) {
@@ -1199,7 +1192,7 @@ function handleRoles(
   const stored = list.find((r) => r.slug === slug)!;
   if (method === 'PATCH') {
     if (!may('role', 'edit')) return denied('role', 'edit');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     if (body?.name !== undefined) stored.name = String(body.name);
     if (body?.slug !== undefined) stored.slug = String(body.slug);
@@ -1282,7 +1275,7 @@ function handlePolicy(
   if (rest === '/policy' && method === 'GET') return fakeJson(200, policyOf(org));
   if (rest === '/policy' && method === 'PATCH') {
     if (!may('policy', 'edit')) return denied('policy', 'edit');
-    const refused = needLicense(orgs);
+    const refused = refuseWhenOff(orgs);
     if (refused) return refused;
     const caps = [
       ['sessionIdleTimeout', instanceLimits.sessionIdleTimeout, 300],
@@ -1340,7 +1333,7 @@ function handlePolicy(
   }
   if (rest === '/guardrails' && method === 'POST') {
     if (!may('policy', 'edit')) return denied('policy', 'edit');
-    const refused = needLicense(orgs) ?? allowingRule(body?.permissions);
+    const refused = refuseWhenOff(orgs) ?? allowingRule(body?.permissions);
     if (refused) return refused;
     const slug = String(body?.slug ?? '');
     if (guardrails.some((g) => g.slug === slug)) {
@@ -1363,7 +1356,7 @@ function handlePolicy(
   if (method === 'GET') return fakeJson(200, guardrailRow(guardrail, index));
   if (method === 'PATCH') {
     if (!may('policy', 'edit')) return denied('policy', 'edit');
-    const refused = needLicense(orgs) ?? allowingRule(body?.permissions ?? []);
+    const refused = refuseWhenOff(orgs) ?? allowingRule(body?.permissions ?? []);
     if (refused) return refused;
     for (const key of ['slug', 'name', 'description', 'appliesTo', 'permissions'] as const) {
       if (body?.[key] !== undefined)

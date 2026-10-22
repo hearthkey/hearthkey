@@ -21,7 +21,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/primitive';
-import { ConfirmDialog, PageHeader, LicenseNotice, NeedsLicense } from '@/components/platform';
+import {
+  ConfirmDialog,
+  PageHeader,
+  OrganizationsOffNotice,
+  OrganizationsOffReason,
+} from '@/components/platform';
 import {
   meQueryOptions,
   statusQueryOptions,
@@ -46,7 +51,7 @@ import type { PagedSearch } from '@/lib/pagination';
 import { getSession, useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 import type { Organization } from '@/lib/api';
-import { orgRoleName, useLicensedGrowth } from '@/lib/organization';
+import { orgRoleName, useOrganizationsEnabled } from '@/lib/organization';
 import { CreateOrganizationDialog } from './-components/CreateOrganizationDialog';
 
 interface OrganizationsSearch extends PagedSearch {
@@ -57,7 +62,8 @@ interface OrganizationsSearch extends PagedSearch {
 /**
  * Administration › Organizations: the ones the caller holds a membership in,
  * or for an instance admin every one on the instance, deleted ones too, with
- * who administers each. The licence banner rides on the same answer.
+ * who administers each. While organizations are turned off, a banner says
+ * so to whoever administers something it turns off.
  */
 export const Route = createFileRoute('/admin/organizations/')({
   validateSearch: (search: Record<string, unknown>): OrganizationsSearch => ({
@@ -97,7 +103,7 @@ function OrganizationsPage() {
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
   const all = useSession()?.user.instanceRole === 'admin';
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const me = useQuery(meQueryOptions).data;
   const typed = address.search ?? '';
   const [search, setSearch] = useSearchBox(address.search, (text) =>
@@ -115,8 +121,8 @@ function OrganizationsPage() {
   );
   useHeader(crumbs);
 
-  // An instance admin may always create one where the licence allows; anyone
-  // else only with the privilege, which the server resolves.
+  // An instance admin may always create one while organizations are on;
+  // anyone else only with the privilege, which the server resolves.
   const mayCreate = all || !!me?.canCreateOrganizations;
   const setCreating = (open: boolean) =>
     void navigate({ search: (prev) => ({ ...prev, new: open ? true : undefined }), replace: true });
@@ -124,9 +130,10 @@ function OrganizationsPage() {
   return (
     <section className="space-y-4">
       <PageHeader title={m.orgs_title()} description={m.orgs_intro()} />
-      {/* For whoever can act on it: an instance admin, or an organization's admin. */}
-      {all || me?.organizations.some((o) => o.roles.includes('admin')) ? (
-        <LicenseNotice license={page.license} />
+      {/* For whoever administers something it turns off: an instance admin, or
+          an organization's admin. */}
+      {!growth && (all || me?.organizations.some((o) => o.roles.includes('admin'))) ? (
+        <OrganizationsOffNotice />
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Input
@@ -139,7 +146,7 @@ function OrganizationsPage() {
         />
         {mayCreate ? (
           <div className="ms-auto flex items-center gap-3">
-            {!growth ? <NeedsLicense /> : null}
+            {!growth ? <OrganizationsOffReason /> : null}
             <Button variant="primary" isDisabled={!growth} onClick={() => setCreating(true)}>
               <PlusIcon />
               {m.orgs_new()}

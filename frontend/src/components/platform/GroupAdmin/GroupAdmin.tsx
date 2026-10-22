@@ -61,7 +61,7 @@ export interface GroupListProps {
   onCreated: (group: Group) => void;
   /** Whether the caller may make one here. */
   mayCreate?: boolean;
-  /** Beside New when something turns it off (a lapsed licence): why. */
+  /** Beside New when something turns it off (organizations turned off): why. */
   createRefusal?: ReactNode;
   /** The pane's heading: the page's own on the instance's page, a section's inside a tab. */
   heading?: 'h1' | 'h2';

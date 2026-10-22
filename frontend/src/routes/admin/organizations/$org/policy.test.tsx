@@ -196,9 +196,9 @@ describe("an organization's policy", () => {
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
   });
 
-  it('turns every change off once the licence lapses, and keeps the ways out', async () => {
-    await openPolicy({ license: { state: 'lapsed' } });
-    expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
+  it('turns every change off while organizations are off, and keeps the ways out', async () => {
+    await openPolicy({ enabled: false });
+    expect(screen.getAllByText('Organizations are turned off').length).toBeGreaterThan(0);
     expect(screen.getByRole('radio', { name: /Required for everyone/ })).toHaveAttribute(
       'aria-disabled',
       'true',

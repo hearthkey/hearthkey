@@ -102,7 +102,7 @@ export function RolesTab({
    */
   renderLink?: (role: Role, className: string, children: ReactNode) => ReactNode;
   onOpen?: (role: Role) => void;
-  /** Beside New role when making one is off (a lapsed licence): why. */
+  /** Beside New role when making one is off (organizations turned off): why. */
   createRefusal?: ReactNode;
 }) {
   const navigate = useNavigate();

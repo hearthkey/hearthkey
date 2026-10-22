@@ -348,24 +348,24 @@ function ProjectSection({
  * an organization owns administers nothing of the instance's: the section is
  * their organization alone, by name. Otherwise it is offered to anyone who
  * holds an organization membership, to whoever may create one, and to an
- * instance admin while the feature is licensed or any organization exists,
- * since a lapsed instance still has its organizations to leave, empty or
- * delete. Someone who is not an instance admin and is in exactly one
+ * instance admin while organizations are turned on or any organization
+ * exists, since with them off the instance still has its organizations to
+ * leave, empty or delete. Someone who is not an instance admin and is in exactly one
  * organization goes straight to it (`only`), never to a list of one.
  */
-function useOrganizationsEntry(isInstanceAdmin: boolean, licensed: boolean | undefined) {
+function useOrganizationsEntry(isInstanceAdmin: boolean, organizationsOn: boolean | undefined) {
   const me = useQuery(meQueryOptions).data;
   const memberships = me?.organizations ?? [];
   const exists = useQuery({
     ...anyOrganizationQueryOptions,
-    enabled: isInstanceAdmin && licensed === false,
+    enabled: isInstanceAdmin && organizationsOn === false,
   }).data;
   const owner = me?.organization ?? null;
   const shown =
     !!owner ||
     memberships.length > 0 ||
     !!me?.canCreateOrganizations ||
-    (isInstanceAdmin && (!!licensed || !!exists));
+    (isInstanceAdmin && (!!organizationsOn || !!exists));
   const only: OrganizationRef | null =
     owner ??
     (!isInstanceAdmin && memberships.length === 1 && !me?.canCreateOrganizations

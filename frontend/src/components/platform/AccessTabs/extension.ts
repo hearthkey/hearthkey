@@ -21,8 +21,8 @@ export interface AccessMenuItem {
  * What an organization adds to the access tabs when they list its own
  * memberships rather than a project's: the organization in place of the
  * project, the project roles column and its editor, the privileges and the
- * explainer it answers differently, and the reason adding is off while its
- * licence is not in force. The tabs read it from context, so a project's
+ * explainer it answers differently, and the reason adding is off while
+ * organizations are turned off. The tabs read it from context, so a project's
  * access page, which provides none, is unchanged.
  */
 export interface AccessExtension {
@@ -32,7 +32,7 @@ export interface AccessExtension {
   panels: Partial<
     Record<'privileges' | 'effective', (membership: Membership, onClose: () => void) => ReactNode>
   >;
-  /** Beside Add when adding is off (a lapsed licence): why. Grant temporarily goes too. */
+  /** Beside Add when adding is off (organizations turned off): why. Grant temporarily goes too. */
   growthRefusal?: ReactNode;
 }
 

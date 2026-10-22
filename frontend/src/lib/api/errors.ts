@@ -232,7 +232,7 @@ const byCode: Record<string, (p: Params) => string> = {
   guardrail_allows: (p) => m.error_guardrail_allows({ rule: num(p.index, 0) + 1 }),
   policy_exceeds_instance: (p) =>
     m.error_policy_exceeds_instance({ max: durationOf(num(p.max, 0)) }),
-  license_required: () => m.error_license_required(),
+  organizations_disabled: () => m.error_organizations_disabled(),
 } satisfies Record<ErrorCode, (p: Params) => string>;
 
 /**

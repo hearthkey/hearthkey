@@ -30,7 +30,7 @@ const acme = (over: Partial<FakeOrganization> = {}): FakeOrganization => ({
   ...over,
 });
 
-/** A project the organization owns, beside the open fake's own `homelab`. */
+/** A project the organization owns, beside the base fake's own `homelab`. */
 function withPayments(api: FakeApi) {
   api.projects.push({
     ...api.projects[0]!,
@@ -53,7 +53,7 @@ async function sidebar() {
 }
 
 describe('the Organizations entry', () => {
-  it('takes an instance admin to the list while the feature is licensed', async () => {
+  it('takes an instance admin to the list while organizations are on', async () => {
     const { api } = setUp({ organizations: [] });
     renderApp(api, '/');
     const nav = await sidebar();
@@ -72,19 +72,18 @@ describe('the Organizations entry', () => {
       '/admin/organizations/acme',
     );
     expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: 'Licence' })).not.toBeInTheDocument();
   });
 
-  it('is absent for someone in none, on a community server', async () => {
-    const { api } = setUp({ organizations: [], license: { state: 'community' } }, 'member');
+  it('is absent for someone in none, while organizations are off', async () => {
+    const { api } = setUp({ organizations: [], enabled: false }, 'member');
     renderApp(api, '/');
     const nav = await sidebar();
     await within(nav).findByRole('link', { name: 'Projects' });
     expect(within(nav).queryByRole('link', { name: 'Organizations' })).not.toBeInTheDocument();
   });
 
-  it('stays for an instance admin once the licence lapses, while organizations exist', async () => {
-    const { api } = setUp({ license: { state: 'lapsed' } });
+  it('stays for an instance admin while organizations are off and some exist', async () => {
+    const { api } = setUp({ enabled: false });
     renderApp(api, '/');
     const nav = await sidebar();
     expect(await within(nav).findByRole('link', { name: 'Organizations' })).toBeInTheDocument();
@@ -200,19 +199,20 @@ describe('the organization list', () => {
     await waitFor(() => expect(app.location().pathname).toBe('/admin/organizations/initech'));
   });
 
-  it('turns creating off once the licence lapses, says why, and shows the banner', async () => {
-    await openList({ license: { state: 'lapsed' } });
+  it('turns creating off while organizations are off, says why, and shows the banner', async () => {
+    await openList({ enabled: false });
     expect(screen.getByRole('button', { name: 'New organization' })).toBeDisabled();
-    expect(screen.getByText('Needs an enterprise licence')).toBeInTheDocument();
-    expect(screen.getByText('The enterprise licence has lapsed.')).toBeInTheDocument();
+    expect(screen.getByText('Organizations are turned off')).toBeInTheDocument();
+    expect(screen.getByText('Organizations are turned off on this instance.')).toBeInTheDocument();
+    expect(screen.getByText('HEARTHKEY_ORGANIZATIONS')).toHaveAttribute('dir', 'ltr');
   });
 
-  it('gives the date a grace period ends', async () => {
-    await openList({
-      license: { state: 'grace', lapsesAt: '2026-10-31T09:00:00.000Z' },
-    });
-    expect(screen.getByText(/The enterprise licence lapses on/)).toBeInTheDocument();
+  it('shows no banner while organizations are on', async () => {
+    await openList();
     expect(screen.getByRole('button', { name: 'New organization' })).toBeEnabled();
+    expect(
+      screen.queryByText('Organizations are turned off on this instance.'),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -340,26 +340,26 @@ describe("an organization's projects", () => {
     expect(within(dialog).getByRole('button', { name: 'Move' })).toBeDisabled();
   });
 
-  it('keeps taking projects out once the licence lapses, but not bringing them in', async () => {
-    await openOrganization('/admin/organizations/acme', {
-      license: { state: 'lapsed' },
-    });
+  it('keeps taking projects out while organizations are off, but not bringing them in', async () => {
+    await openOrganization('/admin/organizations/acme', { enabled: false });
     expect(screen.getByRole('button', { name: 'New project' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move a project here' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled();
-    expect(screen.getByText('The enterprise licence has lapsed.')).toBeInTheDocument();
+    expect(screen.getByText('Organizations are turned off on this instance.')).toBeInTheDocument();
   });
 
-  it("shows the licence's banner to its admins, not to its members", async () => {
+  it('shows the organizations-off banner to its admins, not to its members', async () => {
     await openOrganization(
       '/admin/organizations/acme',
       {
         organizations: [acme({ roles: ['member'] })],
-        license: { state: 'lapsed' },
+        enabled: false,
       },
       'member',
     );
-    expect(screen.queryByText('The enterprise licence has lapsed.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Organizations are turned off on this instance.'),
+    ).not.toBeInTheDocument();
   });
 
   it('answers a stranger as if it did not exist', async () => {
@@ -480,9 +480,9 @@ describe('the organization pages under the pseudolocale', () => {
   beforeAll(() => overwriteGetLocale(() => 'en-XA'));
   afterAll(() => overwriteGetLocale(() => 'en'));
 
-  it('renders the list, in grace, from the catalogue', async () => {
+  it('renders the list, with organizations off, from the catalogue', async () => {
     const { api } = setUp({
-      license: { state: 'grace', lapsesAt: '2026-10-31T09:00:00.000Z' },
+      enabled: false,
       organizations: [acme(), { id: 'o2', slug: 'old', name: 'Old', deleted: true }],
     });
     renderApp(api, '/admin/organizations');

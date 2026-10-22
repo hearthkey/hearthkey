@@ -9,7 +9,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'User admin',
   description:
-    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role and, where organizations are licensed or own someone, an Organization column naming the owner; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
+    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role and, where organizations are turned on or own someone, an Organization column naming the owner; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
 };
 
 const person = (

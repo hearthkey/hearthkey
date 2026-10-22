@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Spinner } from '@/components/primitive';
-import { RoleEditor, roleViews, NeedsLicense } from '@/components/platform';
+import { RoleEditor, roleViews, OrganizationsOffReason } from '@/components/platform';
 import type { RoleView } from '@/components/platform';
 import {
   permissionsQueryOptions,
@@ -14,14 +14,15 @@ import { can } from '@/lib/can';
 import { requireSession } from '@/lib/guard';
 import type { Crumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 
 /**
  * One of an organization's roles, in the project role editor: its own three
  * are read-only and say what they are for; a custom role it defines for its
  * projects is edited here, in the project grammar, with no environments or
  * folders of its own to check against, since it applies in every project it
- * owns. Changing one is growth, which a lapsed licence turns off.
+ * owns. Changing one is growth, which is off while organizations are turned
+ * off.
  */
 export const Route = createFileRoute('/admin/organizations/$org/roles/$slug')({
   validateSearch: (search: Record<string, unknown>): { view?: RoleView } => ({
@@ -52,7 +53,7 @@ function OrganizationRoleRoute() {
   const { data: organization } = useSuspenseQuery(organizationQueryOptions(org));
   const { data: role } = useSuspenseQuery(roleQueryOptions(scope, slug));
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions(scope));
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const crumbs: Crumb[] = useMemo(
     () => [
       {
@@ -101,7 +102,7 @@ function OrganizationRoleRoute() {
         role.builtIn ? (
           m.org_roles_built_in_note()
         ) : !growth ? (
-          <NeedsLicense />
+          <OrganizationsOffReason />
         ) : (
           m.org_roles_custom_note()
         )

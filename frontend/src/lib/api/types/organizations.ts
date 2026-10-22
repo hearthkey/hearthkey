@@ -61,7 +61,7 @@ export interface Organization extends OrganizationRef {
   admins?: UserRef[];
 }
 
-/** `GET /organizations`: a page of them, and the licence's state for the banner. */
+/** What `GET /organizations` narrows by. */
 export interface OrganizationFilters {
   search: string;
   /** Every organization on the instance, deleted ones too (instance admins). */

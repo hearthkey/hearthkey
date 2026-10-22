@@ -29,8 +29,8 @@ import type { Organization } from '@/lib/api';
 /**
  * The organization's name, slug and description, saved together; leaving it;
  * and deleting it, which needs its slug typed and is refused while it still
- * owns anything. Deleting, like leaving, is a way out, so the licence never
- * turns either off.
+ * owns anything. Deleting, like leaving, is a way out, so turning organizations
+ * off never turns either off.
  */
 export function SettingsTab({
   organization,

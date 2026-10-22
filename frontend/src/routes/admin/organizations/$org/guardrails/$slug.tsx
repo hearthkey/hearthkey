@@ -8,7 +8,7 @@ import {
   hasEmptyRule,
   isRuleError,
   ruleErrorOf,
-  NeedsLicense,
+  OrganizationsOffReason,
 } from '@/components/platform';
 import {
   describeError,
@@ -24,7 +24,7 @@ import { requireSession } from '@/lib/guard';
 import { useHeader } from '@/lib/header';
 import type { Crumb } from '@/lib/header';
 import { m } from '@/paraglide/messages';
-import { useLicensedGrowth } from '@/lib/organization';
+import { useOrganizationsEnabled } from '@/lib/organization';
 import { AppliesToField } from '../-components/PolicyTab';
 
 /** The editor's tabs, as the address names them (`view`); absent is the rules. */
@@ -34,7 +34,7 @@ type GuardrailView = 'rules' | 'json';
  * One guardrail, in the role editor's forbid-only mode: its name, slug and
  * description, whom it binds, and its rules, every one a forbid, as cards
  * and as JSON. The server refuses a rule that allows anything, pointing at
- * it. Changing a guardrail, loosening included, needs a licence in force.
+ * it. Changing a guardrail, loosening included, needs organizations turned on.
  */
 export const Route = createFileRoute('/admin/organizations/$org/guardrails/$slug')({
   validateSearch: (search: Record<string, unknown>): { view?: GuardrailView } => ({
@@ -83,7 +83,7 @@ function GuardrailEditor({ org, slug }: { org: string; slug: string }) {
   const { data: organization } = useSuspenseQuery(organizationQueryOptions(org));
   const { data: guardrail } = useSuspenseQuery(guardrailQueryOptions(org, slug));
   const { data: permissions } = useSuspenseQuery(permissionsQueryOptions({ organization: org }));
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const mayEdit = growth && can(permissions.permissions, 'policy', 'edit');
   const [draft, setDraft] = useState<Draft>(() => draftOf(guardrail));
   const [jsonProblem, setJsonProblem] = useState<string | null>(null);
@@ -174,7 +174,7 @@ function GuardrailEditor({ org, slug }: { org: string; slug: string }) {
         title={<bdi>{guardrail.name}</bdi>}
         description={guardrail.description || m.org_guardrail_intro()}
       />
-      {!growth ? <NeedsLicense /> : null}
+      {!growth ? <OrganizationsOffReason /> : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field>
           <FieldLabel htmlFor="guardrail-editor-name">{m.org_guardrails_column_name()}</FieldLabel>

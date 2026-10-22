@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
-import { ConfirmDialog, PageHeader, LicenseNotice } from '@/components/platform';
+import { ConfirmDialog, OrganizationsOffNotice, PageHeader } from '@/components/platform';
 import {
   adminMembershipsQueryOptions,
   groupBySlug,
@@ -22,7 +22,6 @@ import {
   userPageQueryOptions,
   joinOrganization,
   guardrailPageQueryOptions,
-  licenseBannerQueryOptions,
   organizationPermissionsQueryOptions,
   organizationPolicyQueryOptions,
   organizationProjectPageQueryOptions,
@@ -38,7 +37,7 @@ import { cursorParam, ensurePage, storedPageSize, textParam } from '@/lib/pagina
 import { can } from '@/lib/can';
 import { getSession, useSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
-import { organizationAbility, orgRoleName } from '@/lib/organization';
+import { organizationAbility, orgRoleName, useOrganizationsEnabled } from '@/lib/organization';
 import { openTabOf, shownTabs } from './-components/tabs';
 import { AccessTab, accessKinds } from './-components/AccessTab';
 import { GroupsTab } from './-components/GroupsTab';
@@ -85,8 +84,6 @@ export const Route = createFileRoute('/admin/organizations/$org/')({
       context.queryClient.ensureQueryData(organizationPermissionsQueryOptions(params.org)),
       context.queryClient.ensureQueryData(statusQueryOptions),
       context.queryClient.ensureQueryData(meQueryOptions),
-      // Garnish: the banner, read from the list. A failure leaves no banner.
-      context.queryClient.prefetchQuery(licenseBannerQueryOptions),
     ]);
     // The open tab's table, as the address names it, so it paints at once.
     const shown = shownTabs(
@@ -203,7 +200,7 @@ function OrganizationPage() {
   const { data: organization } = useSuspenseQuery(organizationQueryOptions(ref));
   const { data: permissions } = useSuspenseQuery(organizationPermissionsQueryOptions(ref));
   const me = useQuery(meQueryOptions).data;
-  const banner = useQuery(licenseBannerQueryOptions).data;
+  const enabled = useOrganizationsEnabled();
   const isInstanceAdmin = useSession()?.user.instanceRole === 'admin';
   const { may, holds } = organizationAbility(permissions.permissions, isInstanceAdmin);
   const standing = me?.organizations.find((o) => o.id === organization.id);
@@ -373,10 +370,10 @@ function OrganizationPage() {
           <JoinButton organization={organization} />
         ) : null}
       </PageHeader>
-      {/* The licence is the instance's and its admins' concern, and this
-          organization's admins': its members are not asked to act on it. */}
-      {banner && (isInstanceAdmin || organization.roles.includes('admin')) ? (
-        <LicenseNotice license={banner} />
+      {/* For the instance's admins and this organization's: its members
+          administer nothing it turns off. */}
+      {!enabled && (isInstanceAdmin || organization.roles.includes('admin')) ? (
+        <OrganizationsOffNotice />
       ) : null}
 
       {visible.length === 0 ? (

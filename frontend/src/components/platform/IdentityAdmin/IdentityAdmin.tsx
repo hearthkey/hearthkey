@@ -65,7 +65,7 @@ export interface IdentityAdminProps {
   address: IdentityAdminAddress;
   /** `identity: create` where the identities are made; the server resolves it. */
   mayCreate: boolean;
-  /** Beside the New identity button when something turns it off (a lapsed licence): why. */
+  /** Beside the New identity button when something turns it off (organizations turned off): why. */
   createRefusal?: ReactNode;
   /** Rename and rotate, and delete; the list holds only identities the caller manages. */
   may?: { edit: boolean; delete: boolean };

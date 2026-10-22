@@ -158,8 +158,8 @@ describe("an organization's access", () => {
     ).toBeInTheDocument();
   });
 
-  it('turns adding off once the licence lapses, and keeps removing', async () => {
-    const { api } = await openAccess({ license: { state: 'lapsed' } });
+  it('turns adding off while organizations are off, and keeps removing', async () => {
+    const { api } = await openAccess({ enabled: false });
     expect(screen.getByRole('button', { name: 'Add user' })).toBeDisabled();
     const user = userEvent.setup();
     await user.click(within(rowOf('Wile Coyote')).getByRole('button', { name: /^Actions for/ }));

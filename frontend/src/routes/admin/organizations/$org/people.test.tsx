@@ -116,10 +116,10 @@ describe("an organization's people", () => {
     expect(screen.getByRole('button', { name: 'Actions for Wile Coyote' })).toBeInTheDocument();
   });
 
-  it('turns inviting off once the licence lapses, and keeps disabling', async () => {
-    const { api } = await openPeople({ license: { state: 'lapsed' } });
+  it('turns inviting off while organizations are off, and keeps disabling', async () => {
+    const { api } = await openPeople({ enabled: false });
     expect(screen.getByRole('button', { name: 'Invite user' })).toBeDisabled();
-    expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Organizations are turned off').length).toBeGreaterThan(0);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Actions for Wile Coyote' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Disable' }));

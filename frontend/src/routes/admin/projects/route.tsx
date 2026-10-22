@@ -87,10 +87,10 @@ function AdminProjectsPage() {
 function AllProjectsCard() {
   const { data: projects } = useSuspenseQuery(allProjectsQueryOptions);
   const deletedCount = projects.filter((p) => p.deletedAt).length;
-  // Wherever organizations are licensed or one owns a project: a community
-  // instance would otherwise show a column of dashes.
-  const licensed = useQuery(statusQueryOptions).data?.features.organizations ?? false;
-  const showOrganization = licensed || projects.some((p) => p.organization);
+  // Wherever organizations are on or one owns a project: an instance without
+  // them would otherwise show a column of dashes.
+  const organizationsOn = useQuery(statusQueryOptions).data?.features.organizations ?? false;
+  const showOrganization = organizationsOn || projects.some((p) => p.organization);
 
   return (
     <div className="rounded-lg border border-border bg-container">

@@ -162,7 +162,7 @@ export function ActionsCell({
   const extension = useAccessExtension();
   const mayGrant = mayGrantHere && !membership.inherited;
   const mayRemove = mayRemoveHere && !membership.inherited;
-  // A temporary grant adds a role, which a lapsed licence refuses.
+  // A temporary grant adds a role, which is refused while organizations are off.
   const mayGrow = !extension?.growthRefusal;
   const name = memberName(membership);
   const allExpired = membership.roles.length > 0 && membership.roles.every((role) => role.expired);

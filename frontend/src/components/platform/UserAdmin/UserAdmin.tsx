@@ -133,7 +133,7 @@ export interface UserAdminProps {
   invite: (input: UserInvite) => Promise<IssuedLink>;
   /** Whether the caller may invite, and change and remove the accounts listed. */
   may: { invite: boolean; edit: boolean; delete: boolean };
-  /** Beside the Invite button when something turns it off (a lapsed licence): why. */
+  /** Beside the Invite button when something turns it off (organizations turned off): why. */
   inviteRefusal?: ReactNode;
   /** Whether a policy requires a second step of this person now, for the "None" badge. */
   requiresMfa?: (user: AdminUser) => boolean;
@@ -254,10 +254,10 @@ export function UserAdmin({
     (params) => userPageQueryOptions(params, scope),
     (d) => d.items.length,
   );
-  // On the instance's list, wherever organizations are licensed or one owns
+  // On the instance's list, wherever organizations are on or one owns
   // someone on this page; a scope's own list is all one organization's.
-  const licensed = useQuery(statusQueryOptions).data?.features.organizations ?? false;
-  const showOrganization = !scope && (licensed || page.items.some((u) => u.organization));
+  const organizationsOn = useQuery(statusQueryOptions).data?.features.organizations ?? false;
+  const showOrganization = !scope && (organizationsOn || page.items.some((u) => u.organization));
   const columns = (scope ? 7 : 8) + (showOrganization ? 1 : 0);
   // The scope's own people come first and its members from outside after
   // them, as the server orders them; the second kind gets a heading of its own.

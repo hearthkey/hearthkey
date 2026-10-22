@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { UserAdmin, NeedsLicense } from '@/components/platform';
+import { UserAdmin, OrganizationsOffReason } from '@/components/platform';
 import type { AdminUser, UserStatus, Organization, OrganizationUser, OrgRole } from '@/lib/api';
 import { m } from '@/paraglide/messages';
 import { inviteOrganizationUser, organizationPolicyQueryOptions } from '@/lib/api';
-import { orgRoleName, orgRoles, useLicensedGrowth } from '@/lib/organization';
+import { orgRoleName, orgRoles, useOrganizationsEnabled } from '@/lib/organization';
 import type { OrgTabAddress } from './address';
 
 /** The People tab's table, with the status filter beside the search. */
@@ -18,7 +18,8 @@ export interface PeopleAddress extends OrgTabAddress {
  * organization's scope. Its own people first, with the account actions its
  * admins hold over them; then the members it has from outside, whose
  * accounts are not its own, with none. Inviting makes a person the
- * organization owns, with its role, which a lapsed licence turns off.
+ * organization owns, with its role, which is off while organizations are
+ * turned off.
  */
 export function PeopleTab({
   organization,
@@ -29,7 +30,7 @@ export function PeopleTab({
   may: (subject: string, action: string) => boolean;
   address: PeopleAddress;
 }) {
-  const growth = useLicensedGrowth();
+  const growth = useOrganizationsEnabled();
   const scope = useMemo(() => ({ organization: organization.slug }), [organization.slug]);
   // Garnish: whether the organization requires a second step of everyone,
   // which marks a missing one. Who its admins are is not on these rows, so a
@@ -63,7 +64,7 @@ export function PeopleTab({
           edit: may('member', 'edit'),
           delete: may('member', 'delete'),
         }}
-        inviteRefusal={growth ? undefined : <NeedsLicense />}
+        inviteRefusal={growth ? undefined : <OrganizationsOffReason />}
         requiresMfa={(user) => user.status === 'active' && policy?.requireMfa === 'everyone'}
         isExternal={(user: AdminUser) => (user as unknown as OrganizationUser).external}
       />

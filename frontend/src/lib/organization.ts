@@ -11,12 +11,13 @@ export const orgRoles = ['admin', 'member', 'no-access'] as const;
 export const orgRoleName = organizationRoleName;
 
 /**
- * Whether the licence lets an organization grow: new organizations, people,
- * identities, groups, memberships, roles and policy. Off on a community
- * server and once a licence lapses; reads, reductions and every way out stay
- * on regardless. Asked by its feature's name, never by a tier.
+ * Whether organizations are turned on for the instance
+ * (`HEARTHKEY_ORGANIZATIONS`), which is whether an organization may grow: new
+ * organizations, people, identities, groups, memberships, roles and policy.
+ * While they are off, reads, reductions and every way out stay on regardless.
+ * Asked by its feature's name.
  */
-export function useLicensedGrowth(): boolean {
+export function useOrganizationsEnabled(): boolean {
   return useQuery(statusQueryOptions).data?.features.organizations ?? true;
 }
 

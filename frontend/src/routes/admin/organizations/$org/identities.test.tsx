@@ -74,10 +74,10 @@ describe("an organization's identities", () => {
     expect(screen.getByRole('button', { name: 'New identity' })).toBeEnabled();
   });
 
-  it('turns making one off once the licence lapses, and keeps deleting', async () => {
-    await openIdentities({ license: { state: 'lapsed' } });
+  it('turns making one off while organizations are off, and keeps deleting', async () => {
+    await openIdentities({ enabled: false });
     expect(screen.getByRole('button', { name: 'New identity' })).toBeDisabled();
-    expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Organizations are turned off').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 });
