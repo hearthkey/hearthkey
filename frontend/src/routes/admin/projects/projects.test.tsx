@@ -56,6 +56,23 @@ describe('admin.projects: all projects', () => {
     expect(screen.getByText('Deleted Sep 11')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Join…' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+    // No organization owns any of them, so there is no column for one.
+    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+  });
+
+  it('names the organization that owns each project, and a dash for instance-level ones', async () => {
+    const projects = projectsFixture();
+    projects[1] = {
+      ...projects[1]!,
+      organization: { id: 'o1', slug: 'payments', name: 'Payments' },
+    };
+    const api = fakeApi({ signedIn: true, projects });
+    await openPage(api);
+    expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    const owned = screen.getByRole('row', { name: /Billing service/ });
+    expect(within(owned).getByText('Payments')).toBeInTheDocument();
+    const instance = screen.getByRole('row', { name: /Payroll/ });
+    expect(within(instance).getByText('–')).toBeInTheDocument();
   });
 
   it('joining navigates into the project afterwards', async () => {

@@ -86,6 +86,9 @@ function AdminProjectsPage() {
 function AllProjectsCard() {
   const { data: projects } = useSuspenseQuery(allProjectsQueryOptions);
   const deletedCount = projects.filter((p) => p.deletedAt).length;
+  // Only where an organization owns something: an instance without them
+  // would show a column of dashes.
+  const showOrganization = projects.some((p) => p.organization);
 
   return (
     <div className="rounded-lg border border-border bg-container">
@@ -104,6 +107,9 @@ function AllProjectsCard() {
         <TableHeader>
           <TableRow>
             <TableHead>{m.admin_projects_column_project()}</TableHead>
+            {showOrganization ? (
+              <TableHead>{m.admin_projects_column_organization()}</TableHead>
+            ) : null}
             <TableHead>{m.admin_projects_column_admins()}</TableHead>
             <TableHead>{m.admin_projects_column_you()}</TableHead>
             <TableHead variant="action" />
@@ -113,7 +119,9 @@ function AllProjectsCard() {
           {projects.length === 0 ? (
             <TableEmpty colSpan={4}>{m.admin_projects_empty()}</TableEmpty>
           ) : (
-            projects.map((project) => <ProjectRow key={project.id} project={project} />)
+            projects.map((project) => (
+              <ProjectRow key={project.id} project={project} showOrganization={showOrganization} />
+            ))
           )}
         </TableBody>
       </Table>
@@ -121,7 +129,13 @@ function AllProjectsCard() {
   );
 }
 
-function ProjectRow({ project }: { project: AdminProject }) {
+function ProjectRow({
+  project,
+  showOrganization,
+}: {
+  project: AdminProject;
+  showOrganization: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [showJoin, setShowJoin] = useState(false);
@@ -156,6 +170,15 @@ function ProjectRow({ project }: { project: AdminProject }) {
       <TableCell className="font-medium">
         <bdi className="truncate">{project.name}</bdi>
       </TableCell>
+      {showOrganization ? (
+        <TableCell className="text-label">
+          {project.organization ? (
+            <bdi>{project.organization.name}</bdi>
+          ) : (
+            <span className="text-muted">{m.admin_projects_no_organization()}</span>
+          )}
+        </TableCell>
+      ) : null}
       <TableCell className="text-label">
         {project.admins.length > 0 ? (
           <bdi>{project.admins.map((a) => a.name).join(', ')}</bdi>
