@@ -42,6 +42,7 @@ import type {
   InstancePrivilegeKind,
   InstanceRole,
   IssuedLink,
+  IssuedSession,
   MemberKind,
   Membership,
   OrganizationRef,
@@ -1894,10 +1895,24 @@ function invalidRule(permissions: any): { index: number; reason: string } | null
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function handle(state: FakeApi, method: string, path: string, q: URLSearchParams, body: any) {
   const p = path.replace(/^\/api\/v1/, '');
-  const session = () => ({
-    expiresAt: '2026-10-12T10:00:00.000Z',
-    user: state.session,
-  });
+  /** What a sign-in answers with: the server's short user, without the
+   * instance role and the rest of what only `/auth/me` says. */
+  const session = (): IssuedSession => {
+    const { id, email, firstName, lastName, displayName, photoUrl } = state.session!;
+    return {
+      expiresAt: '2026-10-12T10:00:00.000Z',
+      user: {
+        id,
+        email,
+        firstName,
+        lastName,
+        displayName,
+        photoUrl,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  };
   const needSession = () =>
     state.session
       ? null

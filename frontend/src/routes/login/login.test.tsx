@@ -70,6 +70,16 @@ describe('login', () => {
     expect(screen.getByRole('link', { name: 'Hearthkey home' })).toBeInTheDocument();
   });
 
+  it('asks /auth/me who signed in, so an instance admin reaches an admin page', async () => {
+    const api = fakeApi();
+    const app = renderApp(api, '/login?redirect=/admin/users');
+    await signIn();
+    // The sign-in's answer has no instance role: taken as the session, it
+    // would send this admin home instead.
+    await screen.findByRole('heading', { name: 'Users' });
+    expect(app.location().pathname).toBe('/admin/users');
+  });
+
   it('asks for a code, counts the attempts left, and only then signs in', async () => {
     const api = withAuthenticator();
     // A browser history, because this is where the challenge token would leak

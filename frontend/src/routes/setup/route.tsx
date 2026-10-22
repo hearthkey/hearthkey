@@ -13,8 +13,8 @@ import {
 } from '@/components/primitive';
 import { AuthPanel } from '@/components/platform';
 import { describeError, setup, statusQueryOptions } from '@/lib/api';
-import { safeRedirect, restoreSession } from '@/lib/guard';
-import { getSession, setSession } from '@/lib/session';
+import { safeRedirect, restoreSession, startSession } from '@/lib/guard';
+import { getSession } from '@/lib/session';
 import { m } from '@/paraglide/messages';
 
 /** Creates the admin account on a fresh server; goes away once one exists. */
@@ -52,8 +52,8 @@ function SetupPage() {
   const [setupToken, setSetupToken] = useState('');
   const create = useMutation({
     mutationFn: setup,
-    onSuccess: (session) => {
-      setSession(session);
+    onSuccess: async () => {
+      await startSession();
       queryClient.setQueryData(statusQueryOptions.queryKey, (s) =>
         s ? { ...s, setupRequired: false } : s,
       );

@@ -5,6 +5,7 @@ import type {
   AddPasskeyRequest,
   EnrollPasskeyRequest,
   EnrolledSession,
+  IssuedSession,
   MfaCodeRequest,
   MfaPasskeyRequest,
   NewRecoveryCodes,
@@ -15,7 +16,6 @@ import type {
   RecoveredSession,
   RecoveryCodes,
   RegisteredPasskey,
-  Session,
   SteppedUp,
   StepUpRequest,
   StepUpRequirement,
@@ -99,7 +99,7 @@ export function regenerateRecoveryCodes() {
 /** A code from the authenticator app. 400 `mfa_code_invalid`, params
  * `attemptsLeft`, for a wrong one. */
 export function mfaTotp(input: MfaCodeRequest) {
-  return send<Session>('POST', `${base}/auth/mfa/totp`, { ...input, cookie: true });
+  return send<IssuedSession>('POST', `${base}/auth/mfa/totp`, { ...input, cookie: true });
 }
 
 /** One of the ten recovery codes, spent by using it. The answer says how many
@@ -116,7 +116,7 @@ export function mfaPasskeyOptions(mfaToken: string) {
 }
 
 export function mfaPasskey(input: MfaPasskeyRequest) {
-  return send<Session>('POST', `${base}/auth/mfa/passkey`, { ...input, cookie: true });
+  return send<IssuedSession>('POST', `${base}/auth/mfa/passkey`, { ...input, cookie: true });
 }
 
 /**
@@ -131,7 +131,7 @@ export function passkeyLoginOptions() {
 }
 
 export function passkeyLogin(input: PasskeyLoginRequest) {
-  return send<Session>('POST', `${base}/auth/passkey`, { ...input, cookie: true });
+  return send<IssuedSession>('POST', `${base}/auth/passkey`, { ...input, cookie: true });
 }
 
 /** Starts an authenticator inside the sign-in. The secret is shown once and

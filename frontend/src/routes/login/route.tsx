@@ -23,9 +23,9 @@ import {
   passkeyLoginOptions,
   statusQueryOptions,
 } from '@/lib/api';
-import type { LoginResult, MfaEnrollmentRequired, MfaRequired, Session } from '@/lib/api';
-import { safeRedirect, restoreSession } from '@/lib/guard';
-import { getSession, setSession } from '@/lib/session';
+import type { LoginResult, MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
+import { safeRedirect, restoreSession, startSession } from '@/lib/guard';
+import { getSession } from '@/lib/session';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { conditionalMediationAvailable, getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';
@@ -79,17 +79,14 @@ function LoginPage() {
   // Why the person is back at the first step, when they did not ask to be.
   const [restarted, setRestarted] = useState<string | null>(null);
 
-  const finish = useCallback(
-    (session: Session) => {
-      setSession(session);
-      void navigate({ to: redirect ?? '/', replace: true });
-    },
-    [navigate, redirect],
-  );
+  const finish = useCallback(async () => {
+    await startSession();
+    void navigate({ to: redirect ?? '/', replace: true });
+  }, [navigate, redirect]);
 
   const arrive = useCallback(
     (result: LoginResult) => {
-      if (isSession(result)) return finish(result);
+      if (isSession(result)) return void finish();
       // The password is done with either way; nothing keeps it about.
       setPassword('');
       setRestarted(null);
@@ -143,8 +140,9 @@ function LoginPage() {
           mediation: 'conditional',
           signal: abort.signal,
         });
-        if (!abort.signal.aborted)
-          finishRef.current(await passkeyLogin({ challengeId, credential }));
+        if (abort.signal.aborted) return;
+        await passkeyLogin({ challengeId, credential });
+        await finishRef.current();
       } catch {
         // Dismissed, abandoned, or the person typed a password instead:
         // there is nothing to report about an offer that was not taken.
@@ -169,9 +167,9 @@ function LoginPage() {
    * person was going: they have just spent one of ten single-use codes, and
    * the thing to do about it is set a factor up again.
    */
-  function afterSecondStep(done: SecondStepDone) {
-    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session);
-    setSession(done.session);
+  async function afterSecondStep(done: SecondStepDone) {
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish();
+    await startSession();
     void navigate({ to: '/account', hash: 'security', replace: true });
   }
 

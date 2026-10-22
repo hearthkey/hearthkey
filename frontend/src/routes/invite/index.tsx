@@ -20,11 +20,11 @@ import {
 } from '@/components/platform';
 import type { SecondStepDone } from '@/components/platform';
 import { ApiError, describeError, isMfaRequired, isSession } from '@/lib/api';
-import type { Invitation, MfaEnrollmentRequired, MfaRequired, Session } from '@/lib/api';
+import type { Invitation, MfaEnrollmentRequired, MfaRequired } from '@/lib/api';
 import { acceptInvitation, getInvitation } from '@/lib/api/invitations';
+import { startSession } from '@/lib/guard';
 import { peekLinkToken, useLinkToken } from '@/lib/linkToken';
 import { Rich } from '@/lib/i18n';
-import { setSession } from '@/lib/session';
 import { recoverySignIn } from '@/lib/signInNotice';
 import { m } from '@/paraglide/messages';
 
@@ -85,7 +85,7 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
   const accept = useMutation({
     mutationFn: () => acceptInvitation(token, { firstName, lastName, password }),
     onSuccess: (result) => {
-      if (isSession(result)) return finish(result);
+      if (isSession(result)) return void finish();
       setAfter(
         isMfaRequired(result)
           ? { at: 'second', challenge: result }
@@ -94,16 +94,16 @@ function InviteForm({ token, invitation }: { token: string; invitation: Invitati
     },
   });
 
-  function finish(session: Session) {
-    setSession(session);
+  async function finish() {
+    await startSession();
     void navigate({ to: '/', replace: true });
   }
 
   /** A second step that went through. A recovery code cannot be what a new
    * account signs in with, but the panel is shared and so is this. */
-  function afterSecondStep(done: SecondStepDone) {
-    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish(done.session);
-    setSession(done.session);
+  async function afterSecondStep(done: SecondStepDone) {
+    if (!recoverySignIn(done.method, done.recoveryCodesRemaining)) return finish();
+    await startSession();
     void navigate({ to: '/account', hash: 'security', replace: true });
   }
 

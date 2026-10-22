@@ -41,6 +41,16 @@ export function restoreSession(): Promise<void> {
 }
 
 /**
+ * After a sign-in sets the cookie: asks the server who it belongs to, as a
+ * page load does. The sign-in's own answer leaves out the instance role and
+ * the rest of what the session needs, so it is never used in its place.
+ */
+export function startSession(): Promise<void> {
+  restored = null;
+  return restoreSession();
+}
+
+/**
  * For a route's beforeLoad: sends a signed-out visitor to the sign-in page
  * and brings them back here afterwards.
  */

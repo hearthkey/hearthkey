@@ -1,4 +1,4 @@
-import type { Session } from './auth';
+import type { IssuedSession } from './auth';
 
 // Two-step verification, passkeys, recovery codes and step-up.
 // A secret in one of these answers is shown once and never cached.
@@ -82,12 +82,12 @@ export interface EnrollPasskeyRequest extends MfaPasskeyRequest {
 }
 
 /** A sign-in finished with a recovery code, and how many are left. */
-export interface RecoveredSession extends Session {
+export interface RecoveredSession extends IssuedSession {
   recoveryCodesRemaining: number;
 }
 
 /** The ten codes a first factor earns, with the session that set it up. */
-export interface EnrolledSession extends Session, NewRecoveryCodes {}
+export interface EnrolledSession extends IssuedSession, NewRecoveryCodes {}
 
 /** The options for signing in with a passkey alone, and the challenge they belong to. */
 export interface PasskeyLoginOptions extends PasskeyOptions {

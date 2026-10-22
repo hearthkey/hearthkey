@@ -20,7 +20,7 @@ import {
   enrollTotpConfirm,
   enrollTotpSetup,
 } from '@/lib/api';
-import type { MfaEnrollmentRequired, Session, TotpSetup } from '@/lib/api';
+import type { IssuedSession, MfaEnrollmentRequired, TotpSetup } from '@/lib/api';
 import {
   PasskeyAbandoned,
   createCredential,
@@ -40,7 +40,7 @@ export interface EnrollmentPanelProps {
   /** Back to the first step, with the sentence to show there. */
   onRestart: (message?: string) => void;
   /** The session, once the factor is on and the codes have been saved. */
-  onSignedIn: (session: Session) => void;
+  onSignedIn: (session: IssuedSession) => void;
 }
 
 /** One of the two ways to set up a factor: an icon, a
@@ -96,7 +96,7 @@ export function EnrollmentPanel({ challenge, onRestart, onSignedIn }: Enrollment
   const [credential, setCredential] = React.useState<unknown>(null);
   const [name, setName] = React.useState('');
   // Shown once, then gone: never a query, never storage, never a URL.
-  const [done, setDone] = React.useState<{ session: Session; codes: string[] } | null>(null);
+  const [done, setDone] = React.useState<{ session: IssuedSession; codes: string[] } | null>(null);
 
   const onError = (error: unknown) => {
     const gone = spentChallenge(error);

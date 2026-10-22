@@ -3,12 +3,12 @@ import { api, base, post, send } from './client';
 import type {
   ChangePasswordRequest,
   CliLogin,
+  IssuedSession,
   LoginRequest,
   LoginResult,
   Me,
   MfaEnrollmentRequired,
   MfaRequired,
-  Session,
   SetupRequest,
 } from './types';
 
@@ -27,10 +27,10 @@ export const tookSecondStep = (me: Pick<Me, 'authMethods'>) =>
   me.authMethods.some((method) => method !== 'pwd');
 
 export function setup(input: SetupRequest) {
-  return post<Session>(`${base}/setup`, { ...input, cookie: true });
+  return post<IssuedSession>(`${base}/setup`, { ...input, cookie: true });
 }
 
-export const isSession = (result: LoginResult): result is Session => 'user' in result;
+export const isSession = (result: LoginResult): result is IssuedSession => 'user' in result;
 
 export const isMfaRequired = (result: LoginResult): result is MfaRequired =>
   'mfaRequired' in result;

@@ -26,10 +26,31 @@ export interface SessionUser {
 
 /** Who is signed in. The credential itself is an http-only cookie the browser
  * holds and sends by itself; script never sees it, so nothing here needs to
- * be persisted. Restored once per page load by asking the server (guard.ts). */
+ * be persisted. Always built from `/auth/me` (guard.ts): once per page load,
+ * and again when a sign-in finishes. */
 export interface Session {
   expiresAt: string;
   user: SessionUser;
+}
+
+/** The user a sign-in answers with: who they are, but not what they may do. */
+export interface IssuedSessionUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  photoUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What a finished sign-in, setup or accepted invitation answers with. It
+ * lacks the instance role and the rest of `SessionUser`, so it never becomes
+ * the `Session`: `startSession` asks `/auth/me` instead. */
+export interface IssuedSession {
+  expiresAt: string;
+  user: IssuedSessionUser;
 }
 
 /** The first account. `cookie` is added by the call, as on every sign-in. */
@@ -73,7 +94,7 @@ export interface MfaEnrollmentRequired {
  * same three `POST /invitations/{token}:accept` answers with, which is why
  * both pages share the panels that finish them.
  */
-export type LoginResult = Session | MfaRequired | MfaEnrollmentRequired;
+export type LoginResult = IssuedSession | MfaRequired | MfaEnrollmentRequired;
 
 export interface ChangePasswordRequest {
   currentPassword: string;

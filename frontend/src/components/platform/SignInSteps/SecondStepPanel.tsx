@@ -12,7 +12,7 @@ import {
   Spinner,
 } from '@/components/primitive';
 import { describeError, mfaPasskey, mfaPasskeyOptions, mfaRecovery, mfaTotp } from '@/lib/api';
-import type { MfaMethod, MfaRequired, Session } from '@/lib/api';
+import type { IssuedSession, MfaMethod, MfaRequired } from '@/lib/api';
 import { PasskeyAbandoned, getCredential, webauthnAvailable } from '@/lib/webauthn';
 import { m } from '@/paraglide/messages';
 import { AuthPanel } from '../AuthPanel';
@@ -24,7 +24,7 @@ import { spentChallenge } from './spentChallenge';
  * which method finished it. A recovery code says how many are left, which is
  * what the account page's banner reports. */
 export interface SecondStepDone {
-  session: Session;
+  session: IssuedSession;
   method: MfaMethod;
   recoveryCodesRemaining?: number;
 }
