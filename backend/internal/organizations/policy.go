@@ -11,7 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -86,7 +85,7 @@ func (s *Service) UpdatePolicy(ctx context.Context, c auth.Caller, a Access, in 
 		return Policy{}, err
 	}
 	if !s.enabled {
-		return Policy{}, organizations.ErrDisabled
+		return Policy{}, ErrDisabled
 	}
 	update := store.PolicyUpdate{AllowExternalMembers: in.AllowExternalMembers}
 	var changed []string
@@ -140,7 +139,7 @@ func (s *Service) UpdatePolicy(ctx context.Context, c auth.Caller, a Access, in 
 	org, err := s.st.UpdateOrganizationPolicy(ctx, a.Organization.ID, update)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Policy{}, organizations.ErrNotFound
+		return Policy{}, ErrNotFound
 	case err != nil:
 		return Policy{}, fmt.Errorf("update policy: %w", err)
 	}
@@ -160,7 +159,7 @@ func policyDuration(setting string, seconds *int64, ceiling time.Duration) (*tim
 	d := time.Duration(*seconds) * time.Second
 	switch {
 	case *seconds > int64(ceiling/time.Second):
-		return nil, organizations.ErrPolicyExceedsInstance.With(map[string]any{"setting": setting, "max": int64(ceiling / time.Second)})
+		return nil, ErrPolicyExceedsInstance.With(map[string]any{"setting": setting, "max": int64(ceiling / time.Second)})
 	case d < model.MinPolicyDuration:
 		return nil, auth.ErrSettingInvalid.With(map[string]any{"setting": setting})
 	}

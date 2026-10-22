@@ -5,11 +5,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/server"
+	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 )
 
 // An organization's guardrails are part of its policy: read with policy: read,
@@ -17,7 +16,7 @@ import (
 // deleting one never does.
 
 // mountGuardrails mounts the guardrail routes.
-func (h *handlers) mountGuardrails(r chi.Router) {
+func (h *orgHandlers) mountGuardrails(r chi.Router) {
 	const gs = "/organizations/{org}/guardrails"
 	r.Get(gs, h.listGuardrails)
 	r.Post(gs, h.createGuardrail)
@@ -26,11 +25,11 @@ func (h *handlers) mountGuardrails(r chi.Router) {
 	r.Delete(gs+"/{slug}", h.deleteGuardrail)
 }
 
-func guardrailResponse(g eeorgs.Guardrail) api.GuardrailResponse {
+func guardrailResponse(g organizations.Guardrail) api.GuardrailResponse {
 	return api.NewGuardrailResponse(g.Guardrail, g.Permissions, g.CreatedBy)
 }
 
-func (h *handlers) listGuardrails(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) listGuardrails(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -51,7 +50,7 @@ func (h *handlers) listGuardrails(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, res)
 }
 
-func (h *handlers) getGuardrail(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) getGuardrail(w http.ResponseWriter, r *http.Request) {
 	_, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -63,13 +62,13 @@ func (h *handlers) getGuardrail(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, guardrailResponse(g))
 }
 
-func guardrailInput(req api.GuardrailRequest) eeorgs.GuardrailInput {
-	return eeorgs.GuardrailInput{
+func guardrailInput(req api.GuardrailRequest) organizations.GuardrailInput {
+	return organizations.GuardrailInput{
 		Slug: req.Slug, Name: req.Name, Description: req.Description, AppliesTo: req.AppliesTo, Permissions: req.Permissions,
 	}
 }
 
-func (h *handlers) createGuardrail(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) createGuardrail(w http.ResponseWriter, r *http.Request) {
 	var req api.GuardrailRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -86,7 +85,7 @@ func (h *handlers) createGuardrail(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, guardrailResponse(g))
 }
 
-func (h *handlers) patchGuardrail(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) patchGuardrail(w http.ResponseWriter, r *http.Request) {
 	var req api.GuardrailRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -97,7 +96,7 @@ func (h *handlers) patchGuardrail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Slug == nil && req.Name == nil && req.Description == nil && req.AppliesTo == nil && req.Permissions == nil {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	g, err := h.orgs.UpdateGuardrail(r.Context(), c, a, chi.URLParam(r, "slug"), guardrailInput(req))
@@ -107,7 +106,7 @@ func (h *handlers) patchGuardrail(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, guardrailResponse(g))
 }
 
-func (h *handlers) deleteGuardrail(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) deleteGuardrail(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return

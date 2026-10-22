@@ -77,7 +77,7 @@ func (s *Server) patchPrivilege(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	p, err := s.projects.PatchPrivilege(r.Context(), perm.caller, m, chi.URLParam(r, "slug"), PrivilegePatch(req))
+	p, err := s.projects.PatchPrivilege(r.Context(), perm.caller, m, chi.URLParam(r, "slug"), privilegePatch(req))
 	if err != nil {
 		s.roleError(w, r, err)
 		return
@@ -98,8 +98,8 @@ func (s *Server) deletePrivilege(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// PrivilegePatch is what a PATCH of a privilege asks the service to change.
-func PrivilegePatch(req api.PrivilegeRequest) projects.PrivilegePatch {
+// privilegePatch is what a PATCH of a privilege asks the service to change.
+func privilegePatch(req api.PrivilegeRequest) projects.PrivilegePatch {
 	return projects.PrivilegePatch{
 		Target: req.Target, Slug: req.Slug, Permissions: req.Permissions, IsTemporary: req.IsTemporary,
 		TemporaryMode: req.TemporaryMode, TemporaryRange: req.TemporaryRange,

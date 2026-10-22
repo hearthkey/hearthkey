@@ -111,6 +111,10 @@ func (o OrganizationRef) Params() map[string]any {
 }
 
 var (
+	// ErrOrganizationNotFound answers an unknown or deleted organization, and
+	// one the caller may not be told about, so an organization slug cannot be
+	// probed.
+	ErrOrganizationNotFound = apierr.New("organization_not_found", "no such organization")
 	// ErrOrganizationsDisabled answers a write that would grow an
 	// organization while HEARTHKEY_ORGANIZATIONS is off. Reading, enforcement
 	// and every way out keep working with it off.

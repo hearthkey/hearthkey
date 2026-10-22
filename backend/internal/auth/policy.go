@@ -46,8 +46,8 @@ const (
 
 // OrganizationPolicy is what organizations ask of a person at sign-in. Each
 // level governs its own: the instance's requirement is read here, and an
-// organization's is enterprise code, wired in with UseOrganizations. The
-// community answer, which a service starts with, asks nothing.
+// organization's is the organization layer's, wired in with UseOrganizations.
+// Until then, nothing is asked.
 type OrganizationPolicy interface {
 	// SignInRequiresMFA reports whether an organization requires a second step
 	// of this person: one they hold an organization membership of, their own
@@ -55,14 +55,15 @@ type OrganizationPolicy interface {
 	SignInRequiresMFA(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 
-// noOrganizations is the community OrganizationPolicy: there are none to ask.
+// noOrganizations is the OrganizationPolicy before one is wired in: there are
+// none to ask.
 type noOrganizations struct{}
 
 func (noOrganizations) SignInRequiresMFA(context.Context, uuid.UUID) (bool, error) { return false, nil }
 
 // UseOrganizations wires in what organizations ask at sign-in. It is called
 // once, while the server is built, before any request is served; nil puts back
-// the community answer.
+// the answer that asks nothing.
 func (s *Service) UseOrganizations(p OrganizationPolicy) {
 	if p == nil {
 		p = noOrganizations{}

@@ -11,10 +11,7 @@ Hearthkey is self-hosted secrets management; the web UI lives beside it in `../f
 ## Layout
 
 ```
-cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown; the one place the enterprise tree is wired in
-ee/                     enterprise code under its own proprietary licence (ee/LICENSE); no package outside it imports it
-ee/organizations/       the organization layer: organizations, their policy, the door at their projects, placing and moving projects and identities, transfers
-ee/server/              the /organizations routes (their people, identities and groups among them) and the three :transfer routes, mounted into the open router as an internal/server Extension
+cmd/hearthkey-server/   entry point: flags, signals, graceful shutdown
 internal/api/           every request body and response of the HTTP API and the functions that build them, one file per area
 internal/audit/         audit sink: every write is an event naming the actor, the project, the environment and the key; the log sink is the one implementation
 internal/auth/          Argon2id passwords, bearer tokens, login rate limit, setup/login/logout/password change, the account lifecycle (invitations, single-use links, disabling, deleting and the instance role) and the account itself: profile, language, a confirmed change of address, and the session list
@@ -27,18 +24,16 @@ internal/logging/       slog setup
 internal/mail/          mail.Mailer: renders one of seven templates and sends through SMTP (HEARTHKEY_SMTP_HOST set) or the log; links come from mail.Links, never a request
 internal/metrics/       OpenTelemetry metrics with the Prometheus exporter, served on HEARTHKEY_METRICS_ADDR only
 internal/model/         one domain type per concept (the schema's rows, memberships, grants and their temporary window), key, slug, name and glob validation
-internal/organizations/ the organization seam: what the open server asks of organizations, their error codes, and the community answer
+internal/organizations/ the organization layer: organizations, their policy and guardrails, the door at their projects, what they require at sign-in, placing and moving projects and identities, transfers
 internal/projects/      projects and environments: slugs, the environment order, and the {project}/{env} lookup every secret route starts from
 internal/secrets/       secrets service: one environment's secrets, scope, seal and open values, one audit event per write
-internal/server/        router, middleware, handlers and route authorisation
+internal/server/        router, middleware, handlers and route authorisation, the /organizations routes among them
 internal/store/         all SQL; the environment check and the caller's rules are part of the queries
 internal/telemetry/     telemetry reporter: no-op by default, or log the payload; one start-up version ping
 internal/testdb/        throwaway database for tests (imported by test files only)
 internal/version/       build info set via -ldflags
 internal/web/           serves the embedded web UI (dist/) or a placeholder page
 ```
-
-Everything under `ee/` is proprietary, under `ee/LICENSE`; the rest of the repository is not. The open packages define the interfaces a licensed feature plugs into, with community implementations that answer no, and `cmd/hearthkey-server` wires the enterprise ones in; a test in `ee/` fails if any other package imports the tree. Outside contributions to `ee/` need a signed contributor licence agreement (see `CONTRIBUTING.md`).
 
 ## Run
 
@@ -294,7 +289,7 @@ A handler asks that rule list one of two questions. About something it already h
 
 ### Organizations
 
-An organization is a delegated instance inside the instance: it owns projects, has its own administrators, and has a policy that binds everyone acting inside it, however their access arrived. Organizations are off unless the operator sets `HEARTHKEY_ORGANIZATIONS=true`, and `features.organizations` on `GET /status` says which. While they are off, organizations do not grow: creating or restoring one, joining one, placing or moving a project into one, inviting its people and creating its identities and groups, transferring anything into one, adding its memberships, project roles, privileges and external members, creating or editing its custom roles, and editing its policy and guardrails (loosening included) answer 403 `organizations_disabled`. Reading, every access path, all enforcement (two-step, caps, guardrails, hidden roles, keeping external members out), all work inside its projects, every reduction (removing memberships, privileges, roles and guardrails, disabling and deleting people, deleting identities and groups, resets) and every way out — moving a project out, transfers out, leaving, deleting, purging — work either way, so turning organizations off strands nothing. `ee/server`'s organizations-off matrix test lists every organization route with what turning organizations off does to it.
+An organization is a delegated instance inside the instance: it owns projects, has its own administrators, and has a policy that binds everyone acting inside it, however their access arrived. Organizations are off unless the operator sets `HEARTHKEY_ORGANIZATIONS=true`, and `features.organizations` on `GET /status` says which. While they are off, organizations do not grow: creating or restoring one, joining one, placing or moving a project into one, inviting its people and creating its identities and groups, transferring anything into one, adding its memberships, project roles, privileges and external members, creating or editing its custom roles, and editing its policy and guardrails (loosening included) answer 403 `organizations_disabled`. Reading, every access path, all enforcement (two-step, caps, guardrails, hidden roles, keeping external members out), all work inside its projects, every reduction (removing memberships, privileges, roles and guardrails, disabling and deleting people, deleting identities and groups, resets) and every way out — moving a project out, transfers out, leaving, deleting, purging — work either way, so turning organizations off strands nothing. `internal/server`'s organizations-off matrix test lists every organization route with what turning organizations off does to it.
 
 An organization membership is a `memberships` row with `organization_id` in place of a project, held by a user, an identity or a group, carrying organization roles: `admin` (the organization, its people, identities, groups, roles, policy and creating projects in it; no project's contents), `member` (reading the organization, its people and its policy) and `no-access` (nothing). They are Go values in `internal/authz`, read against the organization's own subject table, and never make anybody a member of a project. Whoever holds none and does not administer the instance is answered 404 `organization_not_found` on every route below, so a slug cannot be probed; a member lacking the permission is 403 `permission_denied`. An instance administrator sees that every organization exists, reads it and its projects, and deletes, restores and purges organizations without joining; changing anything else in one needs `:join`, which gives them its `admin` role and is recorded as `organization.joined_by_admin`. An organization keeps one non-temporary administrator who is an active person (`last_admin`).
 
@@ -314,7 +309,7 @@ An organization membership is a `memberships` row with `organization_id` in plac
 
 **Directory.** `GET /directory/users` keeps its gate and is scoped in the query: an instance administrator finds everybody, a person an organization owns finds its people and its external members, and anybody else finds the instance-level people and the people of every organization they hold a membership of. `GET /identities` lists, beside the caller's own, the identities of the organizations where they hold `identity: read`.
 
-| Method and path (enterprise) | Who | Purpose |
+| Method and path | Who | Purpose |
 | --- | --- | --- |
 | `GET /organizations` | any token | The organizations the caller holds a membership of, directly or through a group, each with `roles`, `privileges`, `projectRoles`, `viaGroups`, `isMember`, `counts` (`projects`, `users`, `identities`, `groups`), `deletedAt` and `createdBy`. An instance administrator may ask for `?all=true`: every organization, deleted ones included, each with `admins`. `?search=` keeps those whose `name` or `slug` contains it |
 | `POST /organizations` | user with `organization: create` | `name`, optional `slug` (suggested from the name), `description`, `firstAdmin` (`{"type": "self"}` by default, `{"type": "user", "id": …}` for an active instance-level user, or `{"type": "email", "email": …}`, which invites a new person the organization owns as its administrator in the same transaction) and `sendMail` for that invitation (true by default) → `{organization, invite}`, `invite` being what `POST /users` answers for the emailed administrator and null otherwise. 409 `organization_slug_taken`, 409 `email_taken` |
@@ -416,7 +411,7 @@ Set `HEARTHKEY_METRICS_ADDR` (for example `:9464`) and the server serves Prometh
 
 No label ever carries a key name, a path, or an actor id; the method label is bounded to the standard methods.
 
-For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, the counts of identities, tokens, projects, environments, folders, groups, custom roles, organizations and people by status, the rates of photo uploads, mail attempts, second steps, invitation and reset links, and permission decisions with their resolution time, and the licence's check-ins and the days its lease has left. Every metric in the table above has a panel, and a test in `internal/metrics` holds the package, the table and this file together. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
+For development, `docker compose --profile metrics up -d` starts Prometheus (<http://localhost:9090>) scraping `host.docker.internal:9464` and Grafana (<http://localhost:3000>, anonymous admin, no login) provisioned with the dashboard in `deploy/metrics/grafana/hearthkey.json`: request rate and latency by route, status codes, pool state, the counts of identities, tokens, projects, environments, folders, groups, custom roles, organizations and people by status, the rates of photo uploads, mail attempts, second steps, invitation and reset links, and permission decisions with their resolution time. Every metric in the table above has a panel, and a test in `internal/metrics` holds the package, the table and this file together. Run the server with `HEARTHKEY_METRICS_ADDR=:9464`. On a rack, import the same JSON into your Grafana and point your Prometheus at the metrics address; `deploy/metrics/prometheus.yml` is the scrape job.
 
 ## Telemetry
 

@@ -15,8 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
-	eeserver "github.com/hearthkey/hearthkey/backend/ee/server"
 	"github.com/hearthkey/hearthkey/backend/internal/audit"
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/config"
@@ -136,15 +134,6 @@ func run() error {
 			}
 		}()
 	}
-
-	// Organizations: the door at an organization's projects, what
-	// organizations require at sign-in, placing and moving projects, and the
-	// /organizations routes. HEARTHKEY_ORGANIZATIONS decides whether they may
-	// grow; everything that exists keeps working whatever it says.
-	st := store.New(pool)
-	orgs := eeorgs.New(eeorgs.Options{Store: st, Audit: sink, Enabled: cfg.Organizations, Log: log})
-	opts.Organizations = orgs
-	opts.Extensions = append(opts.Extensions, eeserver.New(orgs, log))
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

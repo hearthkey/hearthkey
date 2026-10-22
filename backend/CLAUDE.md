@@ -10,7 +10,7 @@ Go API server for Hearthkey, a self-hosted secrets manager. chi, pgx, goose.
 
 ## Change together
 
-- An API route: the README's route table, which a test walks the chi tree against (a project route's common prefix written `…`, a secret's address `{path}/{key}`). Enterprise routes go in the README's enterprise table, which `ee/server`'s route test holds to what it mounts.
+- An API route: the README's route table, which a test walks the chi tree against (a project route's common prefix written `…`, a secret's address `{path}/{key}`). The organization routes have their own table under Organizations, which the same test reads.
 - An error code: defined once with `apierr.New` in the package that raises it, and a row in the README's code table, which a test compares with the registry. The frontend mirrors that table.
 - A setting: `internal/config` and `.env.example`.
 - A key check: a `Check` constant, an `apierr` code, a row in each of the README's two key-check tables and a line in `.env.example`.
@@ -41,11 +41,11 @@ A person reads every change to `internal/crypto` (byte-exact with its known-answ
 - Metrics live in `internal/metrics`, served only on `HEARTHKEY_METRICS_ADDR`. Labels never carry a project, environment, key, path or actor id.
 - Telemetry goes through `telemetry.Reporter`; with `HEARTHKEY_TELEMETRY=off` the server makes no outbound request.
 
-## Enterprise
+## Organizations
 
-- `ee/` is proprietary (`ee/LICENSE`); outside contributions need the contributor licence agreement (`CONTRIBUTING.md`). No package outside `ee/` imports it, tests included, except `cmd/hearthkey-server`, which wires the enterprise implementations into interfaces the open code defines, each with a community implementation that answers no (`ee/imports_test.go`).
+- The organization layer is `internal/organizations` (the service, and the `Layer` the rest of the server asks at a project's door, at sign-in and when placing a project) and the `organization_*.go` routes in `internal/server`; `server.New` builds the service. Its end-to-end tests are the `organization_*_test.go` files, an external `server_test` package with its own harness.
 - Organizations are switched by `HEARTHKEY_ORGANIZATIONS` (`config.Organizations`). Off refuses growth with `organizations_disabled`, never reading, enforcement or a way out, so turning them off strands nothing.
-- An instance membership is the row with both scope columns NULL: query it with `instanceScope`, never `project_id IS NULL` alone. Confinement of the principals an organization owns is open code and holds whether organizations are on or off: every write that attaches a principal goes through `confine` (`internal/store/confinement.go`), checked by `confinementViolations` and `TestConfinementHoldsAfterRandomWrites`. Queries about what reaches a project use `reachesProject`, `heldTarget` and `carriesIntoProjects`, and custom-role joins use `joinCustomRole`. Organization error codes are registered in open packages.
+- An instance membership is the row with both scope columns NULL: query it with `instanceScope`, never `project_id IS NULL` alone. Confinement of the principals an organization owns holds whether organizations are on or off: every write that attaches a principal goes through `confine` (`internal/store/confinement.go`), checked by `confinementViolations` and `TestConfinementHoldsAfterRandomWrites`. Queries about what reaches a project use `reachesProject`, `heldTarget` and `carriesIntoProjects`, and custom-role joins use `joinCustomRole`. Organization error codes that the store or other services raise live in `internal/model`.
 
 ## Infisical compatibility
 

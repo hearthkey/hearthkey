@@ -140,8 +140,8 @@ type Service struct {
 	// dummyHash is verified against when the email is unknown so that a
 	// probe for valid emails costs the same as a wrong password.
 	dummyHash string
-	// organizations is what organizations ask of a person at sign-in; the
-	// community answer asks nothing. UseOrganizations wires the other one.
+	// organizations is what organizations ask of a person at sign-in; until
+	// UseOrganizations wires the organization layer in, nothing is asked.
 	organizations OrganizationPolicy
 	// door is each organization's policy at its door, asked before an
 	// identity it owns is managed through the instance's identity routes.

@@ -63,20 +63,20 @@ func (s *Server) inviteUser(w http.ResponseWriter, r *http.Request) {
 	in := auth.InviteInput{
 		Email: req.Email, InstanceRole: req.InstanceRole, Groups: req.Groups, SendMail: req.SendMail,
 	}
-	user, link, ok := s.InviteUser(w, r, in, req.Projects)
+	user, link, ok := s.invite(w, r, in, req.Projects)
 	if !ok {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, api.NewInviteResponse(user, link))
 }
 
-// InviteUser is the whole of an invitation — the projects it names checked,
+// invite is the whole of an invitation — the projects it names checked,
 // the person made, the link issued and the memberships given — for the
 // instance's route and an organization's alike, writing the refusal itself
 // when there is one. An organization's names it in in.Organization, and the
 // projects are then held to the organization by the same check every
 // membership is.
-func (s *Server) InviteUser(w http.ResponseWriter, r *http.Request, in auth.InviteInput, asked []api.ProjectAssignmentRequest) (auth.UserDetails, auth.Link, bool) {
+func (s *Server) invite(w http.ResponseWriter, r *http.Request, in auth.InviteInput, asked []api.ProjectAssignmentRequest) (auth.UserDetails, auth.Link, bool) {
 	c, _ := auth.CallerFrom(r.Context())
 	var owner *uuid.UUID
 	if in.Organization != nil {

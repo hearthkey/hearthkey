@@ -8,14 +8,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
-	"github.com/hearthkey/hearthkey/backend/internal/server"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -24,14 +22,14 @@ import (
 // owner of what they create. Each resolves the organization and the caller's
 // standing there first — a stranger is told the organization does not exist,
 // the door is asked — then asks the organization's permission for what it
-// does, and then reads and writes through the open services, or hands the
-// request to the open handler once it has settled that the {id} is the
-// organization's own. An instance administrator uses them all without
+// does, and then reads and writes through the same services as the
+// instance's routes, or hands the request to the instance's handler once it
+// has settled that the {id} is the organization's own. An instance administrator uses them all without
 // joining, because the instance's administrators manage every account; none
 // of it reaches a secret.
 
 // mountPrincipals mounts the scoped routes and the transfers.
-func (h *handlers) mountPrincipals(r chi.Router) {
+func (h *orgHandlers) mountPrincipals(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(requireUser)
 		const users = "/organizations/{org}/users"
@@ -39,10 +37,10 @@ func (h *handlers) mountPrincipals(r chi.Router) {
 		r.Post(users, h.inviteUser)
 		r.Get(users+"/{id}", h.getUser)
 		r.Patch(users+"/{id}", h.patchUser)
-		r.Delete(users+"/{id}", h.accountAction(authz.ActionDelete, func(o server.OpenHandlers) http.HandlerFunc { return o.DeleteUser }))
-		r.Post(users+"/{id}:resend-invite", h.accountAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.ResendInvite }))
-		r.Post(users+"/{id}:reset-password", h.accountAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.ResetPassword }))
-		r.Post(users+"/{id}:reset-mfa", h.accountAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.ResetMFA }))
+		r.Delete(users+"/{id}", h.accountAction(authz.ActionDelete, h.s.deleteUser))
+		r.Post(users+"/{id}:resend-invite", h.accountAction(authz.ActionEdit, h.s.resendInvite))
+		r.Post(users+"/{id}:reset-password", h.accountAction(authz.ActionEdit, h.s.resetUserPassword))
+		r.Post(users+"/{id}:reset-mfa", h.accountAction(authz.ActionEdit, h.s.resetUserMFA))
 
 		const ids = "/organizations/{org}/identities"
 		r.Get(ids, h.listIdentities)
@@ -55,12 +53,12 @@ func (h *handlers) mountPrincipals(r chi.Router) {
 		const groups = "/organizations/{org}/groups"
 		r.Get(groups, h.listGroups)
 		r.Post(groups, h.createGroup)
-		r.Get(groups+"/{id}", h.groupAction(authz.ActionRead, func(o server.OpenHandlers) http.HandlerFunc { return o.GetGroup }))
-		r.Patch(groups+"/{id}", h.groupAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.PatchGroup }))
-		r.Delete(groups+"/{id}", h.groupAction(authz.ActionDelete, func(o server.OpenHandlers) http.HandlerFunc { return o.DeleteGroup }))
-		r.Get(groups+"/{id}/members", h.groupAction(authz.ActionRead, func(o server.OpenHandlers) http.HandlerFunc { return o.ListGroupMembers }))
-		r.Post(groups+"/{id}/members", h.groupAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.AddGroupMember }))
-		r.Delete(groups+"/{id}/members/{memberId}", h.groupAction(authz.ActionEdit, func(o server.OpenHandlers) http.HandlerFunc { return o.RemoveGroupMember }))
+		r.Get(groups+"/{id}", h.groupAction(authz.ActionRead, h.s.getGroup))
+		r.Patch(groups+"/{id}", h.groupAction(authz.ActionEdit, h.s.patchGroup))
+		r.Delete(groups+"/{id}", h.groupAction(authz.ActionDelete, h.s.deleteGroup))
+		r.Get(groups+"/{id}/members", h.groupAction(authz.ActionRead, h.s.listGroupMembers))
+		r.Post(groups+"/{id}/members", h.groupAction(authz.ActionEdit, h.s.addGroupMember))
+		r.Delete(groups+"/{id}/members/{memberId}", h.groupAction(authz.ActionEdit, h.s.removeGroupMember))
 
 		// Moving a principal between the instance and an organization is an
 		// instance administrator's alone.
@@ -72,20 +70,20 @@ func (h *handlers) mountPrincipals(r chi.Router) {
 
 // scoped resolves the organization, its door and the caller's standing, and
 // asks for subject: action there. An instance administrator holds every one.
-func (h *handlers) scoped(w http.ResponseWriter, r *http.Request, subject authz.Subject, action authz.Action) (auth.Caller, eeorgs.Access, bool) {
+func (h *orgHandlers) scoped(w http.ResponseWriter, r *http.Request, subject authz.Subject, action authz.Action) (auth.Caller, organizations.Access, bool) {
 	c, a, ok := h.access(w, r)
 	if !ok {
-		return auth.Caller{}, eeorgs.Access{}, false
+		return auth.Caller{}, organizations.Access{}, false
 	}
 	if !a.InstanceAdmin && h.fail(w, r, a.Standing.Require(subject, action)) {
-		return auth.Caller{}, eeorgs.Access{}, false
+		return auth.Caller{}, organizations.Access{}, false
 	}
 	return c, a, true
 }
 
 // growing refuses a write that grows an organization while organizations are
 // off.
-func (h *handlers) growing(w http.ResponseWriter) bool {
+func (h *orgHandlers) growing(w http.ResponseWriter) bool {
 	if !h.orgs.Enabled() {
 		httpx.Fail(w, http.StatusForbidden, organizations.ErrDisabled)
 		return false
@@ -96,7 +94,7 @@ func (h *handlers) growing(w http.ResponseWriter) bool {
 // fullView says whether the caller sees what only an organization's
 // administrators and the instance's do of its people: when they last signed
 // in, when an invitation runs out, their groups and what they may create.
-func fullView(a eeorgs.Access) bool {
+func fullView(a organizations.Access) bool {
 	return a.InstanceAdmin || a.Standing.Allowed(authz.SubjectMember, authz.ActionEdit)
 }
 
@@ -110,7 +108,7 @@ func pathID(w http.ResponseWriter, r *http.Request, notFound error) (uuid.UUID, 
 	return id, true
 }
 
-func (h *handlers) listUsers(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -130,13 +128,13 @@ func (h *handlers) listUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		f.External = &v
 	}
-	list, err := h.host.Users().ListOrganization(r.Context(), a.Organization.ID, f, page)
+	list, err := h.s.users.ListOrganization(r.Context(), a.Organization.ID, f, page)
 	if err != nil {
 		if errors.Is(err, auth.ErrUserStatusInvalid) {
 			httpx.Fail(w, http.StatusBadRequest, err)
 			return
 		}
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewOrganizationUserListResponse(list, fullView(a)))
@@ -146,7 +144,7 @@ func (h *handlers) listUsers(w http.ResponseWriter, r *http.Request) {
 // membership carrying orgRole. Everything POST /users checks is checked, and
 // the groups and projects it names are held to the organization by the same
 // confinement every membership is.
-func (h *handlers) inviteUser(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) inviteUser(w http.ResponseWriter, r *http.Request) {
 	var req api.InviteOrganizationUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -161,21 +159,21 @@ func (h *handlers) inviteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := a.Organization.Ref()
-	user, link, ok := h.host.InviteUser(w, r, auth.InviteInput{
+	user, link, ok := h.s.invite(w, r, auth.InviteInput{
 		Email: req.Email, Organization: &ref, OrganizationRole: req.OrgRole, Groups: req.Groups, SendMail: req.SendMail,
 	}, req.Projects)
 	if !ok {
 		return
 	}
-	got, err := h.host.Users().GetInOrganization(r.Context(), a.Organization.ID, user.ID)
-	if h.host.UserError(w, r, err) {
+	got, err := h.s.users.GetInOrganization(r.Context(), a.Organization.ID, user.ID)
+	if h.s.userError(w, r, err) {
 		return
 	}
 	got.InviteExpiresAt = &link.ExpiresAt
 	httpx.JSON(w, http.StatusCreated, api.NewOrganizationInviteResponse(got, link))
 }
 
-func (h *handlers) getUser(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) getUser(w http.ResponseWriter, r *http.Request) {
 	_, a, ok := h.scoped(w, r, authz.SubjectMember, authz.ActionRead)
 	if !ok {
 		return
@@ -184,8 +182,8 @@ func (h *handlers) getUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	got, err := h.host.Users().GetInOrganization(r.Context(), a.Organization.ID, id)
-	if h.host.UserError(w, r, err) {
+	got, err := h.s.users.GetInOrganization(r.Context(), a.Organization.ID, id)
+	if h.s.userError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewOrganizationUserResponse(got, fullView(a)))
@@ -194,13 +192,13 @@ func (h *handlers) getUser(w http.ResponseWriter, r *http.Request) {
 // ownAccount loads one of the organization's people for an account action
 // and refuses an external member's: their account is the instance's, and only
 // its administrators change it.
-func (h *handlers) ownAccount(w http.ResponseWriter, r *http.Request, a eeorgs.Access, action authz.Action) (uuid.UUID, bool) {
+func (h *orgHandlers) ownAccount(w http.ResponseWriter, r *http.Request, a organizations.Access, action authz.Action) (uuid.UUID, bool) {
 	id, ok := pathID(w, r, auth.ErrUserNotFound)
 	if !ok {
 		return uuid.Nil, false
 	}
-	target, err := h.host.Users().GetInOrganization(r.Context(), a.Organization.ID, id)
-	if h.host.UserError(w, r, err) {
+	target, err := h.s.users.GetInOrganization(r.Context(), a.Organization.ID, id)
+	if h.s.userError(w, r, err) {
 		return uuid.Nil, false
 	}
 	if target.External && !a.InstanceAdmin {
@@ -210,7 +208,7 @@ func (h *handlers) ownAccount(w http.ResponseWriter, r *http.Request, a eeorgs.A
 	return id, true
 }
 
-func (h *handlers) patchUser(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) patchUser(w http.ResponseWriter, r *http.Request) {
 	var req api.PatchUserRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -225,20 +223,20 @@ func (h *handlers) patchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Status == nil && req.FirstName == nil && req.LastName == nil && req.Email == nil {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
 	id, ok := h.ownAccount(w, r, a, authz.ActionEdit)
 	if !ok {
 		return
 	}
-	if _, err := h.host.Users().Patch(r.Context(), c, id, auth.UserPatch{
+	if _, err := h.s.users.Patch(r.Context(), c, id, auth.UserPatch{
 		Status: req.Status, FirstName: req.FirstName, LastName: req.LastName, Email: req.Email,
-	}); h.host.UserError(w, r, err) {
+	}); h.s.userError(w, r, err) {
 		return
 	}
-	got, err := h.host.Users().GetInOrganization(r.Context(), a.Organization.ID, id)
-	if h.host.UserError(w, r, err) {
+	got, err := h.s.users.GetInOrganization(r.Context(), a.Organization.ID, id)
+	if h.s.userError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewOrganizationUserResponse(got, true))
@@ -246,9 +244,9 @@ func (h *handlers) patchUser(w http.ResponseWriter, r *http.Request) {
 
 // accountAction is an account action on one of the organization's own
 // people — delete, a fresh invitation, a reset link, a two-step reset —
-// answered by the open handler once the person is settled as the
+// answered by the instance's handler once the person is settled as the
 // organization's.
-func (h *handlers) accountAction(action authz.Action, pick func(server.OpenHandlers) http.HandlerFunc) http.HandlerFunc {
+func (h *orgHandlers) accountAction(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, a, ok := h.scoped(w, r, authz.SubjectMember, action)
 		if !ok {
@@ -257,7 +255,7 @@ func (h *handlers) accountAction(action authz.Action, pick func(server.OpenHandl
 		if _, ok := h.ownAccount(w, r, a, action); !ok {
 			return
 		}
-		pick(h.host.OpenHandlers())(w, r)
+		next(w, r)
 	}
 }
 
@@ -266,7 +264,7 @@ func (h *handlers) accountAction(action authz.Action, pick func(server.OpenHandl
 // are doing; the open identity service's filter answers both, narrowed to the
 // organization. An identity outside it is identity_not_found.
 
-func (h *handlers) listIdentities(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) listIdentities(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -276,14 +274,14 @@ func (h *handlers) listIdentities(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, err := h.host.Identities().ListIdentities(r.Context(), c, r.URL.Query().Get("search"), store.OwnedBy(a.Organization.ID), page)
-	if h.host.IdentityError(w, r, err) {
+	list, err := h.s.auth.ListIdentities(r.Context(), c, r.URL.Query().Get("search"), store.OwnedBy(a.Organization.ID), page)
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityListResponse(list))
 }
 
-func (h *handlers) createIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) createIdentity(w http.ResponseWriter, r *http.Request) {
 	var req api.IdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -294,14 +292,14 @@ func (h *handlers) createIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := a.Organization.Ref()
-	i, secret, err := h.host.Identities().CreateIdentity(r.Context(), c, req.Name, &ref)
-	if h.host.IdentityError(w, r, err) {
+	i, secret, err := h.s.auth.CreateIdentity(r.Context(), c, req.Name, &ref)
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, api.NewIdentityCreatedResponse(i, secret))
 }
 
-func (h *handlers) getIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) getIdentity(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -310,14 +308,14 @@ func (h *handlers) getIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	i, err := h.host.Identities().GetIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID))
-	if h.host.IdentityError(w, r, err) {
+	i, err := h.s.auth.GetIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID))
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityResponse(i))
 }
 
-func (h *handlers) patchIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) patchIdentity(w http.ResponseWriter, r *http.Request) {
 	var req api.PatchIdentityRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -332,17 +330,17 @@ func (h *handlers) patchIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == nil {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	i, err := h.host.Identities().UpdateIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID), req.Name)
-	if h.host.IdentityError(w, r, err) {
+	i, err := h.s.auth.UpdateIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID), req.Name)
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityResponse(i))
 }
 
-func (h *handlers) rotateIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) rotateIdentity(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -351,14 +349,14 @@ func (h *handlers) rotateIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	i, secret, err := h.host.Identities().RotateIdentitySecret(r.Context(), c, id, store.OwnedBy(a.Organization.ID))
-	if h.host.IdentityError(w, r, err) {
+	i, secret, err := h.s.auth.RotateIdentitySecret(r.Context(), c, id, store.OwnedBy(a.Organization.ID))
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityCreatedResponse(i, secret))
 }
 
-func (h *handlers) deleteIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) deleteIdentity(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -367,13 +365,13 @@ func (h *handlers) deleteIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.host.IdentityError(w, r, h.host.Identities().DeleteIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID))) {
+	if h.s.identityError(w, r, h.s.auth.DeleteIdentity(r.Context(), c, id, store.OwnedBy(a.Organization.ID))) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handlers) listGroups(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) listGroups(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -383,8 +381,8 @@ func (h *handlers) listGroups(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, err := h.host.Users().Groups(r.Context(), store.GroupFilter{Search: r.URL.Query().Get("search"), Owner: store.OwnedBy(a.Organization.ID)}, page)
-	if h.host.GroupError(w, r, err) {
+	list, err := h.s.users.Groups(r.Context(), store.GroupFilter{Search: r.URL.Query().Get("search"), Owner: store.OwnedBy(a.Organization.ID)}, page)
+	if h.s.groupError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewGroupListResponse(list))
@@ -392,7 +390,7 @@ func (h *handlers) listGroups(w http.ResponseWriter, r *http.Request) {
 
 // createGroup makes a group the organization owns. It holds nothing on the
 // instance, so an instance role is principal_out_of_scope.
-func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) createGroup(w http.ResponseWriter, r *http.Request) {
 	var req api.GroupRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -403,19 +401,19 @@ func (h *handlers) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := a.Organization.Ref()
-	group, err := h.host.Users().CreateGroup(r.Context(), c, auth.GroupInput{
+	group, err := h.s.users.CreateGroup(r.Context(), c, auth.GroupInput{
 		Name: req.Name, Slug: req.Slug, Description: req.Description, InstanceRole: req.InstanceRole, Organization: &ref,
 	})
-	if h.host.GroupError(w, r, err) {
+	if h.s.groupError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, api.NewGroupResponse(group))
 }
 
 // groupAction is a read or a write on one of the organization's groups,
-// answered by the open handler once the group is settled as the
+// answered by the instance's handler once the group is settled as the
 // organization's: one it does not own is group_not_found.
-func (h *handlers) groupAction(action authz.Action, pick func(server.OpenHandlers) http.HandlerFunc) http.HandlerFunc {
+func (h *orgHandlers) groupAction(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, a, ok := h.scoped(w, r, authz.SubjectGroups, action)
 		if !ok {
@@ -425,15 +423,15 @@ func (h *handlers) groupAction(action authz.Action, pick func(server.OpenHandler
 		if !ok {
 			return
 		}
-		group, err := h.host.Users().Group(r.Context(), id)
-		if h.host.GroupError(w, r, err) {
+		group, err := h.s.users.Group(r.Context(), id)
+		if h.s.groupError(w, r, err) {
 			return
 		}
 		if group.OrganizationID == nil || *group.OrganizationID != a.Organization.ID {
 			httpx.Fail(w, http.StatusNotFound, auth.ErrGroupNotFound)
 			return
 		}
-		pick(h.host.OpenHandlers())(w, r)
+		next(w, r)
 	}
 }
 
@@ -443,16 +441,16 @@ func (h *handlers) groupAction(action authz.Action, pick func(server.OpenHandler
 
 // transferBody reads {organizationId}: the organization to move into, or null
 // for out to the instance. A body that names neither changes nothing.
-func (h *handlers) transferBody(w http.ResponseWriter, r *http.Request, subject authz.Subject) (auth.Caller, *uuid.UUID, bool) {
+func (h *orgHandlers) transferBody(w http.ResponseWriter, r *http.Request, subject authz.Subject) (auth.Caller, *uuid.UUID, bool) {
 	var req api.TransferRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return auth.Caller{}, nil, false
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	admin, err := h.host.IsInstanceAdmin(r)
+	admin, err := h.isInstanceAdmin(r)
 	if err != nil {
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return auth.Caller{}, nil, false
 	}
 	if !admin {
@@ -460,7 +458,7 @@ func (h *handlers) transferBody(w http.ResponseWriter, r *http.Request, subject 
 		return auth.Caller{}, nil, false
 	}
 	if !req.OrganizationID.Set {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return auth.Caller{}, nil, false
 	}
 	if req.OrganizationID.Value == nil {
@@ -476,12 +474,12 @@ func (h *handlers) transferBody(w http.ResponseWriter, r *http.Request, subject 
 
 // transferError writes the answer for a refused transfer and reports whether
 // it wrote one.
-func (h *handlers) transferError(w http.ResponseWriter, r *http.Request, err error) bool {
+func (h *orgHandlers) transferError(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case err == nil:
 		return false
 	case errors.Is(err, store.ErrUnchanged):
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 	case errors.Is(err, organizations.ErrPrincipalHasOutsideAccess), errors.Is(err, organizations.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
 	case errors.Is(err, organizations.ErrPrincipalOutOfScope):
@@ -492,7 +490,7 @@ func (h *handlers) transferError(w http.ResponseWriter, r *http.Request, err err
 	return true
 }
 
-func (h *handlers) transferUser(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) transferUser(w http.ResponseWriter, r *http.Request) {
 	c, to, ok := h.transferBody(w, r, authz.SubjectMember)
 	if !ok {
 		return
@@ -501,22 +499,22 @@ func (h *handlers) transferUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	user, err := h.host.Users().Get(r.Context(), id)
-	if h.host.UserError(w, r, err) {
+	user, err := h.s.users.Get(r.Context(), id)
+	if h.s.userError(w, r, err) {
 		return
 	}
 	subject := model.PrincipalSubject(model.Principal{Type: model.PrincipalUser, ID: id})
 	if h.transferError(w, r, h.orgs.Transfer(r.Context(), c, subject, user.OrganizationID, to)) {
 		return
 	}
-	user, err = h.host.Users().Get(r.Context(), id)
-	if h.host.UserError(w, r, err) {
+	user, err = h.s.users.Get(r.Context(), id)
+	if h.s.userError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewAdminUserResponse(user))
 }
 
-func (h *handlers) transferIdentity(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) transferIdentity(w http.ResponseWriter, r *http.Request) {
 	c, to, ok := h.transferBody(w, r, authz.SubjectIdentity)
 	if !ok {
 		return
@@ -525,22 +523,22 @@ func (h *handlers) transferIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	i, err := h.host.Identities().GetIdentity(r.Context(), c, id, store.OwnerFilter{})
-	if h.host.IdentityError(w, r, err) {
+	i, err := h.s.auth.GetIdentity(r.Context(), c, id, store.OwnerFilter{})
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	subject := model.PrincipalSubject(model.Principal{Type: model.PrincipalIdentity, ID: id})
 	if h.transferError(w, r, h.orgs.Transfer(r.Context(), c, subject, i.OrganizationID, to)) {
 		return
 	}
-	i, err = h.host.Identities().GetIdentity(r.Context(), c, id, store.OwnerFilter{})
-	if h.host.IdentityError(w, r, err) {
+	i, err = h.s.auth.GetIdentity(r.Context(), c, id, store.OwnerFilter{})
+	if h.s.identityError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewIdentityResponse(i))
 }
 
-func (h *handlers) transferGroup(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) transferGroup(w http.ResponseWriter, r *http.Request) {
 	c, to, ok := h.transferBody(w, r, authz.SubjectGroups)
 	if !ok {
 		return
@@ -549,15 +547,15 @@ func (h *handlers) transferGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	group, err := h.host.Users().Group(r.Context(), id)
-	if h.host.GroupError(w, r, err) {
+	group, err := h.s.users.Group(r.Context(), id)
+	if h.s.groupError(w, r, err) {
 		return
 	}
 	if h.transferError(w, r, h.orgs.Transfer(r.Context(), c, model.GroupSubject(id), group.OrganizationID, to)) {
 		return
 	}
-	group, err = h.host.Users().Group(r.Context(), id)
-	if h.host.GroupError(w, r, err) {
+	group, err = h.s.users.Group(r.Context(), id)
+	if h.s.groupError(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, api.NewGroupResponse(group))

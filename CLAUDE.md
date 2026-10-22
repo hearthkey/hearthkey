@@ -16,4 +16,4 @@ Go 1.26, Node 24 (what CI runs; `engines` allows 22 and up), pnpm through corepa
 
 - The server embeds the UI. The root `Dockerfile` builds both (its `ui` stage exports just the UI); `make ui` in `backend/` does the same locally. There is no separate UI release or version: one `v*` tag releases both.
 - `ci.yml` runs changes → backend and frontend checks → dev image in one workflow, every job always reporting and skipping its steps when its directory is unchanged; `release.yml` is the tagged release. Workflows that run `pnpm install` check out without persisting credentials, and the release builds the UI inside BuildKit so no token is in reach of install scripts; keep it that way.
-- Licensing: `backend/ee/` and `frontend/src/ee/` are proprietary (their own `LICENSE`, and outside contributions to them need the contributor licence agreement in `CONTRIBUTING.md`); everything else is AGPL-3.0 (root `LICENSE`). Open code never imports `ee/`.
+- Licensing: AGPL-3.0 throughout (root `LICENSE`). Organizations are switched on by `HEARTHKEY_ORGANIZATIONS`, not by a licence.

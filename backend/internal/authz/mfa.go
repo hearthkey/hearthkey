@@ -85,13 +85,13 @@ func OrganizationRequiresMfa(level model.RequireMFA, roles []RoleSlug) bool {
 // The organization's door is where a policy that binds everyone acting inside
 // an organization meets one request: after the caller's membership of the
 // project or the organization is settled and before anything inside is read.
-// What an organization's policy says is enterprise code; the question, and the
-// refusal it turns into, are here, so the open server asks it of every project
-// that has an organization and of nothing else.
+// What an organization's policy says is the organization layer's; the
+// question, and the refusal it turns into, are here, so the server asks it of
+// every project that has an organization and of nothing else.
 
-// Door reads what organizations' policies ask of one principal. The community
-// implementation, OpenDoor, asks nothing; the enterprise one reads each
-// organization's policy and the principal's standing in it.
+// Door reads what organizations' policies ask of one principal. OpenDoor asks
+// nothing; the organization layer reads each organization's policy and the
+// principal's standing in it.
 type Door interface {
 	// DoorPolicies answers, for each organization named, what its policy asks
 	// of this principal. An organization left out of the map asks nothing.
@@ -145,8 +145,8 @@ func OrganizationParams(o model.OrganizationRef) map[string]any {
 	return map[string]any{"organizationId": o.ID.String(), "organizationSlug": o.Slug, "organizationName": o.Name}
 }
 
-// OpenDoor is the community Door: no organization asks anything, so nothing is
-// ever refused at one.
+// OpenDoor is the Door before the organization layer is wired in: no
+// organization asks anything, so nothing is ever refused at one.
 type OpenDoor struct{}
 
 var _ Door = OpenDoor{}

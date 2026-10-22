@@ -22,7 +22,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -86,12 +85,12 @@ func (s *Service) EnableOrganizations() { s.organizations = true }
 // organization_not_found.
 func (s *Service) Organization(ctx context.Context, ref string) (model.Organization, error) {
 	if _, err := uuid.Parse(ref); err != nil && model.ValidateSlug(ref) != nil {
-		return model.Organization{}, organizations.ErrNotFound
+		return model.Organization{}, model.ErrOrganizationNotFound
 	}
 	org, err := s.st.GetOrganization(ctx, ref, false)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Organization{}, organizations.ErrNotFound
+		return model.Organization{}, model.ErrOrganizationNotFound
 	case err != nil:
 		return model.Organization{}, fmt.Errorf("get organization: %w", err)
 	}
@@ -385,7 +384,7 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 	// that first, or purge it, which lets the project go to the instance.
 	if project.OrganizationID != nil {
 		if _, err := s.st.GetOrganization(ctx, project.OrganizationID.String(), false); errors.Is(err, store.ErrNotFound) {
-			return Project{}, organizations.ErrNotFound
+			return Project{}, model.ErrOrganizationNotFound
 		} else if err != nil {
 			return Project{}, fmt.Errorf("get organization: %w", err)
 		}

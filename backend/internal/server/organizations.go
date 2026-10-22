@@ -1,21 +1,19 @@
-// Package server is the enterprise routes: the /organizations tree, mounted
-// into the open router through the Extension seam internal/server defines.
-// cmd/hearthkey-server wires it in; no open package imports this one.
-//
-// Handlers here read the request, ask the organization service, and write the
-// answer in the shapes internal/api defines, which is the public contract and
-// the same for every build. Decisions are internal/authz's, asked through the
-// service; the open server lends what only it can say through its Host.
+// The /organizations routes. Handlers here read the request, ask the
+// organization service, and write the answer in the shapes internal/api
+// defines. Decisions are internal/authz's, asked through the service; the
+// people, identity and group routes an organization serves are the instance's
+// ones scoped to it, reading and writing through the same services and
+// answering the same refusals.
+
 package server
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
-	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
@@ -23,36 +21,20 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
-	"github.com/hearthkey/hearthkey/backend/internal/server"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
-// Routes is the organization routes, an internal/server Extension.
-type Routes struct {
-	orgs *eeorgs.Service
-	log  *slog.Logger
+// orgHandlers is the organization routes, over the server and its
+// organization service.
+type orgHandlers struct {
+	s    *Server
+	orgs *organizations.Service
 }
 
-var _ server.Extension = (*Routes)(nil)
-
-// New builds the routes over the organization service.
-func New(orgs *eeorgs.Service, log *slog.Logger) *Routes {
-	if log == nil {
-		log = slog.Default()
-	}
-	return &Routes{orgs: orgs, log: log}
-}
-
-// handlers is the routes with the open server's Host in hand.
-type handlers struct {
-	*Routes
-	host server.Host
-}
-
-// Mount implements server.Extension. Every route here sits inside the open
-// server's authenticated group.
-func (rt *Routes) Mount(r chi.Router, host server.Host) {
-	h := &handlers{Routes: rt, host: host}
+// mountOrganizations mounts the organization routes. Every route here sits
+// inside the authenticated group.
+func (s *Server) mountOrganizations(r chi.Router) {
+	h := &orgHandlers{s: s, orgs: s.organizations}
 	r.Get("/organizations", h.list)
 	r.With(requireUser).Post("/organizations", h.create)
 	r.Get("/organizations/{org}", h.get)
@@ -73,30 +55,25 @@ func (rt *Routes) Mount(r chi.Router, host server.Host) {
 	h.mountGuardrails(r)
 }
 
-// requireUser refuses a machine identity on a route that belongs to a person.
-func requireUser(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, ok := auth.CallerFrom(r.Context()); !ok || !c.IsUser() {
-			httpx.Fail(w, http.StatusForbidden, auth.ErrForbidden)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+// isInstanceAdmin reports whether the caller administers the instance.
+func (h *orgHandlers) isInstanceAdmin(r *http.Request) (bool, error) {
+	c, _ := auth.CallerFrom(r.Context())
+	return h.s.isInstanceAdmin(r, c)
 }
 
 // access resolves the {org} segment and where the caller stands there, writing
 // the refusal itself when the caller may not be told the organization exists
 // or is turned away at its door.
-func (h *handlers) access(w http.ResponseWriter, r *http.Request) (auth.Caller, eeorgs.Access, bool) {
+func (h *orgHandlers) access(w http.ResponseWriter, r *http.Request) (auth.Caller, organizations.Access, bool) {
 	c, _ := auth.CallerFrom(r.Context())
-	admin, err := h.host.IsInstanceAdmin(r)
+	admin, err := h.isInstanceAdmin(r)
 	if err != nil {
-		h.host.InternalError(w, r, err)
-		return auth.Caller{}, eeorgs.Access{}, false
+		h.s.internalError(w, r, err)
+		return auth.Caller{}, organizations.Access{}, false
 	}
 	a, err := h.orgs.Access(r.Context(), c, chi.URLParam(r, "org"), admin)
 	if h.fail(w, r, err) {
-		return auth.Caller{}, eeorgs.Access{}, false
+		return auth.Caller{}, organizations.Access{}, false
 	}
 	return c, a, true
 }
@@ -104,11 +81,11 @@ func (h *handlers) access(w http.ResponseWriter, r *http.Request) (auth.Caller, 
 // instanceAdminOrNotFound answers organization_not_found to anyone who is not
 // an instance administrator, on the routes that are about organizations a
 // non-administrator may not be told exist.
-func (h *handlers) instanceAdminOrNotFound(w http.ResponseWriter, r *http.Request) (auth.Caller, bool) {
+func (h *orgHandlers) instanceAdminOrNotFound(w http.ResponseWriter, r *http.Request) (auth.Caller, bool) {
 	c, _ := auth.CallerFrom(r.Context())
-	admin, err := h.host.IsInstanceAdmin(r)
+	admin, err := h.isInstanceAdmin(r)
 	if err != nil {
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return auth.Caller{}, false
 	}
 	if !admin {
@@ -122,16 +99,16 @@ func (h *handlers) instanceAdminOrNotFound(w http.ResponseWriter, r *http.Reques
 // directly or through a group. ?all=true is an instance administrator asking
 // for every one, deleted ones included, each naming who administers it; for
 // anybody else it is still their own.
-func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) list(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	admin, err := h.host.IsInstanceAdmin(r)
+	admin, err := h.isInstanceAdmin(r)
 	if err != nil {
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return
 	}
 	all := admin && r.URL.Query().Get("all") == "true"
@@ -142,7 +119,7 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	filter.Search = r.URL.Query().Get("search")
 	list, err := h.orgs.List(r.Context(), c, filter, page, all)
 	if err != nil {
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return
 	}
 	res := api.OrganizationListResponse{
@@ -159,27 +136,27 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, res)
 }
 
-func organizationResponse(o eeorgs.Organization) api.OrganizationResponse {
+func organizationResponse(o organizations.Organization) api.OrganizationResponse {
 	return api.NewOrganizationResponse(o.Organization, o.Standing, o.Counts, o.CreatedBy)
 }
 
 // create makes an organization for whoever holds the instance's
 // organization: create, while organizations are on.
-func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) create(w http.ResponseWriter, r *http.Request) {
 	var req api.CreateOrganizationRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
 		return
 	}
 	c, _ := auth.CallerFrom(r.Context())
-	may, err := authz.CanCreateOrganizations(r.Context(), h.host.InstanceGrants(), c.Principal)
+	may, err := authz.CanCreateOrganizations(r.Context(), h.s.users, c.Principal)
 	if err != nil {
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 		return
 	}
-	in := eeorgs.CreateInput{Name: req.Name, Slug: req.Slug, Description: req.Description}
+	in := organizations.CreateInput{Name: req.Name, Slug: req.Slug, Description: req.Description}
 	if req.FirstAdmin != nil {
-		in.FirstAdmin = eeorgs.FirstAdmin{Kind: req.FirstAdmin.Type, UserID: req.FirstAdmin.ID, Email: req.FirstAdmin.Email}
+		in.FirstAdmin = organizations.FirstAdmin{Kind: req.FirstAdmin.Type, UserID: req.FirstAdmin.ID, Email: req.FirstAdmin.Email}
 	}
 	o, invited, err := h.orgs.Create(r.Context(), c, may, in)
 	if h.fail(w, r, err) {
@@ -190,12 +167,12 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 		// The first administrator was invited with the organization; their
 		// link is issued now and returned whether or not a message went out,
 		// as POST /users does.
-		link, err := h.host.Users().SendInvitation(r.Context(), c, *invited, req.SendMail)
-		if h.host.UserError(w, r, err) {
+		link, err := h.s.users.SendInvitation(r.Context(), c, *invited, req.SendMail)
+		if h.s.userError(w, r, err) {
 			return
 		}
-		user, err := h.host.Users().Get(r.Context(), invited.ID)
-		if h.host.UserError(w, r, err) {
+		user, err := h.s.users.Get(r.Context(), invited.ID)
+		if h.s.userError(w, r, err) {
 			return
 		}
 		user.InviteExpiresAt = &link.ExpiresAt
@@ -207,7 +184,7 @@ func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 
 // get answers with one organization: to its members, and to an instance
 // administrator, who sees every organization exists and what it owns.
-func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) get(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -222,7 +199,7 @@ func (h *handlers) get(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, organizationResponse(o))
 }
 
-func (h *handlers) patch(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) patch(w http.ResponseWriter, r *http.Request) {
 	var req api.PatchOrganizationRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -239,17 +216,17 @@ func (h *handlers) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Name == nil && req.Slug == nil && req.Description == nil {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	o, err := h.orgs.Update(r.Context(), c, a, eeorgs.Patch{Name: req.Name, Slug: req.Slug, Description: req.Description})
+	o, err := h.orgs.Update(r.Context(), c, a, organizations.Patch{Name: req.Name, Slug: req.Slug, Description: req.Description})
 	if h.fail(w, r, err) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, organizationResponse(o))
 }
 
-func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) delete(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -262,7 +239,7 @@ func (h *handlers) delete(w http.ResponseWriter, r *http.Request) {
 
 // join gives an instance administrator the organization's admin role. It is
 // recorded, and the organization's other administrators see the membership.
-func (h *handlers) join(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) join(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.instanceAdminOrNotFound(w, r); !ok {
 		return
 	}
@@ -276,7 +253,7 @@ func (h *handlers) join(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *handlers) restore(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) restore(w http.ResponseWriter, r *http.Request) {
 	var req api.RestoreOrganizationRequest
 	if r.ContentLength != 0 {
 		if err := httpx.Decode(r, &req); err != nil {
@@ -295,7 +272,7 @@ func (h *handlers) restore(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, organizationResponse(o))
 }
 
-func (h *handlers) purge(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) purge(w http.ResponseWriter, r *http.Request) {
 	c, ok := h.instanceAdminOrNotFound(w, r)
 	if !ok {
 		return
@@ -308,7 +285,7 @@ func (h *handlers) purge(w http.ResponseWriter, r *http.Request) {
 
 // leave gives up the caller's own organization membership. The last
 // administrator may not leave.
-func (h *handlers) leave(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) leave(w http.ResponseWriter, r *http.Request) {
 	c, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -322,7 +299,7 @@ func (h *handlers) leave(w http.ResponseWriter, r *http.Request) {
 // projects lists the organization's live projects, each as GET /projects
 // renders it for the caller: whether they are a member, the roles they hold
 // there, and the two-step requirement that binds them.
-func (h *handlers) projects(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) projects(w http.ResponseWriter, r *http.Request) {
 	_, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -331,10 +308,10 @@ func (h *handlers) projects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := a.Organization.ID
-	h.host.WriteProjects(w, r, store.ProjectFilter{Organization: &id})
+	h.s.writeProjects(w, r, store.ProjectFilter{Organization: &id})
 }
 
-func (h *handlers) policy(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) policy(w http.ResponseWriter, r *http.Request) {
 	_, a, ok := h.access(w, r)
 	if !ok {
 		return
@@ -346,7 +323,7 @@ func (h *handlers) policy(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, api.NewOrganizationPolicyResponse(p.Organization, p.ExternalMembers))
 }
 
-func (h *handlers) patchPolicy(w http.ResponseWriter, r *http.Request) {
+func (h *orgHandlers) patchPolicy(w http.ResponseWriter, r *http.Request) {
 	var req api.PatchPolicyRequest
 	if err := httpx.Decode(r, &req); err != nil {
 		httpx.Fail(w, http.StatusBadRequest, err)
@@ -361,14 +338,14 @@ func (h *handlers) patchPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.RequireMFA == nil && !req.SessionIdleTimeout.Set && !req.SessionMaxLifetime.Set && !req.IdentityTokenTTL.Set &&
 		req.AllowExternalMembers == nil && req.HiddenRoles == nil {
-		httpx.Fail(w, http.StatusBadRequest, server.ErrNothingToChange)
+		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	p, err := h.orgs.UpdatePolicy(r.Context(), c, a, eeorgs.PolicyPatch{
+	p, err := h.orgs.UpdatePolicy(r.Context(), c, a, organizations.PolicyPatch{
 		RequireMFA:           req.RequireMFA,
-		SessionIdleTimeout:   eeorgs.DurationPatch{Set: req.SessionIdleTimeout.Set, Seconds: req.SessionIdleTimeout.Value},
-		SessionMaxLifetime:   eeorgs.DurationPatch{Set: req.SessionMaxLifetime.Set, Seconds: req.SessionMaxLifetime.Value},
-		IdentityTokenTTL:     eeorgs.DurationPatch{Set: req.IdentityTokenTTL.Set, Seconds: req.IdentityTokenTTL.Value},
+		SessionIdleTimeout:   organizations.DurationPatch{Set: req.SessionIdleTimeout.Set, Seconds: req.SessionIdleTimeout.Value},
+		SessionMaxLifetime:   organizations.DurationPatch{Set: req.SessionMaxLifetime.Set, Seconds: req.SessionMaxLifetime.Value},
+		IdentityTokenTTL:     organizations.DurationPatch{Set: req.IdentityTokenTTL.Set, Seconds: req.IdentityTokenTTL.Value},
 		AllowExternalMembers: req.AllowExternalMembers,
 		HiddenRoles:          req.HiddenRoles,
 	})
@@ -380,7 +357,7 @@ func (h *handlers) patchPolicy(w http.ResponseWriter, r *http.Request) {
 
 // fail writes the response for an error from the organization service and
 // reports whether it did. A nil error writes nothing.
-func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool {
+func (h *orgHandlers) fail(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case err == nil:
 		return false
@@ -396,7 +373,7 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		authz.IsDoorRefusal(err), errors.Is(err, auth.ErrForbidden):
 		if errors.Is(err, authz.ErrPermissionDenied) {
 			c, _ := auth.CallerFrom(r.Context())
-			h.log.Warn("permission denied", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID,
+			h.s.log.Warn("permission denied", "actor_type", c.Principal.Type, "actor_id", c.Principal.ID,
 				"organization", chi.URLParam(r, "org"), "err", err)
 		}
 		httpx.Fail(w, http.StatusForbidden, err)
@@ -409,7 +386,40 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, authz.ErrPermissionsInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
 	default:
-		h.host.InternalError(w, r, err)
+		h.s.internalError(w, r, err)
 	}
 	return true
+}
+
+// writeProjects answers one page of projects narrowed by filter, each as GET
+// /projects renders it for the caller: their roles there, whether they are a
+// member, and the two-step requirement that binds them.
+func (s *Server) writeProjects(w http.ResponseWriter, r *http.Request, filter store.ProjectFilter) {
+	page, err := httpx.ParsePage(r)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, err)
+		return
+	}
+	c, _ := auth.CallerFrom(r.Context())
+	filter.Search = r.URL.Query().Get("search")
+	list, err := s.projects.List(r.Context(), filter, page)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list.Rows))
+	for _, p := range list.Rows {
+		ids = append(ids, p.ID)
+	}
+	roles, err := s.projects.RolesOf(r.Context(), c.Principal, ids)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	doors, err := s.projectDoors(r.Context(), c, list.Rows)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, api.NewProjectListResponse(list, roles, false, nil, doors))
 }

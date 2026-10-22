@@ -13,7 +13,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -166,7 +165,7 @@ func organizationWriteError(err error) error {
 	case errors.Is(err, model.ErrPrincipalOutOfScope), errors.Is(err, model.ErrExternalMembersNotAllowed):
 		return err
 	case errors.Is(err, store.ErrNotFound):
-		return organizations.ErrNotFound
+		return model.ErrOrganizationNotFound
 	}
 	if refusal := roleWriteError(err); refusal != nil {
 		return refusal
@@ -301,7 +300,7 @@ func (s *Service) RemoveOrganizationMembership(ctx context.Context, c auth.Calle
 			return fmt.Errorf("get user: %w", err)
 		}
 		if u.OrganizationID != nil && *u.OrganizationID == org.ID {
-			return organizations.ErrPrincipalOutOfScope
+			return model.ErrPrincipalOutOfScope
 		}
 	}
 	if err := s.keepsAnOrganizationAdministrator(ctx, org.ID, current); err != nil {

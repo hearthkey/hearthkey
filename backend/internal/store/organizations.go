@@ -15,7 +15,7 @@ import (
 
 // Organizations own projects and carry a policy that binds everyone acting
 // inside them. The rows and the organization memberships are read and written
-// here, in the open code, whatever runs on top of them: no role vocabulary
+// here, whatever runs on top of them: no role vocabulary
 // lives in this package, and every role is a slug the caller chose in
 // internal/authz.
 //

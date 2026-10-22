@@ -28,4 +28,4 @@ GitHub Actions workflows live in `.github/workflows/`:
 
 ## Licence
 
-Code under any `ee/` directory is under the licence in that directory's `LICENSE`; everything else is under the AGPL-3.0. See [LICENSE](LICENSE).
+AGPL-3.0, apart from third-party components under their own licences. See [LICENSE](LICENSE).

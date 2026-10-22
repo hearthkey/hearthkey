@@ -1,14 +1,15 @@
-// Package organizations is the seam between the open server and the
-// organization layer. It defines what the open code asks of organizations —
-// the door at their projects, what they require at sign-in, whether a project
-// may be placed in or moved out of one — the codes those answers and the
-// organization routes refuse with, and the community implementation, which has
-// no organizations: it asks nothing at the door or at sign-in and refuses
-// placing a project in one as organizations being off.
+// Package organizations is the organization layer: the service behind the
+// /organizations routes, the door at an organization's projects, what
+// organizations require at sign-in, and whether a project may be placed in or
+// moved out of one. Layer is what the rest of the server asks of it, so a
+// server test can stand a fake in for the service.
 //
-// The implementation that serves organizations is enterprise code and lives
-// outside the open packages; the server's entry point wires it in. The schema,
-// the rows and the permission engine it runs on are open.
+// It reads and writes through internal/store and decides through
+// internal/authz: no SQL lives here and no role is inspected here. With
+// HEARTHKEY_ORGANIZATIONS off it refuses creating an organization, joining
+// one, placing a project in one and every other write that grows one, and
+// nothing else: access, enforcement and every way out keep working either
+// way.
 package organizations
 
 import (
@@ -25,7 +26,7 @@ import (
 var (
 	// ErrNotFound answers an unknown or deleted organization, and one the
 	// caller may not be told about, so an organization slug cannot be probed.
-	ErrNotFound = apierr.New("organization_not_found", "no such organization")
+	ErrNotFound = model.ErrOrganizationNotFound
 	// ErrSlugTaken answers a slug another live organization holds.
 	ErrSlugTaken = apierr.New("organization_slug_taken", "an organization with that slug already exists")
 	// ErrNotEmpty answers deleting an organization that still owns something.
@@ -34,7 +35,7 @@ var (
 	ErrNotEmpty = apierr.New("organization_not_empty", "the organization still owns projects, people, identities or groups")
 	// ErrPrincipalOutOfScope answers a write that would reach past the scope a
 	// principal or a project belongs to. The confinement rule that raises it
-	// is open code in internal/model, asked by the store on every write.
+	// is internal/model's, asked by the store on every write.
 	ErrPrincipalOutOfScope = model.ErrPrincipalOutOfScope
 	// ErrExternalMembersNotAllowed answers a write that would bring an
 	// instance-level principal into an organization whose policy keeps them
@@ -61,8 +62,8 @@ var (
 	ErrDisabled = model.ErrOrganizationsDisabled
 )
 
-// Layer is what the open server asks of the organization layer. Every answer
-// is asked per request and cached nowhere.
+// Layer is what the rest of the server asks of the organization layer. Every
+// answer is asked per request and cached nowhere.
 type Layer interface {
 	// The door at an organization's projects: what each organization's policy
 	// asks of a principal acting there.
@@ -84,33 +85,4 @@ type Layer interface {
 	// is nil for out to the instance. The caller already holds project: edit
 	// on the project. It answers nil, or why not.
 	MoveProject(ctx context.Context, c auth.Caller, project model.Project, to *uuid.UUID) error
-}
-
-// Community is the Layer of a build with no organization layer wired in. It
-// asks nothing at the door or at sign-in, and refuses placing or moving a
-// project into an organization as organizations being off. Moving one out is
-// never refused: a way out never needs organizations on.
-type Community struct{ authz.OpenDoor }
-
-var _ Layer = Community{}
-
-// SignInRequiresMFA asks nothing.
-func (Community) SignInRequiresMFA(context.Context, uuid.UUID) (bool, error) { return false, nil }
-
-// PlaceProject is refused: there is no organization to place one in.
-func (Community) PlaceProject(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
-	return model.OrganizationRef{}, ErrDisabled
-}
-
-// PlaceIdentity is refused: there is no organization to own one.
-func (Community) PlaceIdentity(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
-	return model.OrganizationRef{}, ErrDisabled
-}
-
-// MoveProject refuses moving in and lets a project out.
-func (Community) MoveProject(_ context.Context, _ auth.Caller, _ model.Project, to *uuid.UUID) error {
-	if to != nil {
-		return ErrDisabled
-	}
-	return nil
 }

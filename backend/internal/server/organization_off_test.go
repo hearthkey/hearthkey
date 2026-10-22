@@ -1,12 +1,13 @@
-package server
+package server_test
 
 import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/config"
@@ -145,7 +146,7 @@ func fixed(p string) func(*frozen) string { return func(*frozen) string { return
 const org = "/organizations/acme"
 
 // offMatrix is the frozen state across every organization route, and the
-// open routes where an organization grows or is left, in the order they run.
+// other routes where an organization grows or is left, in the order they run.
 // Growth is refused; reading, access, enforcement, every reduction and every
 // way out keep working. Destructive cases come after whatever they would take
 // away.
@@ -264,17 +265,17 @@ var offMatrix = []offCase{
 }
 
 // The frozen state, route by route: with organizations off every organization
-// route and every open route where an organization grows answers growth with
+// route and every other route where an organization grows answers growth with
 // 403 organizations_disabled, and reading, access, enforcement, every
 // reduction and every way out as they always do — and the table names every
-// route the organization extension mounts, so a new route cannot be added
-// without saying what turning organizations off does to it.
+// organization route and transfer, so a new one cannot be added without
+// saying what turning organizations off does to it.
 func TestOrganizationsOffFreezeGrowthAlone(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	open := walk(t, server.New(config.Config{}, nil, nil, log, server.Options{}))
 	var mounted []string
-	for _, r := range walk(t, server.New(config.Config{}, nil, nil, log, server.Options{Extensions: []server.Extension{New(nil, log)}})) {
-		if !slices.Contains(open, r) {
+	for _, r := range walk(t, server.New(config.Config{}, nil, nil, log, server.Options{})) {
+		_, path, _ := strings.Cut(r, " ")
+		if strings.HasPrefix(path, "/organizations") || strings.HasSuffix(path, ":transfer") {
 			mounted = append(mounted, r)
 		}
 	}
@@ -314,4 +315,24 @@ func TestOrganizationsOffFreezeGrowthAlone(t *testing.T) {
 			t.Errorf("%s, on again: %d %q", c.route, status, code)
 		}
 	}
+}
+
+// walk lists the API routes a handler serves, as "METHOD /path" below /api/v1.
+func walk(t *testing.T, h http.Handler) []string {
+	t.Helper()
+	routes, ok := h.(chi.Routes)
+	if !ok {
+		t.Fatalf("the handler is a %T, not a chi router", h)
+	}
+	var out []string
+	err := chi.Walk(routes, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if after, found := strings.CutPrefix(route, "/api/v1"); found {
+			out = append(out, method+" "+after)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

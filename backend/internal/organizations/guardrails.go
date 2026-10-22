@@ -15,7 +15,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -72,7 +71,7 @@ func (s *Service) Guardrail(ctx context.Context, a Access, slug string) (Guardra
 	row, err := s.st.GetGuardrail(ctx, a.Organization.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Guardrail{}, organizations.ErrGuardrailNotFound
+		return Guardrail{}, ErrGuardrailNotFound
 	case err != nil:
 		return Guardrail{}, fmt.Errorf("get guardrail: %w", err)
 	}
@@ -86,7 +85,7 @@ func (s *Service) CreateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 		return Guardrail{}, err
 	}
 	if !s.enabled {
-		return Guardrail{}, organizations.ErrDisabled
+		return Guardrail{}, ErrDisabled
 	}
 	if in.Slug == nil {
 		return Guardrail{}, model.ErrSlugInvalid
@@ -119,7 +118,7 @@ func (s *Service) CreateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return Guardrail{}, organizations.ErrGuardrailSlugTaken
+		return Guardrail{}, ErrGuardrailSlugTaken
 	case err != nil:
 		return Guardrail{}, fmt.Errorf("create guardrail: %w", err)
 	}
@@ -136,12 +135,12 @@ func (s *Service) UpdateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 		return Guardrail{}, err
 	}
 	if !s.enabled {
-		return Guardrail{}, organizations.ErrDisabled
+		return Guardrail{}, ErrDisabled
 	}
 	before, err := s.st.GetGuardrail(ctx, a.Organization.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Guardrail{}, organizations.ErrGuardrailNotFound
+		return Guardrail{}, ErrGuardrailNotFound
 	case err != nil:
 		return Guardrail{}, fmt.Errorf("get guardrail: %w", err)
 	}
@@ -152,9 +151,9 @@ func (s *Service) UpdateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 	row, err := s.st.UpdateGuardrail(ctx, a.Organization.ID, slug, patch)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Guardrail{}, organizations.ErrGuardrailNotFound
+		return Guardrail{}, ErrGuardrailNotFound
 	case errors.Is(err, store.ErrConflict):
-		return Guardrail{}, organizations.ErrGuardrailSlugTaken
+		return Guardrail{}, ErrGuardrailSlugTaken
 	case err != nil:
 		return Guardrail{}, fmt.Errorf("update guardrail: %w", err)
 	}
@@ -171,7 +170,7 @@ func (s *Service) DeleteGuardrail(ctx context.Context, c auth.Caller, a Access, 
 	row, err := s.st.DeleteGuardrail(ctx, a.Organization.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return organizations.ErrGuardrailNotFound
+		return ErrGuardrailNotFound
 	case err != nil:
 		return fmt.Errorf("delete guardrail: %w", err)
 	}

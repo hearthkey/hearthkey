@@ -33,20 +33,23 @@ import (
 
 // Server holds the dependencies handlers need.
 type Server struct {
-	cfg       config.Config
-	pool      *pgxpool.Pool
-	ring      *kms.Ring
-	auth      *auth.Service
-	users     *auth.Users
-	projects  *projects.Service
-	secrets   *secrets.Service
-	photos    *photos.Service
-	mail      *mail.Mailer
-	orgs      organizations.Layer
-	metrics   Metrics // what the middleware cannot count; nil when off
-	log       *slog.Logger
-	started   time.Time
-	uiVersion string
+	cfg      config.Config
+	pool     *pgxpool.Pool
+	ring     *kms.Ring
+	auth     *auth.Service
+	users    *auth.Users
+	projects *projects.Service
+	secrets  *secrets.Service
+	photos   *photos.Service
+	mail     *mail.Mailer
+	// organizations serves the /organizations routes; orgs is the layer the
+	// rest of the server asks, the same service unless a test replaced it.
+	organizations *organizations.Service
+	orgs          organizations.Layer
+	metrics       Metrics // what the middleware cannot count; nil when off
+	log           *slog.Logger
+	started       time.Time
+	uiVersion     string
 }
 
 // Metrics is what the handlers count themselves, beside the request
@@ -70,22 +73,11 @@ type Options struct {
 	// Metrics, when set, times every request under its route template. The
 	// scrape endpoint is main's, on its own listener.
 	Metrics *metrics.Metrics
-	// Organizations is what the open server asks of the organization layer:
-	// the door at an organization's projects, what organizations require at
-	// sign-in, and whether a project may be placed in or moved out of one.
-	// Nil is organizations.Community, which has none.
+	// Organizations replaces the organization layer the server asks at a
+	// project's door, at sign-in and when a project is placed or moved, so a
+	// test can drive those answers by hand. Nil is the organization service
+	// the /organizations routes are served by.
 	Organizations organizations.Layer
-	// Extensions mount routes the open server does not define, inside the
-	// authenticated group, lending them the Host: the enterprise tree's
-	// organization routes. Nil mounts nothing.
-	Extensions []Extension
-}
-
-// Extension is a set of routes plugged into the router from outside the open
-// packages. Mount is called once, while the router is built, inside the group
-// every authenticated route sits in, so a request it serves has a caller.
-type Extension interface {
-	Mount(r chi.Router, host Host)
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -98,10 +90,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if opts.Mail == nil {
 		opts.Mail = mail.NewMailer(mail.NewLogSender(log), opts.Audit, log)
 	}
-	if opts.Organizations == nil {
-		opts.Organizations = organizations.Community{}
-	}
-	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, orgs: opts.Organizations, log: log, started: time.Now()}
+	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, log: log, started: time.Now()}
 	// Guarded rather than assigned straight across: a nil *metrics.Metrics in
 	// an interface field is not a nil interface.
 	if opts.Metrics != nil {
@@ -112,6 +101,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		// Every event about something inside a project an organization owns
 		// carries that organization, whichever service recorded it.
 		opts.Audit = audit.WithProjectOrganizations(opts.Audit, st.ProjectOrganization)
+		// Organizations grow only while HEARTHKEY_ORGANIZATIONS is on; what
+		// exists is read and enforced either way.
+		s.organizations = organizations.New(organizations.Options{Store: st, Audit: opts.Audit, Enabled: cfg.Organizations, Log: log})
+		s.orgs = s.organizations
+		if opts.Organizations != nil {
+			s.orgs = opts.Organizations
+		}
 		// A passkey is bound to an origin, so what this server can host comes
 		// from the configured URLs and nothing a request carries. With no
 		// public HTTPS origin the relying party is the zero value, passkeys
@@ -123,7 +119,7 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 			log.Info("passkeys", "rp_id", rp.ID, "origins", rp.Origins)
 		}
 		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp, cfg.SetupToken())
-		s.auth.UseOrganizations(opts.Organizations)
+		s.auth.UseOrganizations(s.orgs)
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
@@ -441,13 +437,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 						sec.Delete(env+"/secrets/*", s.deleteSecret)
 					})
 
-					// Routes plugged in from outside the open packages: the
-					// organizations, when the enterprise tree is wired in.
-					// Each is decided by its own handlers, below the same
-					// authentication as everything here.
-					for _, e := range opts.Extensions {
-						authed.Group(func(ext chi.Router) { e.Mount(ext, s) })
-					}
+					// Organizations, their people, identities, groups,
+					// memberships, roles, policy and guardrails.
+					authed.Group(s.mountOrganizations)
 
 					// Profile photos. The upload is the one route whose body
 					// is not JSON, so it is exempt from the content-type

@@ -85,7 +85,7 @@ func TestDoorPolicyRefusal(t *testing.T) {
 	if err := (DoorPolicy{Organization: acme}).Refusal(person, at); err != nil {
 		t.Errorf("not required: %v", err)
 	}
-	// The community door asks nothing of anybody.
+	// The open door asks nothing of anybody.
 	got, err := OpenDoor{}.DoorPolicies(context.Background(), person.Principal, []uuid.UUID{acme.ID})
 	if err != nil || len(got) != 0 {
 		t.Fatalf("open door: %v %v", got, err)

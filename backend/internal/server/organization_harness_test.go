@@ -1,4 +1,4 @@
-package server
+package server_test
 
 import (
 	"bytes"
@@ -22,7 +22,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/config"
@@ -62,7 +61,6 @@ type env struct {
 	t    *testing.T
 	db   *pgxpool.Pool
 	st   *store.Store
-	orgs *eeorgs.Service
 	logs *syncBuffer
 	on   http.Handler
 	off  http.Handler
@@ -83,15 +81,12 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := func(enabled bool) (http.Handler, *eeorgs.Service) {
-		orgs := eeorgs.New(eeorgs.Options{Store: st, Enabled: enabled, Log: log})
-		return server.New(config.Config{Organizations: enabled}, pool, ring, log, server.Options{
-			Organizations: orgs, Extensions: []server.Extension{New(orgs, log)},
-		}), orgs
+	build := func(enabled bool) http.Handler {
+		return server.New(config.Config{Organizations: enabled}, pool, ring, log, server.Options{})
 	}
 	e := &env{t: t, db: pool, st: st, logs: logs}
-	e.on, e.orgs = build(true)
-	e.off, _ = build(false)
+	e.on = build(true)
+	e.off = build(false)
 	e.live.Store(true)
 	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.live.Load() {

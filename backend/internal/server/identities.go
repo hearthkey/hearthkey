@@ -172,13 +172,6 @@ func (s *Server) deleteIdentity(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// IdentityError writes the response for an identity service error and
-// reports whether it did. A nil error writes nothing. It is the open answer
-// an Extension serving identities gives too.
-func (s *Server) IdentityError(w http.ResponseWriter, r *http.Request, err error) bool {
-	return s.identityError(w, r, err)
-}
-
 // identityError writes the response for an identity service error and
 // reports whether it did. A nil error writes nothing.
 func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error) bool {

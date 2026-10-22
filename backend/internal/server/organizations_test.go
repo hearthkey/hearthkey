@@ -19,11 +19,11 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
-// fakeOrganizations is an organization layer the open server's tests drive by
-// hand: which organizations require a second step at their door, whether one
-// requires it at sign-in, and what placing or moving a project answers. The
-// real one is enterprise code, tested where it lives; these tests are about
-// what the open server does with the answers.
+// fakeOrganizations is an organization layer these tests drive by hand: which
+// organizations require a second step at their door, whether one requires it
+// at sign-in, and what placing or moving a project answers. The real one is
+// tested end to end in the organization_*_test.go files; these tests are about
+// what the rest of the server does with the answers.
 type fakeOrganizations struct {
 	mu       sync.Mutex
 	st       *store.Store

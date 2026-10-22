@@ -80,8 +80,8 @@ func servedRoutes(t *testing.T) []servedRoute {
 	return served
 }
 
-// readmeRoutes reads the first column of the table under API. A cell is a list
-// of methods and one path: "GET · PATCH · DELETE …/roles/{slug}".
+// readmeRoutes reads the first column of every route table: the one under API
+// and the one under Organizations. A cell is a list of methods and one path: "GET · PATCH · DELETE …/roles/{slug}".
 func readmeRoutes(t *testing.T) []documentedRoute {
 	t.Helper()
 	readme, err := os.ReadFile("../../README.md") //nolint:gosec // a path from this test, not from input
@@ -98,10 +98,8 @@ func readmeRoutes(t *testing.T) []documentedRoute {
 		case !inTable:
 			continue
 		case !strings.HasPrefix(line, "|"):
-			if len(out) == 0 {
-				t.Fatal("no route rows under the API table header")
-			}
-			return out
+			inTable = false
+			continue
 		}
 		cells := strings.Split(strings.Trim(line, "|"), "|")
 		cell := strings.Trim(strings.TrimSpace(cells[0]), "`")
@@ -120,6 +118,9 @@ func readmeRoutes(t *testing.T) []documentedRoute {
 		for _, m := range append(methods, method) {
 			out = append(out, documentedRoute{method: strings.TrimSpace(m), path: path, suffix: suffix})
 		}
+	}
+	if len(out) == 0 {
+		t.Fatal("no route rows under a route table header")
 	}
 	return out
 }

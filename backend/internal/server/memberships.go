@@ -37,15 +37,10 @@ var membershipSubjects = []membershipSubject{
 	{projects.SubjectGroup, authz.SubjectGroups},
 }
 
-// SubjectFor returns the permission subject that governs one kind of
+// subjectFor returns the permission subject that governs one kind of
 // principal — member for a person, identity for a machine, groups for a group,
 // at a project and at an organization alike — and whether this server knows
 // the kind at all.
-func SubjectFor(kind string) (authz.Subject, bool) {
-	return subjectFor(kind)
-}
-
-// subjectFor is SubjectFor.
 func subjectFor(kind string) (authz.Subject, bool) {
 	for _, s := range membershipSubjects {
 		if s.kind == kind {
@@ -166,7 +161,7 @@ func (s *Server) addMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := s.projects.AddMembership(r.Context(), perm.caller, perm.project.ID, projects.MembershipInput{
-		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID, Roles: RoleInputs(req.Roles),
+		SubjectType: req.Subject.Type, SubjectID: req.Subject.ID, Roles: roleInputs(req.Roles),
 	})
 	if err != nil {
 		s.membershipError(w, r, err)
@@ -195,7 +190,7 @@ func (s *Server) patchMembership(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, errNothingToChange)
 		return
 	}
-	updated, err := s.projects.SetMembershipRoles(r.Context(), perm.caller, perm.project.ID, m.ID, RoleInputs(req.Roles))
+	updated, err := s.projects.SetMembershipRoles(r.Context(), perm.caller, perm.project.ID, m.ID, roleInputs(req.Roles))
 	if err != nil {
 		s.membershipError(w, r, err)
 		return
@@ -257,9 +252,9 @@ func (s *Server) membership(w http.ResponseWriter, r *http.Request, action authz
 	return perm, m, true
 }
 
-// RoleInputs turns the roles a request asks for into what the service reads.
+// roleInputs turns the roles a request asks for into what the service reads.
 // A nil list stays nil, which is how an absent set is told from an empty one.
-func RoleInputs(roles []api.RoleAssignmentRequest) []projects.RoleAssignmentInput {
+func roleInputs(roles []api.RoleAssignmentRequest) []projects.RoleAssignmentInput {
 	if roles == nil {
 		return nil
 	}

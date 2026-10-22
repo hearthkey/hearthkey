@@ -1,15 +1,3 @@
-// Package organizations is the enterprise organization layer: the service
-// behind the /organizations routes, the door at an organization's projects,
-// what organizations require at sign-in, and whether a project may be placed
-// in or moved out of one. It implements the seam internal/organizations
-// defines, and cmd/hearthkey-server wires it in; no open package imports this
-// one.
-//
-// It reads and writes through internal/store and decides through
-// internal/authz, like the open services: no SQL lives here and no role is
-// inspected here. With HEARTHKEY_ORGANIZATIONS off it refuses creating one,
-// joining one and placing a project in one, and nothing else: access,
-// enforcement and every way out keep working either way.
 package organizations
 
 import (
@@ -27,7 +15,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
@@ -53,7 +40,7 @@ type Service struct {
 }
 
 var (
-	_ organizations.Layer      = (*Service)(nil)
+	_ Layer                    = (*Service)(nil)
 	_ authz.OrganizationGrants = (*Service)(nil)
 )
 
@@ -112,7 +99,7 @@ func (s *Service) Access(ctx context.Context, c auth.Caller, ref string, instanc
 		return Access{}, fmt.Errorf("resolve organization: %w", err)
 	}
 	if !standing.Member && !instanceAdmin {
-		return Access{}, organizations.ErrNotFound
+		return Access{}, ErrNotFound
 	}
 	if err := s.enter(ctx, c, org.ID); err != nil {
 		return Access{}, err
@@ -168,12 +155,12 @@ func (s *Service) SignInRequiresMFA(ctx context.Context, userID uuid.UUID) (bool
 	return false, nil
 }
 
-// PlaceProject implements organizations.Layer: a project may be created in an
+// PlaceProject implements Layer: a project may be created in an
 // organization by somebody holding its project: create, through its door,
 // while organizations are on.
 func (s *Service) PlaceProject(ctx context.Context, c auth.Caller, orgID uuid.UUID) (model.OrganizationRef, error) {
 	if !s.enabled {
-		return model.OrganizationRef{}, organizations.ErrDisabled
+		return model.OrganizationRef{}, ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -185,12 +172,12 @@ func (s *Service) PlaceProject(ctx context.Context, c auth.Caller, orgID uuid.UU
 	return a.Organization.Ref(), nil
 }
 
-// PlaceIdentity implements organizations.Layer: an identity may be made owned
+// PlaceIdentity implements Layer: an identity may be made owned
 // by an organization by somebody holding its identity: create, through its
 // door, while organizations are on.
 func (s *Service) PlaceIdentity(ctx context.Context, c auth.Caller, orgID uuid.UUID) (model.OrganizationRef, error) {
 	if !s.enabled {
-		return model.OrganizationRef{}, organizations.ErrDisabled
+		return model.OrganizationRef{}, ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -204,7 +191,7 @@ func (s *Service) PlaceIdentity(ctx context.Context, c auth.Caller, orgID uuid.U
 	return a.Organization.Ref(), nil
 }
 
-// MoveProject implements organizations.Layer. The caller already holds
+// MoveProject implements Layer. The caller already holds
 // project: edit on the project. Into an organization needs its project: create
 // and organizations on, and is refused while the project
 // has instance-level members an organization that keeps them out would not
@@ -218,7 +205,7 @@ func (s *Service) MoveProject(ctx context.Context, c auth.Caller, project model.
 	case from == nil && to == nil, from != nil && to != nil && *from == *to:
 		return nil
 	case from != nil && to != nil:
-		return organizations.ErrPrincipalOutOfScope
+		return ErrPrincipalOutOfScope
 	case to != nil:
 		return s.moveIn(ctx, c, project, *to)
 	default:
@@ -228,7 +215,7 @@ func (s *Service) MoveProject(ctx context.Context, c auth.Caller, project model.
 
 func (s *Service) moveIn(ctx context.Context, c auth.Caller, project model.Project, orgID uuid.UUID) error {
 	if !s.enabled {
-		return organizations.ErrDisabled
+		return ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -243,7 +230,7 @@ func (s *Service) moveIn(ctx context.Context, c auth.Caller, project model.Proje
 			return fmt.Errorf("count instance-level members: %w", err)
 		}
 		if n > 0 {
-			return organizations.ErrExternalMembersNotAllowed.With(authz.OrganizationParams(a.Organization.Ref()))
+			return ErrExternalMembersNotAllowed.With(authz.OrganizationParams(a.Organization.Ref()))
 		}
 	}
 	return nil
@@ -265,7 +252,7 @@ func (s *Service) moveOut(ctx context.Context, c auth.Caller, project model.Proj
 		return fmt.Errorf("count owned members: %w", err)
 	}
 	if !owned.None() {
-		return organizations.ErrPrincipalOutOfScope.With(owned.Params())
+		return ErrPrincipalOutOfScope.With(owned.Params())
 	}
 	// Nor while the project's own memberships hold the organization's custom
 	// roles: outside it they would grant nothing yet stay, and come back to
@@ -429,7 +416,7 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in 
 		return Organization{}, nil, authz.Denied(authz.SubjectOrganization, authz.ActionCreate)
 	}
 	if !s.enabled {
-		return Organization{}, nil, organizations.ErrDisabled
+		return Organization{}, nil, ErrDisabled
 	}
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
@@ -475,7 +462,7 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in 
 	}
 	switch {
 	case errors.Is(err, store.ErrConflict):
-		return Organization{}, nil, organizations.ErrSlugTaken
+		return Organization{}, nil, ErrSlugTaken
 	case err != nil:
 		return Organization{}, nil, fmt.Errorf("create organization: %w", err)
 	}
@@ -513,7 +500,7 @@ func (s *Service) firstAdmin(ctx context.Context, c auth.Caller, in FirstAdmin) 
 			return model.Principal{}, auth.ErrSettingInvalid.With(map[string]any{"setting": "firstAdmin"})
 		}
 		if u.OrganizationID != nil {
-			return model.Principal{}, organizations.ErrPrincipalOutOfScope
+			return model.Principal{}, ErrPrincipalOutOfScope
 		}
 		return model.Principal{Type: model.PrincipalUser, ID: u.ID}, nil
 	}
@@ -555,9 +542,9 @@ func (s *Service) Update(ctx context.Context, c auth.Caller, a Access, in Patch)
 	org, err := s.st.UpdateOrganization(ctx, a.Organization.ID, store.OrganizationUpdate{Name: in.Name, Slug: in.Slug, Description: in.Description})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Organization{}, organizations.ErrNotFound
+		return Organization{}, ErrNotFound
 	case errors.Is(err, store.ErrConflict):
-		return Organization{}, organizations.ErrSlugTaken
+		return Organization{}, ErrSlugTaken
 	case err != nil:
 		return Organization{}, fmt.Errorf("update organization: %w", err)
 	}
@@ -583,13 +570,13 @@ func (s *Service) Delete(ctx context.Context, c auth.Caller, a Access, confirm s
 		return err
 	}
 	if !counts.Empty() {
-		return organizations.ErrNotEmpty.With(map[string]any{
+		return ErrNotEmpty.With(map[string]any{
 			"projects": counts.Projects, "users": counts.Users, "identities": counts.Identities, "groups": counts.Groups,
 		})
 	}
 	switch err := s.st.SoftDeleteOrganization(ctx, a.Organization.ID, s.now()); {
 	case errors.Is(err, store.ErrNotFound):
-		return organizations.ErrNotFound
+		return ErrNotFound
 	case err != nil:
 		return fmt.Errorf("delete organization: %w", err)
 	}
@@ -614,10 +601,10 @@ func (s *Service) counts(ctx context.Context, org uuid.UUID) (model.Organization
 // so it needs organizations on.
 func (s *Service) Join(ctx context.Context, c auth.Caller, a Access) error {
 	if !a.InstanceAdmin || c.User == nil {
-		return organizations.ErrNotFound
+		return ErrNotFound
 	}
 	if !s.enabled {
-		return organizations.ErrDisabled
+		return ErrDisabled
 	}
 	if _, err := s.st.GrantOrganizationRole(ctx, a.Organization.ID, model.PrincipalSubject(c.Principal), string(authz.OrgRoleAdmin)); err != nil {
 		return fmt.Errorf("join organization: %w", err)
@@ -638,7 +625,7 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 		return Organization{}, err
 	}
 	if !s.enabled {
-		return Organization{}, organizations.ErrDisabled
+		return Organization{}, ErrDisabled
 	}
 	if slug != nil {
 		if err := model.ValidateSlug(*slug); err != nil {
@@ -648,9 +635,9 @@ func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *
 	restored, err := s.st.RestoreOrganization(ctx, org.ID, slug)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return Organization{}, organizations.ErrNotFound
+		return Organization{}, ErrNotFound
 	case errors.Is(err, store.ErrConflict):
-		return Organization{}, organizations.ErrSlugTaken
+		return Organization{}, ErrSlugTaken
 	case err != nil:
 		return Organization{}, fmt.Errorf("restore organization: %w", err)
 	}
@@ -672,7 +659,7 @@ func (s *Service) Purge(ctx context.Context, c auth.Caller, ref, confirm string)
 	released, err := s.st.PurgeOrganization(ctx, org.ID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return organizations.ErrNotFound
+		return ErrNotFound
 	case err != nil:
 		return fmt.Errorf("purge organization: %w", err)
 	}
@@ -690,7 +677,7 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, a Access) error {
 		return auth.ErrForbidden
 	}
 	if c.User.OrganizationID != nil && *c.User.OrganizationID == a.Organization.ID {
-		return organizations.ErrPrincipalOutOfScope
+		return ErrPrincipalOutOfScope
 	}
 	m, err := s.st.FindOrganizationMembership(ctx, a.Organization.ID, c.Principal)
 	switch {
@@ -732,7 +719,7 @@ func (s *Service) Transfer(ctx context.Context, c auth.Caller, subject model.Sub
 	}
 	if to != nil {
 		if !s.enabled {
-			return organizations.ErrDisabled
+			return ErrDisabled
 		}
 		if _, err := s.resolve(ctx, to.String(), false); err != nil {
 			return err
@@ -744,7 +731,7 @@ func (s *Service) Transfer(ctx context.Context, c auth.Caller, subject model.Sub
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return organizations.ErrNotFound
+		return ErrNotFound
 	case err != nil:
 		return err
 	}
@@ -780,17 +767,17 @@ func holdsPermanentAdmin(roles []model.RoleAssignment) bool {
 // unknown one and, unless asked for, a deleted one are organization_not_found.
 func (s *Service) resolve(ctx context.Context, ref string, includeDeleted bool) (model.Organization, error) {
 	if ref == "" {
-		return model.Organization{}, organizations.ErrNotFound
+		return model.Organization{}, ErrNotFound
 	}
 	if _, err := uuid.Parse(ref); err != nil {
 		if err := model.ValidateSlug(ref); err != nil {
-			return model.Organization{}, organizations.ErrNotFound
+			return model.Organization{}, ErrNotFound
 		}
 	}
 	org, err := s.st.GetOrganization(ctx, ref, includeDeleted)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Organization{}, organizations.ErrNotFound
+		return model.Organization{}, ErrNotFound
 	case err != nil:
 		return model.Organization{}, fmt.Errorf("get organization: %w", err)
 	}
@@ -802,13 +789,13 @@ func (s *Service) resolve(ctx context.Context, ref string, includeDeleted bool) 
 func (s *Service) resolveDeleted(ctx context.Context, ref string) (model.Organization, error) {
 	if _, err := uuid.Parse(ref); err != nil {
 		if err := model.ValidateSlug(ref); err != nil {
-			return model.Organization{}, organizations.ErrNotFound
+			return model.Organization{}, ErrNotFound
 		}
 	}
 	org, err := s.st.GetDeletedOrganization(ctx, ref)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return model.Organization{}, organizations.ErrNotFound
+		return model.Organization{}, ErrNotFound
 	case err != nil:
 		return model.Organization{}, fmt.Errorf("get organization: %w", err)
 	}
