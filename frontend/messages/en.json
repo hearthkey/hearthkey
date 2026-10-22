@@ -1418,7 +1418,7 @@
   "error_policy_exceeds_instance": "That is longer than this server allows. The most is {max}.",
   "error_organizations_disabled": "Organizations are turned off on this instance.",
   "orgs_off_title": "Organizations are turned off on this instance.",
-  "orgs_off_body": "What exists can still be read, used and removed, but nothing new can be added. An instance admin can turn them on with <code>{setting}</code>.",
+  "orgs_off_body": "What exists can still be read, used and removed, but nothing new can be added. Whoever runs the server can turn them on by setting <code>{setting}</code>.",
   "orgs_off_reason": "Organizations are turned off",
   "shell_nav_organizations": "Organizations",
   "org_role_admin": "Admin",
