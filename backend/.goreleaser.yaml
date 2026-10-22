@@ -5,7 +5,8 @@ project_name: hearthkey-server
 
 before:
   hooks:
-    - test -f internal/web/dist/index.html || echo "WARNING: no web UI bundled (run make ui)"
+    # Hooks run without a shell, hence sh -c.
+    - sh -c 'test -f internal/web/dist/index.html || echo "warning, no web UI bundled (run make ui)"'
 
 builds:
   - id: hearthkey-server
