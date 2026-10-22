@@ -11,7 +11,7 @@ Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack 
 
 - `src/lib/**/*.test.ts` are node unit tests. Route tests sit beside their page as `src/routes/<page>/<name>.test.tsx`, start with `// @vitest-environment jsdom`, and render the real router against the fake API in `src/test/harness.tsx`: `fakeApi(options)` then `renderApp(api, path)`, asserting on `api.find(method, path)` and `app.location()`; `api.fails(method, path, …)` makes one route answer an error. The defaults are one project `homelab` with `dev`, `staging` and `prod`, signed in as its admin. The fake types every row against `src/lib/api/types`, so it cannot drift.
 - A route that reads or rewrites the URL or the history also needs a test through `renderAppInBrowser`, which runs on a browser history: a memory history does not notice a rewrite the router must.
-- Query by role and label. A dropdown menu needs `await screen.findByRole('menu')` before its items. Nothing touches the network. Every route renders once under `en-XA` with `expectNoEnglish()` to catch text outside the catalogue. `storedText()` is everything in browser storage, for asserting a secret never reached it. Enterprise tests wrap the open fake with `fakeEnterprise(api, options)` from `src/ee/test/fake.ts`.
+- Query by role and label. A dropdown menu needs `await screen.findByRole('menu')` before its items. Nothing touches the network. Every route renders once under `en-XA` with `expectNoEnglish()` to catch text outside the catalogue. `storedText()` is everything in browser storage, for asserting a secret never reached it. Organization tests wrap the fake with `fakeOrganizations(api, options)` from `src/test/organizations.ts`; `enabled: false` is an instance with organizations turned off.
 
 ## Change together
 
@@ -46,8 +46,7 @@ Web UI for Hearthkey, a self-hosted secrets manager. React 19, Vite 8, TanStack 
 - A table's state is its address: `cursor`, `search` and each filter by its query name, which the route's `validateSearch` drops when malformed. Tables page on the server through `usePagination` and the `Pagination` primitive, and filters go to the server, never applied to what arrived. Next and Previous push a history entry; typing a search, changing a filter or the page size replaces it and drops `cursor`. Search boxes use `useSearchBox`.
 - Destructive steps go through `ConfirmDialog`; edits open in a `Sheet`.
 
-## Enterprise
+## Organizations
 
-- `src/ee/` is proprietary (`src/ee/LICENSE`); outside contributions need the contributor licence agreement (`CONTRIBUTING.md`). Open code never imports it: `src/ee/boundary.test.ts` allows only `src/routeTree.gen.ts` and the gallery's `stories/gallery/library.ts`. Its pages are file routes under `src/ee/routes/`, mounted at `/admin` by `src/routes/admin/(ee)/__virtual.ts`, and its calls and shapes are in `src/ee/api/`, never `src/lib/api`.
-- A page asks about its feature by name (`features.organizations` on `/status`), never a tier. A licence that is not in force turns growth off (`useLicensedGrowth`), never reading or a way out.
-- A page another scope reuses is a platform component taking a scope (`UserAdmin`, `IdentityAdmin`, `GroupList`, `GroupDetail`, `RoleEditor`, `RulesEditor`, `AccessTabs`); enterprise pages import them from `@/components/platform`, never from a route's `-components`.
+- A page asks about its feature by name (`features.organizations` on `/status`, which the server sets from `HEARTHKEY_ORGANIZATIONS`). While organizations are off, growth is off (`useOrganizationsEnabled`, with `OrganizationsOffNotice` and `OrganizationsOffReason` saying why), never reading or a way out.
+- A page another scope reuses is a platform component taking a scope (`UserAdmin`, `IdentityAdmin`, `GroupList`, `GroupDetail`, `RoleEditor`, `RulesEditor`, `AccessTabs`); the organization pages import them from `@/components/platform`, never from a route's `-components`.
