@@ -127,7 +127,7 @@ func (h *handlers) listMemberships(w http.ResponseWriter, r *http.Request) {
 // addMembership gives a principal organization roles and, optionally,
 // project roles in every project the organization owns. It needs create and
 // grant-privileges on the kind of principal, and grows the organization, so
-// it needs the licence.
+// it needs organizations on.
 func (h *handlers) addMembership(w http.ResponseWriter, r *http.Request) {
 	var req api.MembershipRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -177,7 +177,7 @@ func (h *handlers) getMembership(w http.ResponseWriter, r *http.Request) {
 
 // patchMembership replaces the organization roles, the project roles, or both.
 // It is a grant whichever way the sets move, so it asks for grant-privileges;
-// the licence is asked only when it adds something.
+// whether organizations are on is asked only when it adds something.
 func (h *handlers) patchMembership(w http.ResponseWriter, r *http.Request) {
 	var req api.PatchMembershipRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -201,8 +201,8 @@ func (h *handlers) patchMembership(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, api.NewMembershipResponse(updated))
 }
 
-// deleteMembership takes a membership of the organization away, which no
-// licence state refuses.
+// deleteMembership takes a membership of the organization away, which
+// organizations being off never refuses.
 func (h *handlers) deleteMembership(w http.ResponseWriter, r *http.Request) {
 	c, a, m, ok := h.membership(w, r, authz.ActionDelete)
 	if !ok {

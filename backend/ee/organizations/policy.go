@@ -75,7 +75,7 @@ const (
 )
 
 // UpdatePolicy changes the policy, for a caller holding policy: edit there,
-// while the licence lets organizations grow. Everything is checked before
+// while organizations are on. Everything is checked before
 // anything is written, so a refusal changes nothing. Turning a two-step
 // requirement on from a session it would refuse is refused with the answer the
 // door would give, because the caller would be locked out of the organization
@@ -85,8 +85,8 @@ func (s *Service) UpdatePolicy(ctx context.Context, c auth.Caller, a Access, in 
 	if err := a.Standing.Require(authz.SubjectPolicy, authz.ActionEdit); err != nil {
 		return Policy{}, err
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Policy{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return Policy{}, organizations.ErrDisabled
 	}
 	update := store.PolicyUpdate{AllowExternalMembers: in.AllowExternalMembers}
 	var changed []string

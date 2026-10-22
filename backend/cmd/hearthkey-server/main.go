@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	eelicense "github.com/hearthkey/hearthkey/backend/ee/license"
 	eeorgs "github.com/hearthkey/hearthkey/backend/ee/organizations"
 	eeserver "github.com/hearthkey/hearthkey/backend/ee/server"
 	"github.com/hearthkey/hearthkey/backend/internal/audit"
@@ -138,37 +137,14 @@ func run() error {
 		}()
 	}
 
-	// The licence: the enterprise implementation of the seam the open server
-	// defines, and the one place it is wired in. With no key it contacts
-	// nothing; with one it checks in now and daily until shutdown.
+	// Organizations: the door at an organization's projects, what
+	// organizations require at sign-in, placing and moving projects, and the
+	// /organizations routes. HEARTHKEY_ORGANIZATIONS decides whether they may
+	// grow; everything that exists keeps working whatever it says.
 	st := store.New(pool)
-	licenseOpts := eelicense.Options{
-		Settings: st, Sealer: ring, Counter: st, Audit: sink, Log: log,
-		EnvKey: cfg.LicenseKey, ServiceURL: cfg.LicenseServiceURL, ServerVersion: version.Version,
-		// A check-in reports the live organizations.
-		Organizations: st.CountOrganizations,
-	}
-	if opts.Metrics != nil {
-		licenseOpts.Metrics = opts.Metrics
-	}
-	lic := eelicense.New(licenseOpts)
-	// A licence that cannot be read is no licence, never a server that will
-	// not start: a licence may refuse growth and nothing else.
-	if err := lic.Load(ctx); err != nil {
-		log.Warn("licence not read; running unlicensed", "err", err)
-	}
-	opts.License = lic
-	go lic.Run(ctx)
-
-	// Organizations: the enterprise implementation of the organization seam
-	// (the door at an organization's projects, what organizations require at
-	// sign-in, placing and moving projects) and the /organizations routes,
-	// mounted into the open router. Whether organizations may grow is the
-	// licence's answer, asked by name; everything that exists keeps working
-	// whatever it says.
-	orgs := eeorgs.New(eeorgs.Options{Store: st, Audit: sink, License: lic, Log: log})
+	orgs := eeorgs.New(eeorgs.Options{Store: st, Audit: sink, Enabled: cfg.Organizations, Log: log})
 	opts.Organizations = orgs
-	opts.Extensions = append(opts.Extensions, eeserver.New(orgs, lic, log))
+	opts.Extensions = append(opts.Extensions, eeserver.New(orgs, log))
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

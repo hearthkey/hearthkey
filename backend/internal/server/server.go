@@ -20,7 +20,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/config"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/kms"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/mail"
 	"github.com/hearthkey/hearthkey/backend/internal/metrics"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
@@ -43,7 +42,6 @@ type Server struct {
 	secrets   *secrets.Service
 	photos    *photos.Service
 	mail      *mail.Mailer
-	license   license.Manager
 	orgs      organizations.Layer
 	metrics   Metrics // what the middleware cannot count; nil when off
 	log       *slog.Logger
@@ -72,10 +70,6 @@ type Options struct {
 	// Metrics, when set, times every request under its route template. The
 	// scrape endpoint is main's, on its own listener.
 	Metrics *metrics.Metrics
-	// License is the instance's licence: the named feature checks and the
-	// licence page. Nil is license.Community, which holds no licence and
-	// contacts nothing; main wires in the implementation that does.
-	License license.Manager
 	// Organizations is what the open server asks of the organization layer:
 	// the door at an organization's projects, what organizations require at
 	// sign-in, and whether a project may be placed in or moved out of one.
@@ -104,13 +98,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 	if opts.Mail == nil {
 		opts.Mail = mail.NewMailer(mail.NewLogSender(log), opts.Audit, log)
 	}
-	if opts.License == nil {
-		opts.License = license.Community{}
-	}
 	if opts.Organizations == nil {
 		opts.Organizations = organizations.Community{}
 	}
-	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, license: opts.License, orgs: opts.Organizations, log: log, started: time.Now()}
+	s := &Server{cfg: cfg, pool: pool, ring: ring, mail: opts.Mail, orgs: opts.Organizations, log: log, started: time.Now()}
 	// Guarded rather than assigned straight across: a nil *metrics.Metrics in
 	// an interface field is not a nil interface.
 	if opts.Metrics != nil {
@@ -136,9 +127,11 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.
 		s.users = auth.NewUsers(st, s.auth, opts.Audit, opts.Mail, mail.NewLinks(cfg.PublicURL), log)
-		s.users.UseLicense(opts.License)
 		s.projects = projects.NewService(st, opts.Audit)
-		s.projects.UseLicense(opts.License)
+		if cfg.Organizations {
+			s.users.EnableOrganizations()
+			s.projects.EnableOrganizations()
+		}
 		s.photos = photos.NewService(st, opts.Audit, log)
 		if ring != nil {
 			s.secrets = secrets.NewService(st, ring, opts.Audit, cfg.KeyPolicy)
@@ -310,21 +303,6 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 							Get("/instance/settings", s.getInstanceSettings)
 						is.With(s.requireInstanceAdmin(subjectSettings, authz.ActionEdit)).
 							Patch("/instance/settings", s.patchInstanceSettings)
-					})
-
-					// The instance's licence. Installing a key checks it in
-					// with the licence service at once; nothing here is
-					// needed to read, use or remove anything licensed.
-					authed.Group(func(li chi.Router) {
-						li.Use(requireUser)
-						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionRead)).
-							Get("/instance/license", s.getLicense)
-						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionEdit)).
-							Put("/instance/license", s.putLicense)
-						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionDelete)).
-							Delete("/instance/license", s.deleteLicense)
-						li.With(s.requireInstanceAdmin(subjectLicense, authz.ActionEdit)).
-							Post("/instance/license:check-in", s.checkInLicense)
 					})
 
 					// Instance privileges: what someone may do on the instance

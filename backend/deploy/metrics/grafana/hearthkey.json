@@ -1121,85 +1121,6 @@
       }
     },
     {
-      "id": 27,
-      "type": "timeseries",
-      "title": "Licence check-ins / s",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 48,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum by (outcome) (rate(hearthkey_license_check_ins_total[1h]))",
-          "legendFormat": "{{outcome}}"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
-      "id": 28,
-      "type": "stat",
-      "title": "Licence lease: days left",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 48,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "(max(hearthkey_license_lease_valid_until_seconds) - time()) / 86400 and max(hearthkey_license_lease_valid_until_seconds) > 0",
-          "legendFormat": "days"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none",
-          "decimals": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
       "id": 29,
       "type": "stat",
       "title": "Organizations",
@@ -1209,7 +1130,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 48,
         "w": 4,
         "h": 4
       },

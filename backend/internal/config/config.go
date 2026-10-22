@@ -71,14 +71,10 @@ type Config struct {
 	// HEARTHKEY_KEY_CHECK_<CHECK>: error (refuse the write), warn (accept it
 	// and report), or off. Every check but uppercase defaults to error.
 	KeyPolicy model.KeyPolicy
-	// LicenseKey, from HEARTHKEY_LICENSE_KEY, is a licence key that wins over
-	// the one stored from the licence page, which is then read-only. Empty
-	// leaves the stored one, if any, in force.
-	LicenseKey string
-	// LicenseServiceURL, from HEARTHKEY_LICENSE_SERVICE_URL, replaces the
-	// licence service address compiled into the server, for testing against
-	// a stand-in. Empty uses the compiled-in one.
-	LicenseServiceURL string
+	// Organizations, from HEARTHKEY_ORGANIZATIONS, turns organizations on.
+	// Off (the default) refuses creating or growing one; organizations that
+	// already exist are still read, enforced and can be emptied and removed.
+	Organizations bool
 	// ShutdownTimeout bounds graceful shutdown.
 	ShutdownTimeout time.Duration
 }
@@ -93,7 +89,6 @@ func Load() (Config, error) {
 		StaticDir:       getenv("STATIC_DIR", ""),
 		Telemetry:       strings.ToLower(getenv("TELEMETRY", "off")),
 		MetricsAddr:     getenv("METRICS_ADDR", ""),
-		LicenseKey:      strings.TrimSpace(getenv("LICENSE_KEY", "")),
 		ShutdownTimeout: 15 * time.Second,
 	}
 
@@ -154,8 +149,8 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("%sTELEMETRY must be off or log", envPrefix))
 	}
 
-	if cfg.LicenseServiceURL, err = parseServiceURL(getenv("LICENSE_SERVICE_URL", "")); err != nil {
-		errs = append(errs, err)
+	if cfg.Organizations, err = strconv.ParseBool(getenv("ORGANIZATIONS", "false")); err != nil {
+		errs = append(errs, fmt.Errorf("%sORGANIZATIONS: %w", envPrefix, err))
 	}
 
 	if cfg.KeyPolicy, err = loadKeyPolicy(); err != nil {
@@ -304,23 +299,6 @@ func parseWebURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("%sWEB_URL must be an absolute http(s) URL such as http://localhost:5173", envPrefix)
-	}
-	u.Path = strings.TrimRight(u.Path, "/")
-	return u.String(), nil
-}
-
-// parseServiceURL validates HEARTHKEY_LICENSE_SERVICE_URL: empty, or an
-// absolute http(s) URL with no query or fragment; a trailing slash is
-// trimmed. Plain http is allowed because the override exists for a stand-in
-// service on a developer's machine.
-func parseServiceURL(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("%sLICENSE_SERVICE_URL must be an absolute http(s) URL with no query or fragment", envPrefix)
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	return u.String(), nil

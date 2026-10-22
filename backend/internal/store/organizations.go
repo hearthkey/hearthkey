@@ -387,7 +387,7 @@ func (s *Store) PurgeOrganization(ctx context.Context, id uuid.UUID) (int, error
 }
 
 // CountOrganizations returns how many live organizations exist, for the
-// licence check-in and the metrics gauge.
+// metrics gauge.
 func (s *Store) CountOrganizations(ctx context.Context) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM organizations WHERE deleted_at IS NULL").Scan(&n)

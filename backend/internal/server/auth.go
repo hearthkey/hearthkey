@@ -260,7 +260,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 				can.CanCreateProjects = o.Resolution.Allowed(authz.SubjectProject, authz.ActionCreate)
 			}
 		}
-		if s.license.OrganizationsEnabled() {
+		if s.cfg.Organizations {
 			if can.CanCreateOrganizations, err = authz.CanCreateOrganizations(r.Context(), s.users, c.Principal); err != nil {
 				s.internalError(w, r, err)
 				return

@@ -23,7 +23,7 @@ func TestREADMEDocumentsEveryOrganizationRoute(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	open := walk(t, server.New(config.Config{}, nil, nil, log, server.Options{}))
 	var served []string
-	for _, r := range walk(t, server.New(config.Config{}, nil, nil, log, server.Options{Extensions: []server.Extension{New(nil, nil, log)}})) {
+	for _, r := range walk(t, server.New(config.Config{}, nil, nil, log, server.Options{Extensions: []server.Extension{New(nil, log)}})) {
 		if !slices.Contains(open, r) {
 			served = append(served, r)
 		}

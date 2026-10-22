@@ -21,7 +21,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
@@ -66,25 +65,21 @@ var DefaultEnvironments = []store.NewEnvironment{
 type Service struct {
 	st    *store.Store
 	audit audit.Sink
-	// lic answers whether organizations may grow: adding an external member
-	// to a project an organization owns is growth. The community answer is
-	// no.
-	lic license.Features
-	now func() time.Time
+	// organizations says HEARTHKEY_ORGANIZATIONS is on: adding an external
+	// member to a project an organization owns, and every write to an
+	// organization's own memberships and roles, grows it. Off by default.
+	organizations bool
+	now           func() time.Time
 }
 
 // NewService wires the store and the audit sink every write reports to.
 func NewService(st *store.Store, sink audit.Sink) *Service {
-	return &Service{st: st, audit: sink, lic: license.Community{}, now: time.Now}
+	return &Service{st: st, audit: sink, now: time.Now}
 }
 
-// UseLicense wires the licence's feature checks in place of the community
-// answer.
-func (s *Service) UseLicense(f license.Features) {
-	if f != nil {
-		s.lic = f
-	}
-}
+// EnableOrganizations lets organizations grow, as HEARTHKEY_ORGANIZATIONS
+// says.
+func (s *Service) EnableOrganizations() { s.organizations = true }
 
 // Organization looks a live organization up by id or slug, for a request
 // that names one as the owner of something; anything that is not one is

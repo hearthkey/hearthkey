@@ -111,6 +111,10 @@ func (o OrganizationRef) Params() map[string]any {
 }
 
 var (
+	// ErrOrganizationsDisabled answers a write that would grow an
+	// organization while HEARTHKEY_ORGANIZATIONS is off. Reading, enforcement
+	// and every way out keep working with it off.
+	ErrOrganizationsDisabled = apierr.New("organizations_disabled", "organizations are not enabled on this instance")
 	// ErrPrincipalOutOfScope answers a write that would reach past the scope a
 	// principal or a project belongs to: a principal an organization owns
 	// given a membership, a privilege or a group outside it, an instance-level

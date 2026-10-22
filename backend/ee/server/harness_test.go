@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,51 +29,11 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/crypto"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/kms"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/server"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 	"github.com/hearthkey/hearthkey/backend/internal/testdb"
 )
-
-// testLicense is a licence whose one feature a test turns on and off.
-type testLicense struct {
-	mu      sync.Mutex
-	enabled bool
-}
-
-func (l *testLicense) set(on bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.enabled = on
-}
-
-func (l *testLicense) Held() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.enabled
-}
-
-func (l *testLicense) OrganizationsEnabled() bool { return l.Held() }
-
-func (l *testLicense) Status(context.Context) (license.Status, error) {
-	if l.Held() {
-		return license.Status{State: license.StateLicensed, Features: license.FeaturesOf(l)}, nil
-	}
-	return license.Status{State: license.StateLapsed, Features: license.FeaturesOf(l)}, nil
-}
-
-func (l *testLicense) Install(context.Context, license.Actor, string) (license.Status, error) {
-	return license.Status{}, license.ErrRequired
-}
-
-func (l *testLicense) Remove(ctx context.Context, _ license.Actor) (license.Status, error) {
-	return l.Status(ctx)
-}
-
-func (l *testLicense) CheckIn(ctx context.Context, _ license.Actor) (license.Status, error) {
-	return l.Status(ctx)
-}
 
 // syncBuffer is a log destination the server and the test share.
 type syncBuffer struct {
@@ -93,28 +54,22 @@ func (b *syncBuffer) String() string {
 }
 
 // env is the whole server as main wires it, organizations included, over a
-// test database, with a licence the test controls.
+// test database. It starts with organizations on; setOrganizations stands in
+// for restarting it with HEARTHKEY_ORGANIZATIONS changed: two servers over
+// the one database, one answering at a time.
 type env struct {
 	*httptest.Server
 	t    *testing.T
 	db   *pgxpool.Pool
 	st   *store.Store
-	lic  *testLicense
 	orgs *eeorgs.Service
 	logs *syncBuffer
+	on   http.Handler
+	off  http.Handler
+	live atomic.Bool
 }
 
 func newEnv(t *testing.T) *env {
-	t.Helper()
-	lic := &testLicense{enabled: true}
-	e := newEnvWith(t, func(*store.Store, *kms.Ring, *slog.Logger) license.Manager { return lic })
-	e.lic = lic
-	return e
-}
-
-// newEnvWith is newEnv with the licence the server runs on built by licence,
-// from the store and the key ring it runs on, as main builds it.
-func newEnvWith(t *testing.T, licence func(*store.Store, *kms.Ring, *slog.Logger) license.Manager) *env {
 	t.Helper()
 	pool := testdb.Open(t)
 	logs := &syncBuffer{}
@@ -128,15 +83,30 @@ func newEnvWith(t *testing.T, licence func(*store.Store, *kms.Ring, *slog.Logger
 	if err != nil {
 		t.Fatal(err)
 	}
-	lic := licence(st, ring, log)
-	orgs := eeorgs.New(eeorgs.Options{Store: st, License: lic, Log: log})
-	h := server.New(config.Config{}, pool, ring, log, server.Options{
-		License: lic, Organizations: orgs, Extensions: []server.Extension{New(orgs, lic, log)},
-	})
-	ts := httptest.NewServer(h)
-	t.Cleanup(ts.Close)
-	return &env{Server: ts, t: t, db: pool, st: st, orgs: orgs, logs: logs}
+	build := func(enabled bool) (http.Handler, *eeorgs.Service) {
+		orgs := eeorgs.New(eeorgs.Options{Store: st, Enabled: enabled, Log: log})
+		return server.New(config.Config{Organizations: enabled}, pool, ring, log, server.Options{
+			Organizations: orgs, Extensions: []server.Extension{New(orgs, log)},
+		}), orgs
+	}
+	e := &env{t: t, db: pool, st: st, logs: logs}
+	e.on, e.orgs = build(true)
+	e.off, _ = build(false)
+	e.live.Store(true)
+	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if e.live.Load() {
+			e.on.ServeHTTP(w, r)
+		} else {
+			e.off.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(e.Close)
+	return e
 }
+
+// setOrganizations turns organizations on or off, as restarting the server
+// with HEARTHKEY_ORGANIZATIONS changed would.
+func (e *env) setOrganizations(on bool) { e.live.Store(on) }
 
 // call sends a JSON request and decodes the response into out when non-nil.
 func (e *env) call(method, path, token string, body any, out any) *http.Response {

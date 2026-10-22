@@ -13,7 +13,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/audit"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/mail"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
@@ -88,33 +87,23 @@ type Users struct {
 	// place a URL comes from: neither reads a request.
 	mail  *mail.Mailer
 	links mail.Links
-	// lic answers whether organizations may grow, which is the one licence
-	// question asked here: adding an external member to a group an
-	// organization owns is growth. The community answer is no.
-	lic license.Features
-	log *slog.Logger
-	now func() time.Time
+	// organizations says HEARTHKEY_ORGANIZATIONS is on, which is asked here
+	// because adding an external member to a group an organization owns grows
+	// it. Off by default.
+	organizations bool
+	log           *slog.Logger
+	now           func() time.Time
 }
 
 // NewUsers wires the lifecycle over the store, the credential service, the
 // audit sink and the mailer.
 func NewUsers(st *store.Store, svc *Service, sink audit.Sink, mailer *mail.Mailer, links mail.Links, log *slog.Logger) *Users {
-	return &Users{st: st, auth: svc, audit: sink, mail: mailer, links: links, lic: license.Community{}, log: log, now: time.Now}
+	return &Users{st: st, auth: svc, audit: sink, mail: mailer, links: links, log: log, now: time.Now}
 }
 
-// UseLicense wires the licence's feature checks in place of the community
-// answer.
-func (u *Users) UseLicense(f license.Features) {
-	if f != nil {
-		u.lic = f
-	}
-}
-
-// organizationsRequired is the refusal of growth while the licence does not
-// let organizations grow.
-func organizationsRequired() error {
-	return license.ErrRequired.With(map[string]any{"feature": license.FeatureOrganizations})
-}
+// EnableOrganizations lets organizations grow, as HEARTHKEY_ORGANIZATIONS
+// says.
+func (u *Users) EnableOrganizations() { u.organizations = true }
 
 // owner is the organization that owns a person, the zero id for an
 // instance-level one, which is how an audit event names it.

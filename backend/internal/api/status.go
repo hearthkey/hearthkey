@@ -35,11 +35,16 @@ type StatusResponse struct {
 	// DataKeyVersion is the active data key. A restore onto the wrong root
 	// key never gets this far, but a client can use it to tell installs apart.
 	DataKeyVersion int `json:"dataKeyVersion"`
-	// Licensed says a licence is in force (licensed or in grace).
-	Licensed bool `json:"licensed"`
-	// Features is every licensed feature's named check, answered, which is
-	// what a client decides what to offer from.
+	// Features is what the operator turned on, one boolean per feature, which
+	// is what a client decides what to offer from.
 	Features FeaturesResponse `json:"features"`
+}
+
+// FeaturesResponse is every optional feature, answered by name.
+type FeaturesResponse struct {
+	// Organizations is HEARTHKEY_ORGANIZATIONS. Off, organizations that exist
+	// are still read, enforced and can be emptied and removed; nothing grows.
+	Organizations bool `json:"organizations"`
 }
 
 // HealthResponse is returned by GET /healthz, which sets Status alone, and GET

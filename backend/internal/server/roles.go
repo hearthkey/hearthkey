@@ -10,7 +10,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
 )
@@ -169,7 +168,7 @@ func (s *Server) roleError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, authz.ErrPermissionsInvalid), errors.Is(err, model.ErrTemporaryRangeInvalid),
 		errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, auth.ErrSettingInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
-	case errors.Is(err, license.ErrRequired):
+	case errors.Is(err, model.ErrOrganizationsDisabled):
 		httpx.Fail(w, http.StatusForbidden, err)
 	default:
 		s.projectError(w, r, err)

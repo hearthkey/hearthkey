@@ -11,7 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
@@ -121,8 +120,8 @@ type invitedProject struct {
 // account exists; the same project twice is the one refusal left that is about
 // the membership rather than the roles. Each project is also asked whether a
 // person owned by owner (nil for an instance-level one) may hold a membership
-// there at all, which is confinement, and the licence question an external
-// member raises.
+// there at all, which is confinement, and whether organizations are on, which
+// an external member asks.
 func (s *Server) invitedProjects(w http.ResponseWriter, r *http.Request, c auth.Caller, asked []api.ProjectAssignmentRequest, owner *uuid.UUID) ([]invitedProject, bool) {
 	out := make([]invitedProject, 0, len(asked))
 	seen := make(map[uuid.UUID]bool, len(asked))
@@ -334,7 +333,7 @@ func (s *Server) userError(w http.ResponseWriter, r *http.Request, err error) bo
 		errors.Is(err, auth.ErrMailNotConfigured), errors.Is(err, auth.ErrGroupSlugTaken),
 		errors.Is(err, auth.ErrGroupMemberExists), errors.Is(err, auth.ErrGroupReadOnly):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrForbidden), errors.Is(err, license.ErrRequired), errors.Is(err, authz.ErrPermissionDenied):
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, model.ErrOrganizationsDisabled), errors.Is(err, authz.ErrPermissionDenied):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, organizations.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)

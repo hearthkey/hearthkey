@@ -19,15 +19,6 @@ import (
 // migration writes it once and nothing ever changes it.
 const SettingInstanceID = "instance_id"
 
-// The licence's three rows. The key is sealed under the data key by whoever
-// writes it, and what each value holds is that writer's business: this
-// package only names the keys so that nothing else spells them.
-const (
-	LicenseKeySetting         = "licenseKey"
-	LicenseLeaseSetting       = "licenseLease"
-	LicenseLastCheckInSetting = "licenseLastCheckIn"
-)
-
 // InstanceID returns the instance's own id, which is stable for the life of
 // the database.
 func (s *Store) InstanceID(ctx context.Context) (uuid.UUID, error) {
@@ -59,14 +50,6 @@ func (s *Store) SetInstanceSetting(ctx context.Context, key string, value []byte
 		"INSERT INTO instance_settings (key, value) VALUES ($1, $2) "+
 			"ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()",
 		key, value)
-	return wrapErr(err)
-}
-
-// DeleteInstanceSettings removes these settings in one statement, so that a
-// setting made of several rows goes all at once. A key that is not there is
-// not an error.
-func (s *Store) DeleteInstanceSettings(ctx context.Context, keys ...string) error {
-	_, err := s.pool.Exec(ctx, "DELETE FROM instance_settings WHERE key = ANY($1)", keys)
 	return wrapErr(err)
 }
 

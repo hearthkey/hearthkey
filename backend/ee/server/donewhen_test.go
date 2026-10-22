@@ -1,88 +1,14 @@
 package server
 
 import (
-	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/base32"
-	"encoding/json"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
-	eelicense "github.com/hearthkey/hearthkey/backend/ee/license"
 	"github.com/hearthkey/hearthkey/backend/internal/api"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/kms"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
-	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
-
-// licenceService is the private licence service as the server sees it: it
-// signs a seven-day lease for whatever instance checks in while it is
-// reachable, and answers nothing usable while it is not. Its clock is the one
-// the server's licence reads, so a test can let weeks pass for the licence
-// alone.
-type licenceService struct {
-	*httptest.Server
-	mu        sync.Mutex
-	now       time.Time
-	reachable bool
-	pub       ed25519.PublicKey
-	priv      ed25519.PrivateKey
-}
-
-func newLicenceService(t *testing.T) *licenceService {
-	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &licenceService{now: time.Now().UTC().Truncate(time.Second), reachable: true, pub: pub, priv: priv}
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req eelicense.CheckInRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || r.URL.Path != eelicense.CheckInPath {
-			http.Error(w, "unexpected request", http.StatusTeapot)
-			return
-		}
-		s.mu.Lock()
-		reachable, now := s.reachable, s.now
-		s.mu.Unlock()
-		if !reachable {
-			http.Error(w, "down", http.StatusBadGateway)
-			return
-		}
-		lease, err := eelicense.Sign(eelicense.Lease{
-			LicenseID: "lic_acme", InstanceID: req.InstanceID, Features: []string{"organizations"},
-			SubscriptionEndsAt: now.Add(365 * 24 * time.Hour), ValidUntil: now.Add(7 * 24 * time.Hour), IssuedAt: now,
-		}, priv)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(eelicense.CheckInAnswer{Lease: lease})
-	}))
-	t.Cleanup(s.Close)
-	return s
-}
-
-func (s *licenceService) clock() time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.now
-}
-
-// goDark makes the service unreachable and lets days pass for the licence.
-func (s *licenceService) goDark(days int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.reachable = false
-	s.now = s.now.Add(time.Duration(days) * 24 * time.Hour)
-}
 
 // enrolAtSignIn is a sign-in that a two-step requirement walks through
 // enrolment: the password step answers an enrolment challenge, an
@@ -143,28 +69,12 @@ func (e *env) signInWithRecoveryCode(email, code string) string {
 	return second.Token
 }
 
-// The design's Done-when paragraph, as one story, on the licence client main
-// wires in and a licence service that goes dark for 38 days.
+// The organizations story end to end, as one test, and then the same with
+// organizations turned off: everything that exists still holds.
 func TestDoneWhen(t *testing.T) {
-	svc := newLicenceService(t)
-	var lic *eelicense.Client
-	e := newEnvWith(t, func(st *store.Store, ring *kms.Ring, log *slog.Logger) license.Manager {
-		lic = eelicense.New(eelicense.Options{
-			Settings: st, Sealer: ring, Counter: st, Organizations: st.CountOrganizations, Log: log,
-			ServiceURL: svc.URL, ServerVersion: "test", TrustedKeys: []ed25519.PublicKey{svc.pub},
-			HTTPClient: svc.Client(), Now: svc.clock,
-		})
-		if err := lic.Load(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		return lic
-	})
+	e := newEnv(t)
 	var bad httpx.ErrorResponse
 	ada := e.setup() // the instance's administrator
-	var status api.LicenseResponse
-	if res := e.call(http.MethodPut, "/api/v1/instance/license", ada.Token, map[string]any{"key": "hk_acme"}, &status); res.StatusCode != http.StatusOK || status.State != "licensed" {
-		t.Fatalf("install the licence: %d %+v", res.StatusCode, status)
-	}
 
 	// Acme, administered by a person it owns, invited as its first admin.
 	var created api.CreateOrganizationResponse
@@ -291,14 +201,11 @@ func TestDoneWhen(t *testing.T) {
 	}
 	memberReads(wileToken)
 
-	// The licence service goes dark for 38 days: the lease runs out, grace
-	// passes, and the licence lapses.
-	svc.goDark(38)
-	if status, _ := answer(e, http.MethodPost, "/instance/license:check-in", ada.Token, nil); status != http.StatusBadGateway {
-		t.Fatalf("check-in while dark: %d", status)
-	}
-	if res := e.call(http.MethodGet, "/api/v1/instance/license", ada.Token, nil, &status); res.StatusCode != http.StatusOK || status.State != "lapsed" || lic.OrganizationsEnabled() {
-		t.Fatalf("after 38 days: %d %+v", res.StatusCode, status)
+	// The operator turns organizations off.
+	e.setOrganizations(false)
+	var status api.StatusResponse
+	if res := e.call(http.MethodGet, "/api/v1/status", "", nil, &status); res.StatusCode != http.StatusOK || status.Features.Organizations {
+		t.Fatalf("status with organizations off: %d %+v", res.StatusCode, status.Features)
 	}
 
 	// All of that still holds.
@@ -316,23 +223,20 @@ func TestDoneWhen(t *testing.T) {
 	e.want(e.call(http.MethodGet, "/api/v1/projects/anvils/environments", grace.Token, nil, &bad), &bad, http.StatusForbidden, "mfa_required_by_organization")
 	e.want(e.call(http.MethodGet, "/api/v1/projects/anvils/environments", graceToken, nil, &bad), &bad, http.StatusForbidden, "organization_session_expired")
 	if res := e.call(http.MethodGet, "/api/v1/projects/homelab/environments", graceToken, nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("lapsed, grace's old session in homelab: %d", res.StatusCode)
+		t.Fatalf("off, grace's old session in homelab: %d", res.StatusCode)
 	}
 	if res := e.call(http.MethodGet, "/api/v1/projects/anvils/environments", e.signInWithRecoveryCode(grace.Email, graceCodes[0]), nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("lapsed, grace with a fresh second step: %d", res.StatusCode)
+		t.Fatalf("off, grace with a fresh second step: %d", res.StatusCode)
 	}
 	botToken = e.identityLogin(bot)
 	if got := e.readTZ(botToken, "anvils", "prod"); got != http.StatusForbidden {
-		t.Fatalf("lapsed, the identity read prod: %d", got)
+		t.Fatalf("off, the identity read prod: %d", got)
 	}
 	if got := e.readTZ(botToken, "anvils", "dev"); got != http.StatusOK {
-		t.Fatalf("lapsed, the identity read dev: %d", got)
+		t.Fatalf("off, the identity read dev: %d", got)
 	}
 	memberReads(wileToken)
 
-	// And creating a second organization is refused with license_required.
-	e.want(e.call(http.MethodPost, "/api/v1/organizations", ada.Token, map[string]any{"name": "Globex"}, &bad), &bad, http.StatusForbidden, "license_required")
-	if bad.Error.Params["feature"] != "organizations" {
-		t.Fatalf("params: %+v", bad.Error.Params)
-	}
+	// And creating a second organization is refused with organizations_disabled.
+	e.want(e.call(http.MethodPost, "/api/v1/organizations", ada.Token, map[string]any{"name": "Globex"}, &bad), &bad, http.StatusForbidden, "organizations_disabled")
 }

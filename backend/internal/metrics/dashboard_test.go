@@ -106,7 +106,6 @@ func recordOneOfEach(m *Metrics) {
 	m.RecordResetLink("issued")
 	m.RecordPermissionDecision("secrets", "readValue", "allowed")
 	m.RecordPermissionResolution(0.001, false)
-	m.RecordLicenseCheckIn("ok")
 }
 
 // metricsTable is the body of the README's metrics table.

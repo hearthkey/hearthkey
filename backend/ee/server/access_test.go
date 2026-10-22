@@ -217,7 +217,7 @@ func TestAnOrganizationAdminWithoutProjectRolesReadsNoSecret(t *testing.T) {
 }
 
 // Organization roles, privileges and custom roles: what the organization
-// routes take and refuse, what the licence refuses and never refuses, and the
+// routes take and refuse, what organizations being off refuses and never refuses, and the
 // organization's last administrator.
 func TestOrganizationMembershipsRolesAndPrivileges(t *testing.T) {
 	e := newEnv(t)
@@ -348,8 +348,8 @@ func TestOrganizationMembershipsRolesAndPrivileges(t *testing.T) {
 		t.Fatalf("permissions: %+v", perms)
 	}
 
-	// The licence refuses growth and never a reduction.
-	e.lic.set(false)
+	// Organizations off refuse growth and never a reduction.
+	e.setOrganizations(false)
 	for _, write := range []struct {
 		method, path string
 		body         any
@@ -361,19 +361,19 @@ func TestOrganizationMembershipsRolesAndPrivileges(t *testing.T) {
 		{http.MethodPatch, "/roles/reader", map[string]any{"name": "Readers"}},
 	} {
 		res := e.call(write.method, "/api/v1/organizations/acme"+write.path, ada.Token, write.body, &bad)
-		e.want(res, &bad, http.StatusForbidden, "license_required")
+		e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
 	}
 	res = e.call(http.MethodPatch, "/api/v1/organizations/acme/memberships/"+m.ID, ada.Token, map[string]any{"projectRoles": []any{}}, nil)
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("taking project roles away when lapsed: %d", res.StatusCode)
+		t.Fatalf("taking project roles away while off: %d", res.StatusCode)
 	}
 	if res := e.call(http.MethodDelete, "/api/v1/organizations/acme/memberships/"+m.ID+"/privileges/write-tz", ada.Token, nil, nil); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("revoking when lapsed: %d", res.StatusCode)
+		t.Fatalf("revoking while off: %d", res.StatusCode)
 	}
 	if res := e.call(http.MethodDelete, "/api/v1/organizations/acme/roles/reader", ada.Token, nil, nil); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("deleting a role when lapsed: %d", res.StatusCode)
+		t.Fatalf("deleting a role while off: %d", res.StatusCode)
 	}
-	e.lic.set(true)
+	e.setOrganizations(true)
 
 	// The organization's last administrator stays.
 	var list api.MembershipListResponse

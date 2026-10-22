@@ -11,7 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
@@ -291,7 +290,7 @@ func (s *Server) membershipError(w http.ResponseWriter, r *http.Request, err err
 	case errors.Is(err, auth.ErrFieldNotSupported), errors.Is(err, model.ErrPrincipalOutOfScope),
 		errors.Is(err, auth.ErrSettingInvalid):
 		httpx.Fail(w, http.StatusBadRequest, err)
-	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired):
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, model.ErrOrganizationsDisabled):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, projects.ErrProjectNotFound), errors.Is(err, organizations.ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, err)

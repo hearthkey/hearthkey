@@ -245,12 +245,9 @@ func TestProjectOrganizationField(t *testing.T) {
 
 	// Whatever the layer refuses with is what the caller is told, and a
 	// refused move leaves the rest of the request undone.
-	fake.place = organizations.LicenseRequired()
+	fake.place = organizations.ErrDisabled
 	res = s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Refused", "organizationId": org.ID}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "license_required")
-	if bad.Error.Params["feature"] != "organizations" {
-		t.Fatalf("license_required params: %+v", bad.Error)
-	}
+	errorCode(t, res, &bad, http.StatusForbidden, "organizations_disabled")
 	fake.move = organizations.ErrPrincipalOutOfScope.With(map[string]any{"users": 1, "identities": 0, "groups": 0})
 	res = s.call(http.MethodPatch, "/api/v1/projects/billing", tok, map[string]any{"organizationId": nil, "name": "Renamed"}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "principal_out_of_scope")
@@ -272,18 +269,17 @@ func TestProjectOrganizationField(t *testing.T) {
 	}
 }
 
-// Without an organization layer wired in there are no organizations: placing
-// or moving a project into one is a licensed feature, and naming none for a
-// project in none changes nothing.
-func TestCommunityProjectsHaveNoOrganization(t *testing.T) {
+// With organizations off, placing or moving a project into one is refused, and
+// naming none for a project in none changes nothing.
+func TestProjectsHaveNoOrganizationWhileOrganizationsAreOff(t *testing.T) {
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
 	var bad httpx.ErrorResponse
 	res := s.call(http.MethodPost, "/api/v1/projects", tok, map[string]any{"name": "Billing", "organizationId": uuid.New()}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "license_required")
+	errorCode(t, res, &bad, http.StatusForbidden, "organizations_disabled")
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"organizationId": uuid.New()}, &bad)
-	errorCode(t, res, &bad, http.StatusForbidden, "license_required")
+	errorCode(t, res, &bad, http.StatusForbidden, "organizations_disabled")
 	// Out to where it already is is no move at all.
 	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"organizationId": nil}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")

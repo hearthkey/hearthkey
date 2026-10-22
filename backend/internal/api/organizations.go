@@ -7,7 +7,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
@@ -108,27 +107,9 @@ func NewOrganizationStandingResponses(list []auth.OrganizationStanding) []Organi
 	return out
 }
 
-// LicenseBannerResponse is the licence state an organization page shows a
-// banner from, for somebody who may not read the licence page: the state, and
-// in grace the moment it lapses.
-type LicenseBannerResponse struct {
-	State    string      `json:"state"`
-	LapsesAt *httpx.Time `json:"lapsesAt"`
-}
-
-// NewLicenseBannerResponse renders the banner from the licence's status.
-func NewLicenseBannerResponse(st license.Status) LicenseBannerResponse {
-	res := LicenseBannerResponse{State: string(st.State)}
-	if st.State == license.StateGrace {
-		res.LapsesAt = httpx.NewTimePtr(st.GraceEndsAt)
-	}
-	return res
-}
-
 // OrganizationListResponse is returned by GET /organizations.
 type OrganizationListResponse struct {
 	Organizations []OrganizationResponse `json:"organizations"`
-	License       LicenseBannerResponse  `json:"license"`
 	httpx.PageInfo
 }
 

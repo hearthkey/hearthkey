@@ -84,12 +84,12 @@ func TestOrganizationPolicy(t *testing.T) {
 		}
 	}
 
-	// Editing the policy is growth: refused while the licence does not let
-	// organizations grow. Reading it never is.
-	e.lic.set(false)
+	// Editing the policy is growth: refused while organizations are off.
+	// Reading it never is.
+	e.setOrganizations(false)
 	res = e.call(http.MethodPatch, "/api/v1/organizations/acme/policy", admin.Token, map[string]any{"allowExternalMembers": true}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
 	if res := e.call(http.MethodGet, "/api/v1/organizations/acme/policy", grace.Token, nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("read while lapsed: %d", res.StatusCode)
+		t.Fatalf("read while off: %d", res.StatusCode)
 	}
 }

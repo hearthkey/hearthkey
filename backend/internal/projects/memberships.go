@@ -16,7 +16,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -340,13 +339,13 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 		return Membership{}, err
 	}
 	// Confinement is the store's, asked again inside the write; asking first
-	// is what tells an external member, whom only a licence lets in, apart.
+	// is what tells an external member, whom only organizations on let in, apart.
 	placement, err := s.st.Placement(ctx, store.ProjectPlace(projectID), subject)
 	if err != nil {
 		return Membership{}, placementError(err)
 	}
-	if placement == model.PlacementExternal && !s.lic.OrganizationsEnabled() {
-		return Membership{}, organizations.LicenseRequired()
+	if placement == model.PlacementExternal && !s.organizations {
+		return Membership{}, model.ErrOrganizationsDisabled
 	}
 	row, err := s.st.CreateProjectMembership(ctx, projectID, subject, rows(roles))
 	switch {
@@ -364,15 +363,15 @@ func (s *Service) AddMembership(ctx context.Context, c auth.Caller, projectID uu
 // this project, writing nothing: what an invitation asks before it makes the
 // account. The organization's own are let in; an instance-level person in a
 // project an organization owns is an external member, refused by its policy
-// or, while the licence does not let organizations grow, as growth; anybody
+// or, while organizations are off, as growth; anybody
 // else is outside their scope.
 func (s *Service) CheckPlacement(ctx context.Context, projectID uuid.UUID, owner *uuid.UUID) error {
 	placement, err := s.st.PlacementOf(ctx, store.ProjectPlace(projectID), owner)
 	if err != nil {
 		return placementError(err)
 	}
-	if placement == model.PlacementExternal && !s.lic.OrganizationsEnabled() {
-		return organizations.LicenseRequired()
+	if placement == model.PlacementExternal && !s.organizations {
+		return model.ErrOrganizationsDisabled
 	}
 	return nil
 }

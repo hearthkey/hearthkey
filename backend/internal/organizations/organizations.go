@@ -4,7 +4,7 @@
 // may be placed in or moved out of one — the codes those answers and the
 // organization routes refuse with, and the community implementation, which has
 // no organizations: it asks nothing at the door or at sign-in and refuses
-// placing a project in one as a feature that needs a licence.
+// placing a project in one as organizations being off.
 //
 // The implementation that serves organizations is enterprise code and lives
 // outside the open packages; the server's entry point wires it in. The schema,
@@ -19,7 +19,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/apierr"
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 )
 
@@ -57,16 +56,10 @@ var (
 	// ErrGuardrailAllows answers a guardrail with a rule that is not a forbid;
 	// the grammar is internal/authz's.
 	ErrGuardrailAllows = authz.ErrGuardrailAllows
+	// ErrDisabled answers a write that would grow an organization while
+	// HEARTHKEY_ORGANIZATIONS is off.
+	ErrDisabled = model.ErrOrganizationsDisabled
 )
-
-// FeatureOrganizations is the name a licence refusal gives the feature.
-const FeatureOrganizations = license.FeatureOrganizations
-
-// LicenseRequired is the refusal of an organization write while the licence
-// does not let organizations grow.
-func LicenseRequired() error {
-	return license.ErrRequired.With(map[string]any{"feature": FeatureOrganizations})
-}
 
 // Layer is what the open server asks of the organization layer. Every answer
 // is asked per request and cached nowhere.
@@ -79,12 +72,13 @@ type Layer interface {
 	// PlaceProject is asked before a project is created in an organization:
 	// it answers the organization, or why the caller may not create a project
 	// there — organization_not_found for one they may not see,
-	// permission_denied without its project: create, license_required while
-	// the licence does not let organizations grow.
+	// permission_denied without its project: create, organizations_disabled
+	// while organizations are off.
 	PlaceProject(ctx context.Context, c auth.Caller, organization uuid.UUID) (model.OrganizationRef, error)
 	// PlaceIdentity is PlaceProject for a machine identity the organization
 	// will own: it answers the organization, or organization_not_found,
-	// permission_denied without its identity: create, or license_required.
+	// permission_denied without its identity: create, or
+	// organizations_disabled.
 	PlaceIdentity(ctx context.Context, c auth.Caller, organization uuid.UUID) (model.OrganizationRef, error)
 	// MoveProject is asked before a project's organization changes to, which
 	// is nil for out to the instance. The caller already holds project: edit
@@ -94,8 +88,8 @@ type Layer interface {
 
 // Community is the Layer of a build with no organization layer wired in. It
 // asks nothing at the door or at sign-in, and refuses placing or moving a
-// project into an organization as a feature that needs a licence. Moving one
-// out is never refused: a way out is never a licensed feature.
+// project into an organization as organizations being off. Moving one out is
+// never refused: a way out never needs organizations on.
 type Community struct{ authz.OpenDoor }
 
 var _ Layer = Community{}
@@ -105,18 +99,18 @@ func (Community) SignInRequiresMFA(context.Context, uuid.UUID) (bool, error) { r
 
 // PlaceProject is refused: there is no organization to place one in.
 func (Community) PlaceProject(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
-	return model.OrganizationRef{}, LicenseRequired()
+	return model.OrganizationRef{}, ErrDisabled
 }
 
 // PlaceIdentity is refused: there is no organization to own one.
 func (Community) PlaceIdentity(context.Context, auth.Caller, uuid.UUID) (model.OrganizationRef, error) {
-	return model.OrganizationRef{}, LicenseRequired()
+	return model.OrganizationRef{}, ErrDisabled
 }
 
 // MoveProject refuses moving in and lets a project out.
 func (Community) MoveProject(_ context.Context, _ auth.Caller, _ model.Project, to *uuid.UUID) error {
 	if to != nil {
-		return LicenseRequired()
+		return ErrDisabled
 	}
 	return nil
 }

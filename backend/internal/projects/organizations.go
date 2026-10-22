@@ -28,8 +28,8 @@ import (
 // and on direct memberships of any of its projects.
 //
 // What a caller may do at the organization is settled before these are called;
-// the licence is asked here, by name, because every write that grows an
-// organization asks it and no way out ever does.
+// whether organizations are on is asked here, because every write that grows
+// an organization asks it and no way out ever does.
 
 // OrganizationMembershipInput names a principal, the organization roles to
 // give them and the project roles their membership applies in the
@@ -132,13 +132,13 @@ func (s *Service) namedAt(ctx context.Context, org model.OrganizationRef, row mo
 
 // AddOrganizationMembership attaches a principal to an organization with
 // organization roles and, optionally, project roles. It grows the
-// organization, so it needs the licence. Confinement is the store's: a
+// organization, so it needs organizations on. Confinement is the store's: a
 // principal another organization owns is principal_out_of_scope, and an
 // instance-level one is an external member, which the organization's policy
 // may refuse.
 func (s *Service) AddOrganizationMembership(ctx context.Context, c auth.Caller, org model.OrganizationRef, in OrganizationMembershipInput) (Membership, error) {
-	if !s.lic.OrganizationsEnabled() {
-		return Membership{}, organizations.LicenseRequired()
+	if !s.organizations {
+		return Membership{}, model.ErrOrganizationsDisabled
 	}
 	roles, err := s.organizationRoles(ctx, org.ID, in.Roles, in.ProjectRoles, nil)
 	if err != nil {
@@ -214,7 +214,7 @@ func (s *Service) organizationRoles(ctx context.Context, orgID uuid.UUID, scopeR
 // SetOrganizationMembershipRoles replaces the organization roles, the project
 // roles, or both, that a membership carries; a nil set is left alone. Adding
 // anything — a role it does not hold, or a fresh window — grows the
-// organization and needs the licence; taking roles away never does. It is
+// organization and needs organizations on; taking roles away never does. It is
 // refused when it would leave the organization without a permanent
 // administrator.
 func (s *Service) SetOrganizationMembershipRoles(ctx context.Context, c auth.Caller, org model.OrganizationRef, id uuid.UUID, scopeRoles, projectRoles []RoleAssignmentInput) (Membership, error) {
@@ -229,8 +229,8 @@ func (s *Service) SetOrganizationMembershipRoles(ctx context.Context, c auth.Cal
 	if err != nil {
 		return Membership{}, err
 	}
-	if grows(rows(roles), current.Roles) && !s.lic.OrganizationsEnabled() {
-		return Membership{}, organizations.LicenseRequired()
+	if grows(rows(roles), current.Roles) && !s.organizations {
+		return Membership{}, model.ErrOrganizationsDisabled
 	}
 	sets := map[string][]store.NewRole{}
 	if scopeRoles != nil {
@@ -285,8 +285,8 @@ func grows(roles []store.NewRole, current []model.RoleAssignment) bool {
 // RemoveOrganizationMembership takes a membership of an organization away.
 // The last permanent administrator stays, and so does a person's home: an
 // owned user's own membership of the organization that owns them is where
-// they belong, and a transfer is how they leave. A removal is never refused
-// by the licence.
+// they belong, and a transfer is how they leave. A removal works with
+// organizations off.
 func (s *Service) RemoveOrganizationMembership(ctx context.Context, c auth.Caller, org model.OrganizationRef, id uuid.UUID) error {
 	current, err := s.st.GetOrganizationMembership(ctx, org.ID, id)
 	switch {
@@ -410,10 +410,10 @@ func (s *Service) OrganizationRole(ctx context.Context, org model.OrganizationRe
 }
 
 // CreateOrganizationRole writes a custom role of an organization, in the
-// project grammar. It grows the organization, so it needs the licence.
+// project grammar. It grows the organization, so it needs organizations on.
 func (s *Service) CreateOrganizationRole(ctx context.Context, c auth.Caller, org model.OrganizationRef, in RoleInput) (Role, error) {
-	if !s.lic.OrganizationsEnabled() {
-		return Role{}, organizations.LicenseRequired()
+	if !s.organizations {
+		return Role{}, model.ErrOrganizationsDisabled
 	}
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
@@ -450,13 +450,13 @@ func (s *Service) CreateOrganizationRole(ctx context.Context, c auth.Caller, org
 
 // PatchOrganizationRole changes a custom role of an organization; its three
 // organization roles are read-only. Editing a role grows what it grants, or
-// may, so it needs the licence.
+// may, so it needs organizations on.
 func (s *Service) PatchOrganizationRole(ctx context.Context, c auth.Caller, org model.OrganizationRef, slug string, in RolePatch) (Role, error) {
 	if authz.ReservedRoleSlug(authz.RoleSlug(slug)) {
 		return Role{}, ErrRoleSlugReserved
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Role{}, organizations.LicenseRequired()
+	if !s.organizations {
+		return Role{}, model.ErrOrganizationsDisabled
 	}
 	owner := store.OrganizationRoles(org.ID)
 	before, err := s.st.GetRole(ctx, owner, slug)
@@ -485,8 +485,8 @@ func (s *Service) PatchOrganizationRole(ctx context.Context, c auth.Caller, org 
 
 // DeleteOrganizationRole removes a custom role of an organization. One that
 // is assigned anywhere — in a membership's project roles or on a project's
-// own membership — stays, with the count in the refusal. Deleting is never
-// refused by the licence.
+// own membership — stays, with the count in the refusal. Deleting works with
+// organizations off.
 func (s *Service) DeleteOrganizationRole(ctx context.Context, c auth.Caller, org model.OrganizationRef, slug string) error {
 	if authz.ReservedRoleSlug(authz.RoleSlug(slug)) {
 		return ErrRoleSlugReserved

@@ -15,7 +15,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
-	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
 )
 
@@ -115,8 +114,8 @@ func (s *Service) Privilege(ctx context.Context, membershipID uuid.UUID, slug st
 // limited time. On an organization's membership it is for the organization
 // itself — one grantable permission, creating projects or identities there —
 // or, with the projects target, a project document applied in every project
-// the organization owns; either grows the organization, so it needs the
-// licence.
+// the organization owns; either grows the organization, so it needs
+// organizations on.
 func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, m Membership, in PrivilegeInput) (Privilege, error) {
 	if m.Inherited {
 		return Privilege{}, Inherited(m)
@@ -136,8 +135,8 @@ func (s *Service) GrantPrivilege(ctx context.Context, c auth.Caller, m Membershi
 	if err != nil {
 		return Privilege{}, err
 	}
-	if m.OrganizationID != nil && !s.lic.OrganizationsEnabled() {
-		return Privilege{}, organizations.LicenseRequired()
+	if m.OrganizationID != nil && !s.organizations {
+		return Privilege{}, model.ErrOrganizationsDisabled
 	}
 	window, err := s.privilegeWindow(in.IsTemporary, in.TemporaryMode, in.TemporaryRange, nil)
 	if err != nil {
@@ -178,10 +177,10 @@ func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, m Membershi
 	if in.Target != nil && *in.Target != current.Target {
 		return Privilege{}, auth.ErrFieldNotSupported.With(map[string]any{"field": "target"})
 	}
-	// Changing a grant at an organization is a grant there, so it needs the
-	// licence as making one does.
-	if m.OrganizationID != nil && !s.lic.OrganizationsEnabled() {
-		return Privilege{}, organizations.LicenseRequired()
+	// Changing a grant at an organization is a grant there, so it needs
+	// organizations on as making one does.
+	if m.OrganizationID != nil && !s.organizations {
+		return Privilege{}, model.ErrOrganizationsDisabled
 	}
 	patch := store.PrivilegePatch{}
 	if in.Slug != nil {
@@ -237,7 +236,7 @@ func (s *Service) PatchPrivilege(ctx context.Context, c auth.Caller, m Membershi
 // RevokePrivilege removes one. The holder loses it on their next request,
 // because nothing caches what they hold.
 //
-// It is a reduction, so no licence state ever refuses it.
+// It is a reduction, so organizations being off never refuses it.
 func (s *Service) RevokePrivilege(ctx context.Context, c auth.Caller, m Membership, slug string) error {
 	if m.Inherited {
 		return Inherited(m)

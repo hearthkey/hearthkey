@@ -7,7 +7,6 @@ Go API server for Hearthkey, a self-hosted secrets manager. chi, pgx, goose.
 - `make env` writes `.env`, `make db` starts Postgres in Docker, `make run` runs the server, `make db-reset` starts the database over.
 - `make test` (database-backed tests skip unless `HEARTHKEY_TEST_DATABASE_URL` is set), `make test-db` (all of them, against `hearthkey_test`, whose schema they drop and recreate), `make lint`, `make fmt`, `make build`.
 - `make ui` builds `../frontend` into `internal/web/dist`, which is gitignored except `.gitkeep`; never commit built UI files. Tests pass with or without a bundled UI.
-- Development only: `make dev-license` runs a stand-in licence service and `make run-licensed` a `devlicense` build of the server licensed by it, so organizations can be exercised end to end. Never ship a `devlicense` build and never commit a private key.
 
 ## Change together
 
@@ -17,12 +16,11 @@ Go API server for Hearthkey, a self-hosted secrets manager. chi, pgx, goose.
 - A key check: a `Check` constant, an `apierr` code, a row in each of the README's two key-check tables and a line in `.env.example`.
 - An instrument: `internal/metrics`, the README's metrics table and the Grafana dashboard.
 - A telemetry field: the README's telemetry section.
-- The licence check-in request, the lease or the licence service's error answers: the README's Licence section, which is the contract with that service.
 - A rule held in both Go and SQL stays in step: `model.ValidateSlug` with `projects_slug_format` and `environments_slug_format`, `model.CheckKey` with `secrets_key_format`, `model.NormalizePath` with `folders_path_format`, `model.NormalizeLocale` with `users_locale_format`, and the path and glob rules in `internal/model` with the predicates in `store/predicate.go` (one table, `internal/model/globtest`, runs through both).
 
 ## Human review
 
-A person reads every change to `internal/crypto` (byte-exact with its known-answer tests), `internal/kms`, `internal/auth` (credentials, sessions, the account lifecycle, second factors, single-use links), `internal/authz` (the permission engine) and `ee/license` (the licence client) before it merges.
+A person reads every change to `internal/crypto` (byte-exact with its known-answer tests), `internal/kms`, `internal/auth` (credentials, sessions, the account lifecycle, second factors, single-use links), and `internal/authz` (the permission engine) before it merges.
 
 ## Rules
 
@@ -46,8 +44,8 @@ A person reads every change to `internal/crypto` (byte-exact with its known-answ
 ## Enterprise
 
 - `ee/` is proprietary (`ee/LICENSE`); outside contributions need the contributor licence agreement (`CONTRIBUTING.md`). No package outside `ee/` imports it, tests included, except `cmd/hearthkey-server`, which wires the enterprise implementations into interfaces the open code defines, each with a community implementation that answers no (`ee/imports_test.go`).
-- A licensed feature is gated by its own named check (`OrganizationsEnabled()`), never by a tier name. A licence that is not in force refuses growth, never reading, enforcement or a way out. `license.Community` contacts nothing, and with no key nothing is contacted. The licence state is computed from the stored lease and the clock (`stateAt`), never by a job.
-- An instance membership is the row with both scope columns NULL: query it with `instanceScope`, never `project_id IS NULL` alone. Confinement of the principals an organization owns is open code and holds whatever the licence says: every write that attaches a principal goes through `confine` (`internal/store/confinement.go`), checked by `confinementViolations` and `TestConfinementHoldsAfterRandomWrites`. Queries about what reaches a project use `reachesProject`, `heldTarget` and `carriesIntoProjects`, and custom-role joins use `joinCustomRole`. Organization error codes are registered in open packages.
+- Organizations are switched by `HEARTHKEY_ORGANIZATIONS` (`config.Organizations`). Off refuses growth with `organizations_disabled`, never reading, enforcement or a way out, so turning them off strands nothing.
+- An instance membership is the row with both scope columns NULL: query it with `instanceScope`, never `project_id IS NULL` alone. Confinement of the principals an organization owns is open code and holds whether organizations are on or off: every write that attaches a principal goes through `confine` (`internal/store/confinement.go`), checked by `confinementViolations` and `TestConfinementHoldsAfterRandomWrites`. Queries about what reaches a project use `reachesProject`, `heldTarget` and `carriesIntoProjects`, and custom-role joins use `joinCustomRole`. Organization error codes are registered in open packages.
 
 ## Infisical compatibility
 

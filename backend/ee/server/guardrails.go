@@ -13,7 +13,7 @@ import (
 )
 
 // An organization's guardrails are part of its policy: read with policy: read,
-// changed with policy: edit. Writing and editing one needs the licence;
+// changed with policy: edit. Writing and editing one needs organizations on;
 // deleting one never does.
 
 // mountGuardrails mounts the guardrail routes.

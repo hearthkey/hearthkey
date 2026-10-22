@@ -15,8 +15,8 @@ import (
 // A project is created in an organization by somebody holding its
 // project: create, and moved in by somebody holding that and project: edit;
 // out by somebody holding its organization: edit; never straight from one
-// organization to another. Placing one in needs a licence that lets
-// organizations grow, and taking one out never does.
+// organization to another. Placing one in needs organizations on, and taking
+// one out never does.
 func TestPlacingAndMovingProjects(t *testing.T) {
 	e := newEnv(t)
 	admin := e.setup()
@@ -60,23 +60,23 @@ func TestPlacingAndMovingProjects(t *testing.T) {
 		res := e.call(http.MethodPost, "/api/v1/projects", tc.who.Token, map[string]any{"name": "x", "organizationId": tc.org}, &bad)
 		e.want(res, &bad, tc.status, tc.code)
 	}
-	e.lic.set(false)
+	e.setOrganizations(false)
 	res := e.call(http.MethodPost, "/api/v1/projects", admin.Token, map[string]any{"name": "x", "organizationId": acme.ID}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
 	res = e.call(http.MethodPatch, "/api/v1/projects/homelab", admin.Token, map[string]any{"organizationId": acme.ID}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
-	e.lic.set(true)
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
+	e.setOrganizations(true)
 
 	// Naming the organization it is already in, or none for a project in
-	// none, is not a move, licensed or not.
-	for _, licensed := range []bool{true, false} {
-		e.lic.set(licensed)
+	// none, is not a move, with organizations on or off.
+	for _, on := range []bool{true, false} {
+		e.setOrganizations(on)
 		res = e.call(http.MethodPatch, "/api/v1/projects/anvils", admin.Token, map[string]any{"organizationId": acme.ID}, &bad)
 		e.want(res, &bad, http.StatusBadRequest, "nothing_to_change")
 		res = e.call(http.MethodPatch, "/api/v1/projects/homelab", admin.Token, map[string]any{"organizationId": nil}, &bad)
 		e.want(res, &bad, http.StatusBadRequest, "nothing_to_change")
 	}
-	e.lic.set(true)
+	e.setOrganizations(true)
 
 	// Straight from one organization to another is two moves.
 	res = e.call(http.MethodPatch, "/api/v1/projects/anvils", admin.Token, map[string]any{"organizationId": other.ID}, &bad)
@@ -110,9 +110,9 @@ func TestPlacingAndMovingProjects(t *testing.T) {
 	if bad.Error.Params["subject"] != "organization" || bad.Error.Params["action"] != "edit" {
 		t.Fatalf("params: %+v", bad.Error)
 	}
-	// A way out is never refused for the licence.
-	e.lic.set(false)
+	// A way out works with organizations off.
+	e.setOrganizations(false)
 	if res := e.call(http.MethodPatch, "/api/v1/projects/homelab", admin.Token, map[string]any{"organizationId": nil}, &moved); res.StatusCode != http.StatusOK || moved.Organization != nil {
-		t.Fatalf("move out while lapsed: %d %+v", res.StatusCode, moved)
+		t.Fatalf("move out while off: %d %+v", res.StatusCode, moved)
 	}
 }

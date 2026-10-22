@@ -19,8 +19,8 @@ import (
 // privilege. The rule is model.Confine. It is asked here, on every write that
 // attaches a principal somewhere, inside that write's transaction, with the
 // principal's row and the place's owner locked against a transfer or a move
-// running beside it, so it holds whatever runs above the store and whatever
-// the licence says.
+// running beside it, so it holds whatever runs above the store and whether
+// organizations are on or off.
 //
 // An instance-level principal attached inside an organization is an external
 // member, which the organization's policy may refuse; it is not
@@ -156,8 +156,8 @@ func confine(ctx context.Context, tx pgx.Tx, place Place, subject model.Subject)
 
 // Placement answers, without writing or locking anything, how a subject would
 // stand at a place: inside its scope or an external member, or the refusal a
-// write would get. It is what a service asks before a write whose licence
-// question depends on the answer — adding an external member is growth — and
+// write would get. It is what a service asks before a write that needs
+// organizations on depending on the answer — adding an external member is growth — and
 // before writing something else first, such as an invitation's account. The
 // write itself asks again, in its own transaction.
 func (s *Store) Placement(ctx context.Context, place Place, subject model.Subject) (model.Placement, error) {

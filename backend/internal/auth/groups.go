@@ -328,7 +328,7 @@ func (u *Users) AddGroupMember(ctx context.Context, c Caller, id uuid.UUID, kind
 		return GroupMemberDetails{}, err
 	}
 	// Confinement is the store's, asked again in the write; asking first is
-	// what tells an external member, whom only a licence lets in, apart.
+	// what tells an external member, whom only organizations on let in, apart.
 	if err := u.admitToGroup(ctx, group.ID, model.PrincipalSubject(principal), nil); err != nil {
 		return GroupMemberDetails{}, err
 	}
@@ -400,7 +400,7 @@ func (u *Users) resolveGroups(ctx context.Context, ids []string, owner *uuid.UUI
 // admitToGroup asks confinement whether a principal may sit in a group: the
 // subject named, or, with a zero subject, a person owned by owner who does not
 // exist yet. An external member of a group an organization owns is growth,
-// which a licence that does not let organizations grow refuses.
+// which organizations being off refuses.
 func (u *Users) admitToGroup(ctx context.Context, group uuid.UUID, subject model.Subject, owner *uuid.UUID) error {
 	var (
 		placement model.Placement
@@ -414,8 +414,8 @@ func (u *Users) admitToGroup(ctx context.Context, group uuid.UUID, subject model
 	switch {
 	case err != nil:
 		return groupMemberError(err)
-	case placement == model.PlacementExternal && !u.lic.OrganizationsEnabled():
-		return organizationsRequired()
+	case placement == model.PlacementExternal && !u.organizations:
+		return model.ErrOrganizationsDisabled
 	}
 	return nil
 }

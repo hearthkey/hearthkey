@@ -23,9 +23,9 @@ import (
 // list that binds every principal of one kind in every project the
 // organization owns. Reading guardrails needs policy: read and changing them
 // policy: edit, as the rest of the policy does. Writing or editing one, a
-// loosening included, needs a licence that lets organizations grow, for the
-// reason editing the rest of the policy does; deleting one never asks, so a
-// lapsed organization can still take one away. Resolution reads them from the
+// loosening included, needs organizations on, for the reason editing the rest
+// of the policy does; deleting one never asks, so an organization can still
+// take one away with organizations off. Resolution reads them from the
 // store on every request; nothing here is consulted at the door.
 
 // Guardrail is a guardrail as the routes serve it: the row, its document read,
@@ -80,13 +80,13 @@ func (s *Service) Guardrail(ctx context.Context, a Access, slug string) (Guardra
 }
 
 // CreateGuardrail writes a guardrail, for a caller holding policy: edit there,
-// while the licence lets organizations grow. Every rule must forbid.
+// while organizations are on. Every rule must forbid.
 func (s *Service) CreateGuardrail(ctx context.Context, c auth.Caller, a Access, in GuardrailInput) (Guardrail, error) {
 	if err := a.Standing.Require(authz.SubjectPolicy, authz.ActionEdit); err != nil {
 		return Guardrail{}, err
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Guardrail{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return Guardrail{}, organizations.ErrDisabled
 	}
 	if in.Slug == nil {
 		return Guardrail{}, model.ErrSlugInvalid
@@ -128,15 +128,15 @@ func (s *Service) CreateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 }
 
 // UpdateGuardrail changes a guardrail, for a caller holding policy: edit
-// there, while the licence lets organizations grow: loosening one is still
+// there, while organizations are on: loosening one is still
 // editing the policy, and an organization that may not change its policy
 // takes a guardrail away by deleting it.
 func (s *Service) UpdateGuardrail(ctx context.Context, c auth.Caller, a Access, slug string, in GuardrailInput) (Guardrail, error) {
 	if err := a.Standing.Require(authz.SubjectPolicy, authz.ActionEdit); err != nil {
 		return Guardrail{}, err
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Guardrail{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return Guardrail{}, organizations.ErrDisabled
 	}
 	before, err := s.st.GetGuardrail(ctx, a.Organization.ID, slug)
 	switch {
@@ -163,7 +163,7 @@ func (s *Service) UpdateGuardrail(ctx context.Context, c auth.Caller, a Access, 
 }
 
 // DeleteGuardrail removes a guardrail, for a caller holding policy: edit
-// there. It takes a restriction away and is never refused by the licence.
+// there. It takes a restriction away and works with organizations off.
 func (s *Service) DeleteGuardrail(ctx context.Context, c auth.Caller, a Access, slug string) error {
 	if err := a.Standing.Require(authz.SubjectPolicy, authz.ActionEdit); err != nil {
 		return err

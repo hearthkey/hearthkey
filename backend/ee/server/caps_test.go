@@ -129,8 +129,8 @@ func TestOrganizationSessionAndTokenCaps(t *testing.T) {
 		t.Fatalf("an old token elsewhere: %d", res.StatusCode)
 	}
 
-	// Lapsed, every cap still holds.
-	e.lic.set(false)
+	// With organizations off, every cap still holds.
+	e.setOrganizations(false)
 	e.age(grace.Token, 72*time.Hour, 0)
 	e.want(e.call(http.MethodGet, "/api/v1/projects/web/environments", grace.Token, nil, &bad), &bad, http.StatusForbidden, "organization_session_expired")
 	e.want(e.call(http.MethodGet, "/api/v1/projects/web/environments", out.AccessToken, nil, &bad), &bad, http.StatusForbidden, "organization_token_expired")

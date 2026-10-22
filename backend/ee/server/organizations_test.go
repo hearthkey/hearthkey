@@ -46,7 +46,7 @@ func TestOrganizationLifecycle(t *testing.T) {
 	// Listed for its members, by id or slug; nobody else can tell it exists.
 	var list api.OrganizationListResponse
 	e.call(http.MethodGet, "/api/v1/organizations", ada.Token, nil, &list)
-	if list.TotalCount != 1 || list.Organizations[0].ID != o.ID || list.License.State != "licensed" || list.License.LapsesAt != nil {
+	if list.TotalCount != 1 || list.Organizations[0].ID != o.ID {
 		t.Fatalf("member's list: %+v", list)
 	}
 	e.call(http.MethodGet, "/api/v1/organizations?all=true", stranger.Token, nil, &list)
@@ -162,8 +162,8 @@ func TestOrganizationLifecycle(t *testing.T) {
 	}
 }
 
-// Creating an organization is the instance's organization: create, and a
-// licence that lets organizations grow; the first administrator is the
+// Creating an organization is the instance's organization: create, with
+// organizations on; the first administrator is the
 // creator, or an instance-level user named by id.
 func TestCreatingAnOrganization(t *testing.T) {
 	e := newEnv(t)
@@ -177,18 +177,15 @@ func TestCreatingAnOrganization(t *testing.T) {
 		t.Fatalf("params: %+v", bad.Error)
 	}
 
-	e.lic.set(false)
+	e.setOrganizations(false)
 	res = e.call(http.MethodPost, "/api/v1/organizations", admin.Token, map[string]any{"name": "Acme"}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
-	if bad.Error.Params["feature"] != "organizations" {
-		t.Fatalf("params: %+v", bad.Error)
-	}
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
 	var list api.OrganizationListResponse
 	e.call(http.MethodGet, "/api/v1/organizations", admin.Token, nil, &list)
-	if list.License.State != "lapsed" || list.Organizations == nil {
-		t.Fatalf("banner: %+v", list)
+	if list.Organizations == nil {
+		t.Fatalf("list while off: %+v", list)
 	}
-	e.lic.set(true)
+	e.setOrganizations(true)
 
 	// Somebody else as the first administrator: they hold the role, the
 	// creator holds nothing there.
@@ -249,16 +246,16 @@ func TestCreatingAnOrganization(t *testing.T) {
 	}, &bad)
 	e.want(res, &bad, http.StatusBadRequest, "setting_invalid")
 
-	// A lapsed licence refuses growth and nothing else: the organization
+	// Organizations off refuse growth and nothing else: the organization
 	// still reads, and a way out still works.
-	e.lic.set(false)
+	e.setOrganizations(false)
 	if res := e.call(http.MethodGet, "/api/v1/organizations/acme", grace.Token, nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("read while lapsed: %d", res.StatusCode)
+		t.Fatalf("read while off: %d", res.StatusCode)
 	}
 	res = e.call(http.MethodPost, "/api/v1/organizations/acme:join", admin.Token, nil, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
 	if res := e.call(http.MethodDelete, "/api/v1/organizations/acme?confirm=acme", grace.Token, nil, nil); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete while lapsed: %d", res.StatusCode)
+		t.Fatalf("delete while off: %d", res.StatusCode)
 	}
 }
 

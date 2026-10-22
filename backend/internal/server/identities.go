@@ -11,7 +11,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/store"
@@ -61,7 +60,7 @@ func (s *Server) listIdentities(w http.ResponseWriter, r *http.Request) {
 // createIdentity makes an identity at the instance, which needs the
 // instance's identity: create, or owned by the organization the request names,
 // which the organization layer answers for: its identity: create, its door,
-// and a licence that lets organizations grow. A person an organization owns
+// and organizations on. A person an organization owns
 // makes theirs in that organization when the request names none, and may make
 // one nowhere else.
 func (s *Server) createIdentity(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +190,7 @@ func (s *Server) identityError(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, auth.ErrIdentityNameTaken), errors.Is(err, model.ErrPrincipalHasOutsideAccess),
 		errors.Is(err, model.ErrExternalMembersNotAllowed):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, auth.ErrForbidden), errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
+	case errors.Is(err, auth.ErrForbidden), errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, model.ErrOrganizationsDisabled),
 		authz.IsDoorRefusal(err):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, model.ErrPrincipalOutOfScope):

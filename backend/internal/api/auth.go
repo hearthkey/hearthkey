@@ -75,7 +75,7 @@ type MeResponse struct {
 	// identity.
 	CanCreateIdentities bool `json:"canCreateIdentities"`
 	// CanCreateOrganizations is the instance's organization: create, while
-	// the licence lets organizations grow. Always false for an identity.
+	// organizations are on. Always false for an identity.
 	CanCreateOrganizations bool `json:"canCreateOrganizations"`
 	// Organization names the organization that owns the caller, null for an
 	// instance-level user or identity.

@@ -270,8 +270,8 @@ func (s *Service) RotateIdentitySecret(ctx context.Context, c Caller, id uuid.UU
 }
 
 // DeleteIdentity removes an identity the caller manages among those owner
-// keeps and revokes its tokens. Deleting is a way out, which the licence
-// never refuses.
+// keeps and revokes its tokens. Deleting is a way out, which organizations
+// being off never refuses.
 func (s *Service) DeleteIdentity(ctx context.Context, c Caller, id uuid.UUID, owner store.OwnerFilter) error {
 	f, err := s.identityFilter(ctx, c, authz.ActionDelete, owner)
 	if err != nil {

@@ -49,25 +49,6 @@ func TestInstanceIDAndSettings(t *testing.T) {
 	if again, err := st.InstanceID(ctx); err != nil || again != id {
 		t.Fatalf("instance id after writes: %v %v", again, err)
 	}
-
-	// A setting of several rows goes at once, and a row that was never
-	// written is no error.
-	for _, key := range []string{LicenseKeySetting, LicenseLeaseSetting} {
-		if err := st.SetInstanceSetting(ctx, key, []byte(`{}`)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := st.DeleteInstanceSettings(ctx, LicenseKeySetting, LicenseLeaseSetting, LicenseLastCheckInSetting); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{LicenseKeySetting, LicenseLeaseSetting, LicenseLastCheckInSetting} {
-		if _, err := st.GetInstanceSetting(ctx, key); !errors.Is(err, ErrNotFound) {
-			t.Fatalf("%s after delete: %v", key, err)
-		}
-	}
-	if raw, err := st.GetInstanceSetting(ctx, "requireMfa"); err != nil || string(raw) != `"everyone"` {
-		t.Fatalf("a setting not named was deleted: %q %v", raw, err)
-	}
 }
 
 // Who would be asked to set a second step up: active people with no confirmed

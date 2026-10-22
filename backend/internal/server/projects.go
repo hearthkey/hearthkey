@@ -14,7 +14,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
@@ -164,7 +163,7 @@ func (s *Server) mayCreateInstanceProjects(w http.ResponseWriter, r *http.Reques
 
 // createProject makes a project at the instance, which needs the instance's
 // project: create, or in the organization the request names, which needs that
-// organization's and a licence that lets organizations grow.
+// organization's, with organizations on.
 func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	var req api.ProjectRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -410,7 +409,7 @@ func (s *Server) projectError(w http.ResponseWriter, r *http.Request, err error)
 		errors.Is(err, projects.ErrEnvironmentSlugInUse), errors.Is(err, organizations.ErrExternalMembersNotAllowed),
 		errors.Is(err, projects.ErrRoleInUse):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired), authz.IsDoorRefusal(err):
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, model.ErrOrganizationsDisabled), authz.IsDoorRefusal(err):
 		httpx.Fail(w, http.StatusForbidden, err)
 	case errors.Is(err, organizations.ErrPrincipalOutOfScope):
 		httpx.Fail(w, http.StatusBadRequest, err)

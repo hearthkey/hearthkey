@@ -220,11 +220,11 @@ func TestAnOrganizationsPeople(t *testing.T) {
 		t.Fatalf("counts after delete: %d %+v", res.StatusCode, org.Counts)
 	}
 
-	// Inviting into an organization grows it, which a lapsed licence refuses.
-	e.lic.set(false)
+	// Inviting into an organization grows it, which organizations being off refuses.
+	e.setOrganizations(false)
 	res = e.call(http.MethodPost, "/api/v1/organizations/acme/users", boss.Token, map[string]any{"email": "late@acme.example"}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
-	e.lic.set(true)
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
+	e.setOrganizations(true)
 	// A person it owns cannot be put in an instance-level group by an
 	// invitation, which then leaves nothing behind.
 	var group api.GroupResponse
@@ -241,7 +241,7 @@ func TestAnOrganizationsPeople(t *testing.T) {
 
 // An organization's groups and identities are its own: made there, read and
 // changed there, and an external member is let into one of its groups while
-// its policy allows them and a licence lets it grow.
+// its policy allows them and organizations are on.
 func TestAnOrganizationsGroupsAndIdentities(t *testing.T) {
 	e := newEnv(t)
 	admin := e.setup()
@@ -272,12 +272,12 @@ func TestAnOrganizationsGroupsAndIdentities(t *testing.T) {
 	}, nil); res.StatusCode != http.StatusCreated {
 		t.Fatalf("own member: %d", res.StatusCode)
 	}
-	e.lic.set(false)
+	e.setOrganizations(false)
 	res = e.call(http.MethodPost, "/api/v1/organizations/acme/groups/"+ops.ID+"/members", boss.Token, map[string]any{
 		"subject": map[string]any{"type": "user", "id": grace.ID},
 	}, &bad)
-	e.want(res, &bad, http.StatusForbidden, "license_required")
-	e.lic.set(true)
+	e.want(res, &bad, http.StatusForbidden, "organizations_disabled")
+	e.setOrganizations(true)
 	off := false
 	if res := e.call(http.MethodPatch, "/api/v1/organizations/acme/policy", admin.Token, map[string]any{"allowExternalMembers": off}, &bad); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("an instance admin edits a policy only after joining: %d", res.StatusCode)
@@ -391,10 +391,10 @@ func TestTransfers(t *testing.T) {
 		t.Fatalf("remove: %d", res.StatusCode)
 	}
 	// Into an organization grows it.
-	e.lic.set(false)
+	e.setOrganizations(false)
 	res, body = transfer(admin.Token, "users", grace.ID, acme.ID)
-	e.want(res, body, http.StatusForbidden, "license_required")
-	e.lic.set(true)
+	e.want(res, body, http.StatusForbidden, "organizations_disabled")
+	e.setOrganizations(true)
 	var moved api.AdminUserResponse
 	if res := e.call(http.MethodPost, "/api/v1/users/"+grace.ID+":transfer", admin.Token, map[string]any{"organizationId": acme.ID}, &moved); res.StatusCode != http.StatusOK ||
 		moved.Organization == nil || moved.Organization.ID != acme.ID || moved.InstanceRole != nil {
@@ -415,8 +415,8 @@ func TestTransfers(t *testing.T) {
 	e.want(res, body, http.StatusBadRequest, "principal_out_of_scope")
 
 	// Out, while Acme keeps external members out: refused; then let out,
-	// keeping what she has there as an external member's — with no licence,
-	// because it is a way out.
+	// keeping what she has there as an external member's — with organizations
+	// off, because it is a way out.
 	off := false
 	if res := e.call(http.MethodPatch, "/api/v1/organizations/acme/policy", admin.Token, map[string]any{"allowExternalMembers": off}, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("policy: %d", res.StatusCode)
@@ -427,12 +427,12 @@ func TestTransfers(t *testing.T) {
 	if res := e.call(http.MethodPatch, "/api/v1/organizations/acme/policy", admin.Token, map[string]any{"allowExternalMembers": on}, nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("policy: %d", res.StatusCode)
 	}
-	e.lic.set(false)
+	e.setOrganizations(false)
 	if res := e.call(http.MethodPost, "/api/v1/users/"+grace.ID+":transfer", admin.Token, map[string]any{"organizationId": nil}, &moved); res.StatusCode != http.StatusOK ||
 		moved.Organization != nil || moved.InstanceRole == nil || *moved.InstanceRole != "member" {
 		t.Fatalf("out: %d %+v", res.StatusCode, moved)
 	}
-	e.lic.set(true)
+	e.setOrganizations(true)
 
 	// An identity and a group, the same way.
 	var bot api.IdentityCreatedResponse

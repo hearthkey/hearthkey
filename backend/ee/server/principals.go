@@ -83,11 +83,11 @@ func (h *handlers) scoped(w http.ResponseWriter, r *http.Request, subject authz.
 	return c, a, true
 }
 
-// growing refuses a write that grows an organization while the licence does
-// not let organizations grow.
+// growing refuses a write that grows an organization while organizations are
+// off.
 func (h *handlers) growing(w http.ResponseWriter) bool {
-	if !h.lic.OrganizationsEnabled() {
-		httpx.Fail(w, http.StatusForbidden, organizations.LicenseRequired())
+	if !h.orgs.Enabled() {
+		httpx.Fail(w, http.StatusForbidden, organizations.ErrDisabled)
 		return false
 	}
 	return true

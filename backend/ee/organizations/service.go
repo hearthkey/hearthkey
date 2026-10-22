@@ -7,10 +7,9 @@
 //
 // It reads and writes through internal/store and decides through
 // internal/authz, like the open services: no SQL lives here and no role is
-// inspected here. A licence that does not let organizations grow refuses
-// creating one, joining one and placing a project in one, and nothing else:
-// access, enforcement and every way out keep working whatever the licence
-// says.
+// inspected here. With HEARTHKEY_ORGANIZATIONS off it refuses creating one,
+// joining one and placing a project in one, and nothing else: access,
+// enforcement and every way out keep working either way.
 package organizations
 
 import (
@@ -27,7 +26,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
@@ -39,19 +37,19 @@ type Options struct {
 	Store *store.Store
 	// Audit records every change; nil writes to the log.
 	Audit audit.Sink
-	// License answers whether organizations may grow; nil is the community
-	// answer, no.
-	License license.Features
+	// Enabled is HEARTHKEY_ORGANIZATIONS: off, nothing grows, and what exists
+	// is still read, enforced and can be emptied and removed.
+	Enabled bool
 	Log     *slog.Logger
 }
 
 // Service is the organization layer.
 type Service struct {
-	st    *store.Store
-	audit audit.Sink
-	lic   license.Features
-	log   *slog.Logger
-	now   func() time.Time
+	st      *store.Store
+	audit   audit.Sink
+	enabled bool
+	log     *slog.Logger
+	now     func() time.Time
 }
 
 var (
@@ -67,11 +65,11 @@ func New(o Options) *Service {
 	if o.Audit == nil {
 		o.Audit = audit.NewLogSink(o.Log)
 	}
-	if o.License == nil {
-		o.License = license.Community{}
-	}
-	return &Service{st: o.Store, audit: o.Audit, lic: o.License, log: o.Log, now: time.Now}
+	return &Service{st: o.Store, audit: o.Audit, enabled: o.Enabled, log: o.Log, now: time.Now}
 }
+
+// Enabled reports whether organizations may grow: HEARTHKEY_ORGANIZATIONS.
+func (s *Service) Enabled() bool { return s.enabled }
 
 // Organization is an organization with what the service derives for the caller
 // who asked: where they stand in it, what it owns, who made it and, on an
@@ -172,10 +170,10 @@ func (s *Service) SignInRequiresMFA(ctx context.Context, userID uuid.UUID) (bool
 
 // PlaceProject implements organizations.Layer: a project may be created in an
 // organization by somebody holding its project: create, through its door,
-// while the licence lets organizations grow.
+// while organizations are on.
 func (s *Service) PlaceProject(ctx context.Context, c auth.Caller, orgID uuid.UUID) (model.OrganizationRef, error) {
-	if !s.lic.OrganizationsEnabled() {
-		return model.OrganizationRef{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return model.OrganizationRef{}, organizations.ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -189,10 +187,10 @@ func (s *Service) PlaceProject(ctx context.Context, c auth.Caller, orgID uuid.UU
 
 // PlaceIdentity implements organizations.Layer: an identity may be made owned
 // by an organization by somebody holding its identity: create, through its
-// door, while the licence lets organizations grow.
+// door, while organizations are on.
 func (s *Service) PlaceIdentity(ctx context.Context, c auth.Caller, orgID uuid.UUID) (model.OrganizationRef, error) {
-	if !s.lic.OrganizationsEnabled() {
-		return model.OrganizationRef{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return model.OrganizationRef{}, organizations.ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -208,12 +206,12 @@ func (s *Service) PlaceIdentity(ctx context.Context, c auth.Caller, orgID uuid.U
 
 // MoveProject implements organizations.Layer. The caller already holds
 // project: edit on the project. Into an organization needs its project: create
-// and a licence that lets organizations grow, and is refused while the project
+// and organizations on, and is refused while the project
 // has instance-level members an organization that keeps them out would not
 // have. Out to the instance needs the organization's organization: edit and is
 // refused while the organization's own principals are members, since they
-// would be stranded outside it; it is a way out, so the licence never refuses
-// it. From one organization straight to another is two moves.
+// would be stranded outside it; it is a way out, so it works with
+// organizations off. From one organization straight to another is two moves.
 func (s *Service) MoveProject(ctx context.Context, c auth.Caller, project model.Project, to *uuid.UUID) error {
 	from := project.OrganizationID
 	switch {
@@ -229,8 +227,8 @@ func (s *Service) MoveProject(ctx context.Context, c auth.Caller, project model.
 }
 
 func (s *Service) moveIn(ctx context.Context, c auth.Caller, project model.Project, orgID uuid.UUID) error {
-	if !s.lic.OrganizationsEnabled() {
-		return organizations.LicenseRequired()
+	if !s.enabled {
+		return organizations.ErrDisabled
 	}
 	a, err := s.accessByID(ctx, c, orgID)
 	if err != nil {
@@ -419,7 +417,7 @@ type CreateInput struct {
 // Create makes an organization and its first administrator's membership in one
 // transaction, so none exists that nobody administers. mayCreate is the
 // caller's instance organization: create, which the route asked of
-// internal/authz; the licence is asked here, by name. A first administrator
+// internal/authz; whether organizations are on is asked here. A first administrator
 // named by address is a new person the organization owns, invited in the same
 // transaction and answered beside the organization, so the caller can issue
 // their link.
@@ -430,8 +428,8 @@ func (s *Service) Create(ctx context.Context, c auth.Caller, mayCreate bool, in 
 	if !mayCreate {
 		return Organization{}, nil, authz.Denied(authz.SubjectOrganization, authz.ActionCreate)
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Organization{}, nil, organizations.LicenseRequired()
+	if !s.enabled {
+		return Organization{}, nil, organizations.ErrDisabled
 	}
 	name, err := model.NormalizeName(in.Name)
 	if err != nil {
@@ -613,13 +611,13 @@ func (s *Service) counts(ctx context.Context, org uuid.UUID) (model.Organization
 // project roles. The capability cannot be taken away from whoever holds the
 // root key and the database, so it is recorded instead, and the organization's
 // other administrators see the membership. It adds an organization membership,
-// so it needs a licence that lets organizations grow.
+// so it needs organizations on.
 func (s *Service) Join(ctx context.Context, c auth.Caller, a Access) error {
 	if !a.InstanceAdmin || c.User == nil {
 		return organizations.ErrNotFound
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return organizations.LicenseRequired()
+	if !s.enabled {
+		return organizations.ErrDisabled
 	}
 	if _, err := s.st.GrantOrganizationRole(ctx, a.Organization.ID, model.PrincipalSubject(c.Principal), string(authz.OrgRoleAdmin)); err != nil {
 		return fmt.Errorf("join organization: %w", err)
@@ -632,15 +630,15 @@ func (s *Service) Join(ctx context.Context, c auth.Caller, a Access) error {
 
 // Restore brings a deleted organization back, under a new slug when one is
 // given because the old one has been taken since. It is an instance
-// administrator's; it grows the live organizations, so it needs a licence that
-// lets them grow.
+// administrator's; it grows the live organizations, so it needs organizations
+// on.
 func (s *Service) Restore(ctx context.Context, c auth.Caller, ref string, slug *string) (Organization, error) {
 	org, err := s.resolveDeleted(ctx, ref)
 	if err != nil {
 		return Organization{}, err
 	}
-	if !s.lic.OrganizationsEnabled() {
-		return Organization{}, organizations.LicenseRequired()
+	if !s.enabled {
+		return Organization{}, organizations.ErrDisabled
 	}
 	if slug != nil {
 		if err := model.ValidateSlug(*slug); err != nil {
@@ -724,8 +722,8 @@ func (s *Service) Leave(ctx context.Context, c auth.Caller, a Access) error {
 // Transfer moves a user, an identity or a group into an organization or out of
 // one to the instance: an instance administrator's alone, which the route has
 // settled. from is the organization that owns it now, nil for the instance.
-// Into an organization is growth, which needs a licence that lets
-// organizations grow; out to the instance is a way out, which never does.
+// Into an organization is growth, which needs organizations on; out to the
+// instance is a way out, which never does.
 // What may move and what must stay behind is the store's, in one transaction
 // with the principal locked.
 func (s *Service) Transfer(ctx context.Context, c auth.Caller, subject model.Subject, from, to *uuid.UUID) error {
@@ -733,8 +731,8 @@ func (s *Service) Transfer(ctx context.Context, c auth.Caller, subject model.Sub
 		return auth.ErrForbidden
 	}
 	if to != nil {
-		if !s.lic.OrganizationsEnabled() {
-			return organizations.LicenseRequired()
+		if !s.enabled {
+			return organizations.ErrDisabled
 		}
 		if _, err := s.resolve(ctx, to.String(), false); err != nil {
 			return err

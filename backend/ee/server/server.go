@@ -20,7 +20,6 @@ import (
 	"github.com/hearthkey/hearthkey/backend/internal/auth"
 	"github.com/hearthkey/hearthkey/backend/internal/authz"
 	"github.com/hearthkey/hearthkey/backend/internal/httpx"
-	"github.com/hearthkey/hearthkey/backend/internal/license"
 	"github.com/hearthkey/hearthkey/backend/internal/model"
 	"github.com/hearthkey/hearthkey/backend/internal/organizations"
 	"github.com/hearthkey/hearthkey/backend/internal/projects"
@@ -31,22 +30,17 @@ import (
 // Routes is the organization routes, an internal/server Extension.
 type Routes struct {
 	orgs *eeorgs.Service
-	lic  license.Manager
 	log  *slog.Logger
 }
 
 var _ server.Extension = (*Routes)(nil)
 
-// New builds the routes over the organization service and the licence, whose
-// state an organization listing shows a banner from.
-func New(orgs *eeorgs.Service, lic license.Manager, log *slog.Logger) *Routes {
-	if lic == nil {
-		lic = license.Community{}
-	}
+// New builds the routes over the organization service.
+func New(orgs *eeorgs.Service, log *slog.Logger) *Routes {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Routes{orgs: orgs, lic: lic, log: log}
+	return &Routes{orgs: orgs, log: log}
 }
 
 // handlers is the routes with the open server's Host in hand.
@@ -127,9 +121,7 @@ func (h *handlers) instanceAdminOrNotFound(w http.ResponseWriter, r *http.Reques
 // list answers with the organizations the caller holds a membership of,
 // directly or through a group. ?all=true is an instance administrator asking
 // for every one, deleted ones included, each naming who administers it; for
-// anybody else it is still their own. Beside them is the licence's state, for
-// a banner an organization administrator who cannot read the licence page
-// still sees.
+// anybody else it is still their own.
 func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 	page, err := httpx.ParsePage(r)
 	if err != nil {
@@ -153,14 +145,8 @@ func (h *handlers) list(w http.ResponseWriter, r *http.Request) {
 		h.host.InternalError(w, r, err)
 		return
 	}
-	status, err := h.lic.Status(r.Context())
-	if err != nil {
-		h.host.InternalError(w, r, err)
-		return
-	}
 	res := api.OrganizationListResponse{
 		Organizations: make([]api.OrganizationResponse, 0, len(list.Rows)),
-		License:       api.NewLicenseBannerResponse(status),
 		PageInfo:      list.Info(),
 	}
 	for _, o := range list.Rows {
@@ -178,7 +164,7 @@ func organizationResponse(o eeorgs.Organization) api.OrganizationResponse {
 }
 
 // create makes an organization for whoever holds the instance's
-// organization: create, while the licence lets organizations grow.
+// organization: create, while organizations are on.
 func (h *handlers) create(w http.ResponseWriter, r *http.Request) {
 	var req api.CreateOrganizationRequest
 	if err := httpx.Decode(r, &req); err != nil {
@@ -406,7 +392,7 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) bool 
 		errors.Is(err, organizations.ErrExternalMembersNotAllowed), errors.Is(err, organizations.ErrPrincipalHasOutsideAccess),
 		errors.Is(err, organizations.ErrGuardrailSlugTaken):
 		httpx.Fail(w, http.StatusConflict, err)
-	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, license.ErrRequired),
+	case errors.Is(err, authz.ErrPermissionDenied), errors.Is(err, organizations.ErrDisabled),
 		authz.IsDoorRefusal(err), errors.Is(err, auth.ErrForbidden):
 		if errors.Is(err, authz.ErrPermissionDenied) {
 			c, _ := auth.CallerFrom(r.Context())

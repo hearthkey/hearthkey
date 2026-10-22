@@ -8,8 +8,6 @@
 coverage.out
 coverage.html
 .env
-# The development licence stand-in's signing key (make dev-license); never committed
-/.dev-license.key
 .env.*.local
 .idea/
 .vscode/

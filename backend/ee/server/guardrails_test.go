@@ -74,7 +74,7 @@ const prodHumanOnly = `[{"subject":"secrets","action":["readValue"],"inverted":t
 // written by its administrators, forbid-only, bound to one kind of principal
 // in every project the organization owns whatever they hold there, explained
 // as the organization's, never reaching the organization's own
-// administration, and editable only while the licence lets organizations grow.
+// administration, and editable only while organizations are on.
 func TestGuardrails(t *testing.T) {
 	e := newEnv(t)
 	admin := e.setup()
@@ -181,22 +181,22 @@ func TestGuardrails(t *testing.T) {
 		t.Fatalf("an organization role under the guardrail: %d", res.StatusCode)
 	}
 
-	// Lapsed: still enforced and readable; editing and writing are refused,
+	// Off: still enforced and readable; editing and writing are refused,
 	// loosening included; deleting is a way out.
-	e.lic.set(false)
+	e.setOrganizations(false)
 	if got := e.readTZ(botToken, "web", "prod"); got != http.StatusForbidden {
-		t.Fatalf("lapsed, the identity read prod: %d", got)
+		t.Fatalf("off, the identity read prod: %d", got)
 	}
 	if res := e.call(http.MethodGet, "/api/v1/organizations/acme/guardrails/prod-human-only", grace.Token, nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("lapsed, read: %d", res.StatusCode)
+		t.Fatalf("off, read: %d", res.StatusCode)
 	}
 	e.want(e.call(http.MethodPatch, "/api/v1/organizations/acme/guardrails/prod-human-only", admin.Token, map[string]any{"appliesTo": "identities"}, &bad),
-		&bad, http.StatusForbidden, "license_required")
+		&bad, http.StatusForbidden, "organizations_disabled")
 	e.want(e.call(http.MethodPost, "/api/v1/organizations/acme/guardrails", admin.Token, map[string]any{
 		"slug": "more", "appliesTo": "all", "permissions": []any{},
-	}, &bad), &bad, http.StatusForbidden, "license_required")
+	}, &bad), &bad, http.StatusForbidden, "organizations_disabled")
 	if res := e.call(http.MethodDelete, "/api/v1/organizations/acme/guardrails/prod-human-only", admin.Token, nil, nil); res.StatusCode != http.StatusNoContent {
-		t.Fatalf("lapsed, delete: %d", res.StatusCode)
+		t.Fatalf("off, delete: %d", res.StatusCode)
 	}
 	if got := e.readTZ(botToken, "web", "prod"); got != http.StatusOK {
 		t.Fatalf("after delete, the identity read prod: %d", got)

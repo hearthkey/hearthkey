@@ -279,9 +279,9 @@ func (r OrganizationResolution) HasRole(slug RoleSlug) bool { return slices.Cont
 
 // CanCreateOrganizations reports whether this caller may create an
 // organization: an instance administrator, or the holder of a live instance
-// privilege granting organization: create. An identity never may. Whether the
-// licence lets organizations grow is a separate question, asked by name where
-// the organization is created.
+// privilege granting organization: create. An identity never may. Whether
+// organizations are on is a separate question, asked where the organization
+// is created.
 func CanCreateOrganizations(ctx context.Context, g InstanceGrants, caller model.Principal) (bool, error) {
 	return canInstance(ctx, g, caller, SubjectOrganization, ActionCreate)
 }
