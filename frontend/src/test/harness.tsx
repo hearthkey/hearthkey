@@ -1951,8 +1951,7 @@ function handle(state: FakeApi, method: string, path: string, q: URLSearchParams
       publicUrl: state.serverFacts.publicUrl,
       mailConfigured: state.account.mailConfigured,
       passkeysAvailable: state.serverFacts.passkeysAvailable,
-      // A community server: no licence, so no licensed feature.
-      licensed: false,
+      // Organizations are off unless the operator turns them on.
       features: { organizations: false },
     });
   }

@@ -20,7 +20,6 @@ import { Route as SetupRouteRouteImport } from './routes/setup/route';
 import { Route as ProjectAccessRouteRouteImport } from './routes/_project/access/route';
 import { Route as ProjectProjectSettingsRouteRouteImport } from './routes/_project/project-settings/route';
 import { Route as AdminGroupsRouteRouteImport } from './routes/admin/groups/route';
-import { Route as AdminLicenseRouteRouteImport } from './routes/admin/license/route';
 import { Route as AdminProjectsRouteRouteImport } from './routes/admin/projects/route';
 import { Route as AdminSettingsRouteRouteImport } from './routes/admin/settings/route';
 import { Route as AdminUsersRouteRouteImport } from './routes/admin/users/route';
@@ -93,11 +92,6 @@ const ProjectProjectSettingsRouteRoute =
 const AdminGroupsRouteRoute = AdminGroupsRouteRouteImport.update({
   id: '/admin/groups',
   path: '/admin/groups',
-  getParentRoute: () => rootRouteImport,
-} as any);
-const AdminLicenseRouteRoute = AdminLicenseRouteRouteImport.update({
-  id: '/admin/license',
-  path: '/admin/license',
   getParentRoute: () => rootRouteImport,
 } as any);
 const AdminProjectsRouteRoute = AdminProjectsRouteRouteImport.update({
@@ -209,7 +203,6 @@ export interface FileRoutesByFullPath {
   '/access': typeof ProjectAccessRouteRoute;
   '/project-settings': typeof ProjectProjectSettingsRouteRoute;
   '/admin/groups': typeof AdminGroupsRouteRouteWithChildren;
-  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -239,7 +232,6 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRouteRoute;
   '/access': typeof ProjectAccessRouteRoute;
   '/project-settings': typeof ProjectProjectSettingsRouteRoute;
-  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -272,7 +264,6 @@ export interface FileRoutesById {
   '/_project/access': typeof ProjectAccessRouteRoute;
   '/_project/project-settings': typeof ProjectProjectSettingsRouteRoute;
   '/admin/groups': typeof AdminGroupsRouteRouteWithChildren;
-  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -305,7 +296,6 @@ export interface FileRouteTypes {
     | '/access'
     | '/project-settings'
     | '/admin/groups'
-    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -335,7 +325,6 @@ export interface FileRouteTypes {
     | '/setup'
     | '/access'
     | '/project-settings'
-    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -367,7 +356,6 @@ export interface FileRouteTypes {
     | '/_project/access'
     | '/_project/project-settings'
     | '/admin/groups'
-    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -398,7 +386,6 @@ export interface RootRouteChildren {
   LoginRouteRoute: typeof LoginRouteRoute;
   SetupRouteRoute: typeof SetupRouteRoute;
   AdminGroupsRouteRoute: typeof AdminGroupsRouteRouteWithChildren;
-  AdminLicenseRouteRoute: typeof AdminLicenseRouteRoute;
   AdminProjectsRouteRoute: typeof AdminProjectsRouteRoute;
   AdminSettingsRouteRoute: typeof AdminSettingsRouteRoute;
   AdminUsersRouteRoute: typeof AdminUsersRouteRoute;
@@ -492,13 +479,6 @@ declare module '@tanstack/react-router' {
       path: '/admin/groups';
       fullPath: '/admin/groups';
       preLoaderRoute: typeof AdminGroupsRouteRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    '/admin/license': {
-      id: '/admin/license';
-      path: '/admin/license';
-      fullPath: '/admin/license';
-      preLoaderRoute: typeof AdminLicenseRouteRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/admin/projects': {
@@ -671,7 +651,6 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRouteRoute: LoginRouteRoute,
   SetupRouteRoute: SetupRouteRoute,
   AdminGroupsRouteRoute: AdminGroupsRouteRouteWithChildren,
-  AdminLicenseRouteRoute: AdminLicenseRouteRoute,
   AdminProjectsRouteRoute: AdminProjectsRouteRoute,
   AdminSettingsRouteRoute: AdminSettingsRouteRoute,
   AdminUsersRouteRoute: AdminUsersRouteRoute,

@@ -6,7 +6,7 @@ import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -197,7 +197,7 @@ describe("an organization's policy", () => {
   });
 
   it('turns every change off once the licence lapses, and keeps the ways out', async () => {
-    await openPolicy({ license: { ...communityLicense(), state: 'lapsed' } });
+    await openPolicy({ license: { state: 'lapsed' } });
     expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
     expect(screen.getByRole('radio', { name: /Required for everyone/ })).toHaveAttribute(
       'aria-disabled',

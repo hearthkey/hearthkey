@@ -77,7 +77,6 @@ export const errorCodes = [
   'photo_unreadable',
   'principal_out_of_scope',
   'guardrail_allows',
-  'license_invalid',
   'policy_exceeds_instance',
   // 401
   'unauthorized',
@@ -154,8 +153,6 @@ export const errorCodes = [
   'guardrail_slug_taken',
   'organization_not_empty',
   'principal_has_outside_access',
-  'license_bound_elsewhere',
-  'license_read_only',
   // 413
   'photo_too_large',
   // 429
@@ -163,7 +160,6 @@ export const errorCodes = [
   // 503
   'unavailable',
   // 502
-  'license_service_unreachable',
   // 500
   'internal_error',
 ] as const;

@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -81,7 +81,7 @@ describe("an organization's groups", () => {
 
   it('turns making a group off once the licence lapses, and keeps deleting one', async () => {
     await openGroups('/admin/organizations/acme?tab=groups&group=ops', {
-      license: { ...communityLicense(), state: 'lapsed' },
+      license: { state: 'lapsed' },
     });
     await screen.findByRole('heading', { name: 'Members 1' });
     expect(screen.getByRole('button', { name: 'New group' })).toBeDisabled();

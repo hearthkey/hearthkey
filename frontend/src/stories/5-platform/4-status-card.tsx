@@ -22,7 +22,6 @@ const base: ServerStatus = {
   publicUrl: 'https://hearthkey.example',
   mailConfigured: true,
   passkeysAvailable: true,
-  licensed: false,
   features: { organizations: false },
 };
 

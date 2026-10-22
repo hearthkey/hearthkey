@@ -21,7 +21,6 @@ import type {
   UserStatus,
   Guardrail,
   GuardrailAppliesTo,
-  License,
   LicenseBanner,
   LicenseState,
   Organization,
@@ -121,7 +120,7 @@ export interface FakeOrganization {
 }
 
 export interface FakeOrganizationsOptions {
-  license?: Partial<License>;
+  license?: Partial<LicenseBanner>;
   organizations?: FakeOrganization[];
   /** `/auth/me`'s `canCreateOrganizations`; left out, an instance admin with the feature. */
   canCreateOrganizations?: boolean;
@@ -129,7 +128,7 @@ export interface FakeOrganizationsOptions {
 
 export interface FakeOrganizations {
   api: FakeApi;
-  license: License;
+  license: LicenseBanner;
   organizations: FakeOrganization[];
   canCreateOrganizations: boolean | undefined;
 }
@@ -152,40 +151,6 @@ export const orgRoleDocuments: Record<OrgRole, Rule[]> = {
   ],
   'no-access': [],
 };
-
-/** A licence in force: what most tests of the organization pages run under. */
-export const licensedLicense = (): License => ({
-  state: 'licensed',
-  licensed: true,
-  features: { organizations: true },
-  keyFromEnvironment: false,
-  licenseId: 'lic_acme_2026',
-  subscriptionEndsAt: '2027-09-01T00:00:00.000Z',
-  leaseIssuedAt: '2026-09-12T09:00:00.000Z',
-  leaseValidUntil: '2026-09-19T09:00:00.000Z',
-  revokedAt: null,
-  graceEndsAt: null,
-  lastCheckIn: {
-    at: '2026-09-12T09:00:00.000Z',
-    outcome: 'ok',
-    counts: { organizations: 1, activePeople: 12, identities: 3 },
-  },
-});
-
-/** No key at all: a community server. */
-export const communityLicense = (): License => ({
-  state: 'community',
-  licensed: false,
-  features: { organizations: false },
-  keyFromEnvironment: false,
-  licenseId: null,
-  subscriptionEndsAt: null,
-  leaseIssuedAt: null,
-  leaseValidUntil: null,
-  revokedAt: null,
-  graceEndsAt: null,
-  lastCheckIn: null,
-});
 
 const enabled = (state: LicenseState) => state === 'licensed' || state === 'grace';
 
@@ -237,19 +202,13 @@ const standingRow = (o: FakeOrganization): OrganizationStanding => {
 export const rulesOf = (o: FakeOrganization): Rule[] =>
   o.permissions ?? (o.roles ?? []).flatMap((role) => orgRoleDocuments[role]);
 
-/** The licence as `GET /organizations` reports it to anyone. */
-const bannerOf = (license: License): LicenseBanner => ({
-  state: license.state,
-  lapsesAt: license.state === 'grace' ? license.graceEndsAt : null,
-});
-
 export function fakeOrganizations(
   api: FakeApi,
   options: FakeOrganizationsOptions = {},
 ): FakeOrganizations {
   const orgs: FakeOrganizations = {
     api,
-    license: { ...licensedLicense(), ...options.license },
+    license: { state: 'licensed', lapsesAt: null, ...options.license },
     organizations: options.organizations ?? [],
     canCreateOrganizations: options.canCreateOrganizations,
   };
@@ -287,7 +246,6 @@ export function fakeOrganizations(
       const status = (await response.json()) as Record<string, unknown>;
       return fakeJson(200, {
         ...status,
-        licensed: enabled(orgs.license.state),
         features: { organizations: enabled(orgs.license.state) },
       });
     }
@@ -358,46 +316,6 @@ function handle(
 ): Response | null {
   if (!orgs.api.session) return fakeFail(401, 'unauthorized', 'a session is required');
 
-  if (path === '/instance/license') {
-    if (!isInstanceAdmin(orgs)) return fakeFail(403, 'permission_denied', 'instance admins only');
-    if (method === 'GET') return fakeJson(200, orgs.license);
-    if (orgs.license.keyFromEnvironment) {
-      return fakeFail(409, 'license_read_only', 'the key comes from the environment');
-    }
-    if (method === 'PUT') {
-      const key = String(body?.key ?? '');
-      if (!key.startsWith('hk_lic_')) return fakeFail(400, 'license_invalid', 'invalid key');
-      orgs.license = licensedLicense();
-      return fakeJson(200, orgs.license);
-    }
-    if (method === 'DELETE') {
-      const hadOrganizations = orgs.organizations.some((o) => !o.deleted);
-      orgs.license = {
-        ...communityLicense(),
-        state: hadOrganizations ? 'lapsed' : 'community',
-      };
-      return fakeJson(204);
-    }
-  }
-  if (path === '/instance/license:check-in' && method === 'POST') {
-    if (!isInstanceAdmin(orgs)) return fakeFail(403, 'permission_denied', 'instance admins only');
-    // No key: a community server, and nothing is contacted.
-    if (orgs.license.state === 'community') return fakeJson(200, orgs.license);
-    orgs.license = {
-      ...orgs.license,
-      lastCheckIn: {
-        at: now,
-        outcome: 'ok',
-        counts: {
-          organizations: orgs.organizations.filter((o) => !o.deleted).length,
-          activePeople: 12,
-          identities: 3,
-        },
-      },
-    };
-    return fakeJson(200, orgs.license);
-  }
-
   if (path === '/organizations' && method === 'GET') {
     const all = q.get('all') === 'true' && isInstanceAdmin(orgs);
     const rows = orgs.organizations
@@ -405,7 +323,7 @@ function handle(
       .filter((o) => fakeMatches(q.get('search'), o.name, o.slug))
       .map((o) => orgRow(o, all, projectsOf(orgs, o).length));
     return fakePaged(orgs.api, q, 'organizations', rows, (row) => row.slug, {
-      license: bannerOf(orgs.license),
+      license: orgs.license,
     });
   }
   if (path === '/organizations' && method === 'POST') {

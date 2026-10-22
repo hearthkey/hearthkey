@@ -1,47 +1,18 @@
-import type { ComponentProps, ReactNode } from 'react';
-import { Badge } from '@/components/primitive';
 import { cn } from '@/lib/cn';
 import { fullTime, shortDate } from '@/lib/format';
 import { m } from '@/paraglide/messages';
-import type { LicenseBanner, LicenseState } from '@/lib/api';
-
-const stateWords: Record<LicenseState, () => string> = {
-  community: () => m.license_state_community(),
-  licensed: () => m.license_state_licensed(),
-  grace: () => m.license_state_grace(),
-  lapsed: () => m.license_state_lapsed(),
-};
-
-const stateVariant: Record<LicenseState, ComponentProps<typeof Badge>['variant']> = {
-  community: 'outline',
-  licensed: 'success',
-  grace: 'warning',
-  lapsed: 'danger',
-};
-
-/** Where the licence stands, in a word, never by colour alone. */
-export function LicenseStateBadge({ state }: { state: LicenseState }) {
-  return (
-    <Badge data-slot="license-state-badge" variant={stateVariant[state]}>
-      {stateWords[state]()}
-    </Badge>
-  );
-}
+import type { LicenseBanner } from '@/lib/api';
 
 /**
  * The banner on the organization pages while the licence is in its grace
  * period or has lapsed: when it lapses, or that it has, and what still works.
  * Nothing at all while it is in force, or where there has never been one.
- * `action` is the way on for whoever can act on it: the licence page, for an
- * instance admin.
  */
 export function LicenseNotice({
   license,
-  action,
   className,
 }: {
   license: LicenseBanner;
-  action?: ReactNode;
   className?: string;
 }) {
   if (license.state !== 'grace' && license.state !== 'lapsed') return null;
@@ -75,7 +46,6 @@ export function LicenseNotice({
       <p className="text-foreground/80">
         {isGrace ? m.license_notice_grace_body() : m.license_notice_lapsed_body()}
       </p>
-      {action ? <div className="pt-1">{action}</div> : null}
     </div>
   );
 }

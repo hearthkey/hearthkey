@@ -227,16 +227,12 @@ const byCode: Record<string, (p: Params) => string> = {
             privileges: num(p.privileges, 0),
             groups: num(p.groups, 0),
           }),
-  license_bound_elsewhere: () => m.error_license_bound_elsewhere(),
-  license_read_only: () => m.error_license_read_only(),
   guardrail_not_found: () => m.error_guardrail_not_found(),
   guardrail_slug_taken: () => m.error_guardrail_slug_taken(),
   guardrail_allows: (p) => m.error_guardrail_allows({ rule: num(p.index, 0) + 1 }),
-  license_invalid: () => m.error_license_invalid(),
   policy_exceeds_instance: (p) =>
     m.error_policy_exceeds_instance({ max: durationOf(num(p.max, 0)) }),
   license_required: () => m.error_license_required(),
-  license_service_unreachable: () => m.error_license_service_unreachable(),
 } satisfies Record<ErrorCode, (p: Params) => string>;
 
 /**

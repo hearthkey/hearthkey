@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -159,7 +159,7 @@ describe("an organization's access", () => {
   });
 
   it('turns adding off once the licence lapses, and keeps removing', async () => {
-    const { api } = await openAccess({ license: { ...communityLicense(), state: 'lapsed' } });
+    const { api } = await openAccess({ license: { state: 'lapsed' } });
     expect(screen.getByRole('button', { name: 'Add user' })).toBeDisabled();
     const user = userEvent.setup();
     await user.click(within(rowOf('Wile Coyote')).getByRole('button', { name: /^Actions for/ }));

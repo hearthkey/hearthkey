@@ -29,8 +29,6 @@ export interface ServerStatus {
   mailConfigured: boolean;
   /** Passkeys need a public URL over HTTPS; without one they are absent, not broken. */
   passkeysAvailable: boolean;
-  /** A licence is held and in force (licensed or in its grace period). No tier, id or date. */
-  licensed: boolean;
   /** The licensed features, one boolean each; false without a licence and once it lapses. */
   features: LicensedFeatures;
 }

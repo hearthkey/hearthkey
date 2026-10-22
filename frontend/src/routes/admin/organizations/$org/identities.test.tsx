@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -75,7 +75,7 @@ describe("an organization's identities", () => {
   });
 
   it('turns making one off once the licence lapses, and keeps deleting', async () => {
-    await openIdentities({ license: { ...communityLicense(), state: 'lapsed' } });
+    await openIdentities({ license: { state: 'lapsed' } });
     expect(screen.getByRole('button', { name: 'New identity' })).toBeDisabled();
     expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();

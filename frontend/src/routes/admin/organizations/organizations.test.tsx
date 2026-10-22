@@ -6,7 +6,7 @@ import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import type { FakeApi } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -76,7 +76,7 @@ describe('the Organizations entry', () => {
   });
 
   it('is absent for someone in none, on a community server', async () => {
-    const { api } = setUp({ organizations: [], license: communityLicense() }, 'member');
+    const { api } = setUp({ organizations: [], license: { state: 'community' } }, 'member');
     renderApp(api, '/');
     const nav = await sidebar();
     await within(nav).findByRole('link', { name: 'Projects' });
@@ -84,7 +84,7 @@ describe('the Organizations entry', () => {
   });
 
   it('stays for an instance admin once the licence lapses, while organizations exist', async () => {
-    const { api } = setUp({ license: { ...communityLicense(), state: 'lapsed' } });
+    const { api } = setUp({ license: { state: 'lapsed' } });
     renderApp(api, '/');
     const nav = await sidebar();
     expect(await within(nav).findByRole('link', { name: 'Organizations' })).toBeInTheDocument();
@@ -201,19 +201,15 @@ describe('the organization list', () => {
   });
 
   it('turns creating off once the licence lapses, says why, and shows the banner', async () => {
-    await openList({ license: { ...communityLicense(), state: 'lapsed' } });
+    await openList({ license: { state: 'lapsed' } });
     expect(screen.getByRole('button', { name: 'New organization' })).toBeDisabled();
     expect(screen.getByText('Needs an enterprise licence')).toBeInTheDocument();
     expect(screen.getByText('The enterprise licence has lapsed.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the licence page' })).toHaveAttribute(
-      'href',
-      '/admin/license',
-    );
   });
 
   it('gives the date a grace period ends', async () => {
     await openList({
-      license: { state: 'grace', graceEndsAt: '2026-10-31T09:00:00.000Z' },
+      license: { state: 'grace', lapsesAt: '2026-10-31T09:00:00.000Z' },
     });
     expect(screen.getByText(/The enterprise licence lapses on/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New organization' })).toBeEnabled();
@@ -346,7 +342,7 @@ describe("an organization's projects", () => {
 
   it('keeps taking projects out once the licence lapses, but not bringing them in', async () => {
     await openOrganization('/admin/organizations/acme', {
-      license: { ...communityLicense(), state: 'lapsed' },
+      license: { state: 'lapsed' },
     });
     expect(screen.getByRole('button', { name: 'New project' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move a project here' })).toBeDisabled();
@@ -359,7 +355,7 @@ describe("an organization's projects", () => {
       '/admin/organizations/acme',
       {
         organizations: [acme({ roles: ['member'] })],
-        license: { ...communityLicense(), state: 'lapsed' },
+        license: { state: 'lapsed' },
       },
       'member',
     );
@@ -486,7 +482,7 @@ describe('the organization pages under the pseudolocale', () => {
 
   it('renders the list, in grace, from the catalogue', async () => {
     const { api } = setUp({
-      license: { state: 'grace', graceEndsAt: '2026-10-31T09:00:00.000Z' },
+      license: { state: 'grace', lapsesAt: '2026-10-31T09:00:00.000Z' },
       organizations: [acme(), { id: 'o2', slug: 'old', name: 'Old', deleted: true }],
     });
     renderApp(api, '/admin/organizations');

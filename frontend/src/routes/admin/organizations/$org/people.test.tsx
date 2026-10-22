@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -117,7 +117,7 @@ describe("an organization's people", () => {
   });
 
   it('turns inviting off once the licence lapses, and keeps disabling', async () => {
-    const { api } = await openPeople({ license: { ...communityLicense(), state: 'lapsed' } });
+    const { api } = await openPeople({ license: { state: 'lapsed' } });
     expect(screen.getByRole('button', { name: 'Invite user' })).toBeDisabled();
     expect(screen.getAllByText('Needs an enterprise licence').length).toBeGreaterThan(0);
     const user = userEvent.setup();

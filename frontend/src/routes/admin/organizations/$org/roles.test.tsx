@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { overwriteGetLocale } from '@/paraglide/runtime';
 import { fakeApi, renderApp } from '@/test/harness';
 import { expectNoEnglish } from '@/test/pseudolocale';
-import { communityLicense, fakeOrganizations } from '@/test/organizations';
+import { fakeOrganizations } from '@/test/organizations';
 import type { FakeOrganizationsOptions, FakeOrganization } from '@/test/organizations';
 
 afterEach(() => localStorage.clear());
@@ -100,7 +100,7 @@ describe("an organization's roles", () => {
   });
 
   it('turns making and changing roles off once the licence lapses, and keeps deleting', async () => {
-    const { api } = setUp({ license: { ...communityLicense(), state: 'lapsed' } });
+    const { api } = setUp({ license: { state: 'lapsed' } });
     renderApp(api, '/admin/organizations/acme?tab=roles');
     await screen.findByRole('table');
     expect(screen.getByRole('button', { name: 'New role' })).toBeDisabled();

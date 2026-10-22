@@ -62,7 +62,7 @@ const organizationPeople = [
 /**
  * The gallery has no server: while this story is on screen it answers the
  * people and group lists from the rows above, the way the server pages them,
- * and the status, licensed.
+ * and the status, with organizations on.
  */
 function useFakeServer() {
   useEffect(() => {
@@ -73,9 +73,9 @@ function useFakeServer() {
         'http://x',
       );
       const scoped = url.pathname.startsWith('/api/v1/organizations/');
-      // Licensed, so the instance's list has its Organization column.
+      // Organizations on, so the instance's list has its Organization column.
       if (url.pathname === '/api/v1/status') {
-        return Response.json({ licensed: true, features: { organizations: true } });
+        return Response.json({ features: { organizations: true } });
       }
       if (url.pathname.endsWith('/users')) {
         const status = url.searchParams.get('status');

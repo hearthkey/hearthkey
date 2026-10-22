@@ -1,6 +1,6 @@
 import { Suspense, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Badge, Button, Spinner, Tabs, TabsList, TabsPanel, TabsTab } from '@/components/primitive';
 import { ConfirmDialog, PageHeader, LicenseNotice } from '@/components/platform';
@@ -376,16 +376,7 @@ function OrganizationPage() {
       {/* The licence is the instance's and its admins' concern, and this
           organization's admins': its members are not asked to act on it. */}
       {banner && (isInstanceAdmin || organization.roles.includes('admin')) ? (
-        <LicenseNotice
-          license={banner}
-          action={
-            isInstanceAdmin ? (
-              <Link to="/admin/license" className="font-medium underline">
-                {m.license_notice_open()}
-              </Link>
-            ) : null
-          }
-        />
+        <LicenseNotice license={banner} />
       ) : null}
 
       {visible.length === 0 ? (
