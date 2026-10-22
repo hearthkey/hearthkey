@@ -1,31 +1,26 @@
-# Tag a release with `git tag v0.1.0 && git push --tags`.
-# Produces: a Gitea release with server binaries (UI embedded), and a multi-arch image at
-# src.rnda.dev/hearthkey/hearthkey-server tagged with the version, major.minor and latest.
+# Tag a release with `git tag v0.1.0 && git push origin v0.1.0`.
+# Produces: a GitHub release with server binaries (UI embedded), and a multi-arch image at
+# ghcr.io/hearthkey/hearthkey-server tagged with the version, major.minor and latest.
 #
 # The UI is built inside BuildKit from the root Dockerfile's ui stage, so `pnpm install`
 # never runs in a job that holds a token. The check job runs the frontend's lint and
-# tests on its own runner, without secrets.
+# tests on its own runner, without write permissions.
 #
-# Secrets, set on the hearthkey org: CI_USER, CI_TOKEN, a personal access token with
-# write:package (push the image). Gitea's job token cannot.
-# The job token (GITEA_TOKEN) creates the release and uploads the binaries.
+# The job token (GITHUB_TOKEN) creates the release, uploads the binaries and pushes the image.
 name: Release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
-  releases: write
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
@@ -44,46 +39,49 @@ jobs:
   release:
     needs: check
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: build-date
         run: echo "now=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      # The Dockerfile cross-compiles on the build platform, so arm64 needs no emulation.
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build the web UI into backend/internal/web/dist
         run: >-
-          docker buildx build --target ui --build-arg VERSION=${{ gitea.ref_name }}
+          docker buildx build --target ui --build-arg VERSION=${{ github.ref_name }}
           --output type=local,dest=backend/internal/web/dist .
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - name: Binaries
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           version: "~> v2"
           args: release --clean
           workdir: backend
         env:
-          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
-      - uses: docker/login-action@v3
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
-          registry: src.rnda.dev
-          username: ${{ secrets.CI_USER }}
-          password: ${{ secrets.CI_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
-          images: src.rnda.dev/hearthkey/hearthkey-server
+          images: ghcr.io/hearthkey/hearthkey-server
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
       - name: Image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           push: true
@@ -91,9 +89,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ gitea.ref_name }}
-            COMMIT=${{ gitea.sha }}
+            VERSION=${{ github.ref_name }}
+            COMMIT=${{ github.sha }}
             DATE=${{ steps.build-date.outputs.now }}
-          # Layer cache lives in the Gitea registry as an OCI image, which is the form Gitea accepts.
-          cache-from: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-server:buildcache
-          cache-to: type=registry,ref=src.rnda.dev/hearthkey/hearthkey-server:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
+          cache-from: type=registry,ref=ghcr.io/hearthkey/hearthkey-server:buildcache
+          cache-to: type=registry,ref=ghcr.io/hearthkey/hearthkey-server:buildcache,mode=max,image-manifest=true,oci-mediatypes=true

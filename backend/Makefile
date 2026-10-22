@@ -9,7 +9,7 @@ LDFLAGS := -s -w -X $(MODULE)/internal/version.Version=$(VERSION) -X $(MODULE)/i
 
 # Web UI, built from ../frontend and embedded at build time.
 UI_DIR := internal/web/dist
-IMAGE  ?= src.rnda.dev/hearthkey/hearthkey-server
+IMAGE  ?= ghcr.io/hearthkey/hearthkey-server
 
 .PHONY: help
 help: ## Show this help

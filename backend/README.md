@@ -514,9 +514,9 @@ That is the whole payload: the build version and the Go runtime's operating syst
 
 ## Releasing
 
-Push a tag like `v0.1.0` to the repository. The release workflow on Gitea (`.gitea/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a Gitea release, and pushes a multi-arch image to `src.rnda.dev/hearthkey/hearthkey-server` tagged with the version, `major.minor`, and `latest`. It needs two org secrets, `CI_USER` and `CI_TOKEN`: a personal access token with `write:package` (to push the image), which Gitea's job token cannot do; the job token only creates the release. One tag versions the server and the UI together.
+Push a tag like `v0.1.0` to the repository. The release workflow (`.github/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a GitHub release, and pushes a multi-arch image to `ghcr.io/hearthkey/hearthkey-server` tagged with the version, `major.minor`, and `latest`. The workflow's own job token does all three; no secrets are needed. One tag versions the server and the UI together.
 
-Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit once the server and UI checks in `.gitea/workflows/ci.yml` have passed. `latest` is written only by tagged releases.
+Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit once the server and UI checks in `.github/workflows/ci.yml` have passed. `latest` is written only by tagged releases.
 
 ## Deploy
 
@@ -527,7 +527,6 @@ mkdir -p /opt/hearthkey && cd /opt/hearthkey
 # copy deploy/compose.yml, deploy/Caddyfile and deploy/.env.example here
 cp .env.example .env && chmod 0600 .env
 openssl rand -base64 32            # paste as ROOT_ENCRYPTION_KEY in .env; set DB_PASSWORD and HEARTHKEY_HOST too
-docker login src.rnda.dev          # the images are private: a token with read:package
 docker compose up -d
 docker compose logs hearthkey      # ends with "hearthkey-server listening"
 ```

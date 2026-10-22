@@ -27,7 +27,7 @@ services:
 
   hearthkey:
     # A release version, or latest for the newest release. .env sets dev until the first release.
-    image: src.rnda.dev/hearthkey/hearthkey-server:${HEARTHKEY_TAG:-latest}
+    image: ghcr.io/hearthkey/hearthkey-server:${HEARTHKEY_TAG:-latest}
     restart: unless-stopped
     environment:
       HEARTHKEY_DATABASE_URL: postgres://hearthkey:${DB_PASSWORD}@postgres:5432/hearthkey?sslmode=disable
