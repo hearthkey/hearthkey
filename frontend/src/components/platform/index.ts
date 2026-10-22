@@ -18,6 +18,7 @@ export * from './GroupFormDialog';
 export * from './IdentityAdmin';
 export * from './IdentityCredentialsPanel';
 export * from './KeyName';
+export * from './LicenseNotice';
 export * from './Nav';
 export * from './OrDivider';
 export * from './OtpInput';

@@ -20,6 +20,7 @@ import { Route as SetupRouteRouteImport } from './routes/setup/route';
 import { Route as ProjectAccessRouteRouteImport } from './routes/_project/access/route';
 import { Route as ProjectProjectSettingsRouteRouteImport } from './routes/_project/project-settings/route';
 import { Route as AdminGroupsRouteRouteImport } from './routes/admin/groups/route';
+import { Route as AdminLicenseRouteRouteImport } from './routes/admin/license/route';
 import { Route as AdminProjectsRouteRouteImport } from './routes/admin/projects/route';
 import { Route as AdminSettingsRouteRouteImport } from './routes/admin/settings/route';
 import { Route as AdminUsersRouteRouteImport } from './routes/admin/users/route';
@@ -29,16 +30,15 @@ import { Route as ProjectsIndexRouteImport } from './routes/projects/index';
 import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/index';
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password/$token';
 import { Route as ProjectSecretsSplatRouteRouteImport } from './routes/_project/secrets/$/route';
-import { Route as AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport } from './ee/routes/license/route';
 import { Route as AdminGroupsIndexRouteImport } from './routes/admin/groups/index';
 import { Route as AdminGroupsSlugRouteRouteImport } from './routes/admin/groups/$slug/route';
+import { Route as AdminOrganizationsIndexRouteImport } from './routes/admin/organizations/index';
 import { Route as ProjectAccessRolesSlugRouteRouteImport } from './routes/_project/access_/roles/$slug/route';
 import { Route as AccountEmailConfirmIndexRouteImport } from './routes/account_/email/confirm/index';
 import { Route as AccountEmailConfirmTokenRouteImport } from './routes/account_/email/confirm/$token';
-import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport } from './ee/routes/organizations/index';
-import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport } from './ee/routes/organizations/$org/index';
-import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport } from './ee/routes/organizations/$org/guardrails/$slug';
-import { Route as AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport } from './ee/routes/organizations/$org/roles/$slug';
+import { Route as AdminOrganizationsOrgIndexRouteImport } from './routes/admin/organizations/$org/index';
+import { Route as AdminOrganizationsOrgGuardrailsSlugRouteImport } from './routes/admin/organizations/$org/guardrails/$slug';
+import { Route as AdminOrganizationsOrgRolesSlugRouteImport } from './routes/admin/organizations/$org/roles/$slug';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -95,6 +95,11 @@ const AdminGroupsRouteRoute = AdminGroupsRouteRouteImport.update({
   path: '/admin/groups',
   getParentRoute: () => rootRouteImport,
 } as any);
+const AdminLicenseRouteRoute = AdminLicenseRouteRouteImport.update({
+  id: '/admin/license',
+  path: '/admin/license',
+  getParentRoute: () => rootRouteImport,
+} as any);
 const AdminProjectsRouteRoute = AdminProjectsRouteRouteImport.update({
   id: '/admin/projects',
   path: '/admin/projects',
@@ -141,12 +146,6 @@ const ProjectSecretsSplatRouteRoute =
     path: '/secrets/$',
     getParentRoute: () => ProjectRouteRoute,
   } as any);
-const AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute =
-  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport.update({
-    id: '/admin/(ee)/license',
-    path: '/admin/license',
-    getParentRoute: () => rootRouteImport,
-  } as any);
 const AdminGroupsIndexRoute = AdminGroupsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -156,6 +155,11 @@ const AdminGroupsSlugRouteRoute = AdminGroupsSlugRouteRouteImport.update({
   id: '/$slug',
   path: '/$slug',
   getParentRoute: () => AdminGroupsRouteRoute,
+} as any);
+const AdminOrganizationsIndexRoute = AdminOrganizationsIndexRouteImport.update({
+  id: '/admin/organizations/',
+  path: '/admin/organizations/',
+  getParentRoute: () => rootRouteImport,
 } as any);
 const ProjectAccessRolesSlugRouteRoute =
   ProjectAccessRolesSlugRouteRouteImport.update({
@@ -175,29 +179,21 @@ const AccountEmailConfirmTokenRoute =
     path: '/account/email/confirm/$token',
     getParentRoute: () => rootRouteImport,
   } as any);
-const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute =
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport.update({
-    id: '/admin/(ee)/organizations/',
-    path: '/admin/organizations/',
-    getParentRoute: () => rootRouteImport,
-  } as any);
-const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute =
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport.update({
-    id: '/admin/(ee)/organizations/$org/',
+const AdminOrganizationsOrgIndexRoute =
+  AdminOrganizationsOrgIndexRouteImport.update({
+    id: '/admin/organizations/$org/',
     path: '/admin/organizations/$org/',
     getParentRoute: () => rootRouteImport,
   } as any);
-const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute =
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport.update(
-    {
-      id: '/admin/(ee)/organizations/$org/guardrails/$slug',
-      path: '/admin/organizations/$org/guardrails/$slug',
-      getParentRoute: () => rootRouteImport,
-    } as any,
-  );
-const AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute =
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport.update({
-    id: '/admin/(ee)/organizations/$org/roles/$slug',
+const AdminOrganizationsOrgGuardrailsSlugRoute =
+  AdminOrganizationsOrgGuardrailsSlugRouteImport.update({
+    id: '/admin/organizations/$org/guardrails/$slug',
+    path: '/admin/organizations/$org/guardrails/$slug',
+    getParentRoute: () => rootRouteImport,
+  } as any);
+const AdminOrganizationsOrgRolesSlugRoute =
+  AdminOrganizationsOrgRolesSlugRouteImport.update({
+    id: '/admin/organizations/$org/roles/$slug',
     path: '/admin/organizations/$org/roles/$slug',
     getParentRoute: () => rootRouteImport,
   } as any);
@@ -213,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/access': typeof ProjectAccessRouteRoute;
   '/project-settings': typeof ProjectProjectSettingsRouteRoute;
   '/admin/groups': typeof AdminGroupsRouteRouteWithChildren;
+  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -222,16 +219,15 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute;
   '/reset-password/': typeof ResetPasswordIndexRoute;
   '/secrets/$': typeof ProjectSecretsSplatRouteRoute;
-  '/admin/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
+  '/admin/organizations/': typeof AdminOrganizationsIndexRoute;
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm/': typeof AccountEmailConfirmIndexRoute;
-  '/admin/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
-  '/admin/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
-  '/admin/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
-  '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
+  '/admin/organizations/$org/': typeof AdminOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/guardrails/$slug': typeof AdminOrganizationsOrgGuardrailsSlugRoute;
+  '/admin/organizations/$org/roles/$slug': typeof AdminOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
@@ -243,6 +239,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRouteRoute;
   '/access': typeof ProjectAccessRouteRoute;
   '/project-settings': typeof ProjectProjectSettingsRouteRoute;
+  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -252,16 +249,15 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute;
   '/reset-password': typeof ResetPasswordIndexRoute;
   '/secrets/$': typeof ProjectSecretsSplatRouteRoute;
-  '/admin/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups': typeof AdminGroupsIndexRoute;
+  '/admin/organizations': typeof AdminOrganizationsIndexRoute;
   '/access/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account/email/confirm': typeof AccountEmailConfirmIndexRoute;
-  '/admin/organizations': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
-  '/admin/organizations/$org': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
-  '/admin/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
-  '/admin/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
+  '/admin/organizations/$org': typeof AdminOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/guardrails/$slug': typeof AdminOrganizationsOrgGuardrailsSlugRoute;
+  '/admin/organizations/$org/roles/$slug': typeof AdminOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -276,6 +272,7 @@ export interface FileRoutesById {
   '/_project/access': typeof ProjectAccessRouteRoute;
   '/_project/project-settings': typeof ProjectProjectSettingsRouteRoute;
   '/admin/groups': typeof AdminGroupsRouteRouteWithChildren;
+  '/admin/license': typeof AdminLicenseRouteRoute;
   '/admin/projects': typeof AdminProjectsRouteRoute;
   '/admin/settings': typeof AdminSettingsRouteRoute;
   '/admin/users': typeof AdminUsersRouteRoute;
@@ -285,16 +282,15 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute;
   '/reset-password/': typeof ResetPasswordIndexRoute;
   '/_project/secrets/$': typeof ProjectSecretsSplatRouteRoute;
-  '/admin/(ee)/license': typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
   '/admin/groups/$slug': typeof AdminGroupsSlugRouteRoute;
   '/admin/groups/': typeof AdminGroupsIndexRoute;
+  '/admin/organizations/': typeof AdminOrganizationsIndexRoute;
   '/_project/access_/roles/$slug': typeof ProjectAccessRolesSlugRouteRoute;
   '/account_/email/confirm/$token': typeof AccountEmailConfirmTokenRoute;
   '/account_/email/confirm/': typeof AccountEmailConfirmIndexRoute;
-  '/admin/(ee)/organizations/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
-  '/admin/(ee)/organizations/$org/': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
-  '/admin/(ee)/organizations/$org/guardrails/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
-  '/admin/(ee)/organizations/$org/roles/$slug': typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
+  '/admin/organizations/$org/': typeof AdminOrganizationsOrgIndexRoute;
+  '/admin/organizations/$org/guardrails/$slug': typeof AdminOrganizationsOrgGuardrailsSlugRoute;
+  '/admin/organizations/$org/roles/$slug': typeof AdminOrganizationsOrgRolesSlugRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -309,6 +305,7 @@ export interface FileRouteTypes {
     | '/access'
     | '/project-settings'
     | '/admin/groups'
+    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -318,13 +315,12 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/reset-password/'
     | '/secrets/$'
-    | '/admin/license'
     | '/admin/groups/$slug'
     | '/admin/groups/'
+    | '/admin/organizations/'
     | '/access/roles/$slug'
     | '/account/email/confirm/$token'
     | '/account/email/confirm/'
-    | '/admin/organizations/'
     | '/admin/organizations/$org/'
     | '/admin/organizations/$org/guardrails/$slug'
     | '/admin/organizations/$org/roles/$slug';
@@ -339,6 +335,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/access'
     | '/project-settings'
+    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -348,13 +345,12 @@ export interface FileRouteTypes {
     | '/projects'
     | '/reset-password'
     | '/secrets/$'
-    | '/admin/license'
     | '/admin/groups/$slug'
     | '/admin/groups'
+    | '/admin/organizations'
     | '/access/roles/$slug'
     | '/account/email/confirm/$token'
     | '/account/email/confirm'
-    | '/admin/organizations'
     | '/admin/organizations/$org'
     | '/admin/organizations/$org/guardrails/$slug'
     | '/admin/organizations/$org/roles/$slug';
@@ -371,6 +367,7 @@ export interface FileRouteTypes {
     | '/_project/access'
     | '/_project/project-settings'
     | '/admin/groups'
+    | '/admin/license'
     | '/admin/projects'
     | '/admin/settings'
     | '/admin/users'
@@ -380,16 +377,15 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/reset-password/'
     | '/_project/secrets/$'
-    | '/admin/(ee)/license'
     | '/admin/groups/$slug'
     | '/admin/groups/'
+    | '/admin/organizations/'
     | '/_project/access_/roles/$slug'
     | '/account_/email/confirm/$token'
     | '/account_/email/confirm/'
-    | '/admin/(ee)/organizations/'
-    | '/admin/(ee)/organizations/$org/'
-    | '/admin/(ee)/organizations/$org/guardrails/$slug'
-    | '/admin/(ee)/organizations/$org/roles/$slug';
+    | '/admin/organizations/$org/'
+    | '/admin/organizations/$org/guardrails/$slug'
+    | '/admin/organizations/$org/roles/$slug';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -402,6 +398,7 @@ export interface RootRouteChildren {
   LoginRouteRoute: typeof LoginRouteRoute;
   SetupRouteRoute: typeof SetupRouteRoute;
   AdminGroupsRouteRoute: typeof AdminGroupsRouteRouteWithChildren;
+  AdminLicenseRouteRoute: typeof AdminLicenseRouteRoute;
   AdminProjectsRouteRoute: typeof AdminProjectsRouteRoute;
   AdminSettingsRouteRoute: typeof AdminSettingsRouteRoute;
   AdminUsersRouteRoute: typeof AdminUsersRouteRoute;
@@ -410,13 +407,12 @@ export interface RootRouteChildren {
   InviteIndexRoute: typeof InviteIndexRoute;
   ProjectsIndexRoute: typeof ProjectsIndexRoute;
   ResetPasswordIndexRoute: typeof ResetPasswordIndexRoute;
-  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute;
+  AdminOrganizationsIndexRoute: typeof AdminOrganizationsIndexRoute;
   AccountEmailConfirmTokenRoute: typeof AccountEmailConfirmTokenRoute;
   AccountEmailConfirmIndexRoute: typeof AccountEmailConfirmIndexRoute;
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute;
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute;
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute;
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute;
+  AdminOrganizationsOrgIndexRoute: typeof AdminOrganizationsOrgIndexRoute;
+  AdminOrganizationsOrgGuardrailsSlugRoute: typeof AdminOrganizationsOrgGuardrailsSlugRoute;
+  AdminOrganizationsOrgRolesSlugRoute: typeof AdminOrganizationsOrgRolesSlugRoute;
 }
 
 declare module '@tanstack/react-router' {
@@ -498,6 +494,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminGroupsRouteRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/admin/license': {
+      id: '/admin/license';
+      path: '/admin/license';
+      fullPath: '/admin/license';
+      preLoaderRoute: typeof AdminLicenseRouteRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/admin/projects': {
       id: '/admin/projects';
       path: '/admin/projects';
@@ -561,13 +564,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectSecretsSplatRouteRouteImport;
       parentRoute: typeof ProjectRouteRoute;
     };
-    '/admin/(ee)/license': {
-      id: '/admin/(ee)/license';
-      path: '/admin/license';
-      fullPath: '/admin/license';
-      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
     '/admin/groups/': {
       id: '/admin/groups/';
       path: '/';
@@ -581,6 +577,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/groups/$slug';
       preLoaderRoute: typeof AdminGroupsSlugRouteRouteImport;
       parentRoute: typeof AdminGroupsRouteRoute;
+    };
+    '/admin/organizations/': {
+      id: '/admin/organizations/';
+      path: '/admin/organizations';
+      fullPath: '/admin/organizations/';
+      preLoaderRoute: typeof AdminOrganizationsIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
     };
     '/_project/access_/roles/$slug': {
       id: '/_project/access_/roles/$slug';
@@ -603,32 +606,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountEmailConfirmTokenRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/admin/(ee)/organizations/': {
-      id: '/admin/(ee)/organizations/';
-      path: '/admin/organizations';
-      fullPath: '/admin/organizations/';
-      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    '/admin/(ee)/organizations/$org/': {
-      id: '/admin/(ee)/organizations/$org/';
+    '/admin/organizations/$org/': {
+      id: '/admin/organizations/$org/';
       path: '/admin/organizations/$org';
       fullPath: '/admin/organizations/$org/';
-      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRouteImport;
+      preLoaderRoute: typeof AdminOrganizationsOrgIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/admin/(ee)/organizations/$org/guardrails/$slug': {
-      id: '/admin/(ee)/organizations/$org/guardrails/$slug';
+    '/admin/organizations/$org/guardrails/$slug': {
+      id: '/admin/organizations/$org/guardrails/$slug';
       path: '/admin/organizations/$org/guardrails/$slug';
       fullPath: '/admin/organizations/$org/guardrails/$slug';
-      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRouteImport;
+      preLoaderRoute: typeof AdminOrganizationsOrgGuardrailsSlugRouteImport;
       parentRoute: typeof rootRouteImport;
     };
-    '/admin/(ee)/organizations/$org/roles/$slug': {
-      id: '/admin/(ee)/organizations/$org/roles/$slug';
+    '/admin/organizations/$org/roles/$slug': {
+      id: '/admin/organizations/$org/roles/$slug';
       path: '/admin/organizations/$org/roles/$slug';
       fullPath: '/admin/organizations/$org/roles/$slug';
-      preLoaderRoute: typeof AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRouteImport;
+      preLoaderRoute: typeof AdminOrganizationsOrgRolesSlugRouteImport;
       parentRoute: typeof rootRouteImport;
     };
   }
@@ -675,6 +671,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRouteRoute: LoginRouteRoute,
   SetupRouteRoute: SetupRouteRoute,
   AdminGroupsRouteRoute: AdminGroupsRouteRouteWithChildren,
+  AdminLicenseRouteRoute: AdminLicenseRouteRoute,
   AdminProjectsRouteRoute: AdminProjectsRouteRoute,
   AdminSettingsRouteRoute: AdminSettingsRouteRoute,
   AdminUsersRouteRoute: AdminUsersRouteRoute,
@@ -683,18 +680,13 @@ const rootRouteChildren: RootRouteChildren = {
   InviteIndexRoute: InviteIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   ResetPasswordIndexRoute: ResetPasswordIndexRoute,
-  AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute:
-    AdmineeDotDotDotDotDotDotEeRoutesLicenseRouteRoute,
+  AdminOrganizationsIndexRoute: AdminOrganizationsIndexRoute,
   AccountEmailConfirmTokenRoute: AccountEmailConfirmTokenRoute,
   AccountEmailConfirmIndexRoute: AccountEmailConfirmIndexRoute,
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute:
-    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsIndexRoute,
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute:
-    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgIndexRoute,
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute:
-    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgGuardrailsSlugRoute,
-  AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute:
-    AdmineeDotDotDotDotDotDotEeRoutesOrganizationsOrgRolesSlugRoute,
+  AdminOrganizationsOrgIndexRoute: AdminOrganizationsOrgIndexRoute,
+  AdminOrganizationsOrgGuardrailsSlugRoute:
+    AdminOrganizationsOrgGuardrailsSlugRoute,
+  AdminOrganizationsOrgRolesSlugRoute: AdminOrganizationsOrgRolesSlugRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -681,7 +681,7 @@ function parseBody(raw: BodyInit | null | undefined): unknown {
 const fail = (status: number, code: string, message: string, params?: Record<string, unknown>) =>
   json(status, { error: params ? { code, message, params } : { code, message } });
 
-/** For an area's fake built on top of this one (`src/ee/test`): the same answers and paging. */
+/** For an area's fake built on top of this one (`organizations.ts`): the same answers and paging. */
 export { fail as fakeFail, json as fakeJson, paged as fakePaged, matchesSearch as fakeMatches };
 
 /** The fake server's key policy: a colon is set to warn, so it must be acknowledged. */

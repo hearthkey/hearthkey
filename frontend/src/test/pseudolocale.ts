@@ -1,6 +1,6 @@
 /**
  * The pseudolocale check every route's en-XA render ends with
- * (`routes/pseudolocale.test.tsx`, and the enterprise pages' own tests). Under en-XA every letter the
+ * (`routes/pseudolocale.test.tsx`, and the organization pages' own tests). Under en-XA every letter the
  * catalogue owns is accented, so a plain English sentence still on screen is
  * a sentence that never reached messages/en.json; prose that arrives through
  * a prop (aria-label, placeholder, title) is read off the DOM as well.

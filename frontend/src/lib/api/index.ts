@@ -25,3 +25,6 @@ export * from './users';
 export * from './groups';
 export * from './instance';
 export * from './organizations';
+export * from './organizationUsers';
+export * from './organizationPolicy';
+export * from './license';

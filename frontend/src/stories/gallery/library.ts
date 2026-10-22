@@ -5,15 +5,9 @@ export type StoryMeta = { name?: string; description?: string };
 
 type StoryModule = { default: ComponentType; story?: StoryMeta };
 
-// A story is a file: src/stories/<order>-<group>/<order>-<name>.tsx, or the
-// same under src/ee/stories for the enterprise components. The gallery's own
-// files carry no numeric prefix, so the pattern never sees them. The
-// gallery is never built into a release, so listing the enterprise stories
-// here puts nothing proprietary into the open build.
-const modules = import.meta.glob<StoryModule>(
-  ['../[0-9]*-*/[0-9]*-*.tsx', '../../ee/stories/[0-9]*-*/[0-9]*-*.tsx'],
-  { eager: true },
-);
+// A story is a file: src/stories/<order>-<group>/<order>-<name>.tsx. The
+// gallery's own files carry no numeric prefix, so the pattern never sees them.
+const modules = import.meta.glob<StoryModule>('../[0-9]*-*/[0-9]*-*.tsx', { eager: true });
 
 export type Story = {
   /** `group/name`, the hash route. */
@@ -60,9 +54,7 @@ function build(): Group[] {
       name: mod.story?.name ?? titleCase(s.slug),
       description: mod.story?.description,
       Component: mod.default,
-      path: path.startsWith('../../ee/')
-        ? `src/ee/stories/${dir}/${file}`
-        : `src/stories/${dir}/${file}`,
+      path: `src/stories/${dir}/${file}`,
     });
   }
   const list = [...groups.values()].sort(
