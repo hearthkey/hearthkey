@@ -66,6 +66,7 @@ import {
   resetUserMfa,
   sendPasswordReset,
   setUserStatus,
+  statusQueryOptions,
   updateUserInstanceRole,
   userCountQueryOptions,
   userPageQueryOptions,
@@ -253,7 +254,11 @@ export function UserAdmin({
     (params) => userPageQueryOptions(params, scope),
     (d) => d.items.length,
   );
-  const columns = scope ? 7 : 8;
+  // On the instance's list, wherever organizations are licensed or one owns
+  // someone on this page; a scope's own list is all one organization's.
+  const licensed = useQuery(statusQueryOptions).data?.features.organizations ?? false;
+  const showOrganization = !scope && (licensed || page.items.some((u) => u.organization));
+  const columns = (scope ? 7 : 8) + (showOrganization ? 1 : 0);
   // The scope's own people come first and its members from outside after
   // them, as the server orders them; the second kind gets a heading of its own.
   const firstExternal = page.items.findIndex(isExternal);
@@ -297,6 +302,7 @@ export function UserAdmin({
           <TableRow>
             <TableHead>{m.admin_users_column_name()}</TableHead>
             <TableHead>{m.admin_users_column_email()}</TableHead>
+            {showOrganization ? <TableHead>{m.admin_users_column_organization()}</TableHead> : null}
             {scope ? null : <TableHead>{m.admin_users_column_instance_role()}</TableHead>}
             <TableHead>{m.admin_users_column_status()}</TableHead>
             <TableHead>{m.admin_users_column_two_step()}</TableHead>
@@ -320,6 +326,7 @@ export function UserAdmin({
                 ) : null}
                 <UserRow
                   scope={scope}
+                  showOrganization={showOrganization}
                   user={u}
                   isSelf={u.id === selfId}
                   isExternal={isExternal(u)}
@@ -460,6 +467,7 @@ function TwoStepSummary({ user, requiresMfa }: { user: AdminUser; requiresMfa: b
 
 function UserRow({
   scope,
+  showOrganization,
   user,
   isSelf,
   isExternal,
@@ -469,6 +477,7 @@ function UserRow({
   onSendLink,
 }: {
   scope?: OrganizationScope;
+  showOrganization: boolean;
   user: AdminUser;
   isSelf: boolean;
   isExternal: boolean;
@@ -540,10 +549,20 @@ function UserRow({
       <TableCell dir="ltr" className="text-accent">
         {user.email}
       </TableCell>
+      {showOrganization ? (
+        <TableCell className="text-label">
+          {user.organization ? (
+            <bdi>{user.organization.name}</bdi>
+          ) : (
+            <span className="text-muted">{m.common_dash()}</span>
+          )}
+        </TableCell>
+      ) : null}
       {scope ? null : (
         <TableCell>
           {user.instanceRole === null ? (
-            <OwnedBy user={user} />
+            // Owned by an organization, which the column beside this names.
+            <span className="text-muted">{m.common_dash()}</span>
           ) : (
             <Badge variant={user.instanceRole === 'admin' ? 'default' : 'outline'}>
               {instanceRoleName(user.instanceRole)}

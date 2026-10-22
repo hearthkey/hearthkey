@@ -419,6 +419,7 @@
   "admin_users_column_instance_role": "Instance role",
   "admin_users_column_last_sign_in": "Last sign-in",
   "admin_users_column_name": "Name",
+  "admin_users_column_organization": "Organization",
   "admin_users_column_status": "Status",
   "admin_users_column_two_step": "Two-step",
   "admin_users_confirm_disable_description": "This revokes every session and sign-in for them right away. Enabling them again restores them exactly as they were.",

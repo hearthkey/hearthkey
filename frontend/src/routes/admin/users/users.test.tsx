@@ -98,6 +98,8 @@ describe('admin users', () => {
     expect(screen.getByText('Not set yet')).toBeInTheDocument();
     expect(screen.getByText('Platform')).toBeInTheDocument();
     expect(screen.getByText('App')).toBeInTheDocument(); // Sam's authenticator
+    // A community server where nobody belongs to an organization: no column for one.
+    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
   });
 
   it('asks the server for one page, and counts each status with one row', async () => {
@@ -296,7 +298,7 @@ describe('admin users', () => {
     expect(patch.body).toEqual({ instanceRole: 'admin' });
   });
 
-  it('names the organization that owns a person in place of an instance role, and offers no role change', async () => {
+  it('names the organization that owns a person in its own column, and offers no role change', async () => {
     const api = seeded();
     api.users.push({
       id: 'u-olive',
@@ -309,8 +311,12 @@ describe('admin users', () => {
     });
     await openPage(api);
     const row = (await screen.findByText('Olive Owned')).closest('tr')!;
-    expect(row).toHaveTextContent('Owned by Acme');
+    // Name, email, then the organization: Acme for Olive, a dash for Sam.
+    expect(screen.getAllByRole('columnheader')[2]).toHaveTextContent('Organization');
+    expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('Acme');
     expect(row).not.toHaveTextContent('Member');
+    const sam = (await screen.findByText('Sam Whitfield')).closest('tr')!;
+    expect(within(sam).getAllByRole('cell')[2]).toHaveTextContent(/^–$/);
     const user = userEvent.setup();
     const menu = await openRowMenu(user, 'Olive Owned');
     expect(within(menu).queryByRole('menuitem', { name: 'Change instance role' })).toBeNull();

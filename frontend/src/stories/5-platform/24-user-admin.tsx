@@ -9,7 +9,7 @@ import { Example } from '../gallery/helpers';
 export const story = {
   name: 'User admin',
   description:
-    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role, or the organization that owns it; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
+    'The people table the instance users page and an organization’s People tab share. Without scope it lists every account with its instance role and, where organizations are licensed or own someone, an Organization column naming the owner; with scope it lists the organization’s own people, then (isExternal) its members from outside under a heading, with no account actions. may turns actions off; inviteRefusal disables Invite and says why.',
 };
 
 const person = (
@@ -61,7 +61,8 @@ const organizationPeople = [
 
 /**
  * The gallery has no server: while this story is on screen it answers the
- * people and group lists from the rows above, the way the server pages them.
+ * people and group lists from the rows above, the way the server pages them,
+ * and the status, licensed.
  */
 function useFakeServer() {
   useEffect(() => {
@@ -72,6 +73,10 @@ function useFakeServer() {
         'http://x',
       );
       const scoped = url.pathname.startsWith('/api/v1/organizations/');
+      // Licensed, so the instance's list has its Organization column.
+      if (url.pathname === '/api/v1/status') {
+        return Response.json({ licensed: true, features: { organizations: true } });
+      }
       if (url.pathname.endsWith('/users')) {
         const status = url.searchParams.get('status');
         const rows = (scoped ? organizationPeople : instancePeople).filter(
