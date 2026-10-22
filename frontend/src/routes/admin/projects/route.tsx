@@ -43,6 +43,7 @@ import {
   joinProject,
   projectQueryOptions,
   restoreProject,
+  statusQueryOptions,
 } from '@/lib/api';
 import type {
   AdminProject,
@@ -86,9 +87,10 @@ function AdminProjectsPage() {
 function AllProjectsCard() {
   const { data: projects } = useSuspenseQuery(allProjectsQueryOptions);
   const deletedCount = projects.filter((p) => p.deletedAt).length;
-  // Only where an organization owns something: an instance without them
-  // would show a column of dashes.
-  const showOrganization = projects.some((p) => p.organization);
+  // Wherever organizations are licensed or one owns a project: a community
+  // instance would otherwise show a column of dashes.
+  const licensed = useQuery(statusQueryOptions).data?.features.organizations ?? false;
+  const showOrganization = licensed || projects.some((p) => p.organization);
 
   return (
     <div className="rounded-lg border border-border bg-container">
@@ -117,7 +119,7 @@ function AllProjectsCard() {
         </TableHeader>
         <TableBody>
           {projects.length === 0 ? (
-            <TableEmpty colSpan={4}>{m.admin_projects_empty()}</TableEmpty>
+            <TableEmpty colSpan={showOrganization ? 5 : 4}>{m.admin_projects_empty()}</TableEmpty>
           ) : (
             projects.map((project) => (
               <ProjectRow key={project.id} project={project} showOrganization={showOrganization} />
@@ -175,7 +177,7 @@ function ProjectRow({
           {project.organization ? (
             <bdi>{project.organization.name}</bdi>
           ) : (
-            <span className="text-muted">{m.admin_projects_no_organization()}</span>
+            <span className="text-muted">{m.common_dash()}</span>
           )}
         </TableCell>
       ) : null}

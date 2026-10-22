@@ -301,7 +301,6 @@
   "admin_projects_join_confirm_description": "Joining makes you its admin and is recorded where its other admins will see it.",
   "admin_projects_join_confirm_title": "Join <name>{name}</name>?",
   "admin_projects_no_admins": "–",
-  "admin_projects_no_organization": "–",
   "admin_projects_not_member": "Not a member",
   "admin_projects_privilege_add_button": "Add…",
   "admin_projects_privilege_admins_row": "Instance admins",
