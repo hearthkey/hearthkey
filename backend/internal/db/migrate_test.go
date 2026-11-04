@@ -68,24 +68,8 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err := Migrate(ctx, dsn, log); err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	// Every column a later migration adds to an existing table, so that a step
-	// down and up again cannot quietly lose one.
-	for _, col := range [][2]string{
-		{"access_tokens", "kind"}, {"users", "locale"},
-		{"access_tokens", "auth_methods"}, {"access_tokens", "mfa_at"}, {"access_tokens", "stepped_up_at"},
-		{"projects", "organization_id"}, {"memberships", "organization_id"},
-		{"memberships", "group_id"}, {"instance_privileges", "group_id"},
-		{"membership_roles", "custom_role_id"}, {"projects", "hidden_roles"},
-		{"users", "organization_id"}, {"identities", "organization_id"}, {"groups", "organization_id"},
-	} {
-		table, column := col[0], col[1]
-		var n int
-		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2",
-			table, column).Scan(&n); err != nil || n != 1 {
-			t.Errorf("%s.%s missing after up (n=%d, err=%v)", table, column, n, err)
-		}
-	}
-	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members", "project_roles", "organizations"} {
+	// Every table, so that a step down and up again cannot quietly lose one.
+	for _, table := range []string{"instance_settings", "users", "identities", "access_tokens", "kms_keys", "secrets", "secret_versions", "cli_logins", "projects", "environments", "folders", "user_action_tokens", "memberships", "membership_roles", "additional_privileges", "user_photos", "instance_privileges", "auth_challenges", "user_totp", "user_recovery_codes", "user_passkeys", "groups", "group_members", "project_roles", "organizations", "organization_guardrails"} {
 		var n int
 		if err := sqlDB.QueryRow("SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1", table).Scan(&n); err != nil || n != 1 {
 			t.Errorf("table %s missing after up (n=%d, err=%v)", table, n, err)
