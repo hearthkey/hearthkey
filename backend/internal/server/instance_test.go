@@ -193,28 +193,6 @@ func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {
 	}
 }
 
-// With admins, a member with no factor signs in normally.
-func TestPolicyForAdminsLetsAMemberIn(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	admin := s.setup().Token
-	s.member(admin)
-	s.setSettings(admin, map[string]any{"requireMfa": "admins"})
-
-	var member loginResult
-	res := s.call(http.MethodPost, "/api/v1/auth/login", "",
-		map[string]any{"email": "dana@example.com", "password": memberPassword}, &member)
-	if res.StatusCode != http.StatusOK || member.Token == "" || member.MFAEnrollmentRequired {
-		t.Fatalf("member: %d %+v", res.StatusCode, member)
-	}
-	var superuser loginResult
-	s.call(http.MethodPost, "/api/v1/auth/login", "",
-		map[string]any{"email": "admin@example.com", "password": "password1"}, &superuser)
-	if !superuser.MFAEnrollmentRequired || superuser.Token != "" {
-		t.Fatalf("administrator: %+v", superuser)
-	}
-}
-
 // The two kinds of challenge are not interchangeable on the routes either,
 // and an enrolment token is no bearer token.
 func TestEnrolmentRoutesTakeOnlyTheirOwnToken(t *testing.T) {

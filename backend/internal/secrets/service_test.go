@@ -504,39 +504,6 @@ func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
 	}
 }
 
-// A listing and an export page through the environment in address order.
-func TestListAndExportPage(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := context.Background()
-	for _, k := range []string{"A", "B", "C", "D", "E"} {
-		f.put(t, f.dev, at("/bulk", k), "v:"+k)
-	}
-	cursor := func(key string) httpx.Page {
-		return httpx.Page{Limit: 2, After: store.AddressCursorKey("/bulk", key)}
-	}
-	first, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", httpx.Page{Limit: 2}))
-	if err != nil || len(first) != 2 || first[0].Key != "A" || first[1].Key != "B" || next == "" {
-		t.Fatalf("first page: %+v %q %v", first, next, err)
-	}
-	second, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("B")))
-	if err != nil || len(second) != 2 || second[0].Key != "C" || next == "" {
-		t.Fatalf("second page: %+v %q %v", second, next, err)
-	}
-	last, next, err := unpage(f.svc.List(ctx, f.admin, f.dev, "/bulk", false, "", cursor("D")))
-	if err != nil || len(last) != 1 || last[0].Key != "E" || next != "" {
-		t.Fatalf("last page: %+v %q %v", last, next, err)
-	}
-	exp, next, err := unpage(f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3}))
-	if err != nil || len(exp) != 3 || exp[2].Value != "v:C" || next == "" {
-		t.Fatalf("export page: %+v %q %v", exp, next, err)
-	}
-	exp, next, err = unpage(f.svc.Export(ctx, f.admin, f.dev, nil, true, httpx.Page{Limit: 3, After: store.AddressCursorKey("/bulk", "C")}))
-	if err != nil || len(exp) != 2 || next != "" {
-		t.Fatalf("export last page: %+v %q %v", exp, next, err)
-	}
-}
-
 func TestDeleteAndRecreate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

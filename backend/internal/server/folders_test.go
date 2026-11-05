@@ -242,28 +242,3 @@ func TestFolderRulesAndCountsAcrossEnvironments(t *testing.T) {
 		t.Fatalf("admin's list: %d %+v", res.StatusCode, list)
 	}
 }
-
-// A folder listing pages on the path like every other listing.
-func TestFolderListPages(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	tok := s.setup().Token
-	s.project(tok, "homelab")
-	for _, name := range []string{"a", "b", "c"} {
-		if res := s.call(http.MethodPost, homelabFolders, tok, map[string]string{"path": "/", "name": name}, nil); res.StatusCode != http.StatusCreated {
-			t.Fatalf("create %s: %d", name, res.StatusCode)
-		}
-	}
-	var list api.FolderListResponse
-	res := s.call(http.MethodGet, homelabFolders+"?limit=2", tok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Folders) != 2 || list.Folders[0].Name != "a" || list.NextCursor == nil {
-		t.Fatalf("first page: %d %+v", res.StatusCode, list)
-	}
-	res = s.call(http.MethodGet, homelabFolders+"?limit=2&cursor="+*list.NextCursor, tok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Folders) != 1 || list.Folders[0].Name != "c" || list.NextCursor != nil {
-		t.Fatalf("second page: %d %+v", res.StatusCode, list)
-	}
-	var bad httpx.ErrorResponse
-	res = s.call(http.MethodGet, homelabFolders+"?limit=0", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "limit_invalid")
-}

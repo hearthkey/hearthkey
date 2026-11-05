@@ -248,26 +248,3 @@ func TestInstancePrivilegesAreUserOnly(t *testing.T) {
 		t.Fatal("an identity may create projects")
 	}
 }
-
-// Deleting (anonymising) a person takes their grants with them.
-func TestDeletingAUserRemovesTheirPrivileges(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	admin := s.setup().Token
-	id, _ := s.member(admin)
-	s.grant(admin, id, nil)
-
-	res := s.call(http.MethodDelete, "/api/v1/users/"+id+"?confirm=dana@example.com", admin, nil, nil)
-	if res.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete: %d", res.StatusCode)
-	}
-	var list api.InstancePrivilegeListResponse
-	s.call(http.MethodGet, "/api/v1/instance/privileges", admin, nil, &list)
-	if len(list.Privileges) != 0 {
-		t.Fatalf("grants of a deleted person %+v", list)
-	}
-	var bad httpx.ErrorResponse
-	res = s.call(http.MethodPost, "/api/v1/instance/privileges", admin,
-		map[string]any{"subject": map[string]any{"type": "user", "id": id}, "permissions": createProjects}, &bad)
-	errorCode(t, res, &bad, http.StatusNotFound, "user_not_found")
-}

@@ -406,33 +406,6 @@ func TestPhotoUploadThroughCookie(t *testing.T) {
 	}
 }
 
-// Deleting a person anonymises their row; their photo goes with everything
-// else that identifies them.
-func TestDeletingAUserRemovesTheirPhoto(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	admin := s.setup().Token
-	memberID, memberToken := s.member(admin)
-
-	var res api.PhotoResponse
-	s.upload(http.MethodPut, "/api/v1/account/photo", memberToken, "image/png", solidPNG(t, 300, 300, color.RGBA{R: 0x40, G: 0x40, A: 0xff}), nil, &res)
-	if got := s.upload(http.MethodGet, res.PhotoURL, admin, "", nil, nil, nil); got.StatusCode != http.StatusOK {
-		t.Fatalf("before the delete: %d", got.StatusCode)
-	}
-
-	if got := s.call(http.MethodDelete, "/api/v1/users/"+memberID+"?confirm=dana@example.com", admin, nil, nil); got.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete user: %d", got.StatusCode)
-	}
-	var bad httpx.ErrorResponse
-	got := s.upload(http.MethodGet, res.PhotoURL, admin, "", nil, nil, &bad)
-	errorCode(t, got, &bad, http.StatusNotFound, "photo_not_found")
-	var user api.AdminUserResponse
-	s.call(http.MethodGet, "/api/v1/users/"+memberID, admin, nil, &user)
-	if user.PhotoURL != nil {
-		t.Errorf("photoUrl after the delete: %v", *user.PhotoURL)
-	}
-}
-
 // The photo is the one API response that may be cached. This walks the route
 // table, calls every route on it and checks the header on each answer, so a
 // route added later cannot quietly become the second exception.

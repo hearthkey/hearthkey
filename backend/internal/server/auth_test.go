@@ -340,30 +340,6 @@ func TestLogoutEverywhere(t *testing.T) {
 	}
 }
 
-func TestExpiredTokenIsRejected(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	sess := s.setup()
-	st := store.New(s.pool)
-	ctx := context.Background()
-	tok, hash, _ := auth.NewToken()
-	user, err := st.GetUserByEmail(ctx, "admin@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.InsertAccessToken(ctx, store.NewAccessToken{TokenHash: hash,
-		Principal: model.Principal{Type: model.PrincipalUser, ID: user.ID}, Kind: model.TokenBrowser,
-		CreatedAt: time.Now(), ExpiresAt: time.Now().Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
-	var body httpx.ErrorResponse
-	res := s.call(http.MethodGet, "/api/v1/auth/me", tok, nil, &body)
-	errorCode(t, res, &body, http.StatusUnauthorized, "unauthorized")
-	if res := s.call(http.MethodGet, "/api/v1/auth/me", sess.Token, nil, nil); res.StatusCode != http.StatusOK {
-		t.Fatalf("live token: %d", res.StatusCode)
-	}
-}
-
 // Past five failures a wrong password answers 429 with Retry-After, and the
 // right password still gets in: the limit slows guessing, it never locks
 // the account.

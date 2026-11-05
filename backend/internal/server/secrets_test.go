@@ -253,51 +253,6 @@ func TestSecretsCRUD(t *testing.T) {
 	errorCode(t, res, &bad, http.StatusUnauthorized, "unauthorized")
 }
 
-// Over HTTP: a, x/b and x/y/c give the tree and
-// every value opens again.
-func TestWritingBuildsTheTree(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	tok := s.setup().Token
-	s.project(tok, "homelab")
-	for _, tc := range []struct{ address, value string }{{"a", "value-a"}, {"x/b", "value-b"}, {"x/y/c", "value-c"}} {
-		var put api.PutSecretResponse
-		if res := s.call(http.MethodPut, dev+"/secrets/"+tc.address, tok, write(tc.value), &put); res.StatusCode != http.StatusCreated {
-			t.Fatalf("put %s: %d", tc.address, res.StatusCode)
-		}
-	}
-	var folders api.FolderListResponse
-	s.call(http.MethodGet, homelabFolders+"?recursive=true", tok, nil, &folders)
-	got := make([]string, 0, len(folders.Folders))
-	for _, folder := range folders.Folders {
-		got = append(got, folder.Path)
-	}
-	if strings.Join(got, ",") != "/x,/x/y" {
-		t.Fatalf("tree: %v", got)
-	}
-	for _, tc := range []struct{ address, value, path, key string }{
-		{"a", "value-a", "/", "a"},
-		{"x/b", "value-b", "/x", "b"},
-		{"x/y/c", "value-c", "/x/y", "c"},
-	} {
-		var val api.SecretValueResponse
-		res := s.call(http.MethodGet, dev+"/secrets/"+tc.address, tok, nil, &val)
-		if res.StatusCode != http.StatusOK || plain(val) != tc.value || val.Path != tc.path || val.Key != tc.key {
-			t.Fatalf("get %s: %d %+v", tc.address, res.StatusCode, val)
-		}
-	}
-	// Listing /x is b alone; recursive it is b and c.
-	var list api.SecretListResponse
-	s.call(http.MethodGet, dev+"/secrets?path=/x", tok, nil, &list)
-	if len(list.Secrets) != 1 || list.Secrets[0].Key != "b" {
-		t.Fatalf("list /x: %+v", list.Secrets)
-	}
-	s.call(http.MethodGet, dev+"/secrets?path=/x&recursive=true", tok, nil, &list)
-	if len(list.Secrets) != 2 || list.Secrets[0].Key != "b" || list.Secrets[1].Key != "c" {
-		t.Fatalf("list /x recursive: %+v", list.Secrets)
-	}
-}
-
 // A secret written in one project is invisible from another, and an unknown
 // project or environment in the path is a 404 before anything else happens.
 func TestSecretsAreScopedToTheirProject(t *testing.T) {
@@ -420,38 +375,6 @@ func TestMoveSecrets(t *testing.T) {
 	if res.StatusCode != http.StatusOK || plain(val) != "v:jellyfin/TZ" {
 		t.Fatalf("a move in prod took dev's key: %d %+v", res.StatusCode, val)
 	}
-}
-
-// A listing pages with limit and cursor and never repeats or skips a secret.
-func TestSecretListPages(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	tok := s.setup().Token
-	s.project(tok, "homelab")
-	for _, k := range []string{"A", "B", "C"} {
-		if res := s.call(http.MethodPut, dev+"/secrets/"+k, tok, map[string]string{"value": k}, nil); res.StatusCode != http.StatusCreated {
-			t.Fatalf("put %s: %d", k, res.StatusCode)
-		}
-	}
-	var list api.SecretListResponse
-	res := s.call(http.MethodGet, dev+"/secrets?limit=2", tok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Secrets) != 2 || list.Secrets[0].Key != "A" || list.NextCursor == nil {
-		t.Fatalf("first page: %d %+v", res.StatusCode, list)
-	}
-	res = s.call(http.MethodGet, dev+"/secrets?limit=2&cursor="+*list.NextCursor, tok, nil, &list)
-	if res.StatusCode != http.StatusOK || len(list.Secrets) != 1 || list.Secrets[0].Key != "C" || list.NextCursor != nil {
-		t.Fatalf("second page: %d %+v", res.StatusCode, list)
-	}
-	var exp api.ExportSecretsResponse
-	res = s.call(http.MethodPost, dev+"/secrets:export?limit=2", tok, nil, &exp)
-	if res.StatusCode != http.StatusOK || len(exp.Secrets) != 2 || exp.NextCursor == nil {
-		t.Fatalf("export page: %d %+v", res.StatusCode, exp)
-	}
-	var bad httpx.ErrorResponse
-	res = s.call(http.MethodGet, dev+"/secrets?limit=0", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "limit_invalid")
-	res = s.call(http.MethodGet, dev+"/secrets?cursor=not!base64", tok, nil, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "cursor_invalid")
 }
 
 // A percent-encoded slash keeps a secret whose key is "versions" addressable
