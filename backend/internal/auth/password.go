@@ -29,7 +29,8 @@ type Argon2Params struct {
 // for interactive logins: 64 MiB, one pass, four lanes.
 var DefaultArgon2Params = Argon2Params{Memory: 64 * 1024, Time: 1, Threads: 4, SaltLen: 16, KeyLen: 32}
 
-// testArgon2Params keep the test suite fast; never used by the server.
+// testArgon2Params keep the test suite fast; the server uses them only when a
+// test tunes it (Tuning.CheapHashes).
 var testArgon2Params = Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 
 // ErrMalformedHash means a stored hash string is not in the expected format.

@@ -88,6 +88,7 @@ func newPhotoServer(t *testing.T, opts Options) *dbServer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opts.AuthTuning = fastAuth()
 	ts := httptest.NewServer(New(config.Config{}, pool, ring, log, opts))
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t, logs: logs}

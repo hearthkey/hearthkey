@@ -204,6 +204,33 @@ func newService(st *store.Store, ring *kms.Ring, sink audit.Sink, mailer *mail.M
 	}
 }
 
+// Tuning makes the deliberately slow parts of checking a credential fast. It
+// exists for tests that drive the whole server through its HTTP handler; the
+// server itself never sets one.
+type Tuning struct {
+	// CheapHashes hashes new passwords and client secrets with the cheap
+	// parameters this package's own tests use. Stored hashes carry their
+	// parameters, so they verify either way.
+	CheapHashes bool
+	// Sleep replaces waiting out a credential's backoff delay. The delay is
+	// still computed and still reported to the caller.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// Tune applies t. Call it before the service handles anything.
+func (s *Service) Tune(t Tuning) {
+	if t.CheapHashes {
+		dummy, err := HashPassword(uuid.NewString(), testArgon2Params)
+		if err != nil {
+			panic(err)
+		}
+		s.params, s.dummyHash = testArgon2Params, dummy
+	}
+	if t.Sleep != nil {
+		s.credLimiter.sleep = t.Sleep
+	}
+}
+
 // hashSlot takes one of the process-wide Argon2 slots, waiting at most
 // hashWait for one to free up.
 func (s *Service) hashSlot(ctx context.Context) (release func(), err error) {

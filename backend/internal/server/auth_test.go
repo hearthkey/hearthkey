@@ -87,10 +87,18 @@ func newDBServerOpts(t *testing.T, cfg config.Config, opts Options) *dbServer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opts.AuthTuning = fastAuth()
 	h := New(cfg, pool, ring, log, opts)
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 	return &dbServer{Server: ts, pool: pool, t: t, logs: logs}
+}
+
+// fastAuth is what every database-backed test server runs with: cheap
+// password hashes, and backoff delays that are computed and reported but
+// not slept, so a test of the limiter's answers does not sit out its delays.
+func fastAuth() *auth.Tuning {
+	return &auth.Tuning{CheapHashes: true, Sleep: func(context.Context, time.Duration) error { return nil }}
 }
 
 // call sends a JSON request and decodes the response into out when non-nil.

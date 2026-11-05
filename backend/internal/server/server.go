@@ -78,6 +78,10 @@ type Options struct {
 	// test can drive those answers by hand. Nil is the organization service
 	// the /organizations routes are served by.
 	Organizations organizations.Layer
+	// AuthTuning, when set, makes credential checks fast for tests that drive
+	// the whole server: cheap password hashes and backoff delays that are not
+	// slept. Main never sets it.
+	AuthTuning *auth.Tuning
 }
 
 // New builds the root http.Handler. pool and ring may be nil in tests;
@@ -119,6 +123,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, ring *kms.Ring, log *slog.Logger
 			log.Info("passkeys", "rp_id", rp.ID, "origins", rp.Origins)
 		}
 		s.auth = auth.NewService(st, ring, opts.Audit, opts.Mail, log, cfg.KeyPolicy, rp, cfg.SetupToken())
+		if opts.AuthTuning != nil {
+			s.auth.Tune(*opts.AuthTuning)
+		}
 		s.auth.UseOrganizations(s.orgs)
 		// Every mailed or displayed link comes from the configured public
 		// URL, never from a request.

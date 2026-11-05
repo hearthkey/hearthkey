@@ -82,7 +82,9 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	build := func(enabled bool) http.Handler {
-		return server.New(config.Config{Organizations: enabled}, pool, ring, log, server.Options{})
+		// Cheap hashes and unslept backoff, as the in-package harness has.
+		tuning := &auth.Tuning{CheapHashes: true, Sleep: func(context.Context, time.Duration) error { return nil }}
+		return server.New(config.Config{Organizations: enabled}, pool, ring, log, server.Options{AuthTuning: tuning})
 	}
 	e := &env{t: t, db: pool, st: st, logs: logs}
 	e.on = build(true)
