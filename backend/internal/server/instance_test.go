@@ -60,6 +60,7 @@ func (s *dbServer) setSettings(token string, body map[string]any) api.InstanceSe
 
 // The settings route: what it carries, what it writes, and who may ask.
 func TestInstanceSettingsRoute(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	_, member := s.member(admin)
@@ -132,6 +133,7 @@ func TestInstanceSettingsRoute(t *testing.T) {
 // the next sign-in of somebody without a factor sets one up inside the login
 // flow, and they end up with a session.
 func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	_, member := s.member(admin)
@@ -193,6 +195,7 @@ func TestEnrolmentInsideLoginOverTheAPI(t *testing.T) {
 
 // With admins, a member with no factor signs in normally.
 func TestPolicyForAdminsLetsAMemberIn(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.member(admin)
@@ -215,6 +218,7 @@ func TestPolicyForAdminsLetsAMemberIn(t *testing.T) {
 // The two kinds of challenge are not interchangeable on the routes either,
 // and an enrolment token is no bearer token.
 func TestEnrolmentRoutesTakeOnlyTheirOwnToken(t *testing.T) {
+	t.Parallel()
 	// A server that can host passkeys, so the passkey routes answer about the
 	// token rather than about the server.
 	s := newPasskeyServer(t)
@@ -277,6 +281,7 @@ func TestEnrolmentRoutesTakeOnlyTheirOwnToken(t *testing.T) {
 // one: the same three shapes, and the session at the end says a passkey was
 // the second step.
 func TestEnrolPasskeyInsideLoginOverTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newPasskeyServer(t)
 	admin := s.setup().Token
 	s.member(admin)
@@ -317,6 +322,7 @@ func TestEnrolPasskeyInsideLoginOverTheAPI(t *testing.T) {
 // :reset-mfa takes every factor away, revokes the sessions and is refused for
 // your own account.
 func TestResetMFARoute(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	adminID := s.principalID(admin)

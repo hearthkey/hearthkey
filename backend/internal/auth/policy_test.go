@@ -46,6 +46,7 @@ func errorCode(t *testing.T, err error) string {
 // The settings: what a fresh instance answers, what a patch writes, and what
 // it refuses.
 func TestInstanceSettings(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 
@@ -122,6 +123,7 @@ func TestInstanceSettings(t *testing.T) {
 // usersWithoutMfa is scoped to the people a level of the policy would apply
 // to, so a client can say what turning it on would mean.
 func TestInstanceSettingsScopedCount(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -148,6 +150,7 @@ func TestInstanceSettingsScopedCount(t *testing.T) {
 // Turning enforcement on signs nobody out, and the next sign-in of somebody
 // with no factor sets one up inside the login flow.
 func TestEnrolmentInsideLogin(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -215,6 +218,7 @@ func TestEnrolmentInsideLogin(t *testing.T) {
 
 // The two kinds of challenge are not interchangeable, in either direction.
 func TestEnrolTokenIsNotALoginToken(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -263,6 +267,7 @@ func TestEnrolTokenIsNotALoginToken(t *testing.T) {
 // sign-in's own challenge, and the session it ends with says a passkey was
 // the second step.
 func TestEnrolPasskeyInsideLogin(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -302,6 +307,7 @@ func TestEnrolPasskeyInsideLogin(t *testing.T) {
 
 // An expired enrolment challenge resolves on nothing.
 func TestEnrolmentChallengeExpires(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -320,6 +326,7 @@ func TestEnrolmentChallengeExpires(t *testing.T) {
 // With admins, a member with no factor signs in normally and an administrator
 // is asked to enrol.
 func TestPolicyForAdminsOnly(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -344,6 +351,7 @@ func TestPolicyForAdminsOnly(t *testing.T) {
 // Accepting an invitation is a login path like any other: under enforcement
 // the new account enrols before it has a session.
 func TestInvitationAcceptUnderPolicy(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.requireMFALevel(t, MFAEveryone)
@@ -373,6 +381,7 @@ func TestInvitationAcceptUnderPolicy(t *testing.T) {
 // Under enforcement the last factor cannot be taken away; with the policy off
 // it can, and an unfinished set-up always can.
 func TestRemovingTheLastFactorUnderPolicy(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -408,6 +417,7 @@ func TestRemovingTheLastFactorUnderPolicy(t *testing.T) {
 // An administrator's reset: every factor gone, every session with it, the
 // event recorded and the person told.
 func TestResetMFA(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "smtp")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -452,6 +462,7 @@ func TestResetMFA(t *testing.T) {
 // The server binary's own reset works on an address and records the server
 // as the actor, for the administrator who cannot sign in to ask.
 func TestResetMFAForEmail(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.enrol(t, f.admin)
@@ -486,6 +497,7 @@ func TestResetMFAForEmail(t *testing.T) {
 // A password reset, an address change and a disable each take the person's
 // half-finished sign-ins with the sessions they revoke.
 func TestRevokingSessionsTakesTheChallenges(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -506,6 +518,7 @@ func TestRevokingSessionsTakesTheChallenges(t *testing.T) {
 
 // requiredByPolicy on the account page follows the level and the person.
 func TestMFAStatusRequiredByPolicy(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -538,6 +551,7 @@ func TestMFAStatusRequiredByPolicy(t *testing.T) {
 // A policy value nothing could have written through the API is an error
 // rather than "off": a policy that is silently not applied is worse.
 func TestUnreadablePolicyIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	if err := f.st.SetInstanceSetting(ctx, "requireMfa", []byte(`"sometimes"`)); err != nil {

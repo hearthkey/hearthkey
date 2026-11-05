@@ -68,6 +68,7 @@ const readProd = `[{"subject": "secrets", "action": ["describeSecret", "readValu
 // marker and its id, which is the shape the CLI and the web UI send. One that
 // is assigned cannot be deleted, and the count says how often.
 func TestCustomRoleLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, sink, admin, p, dana := f.svc, f.sink, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -168,6 +169,7 @@ func TestCustomRoleLifecycle(t *testing.T) {
 // A grant that runs for a minute stops granting a minute later, with nothing
 // restarted and no job run, and its row is still listed, marked expired.
 func TestATemporaryRoleAssignmentExpires(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -211,6 +213,7 @@ func TestATemporaryRoleAssignmentExpires(t *testing.T) {
 // the clock there would silently extend a running grant whenever an unrelated
 // role was edited.
 func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -273,6 +276,7 @@ func TestAnUnchangedTemporaryAssignmentKeepsItsWindow(t *testing.T) {
 // assigned. It never changes what it means: whoever holds it keeps reading,
 // and the resolution query does not know the list exists.
 func TestHidingABuiltInRole(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, sink, admin, p, dana := f.svc, f.sink, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -344,6 +348,7 @@ func TestHidingABuiltInRole(t *testing.T) {
 // The instance list is a ceiling: a role it hides is hidden in every project,
 // and a project cannot show it again.
 func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -400,6 +405,7 @@ func TestTheInstanceHiddenListIsACeiling(t *testing.T) {
 // Renaming an environment slug changes what every rule that names it matches,
 // so the rename asks first and rewrites only when it is told to.
 func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -464,6 +470,7 @@ func TestRenamingAnEnvironmentSlugChecksTheRules(t *testing.T) {
 // A privilege is a rule list on one membership: it widens what the roles
 // grant, runs out on its own, and is listed until somebody removes it.
 func TestPrivilegeLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, sink, admin, p, dana := f.svc, f.sink, f.admin, f.p, f.dana
 	ctx := context.Background()
@@ -537,6 +544,7 @@ func TestPrivilegeLifecycle(t *testing.T) {
 // A forbid rule in one role wins over an allow in another, whichever way round
 // they are held: it is one flat list, and order never changes a verdict.
 func TestAForbidInOneRoleHidesWhatAnotherAllows(t *testing.T) {
+	t.Parallel()
 	f := newRolesFixture(t)
 	svc, admin, p, dana := f.svc, f.admin, f.p, f.dana
 	ctx := context.Background()

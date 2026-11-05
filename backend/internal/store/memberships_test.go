@@ -40,6 +40,7 @@ func identity(id uuid.UUID) model.Principal {
 // A project's first administrator is written with the project: nothing can
 // create one that nobody administers.
 func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 
@@ -62,6 +63,7 @@ func TestCreatingAProjectMakesTheCreatorAMember(t *testing.T) {
 // is told the project does not exist, and a member with nothing granted, who
 // is told they may not.
 func TestProjectStandingTellsAStrangerFromAMemberWithNoRole(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -89,6 +91,7 @@ func TestProjectStandingTellsAStrangerFromAMemberWithNoRole(t *testing.T) {
 // An expired assignment stops resolving without anything having run, and the
 // moment it is judged against is the one the caller passes in.
 func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -122,6 +125,7 @@ func TestATemporaryProjectRoleExpiresInTheQuery(t *testing.T) {
 // Identities hold memberships like people, in the other column, and a
 // listing says which kind it wants.
 func TestListingMembershipsByKind(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -166,6 +170,7 @@ func TestListingMembershipsByKind(t *testing.T) {
 // A PATCH sends the set of roles rather than a change to it, and a removed
 // membership stops resolving at once.
 func TestReplacingAndRemovingMemberships(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -210,6 +215,7 @@ func TestReplacingAndRemovingMemberships(t *testing.T) {
 // The guard counts the administrators a project would be left with: not a
 // temporary grant, not an identity, not an account that cannot sign in.
 func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -275,6 +281,7 @@ func TestCountingTheAdministratorsAProjectKeeps(t *testing.T) {
 // A listing of projects is a listing of what the caller belongs to, as a
 // predicate in the query, and the roles of the page are read in one go.
 func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	homelab, _ := newProject(t, st, by, "homelab")
@@ -337,6 +344,7 @@ func TestListingTheProjectsAPrincipalBelongsTo(t *testing.T) {
 // Deleting a person or an identity takes their memberships with it, which is
 // why the row carries three nullable keys rather than an untyped id.
 func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
@@ -364,6 +372,7 @@ func TestDeletingAPrincipalRemovesItsMemberships(t *testing.T) {
 // grant, an identity, a disabled account and a group that reaches neither are
 // all people a project cannot be left in the hands of.
 func TestProjectRoleHoldersReachThroughAGroup(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	// The creator's own admin membership is written with the project, which is

@@ -28,6 +28,7 @@ func mustKey(t *testing.T) *crypto.Key {
 }
 
 func TestLoadBootstrapsThenReuses(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)
@@ -90,6 +91,7 @@ func TestLoadBootstrapsThenReuses(t *testing.T) {
 // bytes are pinned here because changing them makes every stored value
 // unreadable, and there is no second scheme to fall back to.
 func TestSecretAssociatedDataIsPinned(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)
@@ -113,6 +115,7 @@ func TestSecretAssociatedDataIsPinned(t *testing.T) {
 // Seal and Open are the general pair the CLI login rows use; they bind
 // whatever the caller names and share the ring's data keys.
 func TestSealAndOpenWithOwnAssociatedData(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)
@@ -136,6 +139,7 @@ func TestSealAndOpenWithOwnAssociatedData(t *testing.T) {
 // A database sealed under one root key must refuse to start under another,
 // with a message that points at the root key.
 func TestLoadRejectsWrongRootKey(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)
@@ -153,6 +157,7 @@ func TestLoadRejectsWrongRootKey(t *testing.T) {
 }
 
 func TestLoadRequiresAnActiveKey(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)
@@ -171,6 +176,7 @@ func TestLoadRequiresAnActiveKey(t *testing.T) {
 
 // Older, inactive data keys are still loaded so their secrets stay readable.
 func TestOlderKeysRemainReadable(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	ctx := context.Background()
 	st := store.New(pool)

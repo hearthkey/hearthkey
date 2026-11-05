@@ -30,6 +30,7 @@ func (s *dbServer) grant(token, userID string, body map[string]any) api.Instance
 // A member with no grant cannot create a project, with one they can and are
 // its administrator, and after the revocation they are refused again.
 func TestInstancePrivilegeOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)
@@ -91,6 +92,7 @@ func TestInstancePrivilegeOverHTTP(t *testing.T) {
 
 // The listing, its filters and its paging.
 func TestListInstancePrivilegesOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	adminSession := s.setup()
 	admin := adminSession.Token
@@ -147,6 +149,7 @@ func TestListInstancePrivilegesOverHTTP(t *testing.T) {
 
 // What a grant may say and who may ask for one.
 func TestInstancePrivilegeValidationOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)
@@ -216,6 +219,7 @@ func TestInstancePrivilegeValidationOverHTTP(t *testing.T) {
 
 // An identity gets nowhere near these routes, and never creates a project.
 func TestInstancePrivilegesAreUserOnly(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	token := s.identityToken(admin)
@@ -247,6 +251,7 @@ func TestInstancePrivilegesAreUserOnly(t *testing.T) {
 
 // Deleting (anonymising) a person takes their grants with them.
 func TestDeletingAUserRemovesTheirPrivileges(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, _ := s.member(admin)

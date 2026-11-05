@@ -45,6 +45,7 @@ func newCLITestService(t *testing.T) (*Service, *store.Store, Caller) {
 }
 
 func TestCLILoginApproveAndPoll(t *testing.T) {
+	t.Parallel()
 	svc, st, admin := newCLITestService(t)
 	ctx := context.Background()
 
@@ -120,6 +121,7 @@ func TestCLILoginApproveAndPoll(t *testing.T) {
 }
 
 func TestCLILoginDeny(t *testing.T) {
+	t.Parallel()
 	svc, _, admin := newCLITestService(t)
 	ctx := context.Background()
 	start, err := svc.StartCLILogin(ctx, "", "")
@@ -146,6 +148,7 @@ func TestCLILoginDeny(t *testing.T) {
 // Approving from an old session cannot mint one that outlives it: the
 // 30-day cap is counted from the approver's login, not from the approval.
 func TestCLILoginSessionInheritsLifetime(t *testing.T) {
+	t.Parallel()
 	svc, _, admin := newCLITestService(t)
 	ctx := context.Background()
 	base := time.Now().Truncate(time.Millisecond)
@@ -174,6 +177,7 @@ func TestCLILoginSessionInheritsLifetime(t *testing.T) {
 }
 
 func TestCLILoginExpiry(t *testing.T) {
+	t.Parallel()
 	svc, st, admin := newCLITestService(t)
 	ctx := context.Background()
 	base := time.Now()
@@ -219,6 +223,7 @@ func TestCLILoginExpiry(t *testing.T) {
 }
 
 func TestCLILoginLimits(t *testing.T) {
+	t.Parallel()
 	svc, _, _ := newCLITestService(t)
 	ctx := context.Background()
 	start, err := svc.StartCLILogin(ctx, strings.Repeat("x", 500), strings.Repeat("y", 500))
@@ -239,6 +244,7 @@ func TestCLILoginLimits(t *testing.T) {
 }
 
 func TestCLILoginNeedsRing(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	if _, err := svc.StartCLILogin(context.Background(), "", ""); !errors.Is(err, ErrCLILoginUnavailable) {
 		t.Fatalf("err = %v", err)

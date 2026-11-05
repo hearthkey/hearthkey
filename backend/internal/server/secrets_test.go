@@ -53,6 +53,7 @@ func TestSecretsWithoutKeyRing(t *testing.T) {
 
 // The flat routes are gone, with no alias and no redirect.
 func TestFlatSecretRoutesAreGone(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	var bad httpx.ErrorResponse
@@ -70,6 +71,7 @@ func TestFlatSecretRoutesAreGone(t *testing.T) {
 }
 
 func TestSecretsCRUD(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	sess := s.setup()
 	tok := sess.Token
@@ -254,6 +256,7 @@ func TestSecretsCRUD(t *testing.T) {
 // Over HTTP: a, x/b and x/y/c give the tree and
 // every value opens again.
 func TestWritingBuildsTheTree(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -298,6 +301,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 // A secret written in one project is invisible from another, and an unknown
 // project or environment in the path is a 404 before anything else happens.
 func TestSecretsAreScopedToTheirProject(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -359,6 +363,7 @@ func TestSecretsAreScopedToTheirProject(t *testing.T) {
 // secrets:move moves one environment's keys between two folders, all of
 // them or none, and creates no folder.
 func TestMoveSecrets(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -419,6 +424,7 @@ func TestMoveSecrets(t *testing.T) {
 
 // A listing pages with limit and cursor and never repeats or skips a secret.
 func TestSecretListPages(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -452,6 +458,7 @@ func TestSecretListPages(t *testing.T) {
 // as a secret rather than as the history sub-resource, at the root and in a
 // folder alike.
 func TestSecretKeyNamedVersions(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -491,6 +498,7 @@ func TestSecretKeyNamedVersions(t *testing.T) {
 // token it holds carries nothing of its own: the rules are read on every
 // request, so a membership added or removed lands on the next one.
 func TestIdentitySecretsAccess(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -555,6 +563,7 @@ func TestIdentitySecretsAccess(t *testing.T) {
 // A relaxed key policy accepts what the default refuses, reports the
 // warn-level checks in the response and the log, and leaves reads alone.
 func TestSecretsKeyPolicy(t *testing.T) {
+	t.Parallel()
 	policy := model.DefaultKeyPolicy()
 	policy[model.CheckColon] = model.LevelWarn
 	policy[model.CheckNonASCII] = model.LevelOff

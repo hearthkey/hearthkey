@@ -21,6 +21,7 @@ const homelab = "/api/v1/projects/homelab"
 // change who has access; somebody with no membership is told the project does
 // not exist, whatever they ask for.
 func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -110,6 +111,7 @@ func TestWhatEachBuiltInRoleMayDo(t *testing.T) {
 // anything, so none can be reached by knowing a slug. The route table is
 // walked rather than listed, so a route added later is covered too.
 func TestEveryProjectRouteResolvesMembershipFirst(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -149,6 +151,7 @@ func TestEveryProjectRouteResolvesMembershipFirst(t *testing.T) {
 // A project keeps one administrator: the last one cannot be removed,
 // demoted or walked out of.
 func TestTheLastAdministratorStays(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -194,6 +197,7 @@ func TestTheLastAdministratorStays(t *testing.T) {
 // An instance administrator sees that a project exists and cannot read it
 // until they join, which is recorded and visible to its other members.
 func TestAnInstanceAdministratorJoinsRatherThanReads(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	danaID, dana := s.member(admin)
@@ -250,6 +254,7 @@ func TestAnInstanceAdministratorJoinsRatherThanReads(t *testing.T) {
 // The membership routes: who is in a project, what they hold, and what the
 // bodies this server cannot act on yet answer.
 func TestMembershipRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -365,6 +370,7 @@ func TestMembershipRoutes(t *testing.T) {
 // An invitation may hand out memberships, checked against what the inviter
 // may grant in each project named.
 func TestInvitingSomebodyIntoProjects(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -425,6 +431,7 @@ func (s *dbServer) invited(adminToken, email, first, last string) (string, strin
 // The account page lists what its owner can reach, which is their
 // memberships: the roles they hold in each project, read-only.
 func TestTheAccountListsTheProjectsItsOwnerBelongsTo(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")

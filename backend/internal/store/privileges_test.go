@@ -20,6 +20,7 @@ import (
 // and is listed however its window stands: an expired one is a row like any
 // other, because expiry is a filter in the query that resolves access.
 func TestAdditionalPrivilegeCRUD(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev")
@@ -95,6 +96,7 @@ func TestAdditionalPrivilegeCRUD(t *testing.T) {
 // expired privilege is simply not returned, and the row it did not return is
 // still there.
 func TestProjectStandingCarriesLivePrivileges(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "prod")

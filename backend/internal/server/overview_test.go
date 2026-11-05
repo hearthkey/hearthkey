@@ -14,6 +14,7 @@ import (
 // per-environment presence, null where the caller may not describe anything
 // there and never a value.
 func TestSecretsOverview(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -102,6 +103,7 @@ func TestSecretsOverview(t *testing.T) {
 // totalCount, a repeated ?env=, ?search=, the folder rows' id and
 // description, and the two paging errors.
 func TestSecretsOverviewPages(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")

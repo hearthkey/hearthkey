@@ -169,6 +169,7 @@ func hugePNGHeader(side uint32) []byte {
 // The whole round trip: upload, the versioned URL on every user shape, the
 // served bytes, a replacement, and removal.
 func TestAccountPhoto(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	sess := s.setup()
 	admin, adminID := sess.Token, sess.User.ID
@@ -290,6 +291,7 @@ func TestAccountPhoto(t *testing.T) {
 // What the upload refuses, and with which code. The type is decided by the
 // bytes: a header saying image/png buys nothing.
 func TestPhotoUploadRefusals(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 
@@ -333,6 +335,7 @@ func oversized() []byte {
 // Who may do what: anyone signed in may fetch a photo, only its owner may
 // set it, and only an administrator may remove someone else's.
 func TestPhotoRouteAccess(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	memberID, memberToken := s.member(admin.Token)
@@ -379,6 +382,7 @@ func TestPhotoRouteAccess(t *testing.T) {
 // exactly as every other write does; the upload is not outside that check
 // because it is outside the content-type one.
 func TestPhotoUploadThroughCookie(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	var sess api.SessionResponse
 	res := s.do(http.MethodPost, "/api/v1/setup", nil,
@@ -405,6 +409,7 @@ func TestPhotoUploadThroughCookie(t *testing.T) {
 // Deleting a person anonymises their row; their photo goes with everything
 // else that identifies them.
 func TestDeletingAUserRemovesTheirPhoto(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	memberID, memberToken := s.member(admin)
@@ -432,6 +437,7 @@ func TestDeletingAUserRemovesTheirPhoto(t *testing.T) {
 // table, calls every route on it and checks the header on each answer, so a
 // route added later cannot quietly become the second exception.
 func TestPhotoIsTheOnlyCacheableAPIResponse(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	sess := s.setup()
 	admin, adminID := sess.Token, sess.User.ID
@@ -507,6 +513,7 @@ func (s *dbServer) handler() chi.Routes {
 // Uploads are counted by outcome, and the label is a fixed set of codes
 // rather than anything about the person.
 func TestPhotoUploadsAreCounted(t *testing.T) {
+	t.Parallel()
 	m, err := metrics.New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

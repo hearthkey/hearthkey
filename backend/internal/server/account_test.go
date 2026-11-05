@@ -22,6 +22,7 @@ import (
 // The account page's own record: the names and language a person changes
 // about themselves, and what a display name does to how they are shown.
 func TestAccountProfileAndLocale(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 
@@ -119,6 +120,7 @@ func newMailDBServer(t *testing.T) (*dbServer, *recordingSender) {
 // password, confirmed at the new address, withdrawn, and the old address
 // signing in until the link is followed and not after.
 func TestAccountEmailChangeRoutes(t *testing.T) {
+	t.Parallel()
 	s, sender := newMailDBServer(t)
 	admin := s.setup()
 
@@ -210,6 +212,7 @@ func tokenInMessage(t *testing.T, msgs []mail.Message, prefix string) string {
 // With no SMTP host the field is read-only: there is no way to prove a new
 // address, and an administrator changes it instead.
 func TestAccountEmailChangeNeedsMail(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	var bad httpx.ErrorResponse
@@ -245,6 +248,7 @@ func (s *dbServer) sessionRows(token string) []map[string]any {
 // once, revoke-others keeps the one it was asked from, and no row ever
 // carries a token or a hash.
 func TestAccountSessionsListAndRevoke(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	first := s.setup()
 	second, res := s.login("password1")
@@ -322,6 +326,7 @@ func TestAccountSessionsListAndRevoke(t *testing.T) {
 // One person's sessions are not another's: revoking by id answers the same
 // not-found as an id that never existed.
 func TestAccountSessionsAreNotAnotherPersonsBusiness(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	_, danaToken := s.member(admin.Token)
@@ -349,6 +354,7 @@ func TestAccountSessionsAreNotAnotherPersonsBusiness(t *testing.T) {
 // the CLI's link carries. Once approved it is a session of the approver's, and
 // is listed as one.
 func TestAccountSessionsNeverListPendingCLILogins(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	_, member := s.member(admin.Token)
@@ -402,6 +408,7 @@ func TestAccountSessionsNeverListPendingCLILogins(t *testing.T) {
 
 // An identity has no account page: every route there is a user session's.
 func TestAccountRoutesRefuseIdentities(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	token := s.identityToken(admin.Token)

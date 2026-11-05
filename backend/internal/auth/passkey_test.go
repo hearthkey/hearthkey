@@ -78,6 +78,7 @@ func TestRelyingPartyNeedsASecureOrigin(t *testing.T) {
 // With no origin to bind to, every passkey route says so rather than
 // registering credentials that could never be used.
 func TestPasskeysUnavailable(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	passkeysOff(f.auth)
 	ctx := context.Background()
@@ -117,6 +118,7 @@ func third[A, B any](_ A, _ B, err error) error { return err }
 // The round trip: register a passkey, and then sign in with it as the second
 // step after a password.
 func TestPasskeyRegisterAndSecondStep(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	c := f.admin
@@ -224,6 +226,7 @@ func TestPasskeyRegisterAndSecondStep(t *testing.T) {
 
 // The whole sign-in: no password, no email. The credential names the person.
 func TestPasskeyFirstSignIn(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	a := webauthntest.New(testPublicURL)
@@ -297,6 +300,7 @@ func TestPasskeyFirstSignIn(t *testing.T) {
 // Somebody who can no longer sign in cannot sign in with a passkey either,
 // and the refusal says no more than a wrong assertion does.
 func TestPasskeyFirstSignInRefusesDisabledAccounts(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -322,6 +326,7 @@ func TestPasskeyFirstSignInRefusesDisabledAccounts(t *testing.T) {
 // browser was really on, against the relying-party id the credential was made
 // for. Neither may be somebody else's.
 func TestPasskeyIsBoundToOriginAndRelyingParty(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	a := webauthntest.New(testPublicURL)
@@ -360,6 +365,7 @@ func TestPasskeyIsBoundToOriginAndRelyingParty(t *testing.T) {
 // at least two copies of the private key may exist, so the assertion is
 // logged and refused rather than scored.
 func TestPasskeySignCountRegressionIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	a := webauthntest.New(testPublicURL)
@@ -392,6 +398,7 @@ func TestPasskeySignCountRegressionIsRefused(t *testing.T) {
 // Stepping a session up with a passkey, which is the other way to satisfy
 // what a sensitive change asks for.
 func TestPasskeyStepUp(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	a := webauthntest.New(testPublicURL)
@@ -463,6 +470,7 @@ func TestPasskeyStepUp(t *testing.T) {
 
 // Renaming and removing, and what removing the last factor takes with it.
 func TestPasskeyRenameAndRemove(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	c := f.admin
@@ -520,6 +528,7 @@ func TestPasskeyRenameAndRemove(t *testing.T) {
 // An authenticator that has one of the person's credentials still has to be
 // offered one they hold: a passkey deleted here is refused there.
 func TestPasskeyDeletedIsNoLongerAccepted(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	a := webauthntest.New(testPublicURL)
@@ -543,6 +552,7 @@ func TestPasskeyDeletedIsNoLongerAccepted(t *testing.T) {
 // A person's credentials go with them when the account is deleted, which
 // anonymises the row rather than cascading.
 func TestAnonymiseRemovesPasskeys(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)

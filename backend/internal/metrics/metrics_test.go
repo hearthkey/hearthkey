@@ -160,6 +160,7 @@ func TestPermissionInstruments(t *testing.T) {
 }
 
 func TestPoolGauges(t *testing.T) {
+	t.Parallel()
 	pool := testdb.Open(t)
 	m, err := New(pool, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

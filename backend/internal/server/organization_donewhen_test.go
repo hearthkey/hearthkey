@@ -72,6 +72,7 @@ func (e *env) signInWithRecoveryCode(email, code string) string {
 // The organizations story end to end, as one test, and then the same with
 // organizations turned off: everything that exists still holds.
 func TestDoneWhen(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var bad httpx.ErrorResponse
 	ada := e.setup() // the instance's administrator

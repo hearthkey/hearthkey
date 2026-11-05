@@ -13,6 +13,7 @@ import (
 )
 
 func TestIdentityCRUD(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -111,6 +112,7 @@ func TestIdentityCRUD(t *testing.T) {
 // every read and write through a filter carries that as a predicate: one the
 // caller does not manage is not found, never fetched and filtered out.
 func TestIdentitiesManagedBy(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$hash", "Ada", "Lovelace", "admin")

@@ -21,6 +21,7 @@ func order(list []model.Environment) string {
 }
 
 func TestEnvironmentCreateAndReorder(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev", "staging", "prod")
@@ -78,6 +79,7 @@ func TestEnvironmentCreateAndReorder(t *testing.T) {
 }
 
 func TestEnvironmentRenameAndDelete(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev", "staging", "prod")
@@ -124,6 +126,7 @@ func TestEnvironmentRenameAndDelete(t *testing.T) {
 }
 
 func TestListEnvironmentsOfSeveralProjects(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	a, _ := newProject(t, st, by, "alpha", "dev", "prod")

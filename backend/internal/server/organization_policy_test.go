@@ -18,6 +18,7 @@ func mustNow() time.Time { return time.Now() }
 // setting stored and served: durations in seconds that only shorten the
 // instance's, external members, hidden roles.
 func TestOrganizationPolicy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

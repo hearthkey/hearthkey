@@ -27,6 +27,7 @@ func (e *env) issuedFor(token string) time.Duration {
 // away at its door, naming it, and nowhere else, until they sign in again.
 // Shortening a cap is never refused, and a cap above the instance's is.
 func TestOrganizationSessionAndTokenCaps(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

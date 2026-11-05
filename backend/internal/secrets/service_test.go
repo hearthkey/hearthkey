@@ -229,6 +229,7 @@ func (f *fixture) put(t *testing.T, loc Location, addr model.Address, value stri
 }
 
 func TestPutGetRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	comment := "db"
@@ -303,6 +304,7 @@ func TestPutGetRoundTrip(t *testing.T) {
 
 // Three addresses, the folders that appear, and every value opening again.
 func TestWritingBuildsTheTree(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	writes := map[model.Address]string{
@@ -351,6 +353,7 @@ func TestWritingBuildsTheTree(t *testing.T) {
 // A write into a folder that is not there is refused, naming the first
 // missing level, and creates nothing at all.
 func TestPutCreatesFoldersOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	addr := at("/new/deep", "KEY")
@@ -386,6 +389,7 @@ func TestPutCreatesFoldersOnlyWhenAsked(t *testing.T) {
 // Nothing in one project, or one environment, is visible from another: the
 // same address is a separate secret with its own value and history.
 func TestEnvironmentsAndProjectsAreSeparate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	addr := at("/jellyfin", "DB_PASSWORD")
@@ -427,6 +431,7 @@ func TestEnvironmentsAndProjectsAreSeparate(t *testing.T) {
 }
 
 func TestPutValidates(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.svc.Put(ctx, f.admin, f.dev, root("bad key"), PutInput{Value: "v"}); !errors.Is(err, model.ErrKeyWhitespace) {
@@ -458,6 +463,7 @@ func TestPutValidates(t *testing.T) {
 // An identity is scoped by the rules its memberships resolve to, like every
 // other principal: its allow patterns are not consulted anywhere.
 func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, addr := range []model.Address{
@@ -500,6 +506,7 @@ func TestACallerSeesOnlyWhatTheirRulesReach(t *testing.T) {
 
 // A listing and an export page through the environment in address order.
 func TestListAndExportPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, k := range []string{"A", "B", "C", "D", "E"} {
@@ -531,6 +538,7 @@ func TestListAndExportPage(t *testing.T) {
 }
 
 func TestDeleteAndRecreate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	addr := at("/jellyfin", "k")
@@ -564,6 +572,7 @@ func TestDeleteAndRecreate(t *testing.T) {
 // Folders are created, described and deleted, and a delete takes the subtree
 // only when it is asked to.
 func TestFolderLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 
@@ -650,6 +659,7 @@ func TestFolderLifecycle(t *testing.T) {
 // Renaming and moving a folder change no ciphertext byte, and every version
 // still opens at the new address.
 func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	deep := at("/jellyfin/db", "PASSWORD")
@@ -725,6 +735,7 @@ func TestFolderRenameAndMoveKeepEveryValue(t *testing.T) {
 // Moving a secret changes no ciphertext byte, every version still opens, and
 // the call is all or nothing.
 func TestMoveSecretsKeepsEveryValue(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	addr := at("/jellyfin", "API_KEY")
@@ -814,6 +825,7 @@ func TestMoveSecretsKeepsEveryValue(t *testing.T) {
 
 // The refusals a rename or a move answers, each leaving the tree alone.
 func TestFolderMoveRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.put(t, f.dev, at("/media/video", "K"), "v")
@@ -870,6 +882,7 @@ func TestFolderMoveRefusals(t *testing.T) {
 // number. A blob copied onto another secret, or onto another version of the
 // same secret, must not open.
 func TestValueBoundToItsRow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	a, b := at("/jellyfin", "A"), at("/jellyfin", "B")
@@ -909,6 +922,7 @@ func TestValueBoundToItsRow(t *testing.T) {
 // A warned key is written only when acknowledged; the refusal carries the
 // warnings and records nothing.
 func TestPutAcknowledgesWarnings(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.svc.policy[model.CheckColon] = model.LevelWarn
 	ctx := context.Background()
@@ -947,6 +961,7 @@ func TestPutAcknowledgesWarnings(t *testing.T) {
 // write that is not an add, or a caller who may not describe the key, is an
 // upsert whatever it says.
 func TestPutAddFollowsTheOverwriteSetting(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.put(t, f.dev, root("TZ"), "UTC")
@@ -1017,6 +1032,7 @@ func everythingBut(t *testing.T, environment string, forbidden []string, glob st
 // evaluated because every question is built with SecretResource, which
 // carries one.
 func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for _, addr := range []model.Address{
@@ -1106,6 +1122,7 @@ func TestASecretNameForbidBitesOnEveryRoute(t *testing.T) {
 // would compare a rule against the empty string: a $neq rule would then match
 // everywhere, which is the opposite of what it says.
 func TestAScopeCarriesTheEnvironmentItWasResolvedIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.put(t, f.dev, at("/jellyfin", "DB_PASSWORD"), "dev value")
@@ -1143,6 +1160,7 @@ func TestAScopeCarriesTheEnvironmentItWasResolvedIn(t *testing.T) {
 // folder, delete on the subtree where it is and create on it where it is
 // going. A recursive delete asks the first half of the same question.
 func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")
@@ -1196,6 +1214,7 @@ func TestASubtreeChangeIsCheckedOnEverythingUnderneath(t *testing.T) {
 // A write that asks to create the folders of its address needs create on each
 // level it would create, and creates nothing when it may not.
 func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	// May write anywhere, and may create folders only under /jellyfin.
@@ -1234,6 +1253,7 @@ func TestCreatingFoldersNeedsPermissionOnEachLevel(t *testing.T) {
 // environment, and what a listing counts in it is what the caller may
 // describe, each secret judged in its own environment.
 func TestAFolderIsEveryEnvironments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	folder, _, err := f.svc.CreateFolder(ctx, f.admin, f.project, model.RootPath, "jellyfin", "")
@@ -1290,6 +1310,7 @@ func TestAFolderIsEveryEnvironments(t *testing.T) {
 // caller who may act on them in one environment only is refused as soon as
 // another environment holds something there.
 func TestASubtreeChangeIsCheckedInEveryEnvironment(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.put(t, f.dev, at("/jellyfin/db", "PORT"), "5432")

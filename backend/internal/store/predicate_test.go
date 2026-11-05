@@ -39,6 +39,7 @@ func TestPathPredicatesBuildSQL(t *testing.T) {
 // implementations of one rule. This runs a table of paths through both
 // against real Postgres.
 func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	project, _ := newProject(t, st, by, "homelab", "dev")
@@ -98,6 +99,7 @@ func TestPathPredicatesAgreeWithGoMatchers(t *testing.T) {
 // unique index on (project_id, path), which is the whole reason the path
 // is materialised. With sequential scans disabled, it shows up in the plan.
 func TestSubtreePredicateUsesIndex(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	project, _ := newProject(t, st, by, "homelab", "dev")
@@ -168,6 +170,7 @@ func TestGlobRegexMatchesTheGoMatcher(t *testing.T) {
 // on and regular-expression metacharacters. The regular expression is run in
 // Go here; a sample of the same cases goes to Postgres in the test below.
 func TestGlobRegexAgreesWithTheGoMatcherOnRandomGlobs(t *testing.T) {
+	t.Parallel()
 	r := newGlobRand(1)
 	for i := 0; i < 20000; i++ {
 		pattern, value := r.pattern(), r.value()
@@ -253,6 +256,7 @@ func (r *globRand) value() string   { return r.draw(globValueAlphabet) }
 // random globs run inside Postgres, through the LIKE form of a subtree glob
 // as well as the regular expression.
 func TestGlobPredicateAgreesWithTheGoMatcherInPostgres(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	cases := slices.Clone(globtest.Cases)
 	r := newGlobRand(2)

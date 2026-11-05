@@ -18,6 +18,7 @@ import (
 // and joins it on the record, it cannot be deleted while it owns a project,
 // and once deleted it is gone from every route until restored or purged.
 func TestOrganizationLifecycle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	ada := e.invite(admin.Token, "ada@example.com")
@@ -166,6 +167,7 @@ func TestOrganizationLifecycle(t *testing.T) {
 // organizations on; the first administrator is the
 // creator, or an instance-level user named by id.
 func TestCreatingAnOrganization(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")
@@ -262,6 +264,7 @@ func TestCreatingAnOrganization(t *testing.T) {
 // An organization keeps one administrator: the last one may not leave, and
 // one who is not alone may.
 func TestLeavingAnOrganization(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

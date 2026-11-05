@@ -271,6 +271,7 @@ var offMatrix = []offCase{
 // organization route and transfer, so a new one cannot be added without
 // saying what turning organizations off does to it.
 func TestOrganizationsOffFreezeGrowthAlone(t *testing.T) {
+	t.Parallel()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var mounted []string
 	for _, r := range walk(t, server.New(config.Config{}, nil, nil, log, server.Options{})) {

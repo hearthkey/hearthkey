@@ -161,6 +161,7 @@ const exampleDocument = `[
 // row by row in Go, and the query the store builds from the same rules. They
 // must select the same rows.
 func TestScopePredicateAgreesWithTheEvaluator(t *testing.T) {
+	t.Parallel()
 	st, envs, rows := scopeFixture(t)
 	ctx := context.Background()
 
@@ -201,6 +202,7 @@ func TestScopePredicateAgreesWithTheEvaluator(t *testing.T) {
 // A table that agreed on nothing, or on everything, would pass without saying
 // anything, so the example document is pinned by hand.
 func TestTheExampleDocumentSelectsTheExpectedRows(t *testing.T) {
+	t.Parallel()
 	st, envs, rows := scopeFixture(t)
 	ctx := context.Background()
 	var doc authz.Document
@@ -253,6 +255,7 @@ func TestTheExampleDocumentSelectsTheExpectedRows(t *testing.T) {
 // single-row reads answer like the listing: a row outside the rules is a row
 // that does not exist.
 func TestRuleScopeAppliesToEveryRead(t *testing.T) {
+	t.Parallel()
 	st, envs, _ := scopeFixture(t)
 	ctx := context.Background()
 	dev := envs[0]
@@ -317,6 +320,7 @@ func subjectScope(t *testing.T, environment, doc string, subject authz.Subject, 
 // holds for no folder at all, and it is in no environment, so its rules have
 // no environment to name.
 func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
+	t.Parallel()
 	st, envs, _ := scopeFixture(t)
 	ctx := context.Background()
 	dev := envs[0]
@@ -374,6 +378,7 @@ func TestFolderQueriesCarryTheCallersRules(t *testing.T) {
 // project's, so the secrets under it are every environment's, and each is
 // judged in its own.
 func TestCountingWhatASubtreeMoveWouldTouch(t *testing.T) {
+	t.Parallel()
 	st, envs, _ := scopeFixture(t)
 	ctx := context.Background()
 	project := envs[0].ProjectID
@@ -445,6 +450,7 @@ func TestCountingWhatASubtreeMoveWouldTouch(t *testing.T) {
 // The levels a write would create are the ones that are missing, which is
 // what the caller needs permission for.
 func TestMissingFolderLevels(t *testing.T) {
+	t.Parallel()
 	st, envs, _ := scopeFixture(t)
 	ctx := context.Background()
 	dev := envs[0]

@@ -76,6 +76,7 @@ const prodHumanOnly = `[{"subject":"secrets","action":["readValue"],"inverted":t
 // as the organization's, never reaching the organization's own
 // administration, and editable only while organizations are on.
 func TestGuardrails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")
@@ -212,6 +213,7 @@ func TestGuardrails(t *testing.T) {
 // whose only member: create is in that organization's projects, and a
 // project elsewhere opens it again.
 func TestAGuardrailClosesTheDirectory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

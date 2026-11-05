@@ -74,6 +74,7 @@ func put(t *testing.T, st *Store, env uuid.UUID, addr model.Address, by model.Pr
 }
 
 func TestPutGetDeleteSecret(t *testing.T) {
+	t.Parallel()
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -198,6 +199,7 @@ func TestPutGetDeleteSecret(t *testing.T) {
 // A move changes the folder a secret hangs on and nothing else, all the keys
 // or none of them.
 func TestMoveSecrets(t *testing.T) {
+	t.Parallel()
 	st, by, dev, prod, other := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -293,6 +295,7 @@ func TestMoveSecrets(t *testing.T) {
 // to hold it: the callback is handed the secret's id and the version number,
 // and a value that cannot be sealed leaves nothing behind.
 func TestPutSecretSealsAgainstTheRow(t *testing.T) {
+	t.Parallel()
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -334,6 +337,7 @@ func TestPutSecretSealsAgainstTheRow(t *testing.T) {
 // Every secret query is pinned to one environment, so the same address in two
 // of them is two secrets and neither read, write nor delete crosses over.
 func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
+	t.Parallel()
 	st, by, dev, prod, other := secretsFixture(t)
 	ctx := context.Background()
 	addr := at("/jellyfin", "DB_PASSWORD")
@@ -404,6 +408,7 @@ func TestSecretsAreBoundToTheirEnvironment(t *testing.T) {
 }
 
 func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
+	t.Parallel()
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	addresses := []model.Address{
@@ -493,6 +498,7 @@ func TestListAndExportSecretsHonourScopeAndPath(t *testing.T) {
 // A page is limit rows in (path, key) order, resuming strictly after the
 // cursor address.
 func TestListAndExportSecretsPage(t *testing.T) {
+	t.Parallel()
 	st, by, dev, _, _ := secretsFixture(t)
 	ctx := context.Background()
 	for i := range 5 {

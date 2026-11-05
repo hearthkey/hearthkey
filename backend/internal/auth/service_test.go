@@ -78,6 +78,7 @@ func delays(svc *Service) []time.Duration {
 }
 
 func TestSetupOnce(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
@@ -110,6 +111,7 @@ func TestSetupOnce(t *testing.T) {
 }
 
 func TestSetupValidates(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "bad", "password1", "Ada", "Lovelace", "", testOrigin); !errors.Is(err, ErrInvalidEmail) {
@@ -126,6 +128,7 @@ func TestSetupValidates(t *testing.T) {
 // A server that asks for a setup token must not create the first user for
 // anybody who has not got it, and must not be picky about the one it has.
 func TestSetupTokenGuardsTheFirstAccount(t *testing.T) {
+	t.Parallel()
 	const known = "hks_the-token"
 	svc, _ := newTestService(t)
 	svc.setupToken = known
@@ -155,6 +158,7 @@ func TestSetupTokenGuardsTheFirstAccount(t *testing.T) {
 // Guessing the token is limited the way guessing a password is: the address
 // budget cuts a guesser off rather than letting them try the space.
 func TestSetupTokenGuessingIsLimited(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	svc.setupToken = "hks_the-token"
 	ctx := context.Background()
@@ -175,6 +179,7 @@ func TestSetupTokenGuessingIsLimited(t *testing.T) {
 // The default is an open setup, and a client that sends a token to a server
 // that asks for none is not refused for it.
 func TestSetupWithoutATokenIgnoresOne(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if svc.SetupTokenRequired() {
@@ -186,6 +191,7 @@ func TestSetupWithoutATokenIgnoresOne(t *testing.T) {
 }
 
 func TestLogin(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {
@@ -247,6 +253,7 @@ func TestLoginUnknownEmailTakesAsLongAsWrongPassword(t *testing.T) {
 // Past five failures a credential is slowed down, never locked: the wrong
 // password answers 429 with the next delay, the right one gets in.
 func TestLoginBackoff(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {
@@ -293,6 +300,7 @@ func TestLoginBackoff(t *testing.T) {
 // The delay keeps doubling to the cap while failures stay in the window,
 // and unknown emails count exactly like real ones.
 func TestLoginBackoffSchedule(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -321,6 +329,7 @@ func TestLoginBackoffSchedule(t *testing.T) {
 // password is looked at; other addresses and the credentials it tried are
 // unaffected.
 func TestLoginAddressBudget(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {
@@ -353,6 +362,7 @@ func TestLoginAddressBudget(t *testing.T) {
 // Argon2 work is bounded process-wide; a request that cannot get a slot in
 // time is told to retry rather than queued indefinitely.
 func TestHashSlotsBounded(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {
@@ -375,6 +385,7 @@ func TestHashSlotsBounded(t *testing.T) {
 // login, so a stolen session guesses no faster than an anonymous one, and
 // the right current password always goes through.
 func TestChangePasswordBackoff(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {
@@ -420,6 +431,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 }
 
 func TestAuthenticateRejectsBadTokens(t *testing.T) {
+	t.Parallel()
 	svc, st := newTestService(t)
 	ctx := context.Background()
 	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)
@@ -467,6 +479,7 @@ func TestAuthenticateRejectsBadTokens(t *testing.T) {
 }
 
 func TestAuthenticateExtendsSessions(t *testing.T) {
+	t.Parallel()
 	svc, st := newTestService(t)
 	ctx := context.Background()
 	user, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)
@@ -522,6 +535,7 @@ func TestAuthenticateExtendsSessions(t *testing.T) {
 }
 
 func TestChangePassword(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	if _, _, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin); err != nil {

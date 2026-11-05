@@ -109,6 +109,7 @@ func newOrgServer(t *testing.T) (*dbServer, *fakeOrganizations, api.SessionRespo
 // still told there is no such project, and a machine identity is unaffected.
 // It moved here from a project's own enforceMfa, which is gone.
 func TestTheOrganizationDoorRequiresASecondStep(t *testing.T) {
+	t.Parallel()
 	s, fake, admin, org := newOrgServer(t)
 	s.project(admin.Token, "homelab")
 	identityID, identityToken := s.identity(admin.Token)
@@ -220,6 +221,7 @@ func TestTheOrganizationDoorRequiresASecondStep(t *testing.T) {
 // sits is the organization layer's answer, and what it says is what the
 // caller hears.
 func TestProjectOrganizationField(t *testing.T) {
+	t.Parallel()
 	s, fake, admin, org := newOrgServer(t)
 	tok := admin.Token
 
@@ -272,6 +274,7 @@ func TestProjectOrganizationField(t *testing.T) {
 // With organizations off, placing or moving a project into one is refused, and
 // naming none for a project in none changes nothing.
 func TestProjectsHaveNoOrganizationWhileOrganizationsAreOff(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -289,6 +292,7 @@ func TestProjectsHaveNoOrganizationWhileOrganizationsAreOff(t *testing.T) {
 // person it applies to who has no factor enrols inside the login flow, is told
 // the requirement on the account page, and may not remove their last factor.
 func TestAnOrganizationRequirementAtSignIn(t *testing.T) {
+	t.Parallel()
 	s, fake, admin, _ := newOrgServer(t)
 	fake.mu.Lock()
 	fake.signIn = true

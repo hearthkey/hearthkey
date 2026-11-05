@@ -34,6 +34,7 @@ func actions(sink *audit.Memory) []string {
 // Creating a project records one event for it and one per environment, each
 // naming the project and, where it applies, the environment.
 func TestCreateRecordsTheProjectAndItsEnvironments(t *testing.T) {
+	t.Parallel()
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
 
@@ -59,6 +60,7 @@ func TestCreateRecordsTheProjectAndItsEnvironments(t *testing.T) {
 
 // Every write records one event, and a refused one records nothing.
 func TestAuditCoversEveryChange(t *testing.T) {
+	t.Parallel()
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
 	p, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab", Environments: []store.NewEnvironment{{Name: "Development", Slug: "dev"}}})
@@ -110,6 +112,7 @@ func TestAuditCoversEveryChange(t *testing.T) {
 }
 
 func TestDestructiveRequestsNeedTheSlugBack(t *testing.T) {
+	t.Parallel()
 	svc, sink, c := newFixture(t)
 	ctx := context.Background()
 	if _, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab"}); err != nil {
@@ -140,6 +143,7 @@ func TestDestructiveRequestsNeedTheSlugBack(t *testing.T) {
 }
 
 func TestCreateValidatesAndCopies(t *testing.T) {
+	t.Parallel()
 	svc, _, c := newFixture(t)
 	ctx := context.Background()
 
@@ -183,6 +187,7 @@ func TestCreateValidatesAndCopies(t *testing.T) {
 
 // A path segment resolves to a project and an environment, or to nothing.
 func TestAProjectIsFoundByIDOrSlugAndAnEnvironmentBySlugWithinIt(t *testing.T) {
+	t.Parallel()
 	svc, _, c := newFixture(t)
 	ctx := context.Background()
 	p, err := svc.Create(ctx, c, ProjectInput{Name: "Homelab"})

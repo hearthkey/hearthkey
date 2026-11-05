@@ -26,6 +26,7 @@ func principal(id uuid.UUID) model.Principal {
 
 // A grant, what it lets someone do, and taking it away again.
 func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -101,6 +102,7 @@ func TestGrantAndRevokeInstancePrivilege(t *testing.T) {
 // A grant with a window stops working when the window closes, with nothing
 // restarted and no job run, and its row is still listed, marked expired.
 func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -145,6 +147,7 @@ func TestTemporaryInstancePrivilegeExpires(t *testing.T) {
 
 // What a grant may say, and who it may be for.
 func TestGrantInstancePrivilegeValidation(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -198,6 +201,7 @@ func TestGrantInstancePrivilegeValidation(t *testing.T) {
 // Deleting a person takes what they were granted. A disabled one keeps the
 // grant, because enabling puts them back exactly as they were.
 func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -240,6 +244,7 @@ func TestInstancePrivilegesFollowTheAccount(t *testing.T) {
 // Granting to an administrator is allowed and changes nothing until they stop
 // being one.
 func TestGrantToAnAdministrator(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)

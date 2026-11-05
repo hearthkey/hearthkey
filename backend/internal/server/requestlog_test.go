@@ -9,6 +9,7 @@ import (
 // The request log names the caller on every authenticated request and the
 // address on secret routes, so a read is attributable, not only a write.
 func TestRequestLogCarriesActorAndAddress(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	sess := s.setup()
 	s.project(sess.Token, "homelab")

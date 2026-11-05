@@ -159,6 +159,7 @@ func joined(list []string) string { return strings.Join(list, " ") }
 // ?search= narrows the rows and the count together, with and without
 // ?all=true.
 func TestProjectListCountsAndSearches(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	for _, slug := range []string{"media-one", "alpha", "media-two", "bravo", "media-three"} {
@@ -199,6 +200,7 @@ func identityNames(p api.IdentityListResponse) []string {
 // GET /identities pages in name order, counts, searches, and refuses a bad
 // limit and a bad cursor like every other list.
 func TestIdentityListPages(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	for _, name := range []string{"jellyfin", "backup", "Jellyseerr", "arr-stack", "ci"} {
@@ -244,6 +246,7 @@ func memberNames(p api.GroupMemberListResponse) []string {
 
 // Groups and their members count and search on the server.
 func TestGroupListsCountAndSearch(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	platform := s.group(admin, map[string]any{"name": "Platform"})
@@ -293,6 +296,7 @@ func userEmails(p api.UserListResponse) []string {
 
 // GET /users answers totalCount under its filters.
 func TestUserListCounts(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.member(admin)
@@ -324,6 +328,7 @@ func listedRoleSlugs(p api.RoleListResponse) []string {
 // extra on the first page: a page can cross from them into the custom roles,
 // a cursor can point into either part, and ?search= and totalCount cover both.
 func TestRoleListIsOneSequence(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -377,6 +382,7 @@ func membershipNames(p api.MembershipListResponse) []string {
 // A project's memberships search the principal's name and filter by a role
 // held directly or through a group, on the server and in the count.
 func TestMembershipListSearchesAndFiltersByRole(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -436,6 +442,7 @@ func secretKeys(p api.SecretListResponse) []string {
 // Folder and secret listings and the export count what the caller may see
 // under the same path, recursive and search as the rows.
 func TestFolderAndSecretListsCount(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -480,6 +487,7 @@ func TestFolderAndSecretListsCount(t *testing.T) {
 
 // The privilege listings answer a count too.
 func TestPrivilegeListsCount(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -560,6 +568,7 @@ func cursorOf(key string) string { return base64.RawURLEncoding.EncodeToString([
 // back through prevCursor crosses from the keys into the folders: the row a
 // previous page follows is a key, or a folder counted back from the last one.
 func TestSecretsOverviewWalksBack(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -619,6 +628,7 @@ func TestSecretsOverviewWalksBack(t *testing.T) {
 // sequences alike; a cursor past the end is an empty page that knows where
 // it is and how to go back.
 func TestStartCursorAndThePageAfterTheEnd(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")

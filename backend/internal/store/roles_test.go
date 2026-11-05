@@ -29,6 +29,7 @@ const operatorDocument = `[{"subject": "secrets", "action": ["describeSecret", "
 // A custom role is a row of its project: its slug is unique there and free in
 // another, and what it carries comes back whole.
 func TestProjectRoleCRUD(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev", "prod")
@@ -93,6 +94,7 @@ func TestProjectRoleCRUD(t *testing.T) {
 // widened unique key allows; a role something names cannot be deleted, and a
 // resolution reads the role by its own slug with its document beside it.
 func TestMembershipsNameCustomRoles(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev", "prod")
@@ -178,6 +180,7 @@ func TestMembershipsNameCustomRoles(t *testing.T) {
 // The hidden lists: one per project, one for the instance. Neither is read by
 // any resolution query — hiding removes a choice, never access.
 func TestHiddenRoleLists(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev")
@@ -243,6 +246,7 @@ func TestHiddenRoleLists(t *testing.T) {
 // its roles and the privileges on its memberships, and nothing of another
 // project's.
 func TestProjectRuleDocuments(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev", "prod")
@@ -286,6 +290,7 @@ func TestProjectRuleDocuments(t *testing.T) {
 // slug. A bare slug is nobody's key, and resumes where any made-up cursor
 // does rather than being read as one of the project's own.
 func TestRoleCursorIsTheKeyAlone(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab", "dev")

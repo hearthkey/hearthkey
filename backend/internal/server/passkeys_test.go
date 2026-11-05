@@ -84,6 +84,7 @@ func (s *dbServer) stepUpWithPasskey(a *webauthntest.Authenticator, token string
 // used as the second step of a sign-in, used to step the session up, and
 // removed, which turns two-step verification off again.
 func TestPasskeyRoutesOverTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newPasskeyServer(t)
 	admin := s.setup()
 	a := webauthntest.New(webauthnOrigin)
@@ -175,6 +176,7 @@ func TestPasskeyRoutesOverTheAPI(t *testing.T) {
 
 // A passkey as the whole sign-in: no email and no password.
 func TestPasskeyFirstSignInOverTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newPasskeyServer(t)
 	admin := s.setup()
 	a := webauthntest.New(webauthnOrigin)
@@ -230,6 +232,7 @@ func TestPasskeyFirstSignInOverTheAPI(t *testing.T) {
 // With no origin to bind a credential to, the routes say so rather than
 // registering passkeys that could never be used.
 func TestPasskeyRoutesWithoutAPublicURL(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 
@@ -278,6 +281,7 @@ func TestPasskeyRoutesWithoutAPublicURL(t *testing.T) {
 // needs the session to have re-proved itself for anyone who already has a
 // factor.
 func TestPasskeyRegistrationNeedsStepUp(t *testing.T) {
+	t.Parallel()
 	s := newPasskeyServer(t)
 	admin := s.setup()
 	secret, _ := s.enrolTOTP(admin.Token)

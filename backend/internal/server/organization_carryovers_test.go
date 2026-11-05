@@ -12,6 +12,7 @@ import (
 // come back to life on its return: role_in_use with the count, until they are
 // changed.
 func TestMovingOutRefusedWhileOrganizationRolesAreHeld(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")
@@ -53,6 +54,7 @@ func TestMovingOutRefusedWhileOrganizationRolesAreHeld(t *testing.T) {
 // guardrails — beside the project's own, and never rewrites them from the
 // project, so a project cannot rename its way out of a guardrail.
 func TestEnvironmentRenameSeesTheOrganizationsRules(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

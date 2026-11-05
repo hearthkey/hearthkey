@@ -15,6 +15,7 @@ import (
 )
 
 func TestUsers(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -78,6 +79,7 @@ func passwordHash(u model.User) string {
 // The lifecycle a person moves through: invited with no password, active
 // once they accept, disabled and enabled again, and anonymised by a delete.
 func TestUserLifecycle(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -183,6 +185,7 @@ func TestUserLifecycle(t *testing.T) {
 // The listing filters and pages, and the directory search matches a name
 // prefix or an exact address.
 func TestListAndSearchUsers(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -263,6 +266,7 @@ func TestListAndSearchUsers(t *testing.T) {
 // Action tokens are single use, and a new one for the same purpose voids the
 // one it replaces.
 func TestActionTokens(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -321,6 +325,7 @@ func TestActionTokens(t *testing.T) {
 // The instance role is one membership with a NULL project, and the guard
 // counts the active administrators who are left.
 func TestInstanceRoles(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -367,6 +372,7 @@ func TestInstanceRoles(t *testing.T) {
 // not the database's clock, so that one request sees one moment wherever it
 // asks. The window is written by hand here rather than through a grant.
 func TestATemporaryInstanceRoleIsJudgedAgainstTheMomentPassedIn(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -426,6 +432,7 @@ func hash32(b byte) []byte {
 
 // Setup is a one-shot operation even under concurrent calls.
 func TestCreateFirstUserRace(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	var wg sync.WaitGroup

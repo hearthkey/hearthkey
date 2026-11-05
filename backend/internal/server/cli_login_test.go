@@ -10,6 +10,7 @@ import (
 )
 
 func TestCLILoginRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 
@@ -86,6 +87,7 @@ func TestCLILoginRoutes(t *testing.T) {
 // Behind a trusted proxy the address a login started from is the one the
 // proxy appended, not the proxy itself; an untrusted peer's header is ignored.
 func TestCLILoginStartedFromProxy(t *testing.T) {
+	t.Parallel()
 	trusted, err := httpx.ParseTrustedProxies("private")
 	if err != nil {
 		t.Fatal(err)

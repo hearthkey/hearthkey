@@ -87,6 +87,7 @@ func (s *dbServer) stepUp(token, password string, secret []byte) {
 // challenge shape and no session at all, and the second step returns the
 // session.
 func TestTwoStepLoginOverTheAPI(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 	secret, codes := s.enrolTOTP(admin.Token)
@@ -153,6 +154,7 @@ func TestTwoStepLoginOverTheAPI(t *testing.T) {
 
 // The account page's view of what is set up, and the routes that change it.
 func TestAccountMFARoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 
@@ -214,6 +216,7 @@ func TestAccountMFARoutes(t *testing.T) {
 // A sensitive change needs the session to have re-proved itself, for anyone
 // who has a factor; step-up is what does it, and it lasts ten minutes.
 func TestStepUpGuardsSensitiveChanges(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup()
 

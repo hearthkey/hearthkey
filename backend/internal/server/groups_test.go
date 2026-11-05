@@ -39,6 +39,7 @@ func (s *dbServer) addToGroup(token, groupID, kind, subjectID string) api.GroupM
 // request, and taking them out takes it away, with nothing having run in
 // between: resolution is a query per request and is cached nowhere.
 func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -123,6 +124,7 @@ func TestAGroupGivesAndTakesAwayItsProjectsAtOnce(t *testing.T) {
 // their project's business; who is in the group is the instance's, so they
 // are refused that whatever they hold in the project.
 func TestAProjectAdminUsesAGroupAndCannotChangeIt(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -173,6 +175,7 @@ func TestAProjectAdminUsesAGroupAndCannotChangeIt(t *testing.T) {
 // Somebody in a project directly and through two groups holds all three sets
 // of roles, and a membership listing says which came from where.
 func TestRulesAreTheUnionOfDirectAndGroupMemberships(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -231,6 +234,7 @@ func TestRulesAreTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 // Creating projects can be granted to a group, which reaches its user members
 // and nobody else, and stops the moment they leave it or it is revoked.
 func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	danaID, dana := s.member(admin)
@@ -298,6 +302,7 @@ func TestAGrantToAGroupReachesItsPeople(t *testing.T) {
 
 // The group routes over HTTP: what each one answers, and the refusals.
 func TestGroupRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	danaID, _ := s.member(admin)
@@ -389,6 +394,7 @@ func TestGroupRoutes(t *testing.T) {
 // An invitation can carry the groups to put somebody in, so a person arrives
 // with their team's access already.
 func TestInviteIntoAGroupOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")

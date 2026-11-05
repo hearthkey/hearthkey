@@ -31,6 +31,7 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 }
 
 func TestInstancePrivileges(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -166,6 +167,7 @@ func TestInstancePrivileges(t *testing.T) {
 
 // The people a listing points at are named in one query.
 func TestGetUsersByID(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 

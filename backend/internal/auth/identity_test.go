@@ -33,6 +33,7 @@ func adminCaller(t *testing.T, svc *Service) Caller {
 }
 
 func TestIdentityLifecycle(t *testing.T) {
+	t.Parallel()
 	sink := &audit.Memory{}
 	svc := newTestServiceOver(t, store.New(testdb.Open(t)), nil, sink, nil)
 	ctx := context.Background()
@@ -148,6 +149,7 @@ func TestIdentityLifecycle(t *testing.T) {
 }
 
 func TestIdentityLoginBackoff(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	admin := adminCaller(t, svc)
@@ -218,6 +220,7 @@ func TestIdentityLoginUnknownClientTakesAsLongAsWrongSecret(t *testing.T) {
 // administrators manage every one, the ones nobody is recorded as making
 // included.
 func TestCreatingIdentitiesIsAGrant(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	danaRow := f.accept(t, "dana@example.com", memberPassword)

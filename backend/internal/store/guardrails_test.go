@@ -13,6 +13,7 @@ import (
 // resolution reads the ones for the principal's kind, for members of the
 // organization's live projects only.
 func TestGuardrailsBindByKindInTheOrganizationsProjects(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	now := time.Now()

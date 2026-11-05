@@ -12,6 +12,7 @@ import (
 // from, because that is all the account page has to describe a session with:
 // the token itself is never stored, only its hash.
 func TestLoginPathsRecordKindAndOrigin(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 
@@ -57,6 +58,7 @@ func TestLoginPathsRecordKindAndOrigin(t *testing.T) {
 // and described by the browser that approved it, which is what the account
 // page shows beside that label.
 func TestCLISessionTakesItsLabelFromTheLoginRequest(t *testing.T) {
+	t.Parallel()
 	svc, st, admin := newCLITestService(t)
 	ctx := context.Background()
 
@@ -95,6 +97,7 @@ func TestCLISessionTakesItsLabelFromTheLoginRequest(t *testing.T) {
 
 // A machine token is an identity's, and says so.
 func TestIdentityTokenKind(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 	user, sess, err := svc.Setup(ctx, "admin@example.com", "password1", "Ada", "Lovelace", "", testOrigin)

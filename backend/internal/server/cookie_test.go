@@ -56,6 +56,7 @@ func sessionCookieFrom(t *testing.T, res *http.Response) *http.Cookie {
 }
 
 func TestCookieSession(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 
 	// Setup as a browser: the session arrives as a cookie, not in the body.

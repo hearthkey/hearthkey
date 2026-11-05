@@ -40,6 +40,7 @@ func newProject(t *testing.T, st *Store, by uuid.UUID, slug string, envs ...stri
 }
 
 func TestCreateAndResolveProject(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 
@@ -79,6 +80,7 @@ func TestCreateAndResolveProject(t *testing.T) {
 }
 
 func TestUpdateDeleteRestorePurgeProject(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -210,6 +212,7 @@ func TestUpdateDeleteRestorePurgeProject(t *testing.T) {
 }
 
 func TestListProjectsPagesAndCounts(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	for _, slug := range []string{"alpha", "bravo", "charlie", "delta"} {

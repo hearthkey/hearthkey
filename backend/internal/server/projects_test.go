@@ -45,6 +45,7 @@ func (s *dbServer) addMemberOfKind(token, project, kind, subjectID, role string)
 
 // A fresh instance has no projects at all: nothing creates one on its behalf.
 func TestProjectsStartEmpty(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	var list api.ProjectListResponse
@@ -60,6 +61,7 @@ func TestProjectsStartEmpty(t *testing.T) {
 }
 
 func TestProjectLifecycle(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 
@@ -159,6 +161,7 @@ func TestProjectLifecycle(t *testing.T) {
 // The two settings about adding a secret: which environments a new one is
 // offered in, and what an add of a key that is already there does.
 func TestProjectSecretSettings(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 
@@ -211,6 +214,7 @@ func TestProjectSecretSettings(t *testing.T) {
 // A project's colour: chosen at random unless the create names one, changed
 // by a patch like any other field, and one of the ten either way.
 func TestProjectColor(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 
@@ -257,6 +261,7 @@ func TestProjectColor(t *testing.T) {
 }
 
 func TestProjectCreateChoosesEnvironments(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 
@@ -284,6 +289,7 @@ func TestProjectCreateChoosesEnvironments(t *testing.T) {
 }
 
 func TestEnvironmentRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -363,6 +369,7 @@ func environmentOrder(list api.EnvironmentListResponse) string {
 
 // The listing is in slug order and pages with limit and cursor.
 func TestProjectListPages(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	for _, slug := range []string{"charlie", "alpha", "bravo"} {
@@ -391,6 +398,7 @@ func TestProjectListPages(t *testing.T) {
 // omits the field entirely, and a non-administrator's ?all=true is silently
 // their own projects, which never carries it either.
 func TestProjectAdminsOnAllTrueListing(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -433,6 +441,7 @@ func TestProjectAdminsOnAllTrueListing(t *testing.T) {
 
 // The request log names the project and environment a request resolved to.
 func TestRequestLogCarriesProjectAndEnvironment(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")

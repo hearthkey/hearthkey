@@ -61,6 +61,7 @@ func roleList(slugs ...string) []map[string]any {
 // in none; each project lists the membership as inherited and refuses to
 // change it there; and the explainer names where the rule came from.
 func TestAGroupHoldsViewerOnThirtyProjectsThroughOneMembership(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.setup()
 	acme := e.organization(ada.Token, "acme")
@@ -153,6 +154,7 @@ func TestAGroupHoldsViewerOnThirtyProjectsThroughOneMembership(t *testing.T) {
 // answers any stranger. Once they give themselves project roles, which their
 // grant-privileges lets them, it is recorded and every project shows it.
 func TestAnOrganizationAdminWithoutProjectRolesReadsNoSecret(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.setup()
 	acme := e.organization(ada.Token, "acme")
@@ -220,6 +222,7 @@ func TestAnOrganizationAdminWithoutProjectRolesReadsNoSecret(t *testing.T) {
 // routes take and refuse, what organizations being off refuses and never refuses, and the
 // organization's last administrator.
 func TestOrganizationMembershipsRolesAndPrivileges(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.setup()
 	acme := e.organization(ada.Token, "acme")
@@ -410,6 +413,7 @@ func mustDirect(t *testing.T, e *env, token, project string) string {
 // and the external member reached only through project roles is among the
 // organization's people.
 func TestHomeMembershipsAndPeopleReachedThroughProjectRoles(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.setup()
 	acme, boss := e.acmeWithOwnedAdmin(ada.Token)
@@ -442,6 +446,7 @@ func TestHomeMembershipsAndPeopleReachedThroughProjectRoles(t *testing.T) {
 // naming the organization, each with those project roles alone; a project it
 // reaches both ways is listed both ways.
 func TestAGroupListsTheProjectsItInherits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ada := e.setup()
 	acme := e.organization(ada.Token, "acme")

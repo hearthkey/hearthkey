@@ -18,6 +18,7 @@ import (
 // spend and refuse a link. The outcome is always one of the fixed words: a
 // route that only describes a link counts nothing at all when it works.
 func TestInvitationAndResetLinksAreCounted(t *testing.T) {
+	t.Parallel()
 	m, err := metrics.New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

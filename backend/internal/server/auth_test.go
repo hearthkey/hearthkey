@@ -187,6 +187,7 @@ func TestAuthRoutesWithoutDatabase(t *testing.T) {
 // route and refuses to make the first account without the token, so no
 // stranger claims an instance that is reachable before its owner opens it.
 func TestSetupTokenRequired(t *testing.T) {
+	t.Parallel()
 	root, err := crypto.NewKey()
 	if err != nil {
 		t.Fatal(err)
@@ -228,6 +229,7 @@ func TestSetupTokenRequired(t *testing.T) {
 }
 
 func TestSetupOnceAndStatus(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 
 	var st api.StatusResponse
@@ -277,6 +279,7 @@ func TestSetupOnceAndStatus(t *testing.T) {
 }
 
 func TestLoginLogoutMe(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 
@@ -322,6 +325,7 @@ func TestLoginLogoutMe(t *testing.T) {
 }
 
 func TestLogoutEverywhere(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 	first, _ := s.login("password1")
@@ -337,6 +341,7 @@ func TestLogoutEverywhere(t *testing.T) {
 }
 
 func TestExpiredTokenIsRejected(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	sess := s.setup()
 	st := store.New(s.pool)
@@ -363,6 +368,7 @@ func TestExpiredTokenIsRejected(t *testing.T) {
 // right password still gets in: the limit slows guessing, it never locks
 // the account.
 func TestLoginBackoff(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 	for range 5 {
@@ -389,6 +395,7 @@ func TestLoginBackoff(t *testing.T) {
 // password is checked, and only that address. X-Forwarded-For names the
 // address only when the peer is a trusted proxy.
 func TestLoginAddressBudget(t *testing.T) {
+	t.Parallel()
 	trusted, err := httpx.ParseTrustedProxies("private")
 	if err != nil {
 		t.Fatal(err)
@@ -430,6 +437,7 @@ func TestLoginAddressBudget(t *testing.T) {
 }
 
 func TestChangePassword(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 	keep, _ := s.login("password1")
@@ -460,6 +468,7 @@ func TestChangePassword(t *testing.T) {
 }
 
 func TestChangePasswordBackoff(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 	sess, _ := s.login("password1")
@@ -492,6 +501,7 @@ func TestChangePasswordBackoff(t *testing.T) {
 // login itself arrives with the identities step; here the row and token are
 // inserted directly.
 func TestIdentityTokenIsForbiddenFromUserRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	s.setup()
 	ctx := context.Background()

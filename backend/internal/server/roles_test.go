@@ -25,6 +25,7 @@ func (s *dbServer) role(token string, body map[string]any) api.RoleResponse {
 // role is written and edited, the reserved slugs are refused, and a role that
 // is assigned cannot be deleted.
 func TestRoleRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -120,6 +121,7 @@ func TestRoleRoutes(t *testing.T) {
 // Hiding a built-in role in a project: it is marked in the listing, cannot be
 // newly assigned, and takes nothing away from whoever holds it.
 func TestHidingARoleThroughTheRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -168,6 +170,7 @@ func TestHidingARoleThroughTheRoutes(t *testing.T) {
 // The privilege routes: a rule list on one membership, granted, changed,
 // listed while it runs out, and revoked.
 func TestPrivilegeRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -251,6 +254,7 @@ func TestPrivilegeRoutes(t *testing.T) {
 // A member without grant-privileges cannot change anyone's roles, including
 // their own, and cannot write a privilege for themselves either.
 func TestGrantingNeedsGrantPrivileges(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -283,6 +287,7 @@ func TestGrantingNeedsGrantPrivileges(t *testing.T) {
 // The access explainer: for a named principal, an action and an address, what
 // the answer is and which rule decided it.
 func TestPermissionsCheckNamesTheRuleThatDecided(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -367,6 +372,7 @@ func TestPermissionsCheckNamesTheRuleThatDecided(t *testing.T) {
 // Renaming an environment through the routes: refused while rules name the
 // slug, done with rewriteRules, and the rules follow.
 func TestRenamingAnEnvironmentThroughTheRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -401,6 +407,7 @@ func TestRenamingAnEnvironmentThroughTheRoutes(t *testing.T) {
 // another of their roles allows them, in the query that lists the rows as well
 // as in the answer to one address.
 func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")
@@ -453,6 +460,7 @@ func TestAForbidInACustomRoleHidesValuesFromItsHolder(t *testing.T) {
 // A temporary assignment is what the account page shows beside the role: the
 // moment it runs out, so somebody can see how long they have.
 func TestTheAccountShowsWhenATemporaryRoleEnds(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	s.project(admin, "homelab")

@@ -25,6 +25,7 @@ func groupSlugs(list []model.Group) []string {
 // A group is a row with a unique slug, holding users and identities alike.
 // Deleting it takes its membership rows with it by cascade.
 func TestGroupsHoldUsersAndIdentities(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	jellyfin, err := st.CreateIdentity(ctx, "jellyfin", "$h", nil, nil)
@@ -97,6 +98,7 @@ func TestGroupsHoldUsersAndIdentities(t *testing.T) {
 // themselves and the ones the groups they are in hold, and a group joined or
 // left changes it with nothing else having run.
 func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -194,6 +196,7 @@ func TestProjectStandingIsTheUnionOfDirectAndGroupMemberships(t *testing.T) {
 // administrator the instance is kept by is somebody who holds the role in
 // their own right.
 func TestAGroupsInstanceStandingReachesItsPeople(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)
@@ -275,6 +278,7 @@ func TestAGroupsInstanceStandingReachesItsPeople(t *testing.T) {
 // in it: an empty group, or one of machine identities, is nobody to leave a
 // project to.
 func TestAGroupCountsAsAnAdministratorOnlyWithAnActiveUser(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	p, _ := newProject(t, st, by, "homelab")
@@ -342,6 +346,7 @@ func TestAGroupCountsAsAnAdministratorOnlyWithAnActiveUser(t *testing.T) {
 // Deleting a person leaves their row behind, so nothing cascades: their group
 // membership is removed by hand with the rest of their access.
 func TestAnonymisingAPersonTakesThemOutOfEveryGroup(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", by)

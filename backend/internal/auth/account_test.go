@@ -31,6 +31,7 @@ func (f *usersFixture) memberCaller(t *testing.T) Caller {
 // The whole path of a change of address: asked for with the current password,
 // confirmed at the new address, and nothing at all until then.
 func TestEmailChange(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -108,6 +109,7 @@ func TestEmailChange(t *testing.T) {
 
 // What the route refuses, and what it says when it does.
 func TestEmailChangeRefusals(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -144,6 +146,7 @@ func TestEmailChangeRefusals(t *testing.T) {
 
 // Asking again replaces the outstanding request, and cancelling withdraws it.
 func TestEmailChangeSupersededAndCancelled(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -180,6 +183,7 @@ func TestEmailChangeSupersededAndCancelled(t *testing.T) {
 // With no relay there is no way to prove an address, so the route says so
 // instead of pretending to have sent something.
 func TestEmailChangeNeedsMail(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)

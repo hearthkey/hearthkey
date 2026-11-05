@@ -16,6 +16,7 @@ import (
 )
 
 func TestIdentitiesCRUD(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	var bad httpx.ErrorResponse
@@ -126,6 +127,7 @@ func TestIdentitiesCRUD(t *testing.T) {
 // An identity reaches a project through its memberships, like every other
 // principal: what it holds there is the whole of what it may do.
 func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -213,6 +215,7 @@ func TestAnIdentityIsScopedByItsMemberships(t *testing.T) {
 // the resolved answer so a client offers the button rather than working the
 // rule out.
 func TestCreatingAnIdentityIsAGrantOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)

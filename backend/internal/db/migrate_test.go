@@ -61,6 +61,7 @@ func testDB(t *testing.T) (*sql.DB, string) {
 }
 
 func TestMigrateUpDownUp(t *testing.T) {
+	t.Parallel()
 	sqlDB, dsn := testDB(t)
 	ctx := context.Background()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -96,6 +97,7 @@ func TestMigrateUpDownUp(t *testing.T) {
 }
 
 func TestSchemaConstraints(t *testing.T) {
+	t.Parallel()
 	sqlDB, dsn := testDB(t)
 	ctx := context.Background()
 	if err := Migrate(ctx, dsn, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {

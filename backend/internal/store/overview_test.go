@@ -53,6 +53,7 @@ func filterOn(t *testing.T, doc string) authz.Filter {
 // inaccessible environment out of the ids it passes down, which is its job,
 // not this query's — into a nil cell.
 func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
+	t.Parallel()
 	st, by, envs := overviewFixture(t)
 	ctx := context.Background()
 	dev, staging, prod := envs[0], envs[1], envs[2]
@@ -123,6 +124,7 @@ func TestOverviewKeysRespectsARuleWrittenAboutOneEnvironment(t *testing.T) {
 // nothing the caller may describe still comes back, at zero, rather than
 // vanishing.
 func TestOverviewFoldersCountsRespectTheScope(t *testing.T) {
+	t.Parallel()
 	st, by, envs := overviewFixture(t)
 	ctx := context.Background()
 	dev, staging, prod := envs[0], envs[1], envs[2]

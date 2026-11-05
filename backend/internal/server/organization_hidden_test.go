@@ -13,6 +13,7 @@ import (
 // role cannot be newly assigned there, a project cannot show it again, its
 // holders keep it, and a project outside the organization is untouched.
 func TestOrganizationHiddenRoles(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

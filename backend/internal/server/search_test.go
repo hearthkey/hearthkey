@@ -11,6 +11,7 @@ import (
 // contains it, case-insensitively, on top of whatever path and recursive
 // already selected; empty or absent is the whole listing.
 func TestSearchNarrowsFolderAndSecretListings(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")

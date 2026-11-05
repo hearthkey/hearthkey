@@ -45,6 +45,7 @@ func (e *env) acmeWithOwnedAdmin(adminToken string) (api.OrganizationResponse, p
 // neither can be added to an instance-level project — by the instance
 // administrator, who administers that project, or by anybody.
 func TestAnAcmeAdminInvitesAndCreatesConfinedPrincipals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme, boss := e.acmeWithOwnedAdmin(admin.Token)
@@ -139,6 +140,7 @@ func TestAnAcmeAdminInvitesAndCreatesConfinedPrincipals(t *testing.T) {
 // administrator also their last sign-in and invitation; nobody but the
 // instance administrator changes an external member's account.
 func TestAnOrganizationsPeople(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme, boss := e.acmeWithOwnedAdmin(admin.Token)
@@ -243,6 +245,7 @@ func TestAnOrganizationsPeople(t *testing.T) {
 // changed there, and an external member is let into one of its groups while
 // its policy allows them and organizations are on.
 func TestAnOrganizationsGroupsAndIdentities(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme, boss := e.acmeWithOwnedAdmin(admin.Token)
@@ -355,6 +358,7 @@ func TestAnOrganizationsGroupsAndIdentities(t *testing.T) {
 // nothing outside it is reached, out to the instance keeping what it has there
 // as an external member's, never straight across.
 func TestTransfers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme := e.organization(admin.Token, "acme")
@@ -473,6 +477,7 @@ func TestTransfers(t *testing.T) {
 // The directory, projects moving out with the organization's own as members,
 // and a project whose organization was deleted.
 func TestDirectoryAndProjectsAroundOwnedPrincipals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme, boss := e.acmeWithOwnedAdmin(admin.Token)
@@ -556,6 +561,7 @@ func TestDirectoryAndProjectsAroundOwnedPrincipals(t *testing.T) {
 // Every change to an identity an organization owns is an audit event that
 // carries the organization, whichever route made it.
 func TestOwnedIdentityEventsCarryTheOrganization(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	acme := e.organization(admin.Token, "acme")

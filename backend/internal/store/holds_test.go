@@ -38,6 +38,7 @@ func holds(t *testing.T, st *Store, p model.Principal, subject authz.Subject, ac
 // them from the store and decides, the query decides, and both must say what
 // the case expects.
 func TestHoldsInSomeProjectAgreesInGoAndSQL(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -131,6 +132,7 @@ func TestHoldsInSomeProjectAgreesInGoAndSQL(t *testing.T) {
 // organization to somebody whose only member: create is there, however they
 // hold it, and closes nothing else.
 func TestAGuardrailClosesOnlyItsOrganizationsProjects(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	now := time.Now()

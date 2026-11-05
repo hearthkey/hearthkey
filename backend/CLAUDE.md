@@ -5,7 +5,7 @@ Go API server for Hearthkey, a self-hosted secrets manager. chi, pgx, goose.
 ## Commands
 
 - `make env` writes `.env`, `make db` starts Postgres in Docker, `make run` runs the server, `make db-reset` starts the database over.
-- `make test` (database-backed tests skip unless `HEARTHKEY_TEST_DATABASE_URL` is set), `make test-db` (all of them, against `hearthkey_test`, whose schema they drop and recreate), `make lint`, `make fmt`, `make build`.
+- `make test` (database-backed tests skip unless `HEARTHKEY_TEST_DATABASE_URL` is set), `make test-db` (all of them, against the Docker Postgres, where each test gets a database of its own copied from a migrated template), `make lint`, `make fmt`, `make build`.
 - `make ui` builds `../frontend` into `internal/web/dist`, which is gitignored except `.gitkeep`; never commit built UI files. Tests pass with or without a bundled UI.
 
 ## Change together
@@ -40,6 +40,7 @@ A person reads every change to `internal/crypto` (byte-exact with its known-answ
 - Audit events go through the `audit.Sink`; services never format audit lines. Logs name things by id, path and key, never a value.
 - Metrics live in `internal/metrics`, served only on `HEARTHKEY_METRICS_ADDR`. Labels never carry a project, environment, key, path or actor id.
 - Telemetry goes through `telemetry.Reporter`; with `HEARTHKEY_TELEMETRY=off` the server makes no outbound request.
+- Database-backed tests take their database from `testdb.Open` and call `t.Parallel()`; a package that uses `testdb` has a `TestMain` that calls `testdb.Main`. A test must not change the schema (the next test inherits its database, emptied), and a test that compares timings stays serial. Server tests build the server with `Options.AuthTuning` (cheap hashes, backoff not slept), which main never sets.
 
 ## Organizations
 

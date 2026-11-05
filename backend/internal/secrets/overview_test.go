@@ -99,6 +99,7 @@ func count(cells map[string]*int, slug string) any {
 // false — the caller can describe every environment, so the difference is
 // entirely the data's.
 func TestOverviewReportsPresenceAcrossEnvironments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	envs := f.threeEnvironments(t)
@@ -139,6 +140,7 @@ func TestOverviewReportsPresenceAcrossEnvironments(t *testing.T) {
 // however the data reads there — access is judged before presence, one
 // column at a time.
 func TestOverviewHidesAnEnvironmentWithNoAccess(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	envs := f.threeEnvironments(t)
@@ -210,6 +212,7 @@ func TestOverviewHidesAnEnvironmentWithNoAccess(t *testing.T) {
 // read, with every cell null: the tree is the project's, and what is in it is
 // each environment's.
 func TestOverviewListsReadableFoldersWithNoAccessAnywhere(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	envs := f.threeEnvironments(t)
@@ -244,6 +247,7 @@ func TestOverviewListsReadableFoldersWithNoAccessAnywhere(t *testing.T) {
 // reports its count as zero there, not null, mirroring the key case: access,
 // then data.
 func TestOverviewFolderCountsAcrossEnvironments(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	envs := f.threeEnvironments(t)
@@ -327,6 +331,7 @@ func overviewAll(t *testing.T, f *fixture, envs []model.Environment, scope store
 // the keys by key, a page crossing from one to the other; ?search= narrows
 // both, and ?env= only which keys are rows, never a row's cells.
 func TestOverviewPagesFoldersThenKeys(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	envs := f.threeEnvironments(t)

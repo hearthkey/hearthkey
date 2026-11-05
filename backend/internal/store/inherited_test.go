@@ -55,6 +55,7 @@ func projectRole(role string) NewRole { return NewRole{Target: model.TargetProje
 // and project privileges alone; its organization role makes nobody a member
 // of a project, and an expired project role stops reaching it in the query.
 func TestOrganizationMembershipsReachItsProjects(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -165,6 +166,7 @@ func ptrTo[T any](v T) *T { return &v }
 // The store holds every assignment to where it may be used, whatever the
 // service above decided.
 func TestRoleAssignmentsStayWhereTheyBelong(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	other := newOrganization(t, w.st, w.by, "globex")
@@ -250,6 +252,7 @@ func TestRoleAssignmentsStayWhereTheyBelong(t *testing.T) {
 // A project lists its own memberships first and then what it inherits, each
 // oldest first, as one paged sequence.
 func TestAProjectListsWhatItInherits(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -295,6 +298,7 @@ func TestAProjectListsWhatItInherits(t *testing.T) {
 // secret of the project is run through both, and they must select the same
 // rows.
 func TestInheritedRulesAgreeInGoAndSQL(t *testing.T) {
+	t.Parallel()
 	w := newInheritance(t)
 	ctx := context.Background()
 	now := time.Now()

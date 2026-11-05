@@ -186,6 +186,7 @@ func expectedRefusal(err error) bool {
 // store, which is where the rule is asked, and the invariant is checked by one
 // SQL statement that knows nothing of how the writes were made.
 func TestConfinementHoldsAfterRandomWrites(t *testing.T) {
+	t.Parallel()
 	w := newConfinementWorld(t)
 	ctx := context.Background()
 	r := rand.New(rand.NewPCG(20261002, 22)) //nolint:gosec // a fixed seed, so a failure can be replayed
@@ -236,6 +237,7 @@ func TestConfinementHoldsAfterRandomWrites(t *testing.T) {
 // that says why, and an organization that keeps external members out refuses
 // an instance-level principal without removing anyone it already has.
 func TestConfinementRefusals(t *testing.T) {
+	t.Parallel()
 	w := newConfinementWorld(t)
 	st := w.st
 	ctx := context.Background()
@@ -323,6 +325,7 @@ func TestConfinementRefusals(t *testing.T) {
 // organization; a transfer out keeps what it has there as an external member's
 // and gives a person the instance role; one organization to another is two.
 func TestTransferPrincipal(t *testing.T) {
+	t.Parallel()
 	w := newConfinementWorld(t)
 	st := w.st
 	ctx := context.Background()

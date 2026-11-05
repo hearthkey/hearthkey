@@ -25,6 +25,7 @@ func newOrganization(t *testing.T, st *Store, by uuid.UUID, slug string) model.O
 }
 
 func TestOrganizationLifecycle(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 
@@ -128,6 +129,7 @@ func TestOrganizationLifecycle(t *testing.T) {
 // An organization membership has a NULL project, like the instance's own, and
 // must never be read as one: an organization admin is not an instance admin.
 func TestOrganizationMembershipIsNotAnInstanceRole(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -170,6 +172,7 @@ func TestOrganizationMembershipIsNotAnInstanceRole(t *testing.T) {
 }
 
 func TestOrganizationStandingAndPolicies(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -238,6 +241,7 @@ func TestOrganizationStandingAndPolicies(t *testing.T) {
 // The last-administrator guard counts permanent admins who are active people,
 // directly or through a group with somebody active in it.
 func TestOrganizationRoleHolders(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	acme := newOrganization(t, st, by, "acme")

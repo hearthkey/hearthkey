@@ -12,6 +12,7 @@ import (
 )
 
 func TestCounts(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now()

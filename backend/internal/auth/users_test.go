@@ -142,6 +142,7 @@ func (f *usersFixture) actions() []string {
 }
 
 func TestInviteAndAccept(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 
@@ -230,6 +231,7 @@ func TestInviteAndAccept(t *testing.T) {
 // A bad password or name is refused before the link is spent, so the person
 // can try again.
 func TestAcceptKeepsTheLinkOnAFailedAttempt(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	_, link, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"})
@@ -251,6 +253,7 @@ func TestAcceptKeepsTheLinkOnAFailedAttempt(t *testing.T) {
 
 // With no relay the link is still returned and nothing is sent.
 func TestInviteWithoutMail(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	_, link, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"})
@@ -278,6 +281,7 @@ func TestInviteWithoutMail(t *testing.T) {
 // Resending voids the link it replaces, and applies only to someone who has
 // not accepted.
 func TestResendInvite(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	user, first, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"})
@@ -308,6 +312,7 @@ func TestResendInvite(t *testing.T) {
 // An administrator issues a link and never a password, and issuing one
 // revokes the sessions the account already had.
 func TestAdminResetPassword(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
@@ -361,6 +366,7 @@ func TestAdminResetPassword(t *testing.T) {
 // Forgot says nothing, sends only to an active user with mail configured,
 // and costs the same whoever is asked about.
 func TestForgotPassword(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
@@ -440,6 +446,7 @@ func TestForgotCostsTheSameWhoeverIsAsked(t *testing.T) {
 // With no relay, forgot issues nothing at all: the login page tells people
 // to ask an administrator instead.
 func TestForgotWithoutMailSendsNothing(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
@@ -459,6 +466,7 @@ func TestForgotWithoutMailSendsNothing(t *testing.T) {
 // Disabling revokes everything and refuses login after the right password;
 // enabling puts the person back exactly as they were.
 func TestDisableAndEnable(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
@@ -505,6 +513,7 @@ func TestDisableAndEnable(t *testing.T) {
 
 // The instance keeps one active administrator, whatever is asked of it.
 func TestLastAdminGuard(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	member := "member"
@@ -550,6 +559,7 @@ func TestLastAdminGuard(t *testing.T) {
 
 // Deleting anonymises in place and asks for the address as confirmation.
 func TestDeleteAnonymises(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")
@@ -603,6 +613,7 @@ func TestDeleteAnonymises(t *testing.T) {
 
 // Listing, filtering and the directory lookup.
 func TestListAndDirectory(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", "password2")
@@ -637,6 +648,7 @@ func TestListAndDirectory(t *testing.T) {
 // An administrator may correct the names and the address, which is the only
 // way an address changes on an install with no mail.
 func TestPatchProfile(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", "password2")

@@ -59,6 +59,7 @@ func attemptsLeft(t *testing.T, err error) int {
 // Setting an authenticator up: the secret comes back once, is sealed in the
 // database, and a current code turns it on and hands over the recovery codes.
 func TestEnrolAuthenticator(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -133,6 +134,7 @@ func TestEnrolAuthenticator(t *testing.T) {
 // With a factor enrolled the password step hands over a challenge and no
 // session at all, and the second step is what mints one.
 func TestLoginBecomesTwoSteps(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -192,6 +194,7 @@ func TestLoginBecomesTwoSteps(t *testing.T) {
 
 // A code accepted once is refused for the rest of its own thirty seconds.
 func TestAuthenticatorCodeIsSingleUse(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -223,6 +226,7 @@ func TestAuthenticatorCodeIsSingleUse(t *testing.T) {
 // Five wrong codes burn the challenge, and the sixth request says so rather
 // than letting the right code through.
 func TestFiveWrongCodesBurnTheChallenge(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -263,6 +267,7 @@ func TestFiveWrongCodesBurnTheChallenge(t *testing.T) {
 
 // A recovery code signs in once, and the answer says how many are left.
 func TestRecoveryCodeSignsInOnce(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -323,6 +328,7 @@ func TestRecoveryCodeSignsInOnce(t *testing.T) {
 // Removing the authenticator turns two-step verification off and takes the
 // recovery codes with it: they are the way back to a factor, not one.
 func TestRemovingTheLastFactor(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -356,6 +362,7 @@ func TestRemovingTheLastFactor(t *testing.T) {
 // A password reset never removes a factor: if it did, the mailbox would be the
 // only credential that mattered.
 func TestPasswordResetKeepsTheFactor(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "smtp")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -391,6 +398,7 @@ func TestPasswordResetKeepsTheFactor(t *testing.T) {
 // A challenge belongs to one person and one purpose, and a disabled account
 // cannot finish one.
 func TestChallengeRefusals(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	dana := f.accept(t, "dana@example.com", memberPassword)
@@ -418,6 +426,7 @@ func TestChallengeRefusals(t *testing.T) {
 
 // Nobody can offer a second step they have not set up.
 func TestSecondStepNeedsTheMethod(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -449,6 +458,7 @@ func TestSecondStepNeedsTheMethod(t *testing.T) {
 // A CLI session approved from a browser inherits how that browser signed in,
 // because nothing more is proved at the approval.
 func TestCLISessionInheritsTheApproversMethods(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -487,6 +497,7 @@ func TestCLISessionInheritsTheApproversMethods(t *testing.T) {
 // A CLI label is cut on a character boundary: a cut through a multi-byte
 // character would leave bytes a text column cannot hold.
 func TestCLILoginLabelIsCutOnACharacterBoundary(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	// The last character straddles the limit, so a byte cut would split it.
@@ -512,6 +523,7 @@ func utf8Valid(s string) bool { return strings.ToValidUTF8(s, "\x00") == s }
 // A session that has just signed in has not stepped up: signing in is not
 // the same act as re-proving in front of a change.
 func TestStepUpGuards(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -584,6 +596,7 @@ func TestStepUpGuards(t *testing.T) {
 // Changing a password records it and tells the address, because a change
 // nobody asked for is exactly what someone needs to hear about.
 func TestChangePasswordRecordsAndNotifies(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "smtp")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)
@@ -609,6 +622,7 @@ func TestChangePasswordRecordsAndNotifies(t *testing.T) {
 // The challenge table is not the session table: a challenge cannot be
 // resolved as one, and a session token is not a challenge.
 func TestChallengesAreNotSessions(t *testing.T) {
+	t.Parallel()
 	f := newTestUsersWithKeys(t, "log")
 	ctx := context.Background()
 	f.accept(t, "dana@example.com", memberPassword)

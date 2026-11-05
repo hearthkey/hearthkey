@@ -11,6 +11,7 @@ import (
 )
 
 func TestFolderCRUD(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -140,6 +141,7 @@ func TestFolderCRUD(t *testing.T) {
 // environment's secrets, the count it shows spans them, and it is invisible
 // from another project.
 func TestFoldersBelongToTheProject(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -204,6 +206,7 @@ func TestFoldersBelongToTheProject(t *testing.T) {
 // refused rather than stored, and the count a folder shows is what the caller
 // may describe, environment by environment.
 func TestFolderRulesAndCountsAcrossEnvironments(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")
@@ -242,6 +245,7 @@ func TestFolderRulesAndCountsAcrossEnvironments(t *testing.T) {
 
 // A folder listing pages on the path like every other listing.
 func TestFolderListPages(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	tok := s.setup().Token
 	s.project(tok, "homelab")

@@ -20,6 +20,7 @@ func page() httpx.Page { return httpx.Page{Limit: 50} }
 
 // The whole path a group takes: made, named, filled, renamed, emptied, gone.
 func TestGroupLifecycle(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 
@@ -123,6 +124,7 @@ func TestGroupLifecycle(t *testing.T) {
 // somebody makes is not silently undone by the next sync. Nothing writes a
 // non-local source yet; the check goes in with the column.
 func TestADirectoryGroupIsReadOnly(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	synced, err := f.users.CreateGroup(ctx, f.admin, GroupInput{Name: "Synced"})
@@ -165,6 +167,7 @@ func TestADirectoryGroupIsReadOnly(t *testing.T) {
 // group holds; the administrator the instance is kept by is somebody who
 // holds the role themselves.
 func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	dana, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"})
@@ -264,6 +267,7 @@ func TestAGroupsInstanceRoleAndGrantReachItsPeople(t *testing.T) {
 // An invitation can put somebody in a group before they have ever signed in,
 // which is the point of the row existing before the person does.
 func TestInviteIntoGroups(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	platform, err := f.users.CreateGroup(ctx, f.admin, GroupInput{Name: "Platform"})
@@ -314,6 +318,7 @@ func strptr(s string) *string { return &s }
 // A group id that is not a UUID is a group that is not there, everywhere one
 // is taken from a request.
 func TestAGroupIDThatIsNotOneIsNotFound(t *testing.T) {
+	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
 	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{

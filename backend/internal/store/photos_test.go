@@ -22,6 +22,7 @@ func photoOf(userID uuid.UUID, body string) model.UserPhoto {
 }
 
 func TestUserPhotos(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -102,6 +103,7 @@ func TestUserPhotos(t *testing.T) {
 // Deleting a person anonymises their row in place, so nothing cascades: the
 // photo has to be removed with the rest of what identifies them.
 func TestAnonymiseRemovesPhoto(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now()

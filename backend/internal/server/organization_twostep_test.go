@@ -20,6 +20,7 @@ import (
 // session still works everywhere else, and walks them through enrolment at
 // their next sign-in. A project in no organization asks nothing.
 func TestTurningOnAnOrganizationsRequireMfa(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")
@@ -112,6 +113,7 @@ func TestTurningOnAnOrganizationsRequireMfa(t *testing.T) {
 // An organization membership held through a group counts at sign-in as one
 // held directly, and a deleted organization asks nothing there.
 func TestTheRequirementReachesThroughAGroup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

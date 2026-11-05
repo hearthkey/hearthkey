@@ -43,6 +43,7 @@ func readProd(path string) string {
 // it may reach is exactly what they name. Nothing was translated; the
 // membership is the whole of its access.
 func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
+	t.Parallel()
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -116,6 +117,7 @@ func TestIdentityWithPrivilegesReachesExactlyWhatTheyName(t *testing.T) {
 // An identity may write wherever a rule allows it: nothing refuses one but
 // the rules.
 func TestAPrivilegeLetsAnIdentityWrite(t *testing.T) {
+	t.Parallel()
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -157,6 +159,7 @@ func TestAPrivilegeLetsAnIdentityWrite(t *testing.T) {
 // so, and the row is still there: the window is a filter in the query that
 // resolves it, and the listing answers "who could do this last Tuesday".
 func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
+	t.Parallel()
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)
 	tok := s.setup().Token
@@ -201,6 +204,7 @@ func TestAnExpiredPrivilegeGrantsNothingAndIsStillStored(t *testing.T) {
 // they sent, and enough guesses are the value itself, so they write a new
 // version every time and learn nothing from it.
 func TestPutDoesNotTellAWriterWhetherTheyGuessedTheValue(t *testing.T) {
+	t.Parallel()
 	const prod = "/api/v1/projects/homelab/environments/prod"
 	s := newDBServer(t)
 	tok := s.setup().Token

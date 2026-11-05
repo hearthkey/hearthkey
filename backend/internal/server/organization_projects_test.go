@@ -18,6 +18,7 @@ import (
 // organization to another. Placing one in needs organizations on, and taking
 // one out never does.
 func TestPlacingAndMovingProjects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	grace := e.invite(admin.Token, "grace@example.com")

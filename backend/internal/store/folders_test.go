@@ -22,6 +22,7 @@ func field(s string) *string { return &s }
 // Every project is created with its root folder and nothing else, and its
 // environments share that root rather than having one each.
 func TestProjectsStartWithARoot(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	project, envs := newProject(t, st, by, "homelab", "dev", "prod")
@@ -55,6 +56,7 @@ func TestProjectsStartWithARoot(t *testing.T) {
 }
 
 func TestCreateAndListFolders(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	homelab, _ := newProject(t, st, by, "homelab", "dev")
@@ -136,6 +138,7 @@ func TestCreateAndListFolders(t *testing.T) {
 // only what the describe scope selects, each row judged in its own
 // environment.
 func TestFolderSecretCountFollowsDescribe(t *testing.T) {
+	t.Parallel()
 	st, by, dev, prod, _ := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -177,6 +180,7 @@ func TestFolderSecretCountFollowsDescribe(t *testing.T) {
 }
 
 func TestDeleteFolder(t *testing.T) {
+	t.Parallel()
 	st, by, dev, prod, _ := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -263,6 +267,7 @@ func TestDeleteFolder(t *testing.T) {
 // below keep their names, their parents and their secrets, and no ciphertext
 // is read or written.
 func TestUpdateFolderRenamesAndMoves(t *testing.T) {
+	t.Parallel()
 	st, by, dev, prod, _ := secretsFixture(t)
 	ctx := context.Background()
 	project := projectOf(t, st, dev)
@@ -339,6 +344,7 @@ func TestUpdateFolderRenamesAndMoves(t *testing.T) {
 
 // What a move refuses, and refuses whole.
 func TestUpdateFolderRefusals(t *testing.T) {
+	t.Parallel()
 	st, by, dev, _, billing := secretsFixture(t)
 	ctx := context.Background()
 	project, otherProject := projectOf(t, st, dev), projectOf(t, st, billing)
@@ -413,6 +419,7 @@ func TestUpdateFolderRefusals(t *testing.T) {
 // A path names the first level that is missing, which is what a write
 // reports rather than "somewhere in here".
 func TestResolveFolderNamesTheFirstMissingLevel(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	project, _ := newProject(t, st, by, "homelab", "dev")

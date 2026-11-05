@@ -19,6 +19,7 @@ func hashOf(s string) []byte {
 }
 
 func TestAccessTokens(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	u, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
@@ -101,6 +102,7 @@ func TestAccessTokens(t *testing.T) {
 // revoking one is scoped to its owner, so a token id says nothing about
 // whose it is.
 func TestUserSessions(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")

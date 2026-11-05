@@ -61,6 +61,7 @@ func (s *dbServer) member(adminToken string) (string, string) {
 // The whole path a second person takes: invited, described, accepted, signed
 // in, and the link spent.
 func TestInviteAcceptAndSignIn(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 
@@ -124,6 +125,7 @@ func TestInviteAcceptAndSignIn(t *testing.T) {
 // Validation and the fields this server accepts in its shape but cannot act
 // on yet.
 func TestInviteValidation(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	var bad httpx.ErrorResponse
@@ -167,6 +169,7 @@ func TestInviteValidation(t *testing.T) {
 // administrator who is told no is not also left with a half-made person, a
 // link they never saw and a message that went out to it.
 func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	m, err := metrics.New(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +291,7 @@ func TestARefusedInvitationLeavesNothingBehind(t *testing.T) {
 // No action token of any kind may pass as a session, whatever the bearer
 // middleware is later written to do: they live in a different table.
 func TestActionTokensAreNotSessions(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	ctx := context.Background()
@@ -333,6 +337,7 @@ func TestActionTokensAreNotSessions(t *testing.T) {
 
 // Disabling revokes what the person holds; enabling gives it back.
 func TestDisableAndEnableOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)
@@ -376,6 +381,7 @@ func TestDisableAndEnableOverHTTP(t *testing.T) {
 // Deleting asks for the address and refuses the two cases that would lock
 // the instance out.
 func TestDeleteUserOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	adminSess := s.setup()
 	admin := adminSess.Token
@@ -403,6 +409,7 @@ func TestDeleteUserOverHTTP(t *testing.T) {
 // Everything under /users needs an instance administrator, and so does
 // creating a project until the privilege to do it can be granted.
 func TestInstanceAdminOnlyRoutes(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)
@@ -452,6 +459,7 @@ func TestInstanceAdminOnlyRoutes(t *testing.T) {
 // administrator, or a member who may add one somewhere. It carries names and
 // the address they were found by, and nothing about their access.
 func TestDirectory(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	memberID, member := s.member(admin)
@@ -483,6 +491,7 @@ func TestDirectory(t *testing.T) {
 // through an additional privilege, directly or through a group: a privilege is
 // access in a project like any other, and the door it opens is the same one.
 func TestTheDirectoryOpensForAPrivilegeToo(t *testing.T) {
+	t.Parallel()
 	const create = `[{"subject": "member", "action": ["create"]}]`
 	s := newDBServer(t)
 	admin := s.setup().Token
@@ -530,6 +539,7 @@ func TestTheDirectoryOpensForAPrivilegeToo(t *testing.T) {
 // Resetting a password from a link: the sessions go, the new password works,
 // and the link is spent.
 func TestPasswordResetOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, member := s.member(admin)
@@ -574,6 +584,7 @@ func TestPasswordResetOverHTTP(t *testing.T) {
 // one link is ever outstanding, so issuing another voids the one before and
 // spending it leaves none behind.
 func TestPasswordChangeRevokesResetLinks(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	id, _ := s.member(admin)
@@ -627,6 +638,7 @@ func TestPasswordChangeRevokesResetLinks(t *testing.T) {
 // Resending an invitation voids the previous link and only applies to
 // someone who has not accepted.
 func TestResendInviteOverHTTP(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
@@ -652,6 +664,7 @@ func TestResendInviteOverHTTP(t *testing.T) {
 // An invited person cannot sign in and cannot be sent a reset link either:
 // the invitation is the link that applies to them.
 func TestInvitedUserCannotSignIn(t *testing.T) {
+	t.Parallel()
 	s := newDBServer(t)
 	admin := s.setup().Token
 	inv := s.invite(admin, map[string]any{"email": "dana@example.com"})
@@ -667,6 +680,7 @@ func TestInvitedUserCannotSignIn(t *testing.T) {
 // the configured public URL: a credential is bound to an origin, and there is
 // none to bind to without one a browser would treat as secure.
 func TestStatusReportsPasskeysAvailable(t *testing.T) {
+	t.Parallel()
 	ts := newTestServer(t)
 	res, err := http.Get(ts.URL + "/api/v1/status")
 	if err != nil {

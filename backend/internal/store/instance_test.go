@@ -16,6 +16,7 @@ import (
 // The instance id is written once by the first migration and never changes;
 // a setting nobody has written is absent rather than empty.
 func TestInstanceIDAndSettings(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 
@@ -54,6 +55,7 @@ func TestInstanceIDAndSettings(t *testing.T) {
 // Who would be asked to set a second step up: active people with no confirmed
 // authenticator and no passkey, optionally narrowed to one instance role.
 func TestCountUsersWithoutMFA(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now()
@@ -103,6 +105,7 @@ func TestCountUsersWithoutMFA(t *testing.T) {
 // How many memberships hold each built-in slug now: project memberships, the
 // instance's own excluded, and an expired assignment does not count.
 func TestCountBuiltInRoleAssignments(t *testing.T) {
+	t.Parallel()
 	st, by := projectsFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -142,6 +145,7 @@ func TestCountBuiltInRoleAssignments(t *testing.T) {
 // An administrator's reset takes every factor away and leaves nothing that
 // was open before it: no session, and no half-finished sign-in.
 func TestResetUserMFA(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now()
@@ -200,6 +204,7 @@ func TestResetUserMFA(t *testing.T) {
 // Revoking every session of a person takes their half-finished sign-ins with
 // it: whatever the reason, nothing started before it may still finish.
 func TestRevokeUserSessionsTakesTheChallenges(t *testing.T) {
+	t.Parallel()
 	st := New(testdb.Open(t))
 	ctx := context.Background()
 	now := time.Now()
