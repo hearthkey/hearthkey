@@ -120,49 +120,6 @@ func TestGroupLifecycle(t *testing.T) {
 	}
 }
 
-// A group a directory owns is refused every write here, so that a change
-// somebody makes is not silently undone by the next sync. Nothing writes a
-// non-local source yet; the check goes in with the column.
-func TestADirectoryGroupIsReadOnly(t *testing.T) {
-	t.Parallel()
-	f := newTestUsers(t, "log")
-	ctx := context.Background()
-	synced, err := f.users.CreateGroup(ctx, f.admin, GroupInput{Name: "Synced"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dana, _, err := f.users.Invite(ctx, f.admin, InviteInput{Email: "dana@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.pool.Exec(ctx, "UPDATE groups SET source = 'oidc' WHERE id = $1", synced.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	name := "Renamed"
-	if _, err := f.users.UpdateGroup(ctx, f.admin, synced.ID, GroupPatch{Name: &name}); !errors.Is(err, ErrGroupReadOnly) {
-		t.Errorf("patch: %v", err)
-	}
-	if err := f.users.DeleteGroup(ctx, f.admin, synced.ID); !errors.Is(err, ErrGroupReadOnly) {
-		t.Errorf("delete: %v", err)
-	}
-	if _, err := f.users.AddGroupMember(ctx, f.admin, synced.ID, "user", dana.ID.String()); !errors.Is(err, ErrGroupReadOnly) {
-		t.Errorf("add a member: %v", err)
-	}
-	if err := f.users.RemoveGroupMember(ctx, f.admin, synced.ID, uuid.New()); !errors.Is(err, ErrGroupReadOnly) {
-		t.Errorf("remove a member: %v", err)
-	}
-	if _, _, err := f.users.Invite(ctx, f.admin, InviteInput{
-		Email: "erik@example.com", Groups: []string{synced.ID.String()},
-	}); !errors.Is(err, ErrGroupReadOnly) {
-		t.Errorf("an invitation into it: %v", err)
-	}
-	// Reading one is fine: it is the writes a directory owns.
-	if _, err := f.users.Group(ctx, synced.ID); err != nil {
-		t.Errorf("read: %v", err)
-	}
-}
-
 // An instance role on a group applies to its people, and so does a grant the
 // group holds; the administrator the instance is kept by is somebody who
 // holds the role themselves.

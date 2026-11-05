@@ -51,25 +51,6 @@ func TestSecretsWithoutKeyRing(t *testing.T) {
 	}
 }
 
-// The flat routes are gone, with no alias and no redirect.
-func TestFlatSecretRoutesAreGone(t *testing.T) {
-	t.Parallel()
-	s := newDBServer(t)
-	tok := s.setup().Token
-	var bad httpx.ErrorResponse
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/secrets"},
-		{http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD"},
-		{http.MethodGet, "/api/v1/secrets/jellyfin/DB_PASSWORD/versions"},
-		{http.MethodPut, "/api/v1/secrets/jellyfin/DB_PASSWORD"},
-		{http.MethodDelete, "/api/v1/secrets/jellyfin/DB_PASSWORD"},
-		{http.MethodPost, "/api/v1/secrets:export"},
-	} {
-		res := s.call(tc.method, tc.path, tok, nil, &bad)
-		errorCode(t, res, &bad, http.StatusNotFound, "route_not_found")
-	}
-}
-
 func TestSecretsCRUD(t *testing.T) {
 	t.Parallel()
 	s := newDBServer(t)

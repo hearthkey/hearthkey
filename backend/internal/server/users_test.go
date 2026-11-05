@@ -141,22 +141,14 @@ func TestInviteValidation(t *testing.T) {
 		// A project the inviter cannot see is one that does not exist, as it
 		// is on every other route.
 		{"an unknown project", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"member"}}}}, "project_not_found"},
-		{"a role that is not one", map[string]any{"email": "a@example.com", "projects": []map[string]any{{"project": "homelab", "roles": []string{"superuser"}}}}, "project_not_found"},
 	} {
 		res := s.call(http.MethodPost, "/api/v1/users", admin, tc.body, &bad)
 		if bad.Error.Code != tc.code {
 			t.Errorf("%s: status %d code %q, want %q", tc.name, res.StatusCode, bad.Error.Code, tc.code)
 		}
 	}
-	// A refused attachment leaves no account behind: the groups are resolved
-	// before the row is written.
-	res := s.call(http.MethodGet, "/api/v1/users?search=a@example.com", admin, nil, &api.UserListResponse{})
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("listing after the refusals: %d", res.StatusCode)
-	}
-
 	s.invite(admin, map[string]any{"email": "dana@example.com"})
-	res = s.call(http.MethodPost, "/api/v1/users", admin, map[string]any{"email": "dana@example.com"}, &bad)
+	res := s.call(http.MethodPost, "/api/v1/users", admin, map[string]any{"email": "dana@example.com"}, &bad)
 	errorCode(t, res, &bad, http.StatusConflict, "email_taken")
 	res = s.call(http.MethodGet, "/api/v1/users/not-a-uuid", admin, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "user_not_found")

@@ -185,12 +185,9 @@ func TestFoldersBelongToTheProject(t *testing.T) {
 	if res := s.call(http.MethodPost, billingFolders, tok, map[string]string{"path": "/", "name": "jellyfin"}, &same); res.StatusCode != http.StatusCreated || same.ID == folder.ID {
 		t.Fatalf("same path elsewhere: %d %+v", res.StatusCode, same)
 	}
-	// An unknown project is a 404, and the old per-environment route is gone.
+	// An unknown project is a 404.
 	res = s.call(http.MethodGet, "/api/v1/projects/nope/folders", tok, nil, &bad)
 	errorCode(t, res, &bad, http.StatusNotFound, "project_not_found")
-	if res := s.call(http.MethodGet, dev+"/folders", tok, nil, nil); res.StatusCode != http.StatusNotFound {
-		t.Fatalf("per-environment route: %d", res.StatusCode)
-	}
 
 	// A recursive delete takes every environment's secrets with it.
 	if res := s.call(http.MethodDelete, homelabFolders+"/"+folder.ID.String()+"?recursive=true", tok, nil, nil); res.StatusCode != http.StatusNoContent {

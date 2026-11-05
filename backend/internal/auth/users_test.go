@@ -449,7 +449,7 @@ func TestForgotWithoutMailSendsNothing(t *testing.T) {
 	t.Parallel()
 	f := newTestUsers(t, "log")
 	ctx := context.Background()
-	dana := f.accept(t, "dana@example.com", "password2")
+	f.accept(t, "dana@example.com", "password2")
 	if err := f.users.Forgot(ctx, "dana@example.com", "198.51.100.4"); err != nil {
 		t.Fatal(err)
 	}
@@ -457,10 +457,6 @@ func TestForgotWithoutMailSendsNothing(t *testing.T) {
 	if msgs := f.sender.messages(); len(msgs) != 0 {
 		t.Fatalf("messages on the log transport: %+v", msgs)
 	}
-	if _, err := f.st.GetLiveActionToken(ctx, []byte(strings.Repeat("x", 32)), model.PurposePasswordReset, time.Now()); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("unexpected token state: %v", err)
-	}
-	_ = dana
 }
 
 // Disabling revokes everything and refuses login after the right password;

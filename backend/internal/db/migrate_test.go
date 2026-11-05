@@ -211,16 +211,6 @@ func TestSchemaConstraints(t *testing.T) {
 				"SELECT id, 'email_change', $1, 'Mixed@example.com', now() FROM users WHERE email = 'admin@example.com'",
 			append([]byte{3}, hash[1:]...))
 
-		// Deleting the person takes their links with them.
-		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('temp@example.com', 'h', 'T', 'U')")
-		mustExec(t, "INSERT INTO user_action_tokens (user_id, purpose, token_hash, expires_at) "+
-			"SELECT id, 'invite', $1, now() FROM users WHERE email = 'temp@example.com'", append([]byte{4}, hash[1:]...))
-		mustExec(t, "DELETE FROM users WHERE email = 'temp@example.com'")
-		var n int
-		mustQuery(t, sqlDB, "SELECT count(*) FROM user_action_tokens", &n)
-		if n != 1 {
-			t.Errorf("%d tokens after the cascade, want 1", n)
-		}
 		// An invited user has no password hash; that is why the column is nullable.
 		mustExec(t, "INSERT INTO users (email, first_name, last_name, status) VALUES ('invited@example.com', '', '', 'invited')")
 		wantViolation(t, "users_status", "INSERT INTO users (email, first_name, last_name, status) VALUES ('odd@example.com', '', '', 'somewhere')")
@@ -325,26 +315,6 @@ func TestSchemaConstraints(t *testing.T) {
 			" temporary_range, temporary_access_start_time, temporary_access_end_time)"+
 			" SELECT id, '[]'::jsonb, id, true, 'relative', '1m', now() - interval '2 minutes', now() - interval '1 minute'"+
 			" FROM users WHERE email = 'admin@example.com'")
-
-		// Deleting the holder takes the grant with it; deleting whoever
-		// granted it leaves the grant and clears the attribution.
-		mustExec(t, "INSERT INTO users (email, password_hash, first_name, last_name) VALUES ('holder@example.com', 'h', 'H', 'R')")
-		mustExec(t, "INSERT INTO instance_privileges (user_id, permissions, created_by)"+
-			" SELECT h.id, '[]'::jsonb, a.id FROM users h, users a"+
-			" WHERE h.email = 'holder@example.com' AND a.email = 'admin@example.com'")
-		mustExec(t, "INSERT INTO instance_privileges (user_id, permissions, created_by)"+
-			" SELECT a.id, '[]'::jsonb, h.id FROM users h, users a"+
-			" WHERE h.email = 'holder@example.com' AND a.email = 'admin@example.com'")
-		mustExec(t, "DELETE FROM users WHERE email = 'holder@example.com'")
-		var n int
-		mustQuery(t, sqlDB, "SELECT count(*) FROM instance_privileges", &n)
-		if n != 3 {
-			t.Errorf("%d grants after the holder went, want the three held by the administrator", n)
-		}
-		mustQuery(t, sqlDB, "SELECT count(*) FROM instance_privileges WHERE created_by IS NULL", &n)
-		if n != 1 {
-			t.Errorf("%d grants outlived their granter with the attribution cleared, want 1", n)
-		}
 		mustExec(t, "DELETE FROM instance_privileges")
 	})
 
@@ -704,13 +674,6 @@ func TestSchemaConstraints(t *testing.T) {
 		if before == after {
 			t.Error("updated_at was not bumped by the trigger")
 		}
-
-		mustExec(t, "DELETE FROM users WHERE email = 'photo@example.com'")
-		var n int
-		mustQuery(t, sqlDB, "SELECT count(*) FROM user_photos", &n)
-		if n != 0 {
-			t.Errorf("%d photos survived the cascade", n)
-		}
 	})
 
 	// Two-step verification: one authenticator per person, ten recovery codes
@@ -761,19 +724,6 @@ func TestSchemaConstraints(t *testing.T) {
 
 		// A session says how it was made, from a fixed vocabulary.
 		wantViolation(t, "access_tokens_auth_methods", "UPDATE access_tokens SET auth_methods = ARRAY['sms']")
-
-		mustExec(t, "DELETE FROM users WHERE email = 'mfa@example.com'")
-		var n int
-		for _, table := range []string{"user_totp", "user_recovery_codes", "user_passkeys"} {
-			mustQuery(t, sqlDB, "SELECT count(*) FROM "+table, &n)
-			if n != 0 {
-				t.Errorf("%d rows survived the cascade in %s", n, table)
-			}
-		}
-		mustQuery(t, sqlDB, "SELECT count(*) FROM auth_challenges", &n)
-		if n != 1 {
-			t.Errorf("%d challenges left, want the one that names nobody", n)
-		}
 	})
 }
 

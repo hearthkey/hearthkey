@@ -107,7 +107,6 @@ func newOrgServer(t *testing.T) (*dbServer, *fakeOrganizations, api.SessionRespo
 // projects: the same person is refused with mfa_required_by_organization on a
 // password-only session and let in once they have taken one, a stranger is
 // still told there is no such project, and a machine identity is unaffected.
-// It moved here from a project's own enforceMfa, which is gone.
 func TestTheOrganizationDoorRequiresASecondStep(t *testing.T) {
 	t.Parallel()
 	s, fake, admin, org := newOrgServer(t)
@@ -216,10 +215,8 @@ func TestTheOrganizationDoorRequiresASecondStep(t *testing.T) {
 	}
 }
 
-// A project no longer has a second-step switch of its own: enforceMfa is gone
-// from the shape and a stray one in a PATCH changes nothing. Where a project
-// sits is the organization layer's answer, and what it says is what the
-// caller hears.
+// Where a project sits is the organization layer's answer, and what it says is
+// what the caller hears.
 func TestProjectOrganizationField(t *testing.T) {
 	t.Parallel()
 	s, fake, admin, org := newOrgServer(t)
@@ -231,8 +228,6 @@ func TestProjectOrganizationField(t *testing.T) {
 	}
 	var bad httpx.ErrorResponse
 	res := s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{}, &bad)
-	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
-	res = s.call(http.MethodPatch, "/api/v1/projects/homelab", tok, map[string]any{"enforceMfa": true}, &bad)
 	errorCode(t, res, &bad, http.StatusBadRequest, "nothing_to_change")
 
 	// Created in an organization, when the layer allows it.

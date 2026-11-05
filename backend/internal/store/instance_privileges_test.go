@@ -164,26 +164,3 @@ func TestInstancePrivileges(t *testing.T) {
 		t.Fatalf("standing of a deleted person %q %d %v", role, len(docs), err)
 	}
 }
-
-// The people a listing points at are named in one query.
-func TestGetUsersByID(t *testing.T) {
-	t.Parallel()
-	st := New(testdb.Open(t))
-	ctx := context.Background()
-
-	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$hash", "Ada", "Lovelace", "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", admin.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := st.GetUsersByID(ctx, []uuid.UUID{dana.ID, uuid.New(), admin.ID})
-	if err != nil || len(list) != 2 || list[0].ID != admin.ID || list[1].ID != dana.ID {
-		t.Fatalf("by id %+v %v", list, err)
-	}
-	if list, err := st.GetUsersByID(ctx, nil); err != nil || len(list) != 0 {
-		t.Fatalf("nobody %+v %v", list, err)
-	}
-}

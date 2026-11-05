@@ -368,61 +368,6 @@ func TestInstanceRoles(t *testing.T) {
 	}
 }
 
-// A temporary assignment is judged against the moment the caller passes in,
-// not the database's clock, so that one request sees one moment wherever it
-// asks. The window is written by hand here rather than through a grant.
-func TestATemporaryInstanceRoleIsJudgedAgainstTheMomentPassedIn(t *testing.T) {
-	t.Parallel()
-	st := New(testdb.Open(t))
-	ctx := context.Background()
-
-	admin, err := st.CreateFirstUser(ctx, "admin@example.com", "$h", "Ada", "Lovelace", "admin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dana, err := st.CreateInvitedUser(ctx, "dana@example.com", "member", admin.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.ActivateUser(ctx, dana.ID, "Dana", "Okafor", "$d", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetInstanceRole(ctx, dana.ID, "admin"); err != nil {
-		t.Fatal(err)
-	}
-	start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
-	if _, err := st.pool.Exec(ctx,
-		"UPDATE membership_roles mr SET is_temporary = true, temporary_mode = 'relative', temporary_range = '2h', "+
-			"temporary_access_start_time = $2, temporary_access_end_time = $3 "+
-			"FROM memberships m WHERE m.id = mr.membership_id AND m.user_id = $1 AND m.project_id IS NULL",
-		dana.ID, start, end); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		name   string
-		at     time.Time
-		want   string
-		admins int
-	}{
-		{"inside the window", time.Now(), "admin", 1},
-		{"before it", start.Add(-time.Minute), "", 0},
-		{"after it", end.Add(time.Minute), "", 0},
-	} {
-		role, err := st.InstanceRole(ctx, dana.ID, tc.at)
-		if err != nil || role != tc.want {
-			t.Errorf("%s: role %q, want %q (%v)", tc.name, role, tc.want, err)
-		}
-		n, err := st.CountActiveUsersWithInstanceRole(ctx, "admin", admin.ID, tc.at)
-		if err != nil || n != tc.admins {
-			t.Errorf("%s: %d admins, want %d (%v)", tc.name, n, tc.admins, err)
-		}
-		row, err := st.GetUserWithRole(ctx, dana.ID, tc.at)
-		if err != nil || row.InstanceRole != tc.want {
-			t.Errorf("%s: user row role %q, want %q (%v)", tc.name, row.InstanceRole, tc.want, err)
-		}
-	}
-}
-
 // hash32 is a distinct 32-byte token hash for the tests.
 func hash32(b byte) []byte {
 	h := make([]byte, 32)

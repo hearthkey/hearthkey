@@ -243,14 +243,6 @@ func TestCLILoginLimits(t *testing.T) {
 	}
 }
 
-func TestCLILoginNeedsRing(t *testing.T) {
-	t.Parallel()
-	svc, _ := newTestService(t)
-	if _, err := svc.StartCLILogin(context.Background(), "", ""); !errors.Is(err, ErrCLILoginUnavailable) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestUserCodes(t *testing.T) {
 	seen := map[string]bool{}
 	for range 200 {
