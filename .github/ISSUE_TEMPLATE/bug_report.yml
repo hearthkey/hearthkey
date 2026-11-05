@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in the server or the web UI does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem goes through **Report a vulnerability** on the Security tab, not here. Never paste a secret value, a token, a client secret or a recovery code into an issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`hearthkey-server -version`, `version` from `GET /api/v1/status`, or the commit you built."
+      placeholder: v0.1.0 (abc1234, 2026-11-04T00:00:00Z, go1.26.0)
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How the server runs
+      options:
+        - Container image (ghcr.io/hearthkey/hearthkey-server)
+        - Release binary
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it happens
+      multiple: true
+      options:
+        - Server or API
+        - Web UI
+        - Start-up, configuration or migrations
+        - Mail
+        - Organizations
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as a project admin
+        2. Open …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error codes
+      description: Server log lines around the failure, or the error code the UI or API answered. Check them for anything private before pasting.
+      render: text
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: PostgreSQL version, whether `HEARTHKEY_ORGANIZATIONS` is on, anything in front of the server (reverse proxy, TLS terminator), and for the web UI the browser, its version and the language it is set to.
