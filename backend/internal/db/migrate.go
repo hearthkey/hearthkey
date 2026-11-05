@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -19,6 +21,26 @@ var migrationFS embed.FS
 // MigrationsTable is where goose records applied versions. It is deliberately
 // not the default name so it never collides with another tool's bookkeeping.
 const MigrationsTable = "hearthkey_migrations"
+
+// MigrationsDigest is a short hex digest of the embedded migrations, names and
+// contents both, so it changes whenever a migration does. Test helpers name a
+// migrated template database after it.
+func MigrationsDigest() string {
+	entries, err := fs.ReadDir(migrationFS, "migrations")
+	if err != nil {
+		panic(err) // the embed directive guarantees the directory
+	}
+	h := sha256.New()
+	for _, e := range entries {
+		b, err := fs.ReadFile(migrationFS, "migrations/"+e.Name())
+		if err != nil {
+			panic(err)
+		}
+		_, _ = fmt.Fprintf(h, "%s\x00%d\x00", e.Name(), len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
 
 // Migrate applies all pending migrations embedded in the binary.
 func Migrate(ctx context.Context, databaseURL string, log *slog.Logger) error {

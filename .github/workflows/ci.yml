@@ -98,7 +98,7 @@ jobs:
           PUBLISHED_PORT: ${{ job.services.postgres.ports['5432'] }}
         # GitHub runs the job on the runner, which reaches the service through its
         # published port. Gitea runs the job in a container beside the service, which
-        # it reaches by name. The tests drop and recreate the public schema.
+        # it reaches by name. The tests create and drop databases of their own beside it.
         run: |
           if getent hosts postgres >/dev/null; then addr=postgres:5432; else addr="localhost:$PUBLISHED_PORT"; fi
           export HEARTHKEY_TEST_DATABASE_URL="postgres://hearthkey:hearthkey@$addr/hearthkey?sslmode=disable"

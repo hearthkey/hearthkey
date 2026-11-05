@@ -51,7 +51,7 @@ make run      # migrates, then listens on :8080
 
 **Organizations in development.** Set `HEARTHKEY_ORGANIZATIONS=true` in `.env` to turn them on for `make run`.
 
-`make test` runs the unit tests. `make test-db` also runs the migration and schema tests against a throwaway `hearthkey_test` database in the Docker Postgres; they drop and recreate its schema, so `HEARTHKEY_TEST_DATABASE_URL` must never point at real data.
+`make test` runs the unit tests. `make test-db` also runs the database-backed tests against the Docker Postgres. They connect to `hearthkey_test` and create and drop databases of their own beside it (a migrated template, `hk_template_*`, and copies of it, `hk_test_*`), so the role needs `CREATEDB` and `HEARTHKEY_TEST_DATABASE_URL` must never point at a server with real data.
 
 ## API
 
