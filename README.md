@@ -34,3 +34,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setting up, the checks and how commit
 ## Licence
 
 AGPL-3.0, apart from third-party components under their own licences. See [LICENSE](LICENSE). Contributions are accepted under the [Contributor License Agreement](CLA.md).
+
+If the AGPL does not suit your organization, Hearthkey is also available under other licence terms. Write to [esteinkerchner@gmail.com](mailto:esteinkerchner@gmail.com).
