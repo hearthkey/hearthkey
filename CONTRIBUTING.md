@@ -58,6 +58,8 @@ Some changes need a matching change elsewhere in the same pull request:
 
 Explain why a new dependency is needed in the pull request. Go dependencies must be pure Go, since the server cross-compiles without cgo. Patched or vendored-and-modified dependencies are not accepted.
 
-## Licence
+## Licence and the CLA
 
-Hearthkey is AGPL-3.0 (see [LICENSE](LICENSE)). By contributing, you agree that your contribution is licensed under the same terms.
+Hearthkey is AGPL-3.0 (see [LICENSE](LICENSE)). Before your first pull request can be merged, sign the [Contributor License Agreement](CLA.md): a bot comments on the pull request with the sentence to reply with. You sign once, and it covers your later contributions.
+
+You keep the copyright in your work. The CLA lets the maintainer distribute it under other terms besides the AGPL, including commercial licences. Every release published under the AGPL stays available under the AGPL.

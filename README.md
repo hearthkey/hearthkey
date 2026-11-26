@@ -25,6 +25,7 @@ GitHub Actions workflows live in `.github/workflows/`:
 
 - `ci.yml` runs on pull requests, pushes to `main` and manual dispatch. A first job works out which directories changed; the backend and frontend checks then run their steps only for a changed directory, and on `main` the image job pushes a development image, tagged `dev` and `sha-<commit>`, only after both pass. Every job always reports, so all of them can be required checks.
 - `release.yml` runs on a `v*` tag: one version for the server and the UI, released as goreleaser binaries and a multi-arch image.
+- `cla.yml` asks each contributor to sign the [CLA](CLA.md) on their first pull request and records signatures on the `cla-signatures` branch.
 
 ## Contributing and security
 
@@ -32,4 +33,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setting up, the checks and how commit
 
 ## Licence
 
-AGPL-3.0, apart from third-party components under their own licences. See [LICENSE](LICENSE).
+AGPL-3.0, apart from third-party components under their own licences. See [LICENSE](LICENSE). Contributions are accepted under the [Contributor License Agreement](CLA.md).
