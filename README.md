@@ -4,7 +4,7 @@
   <img alt="Hearthkey" src="frontend/public/brand/hearthkey-banner.svg" height="112">
 </p>
 
-Self-hosted secrets management. This repository holds the server and the web UI; the CLI lives in [hearthkey/hearthkey-cli](https://src.rnda.dev/hearthkey/hearthkey-cli).
+Self-hosted secrets management. This repository holds the server and the web UI; the CLI lives in [hearthkey/hearthkey-cli](https://github.com/hearthkey/hearthkey-cli).
 
 - [`backend/`](backend/README.md): the Go API server, which embeds the UI in its binary.
 - [`frontend/`](frontend/README.md): the React web UI.

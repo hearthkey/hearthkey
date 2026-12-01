@@ -6,7 +6,7 @@
 
 The Hearthkey API server. Go, [chi](https://github.com/go-chi/chi) for routing, [pgx](https://github.com/jackc/pgx) for PostgreSQL, [goose](https://github.com/pressly/goose) for embedded SQL migrations, `log/slog` for logging.
 
-Hearthkey is self-hosted secrets management; the web UI lives beside it in `../frontend` and the CLI in [hearthkey/hearthkey-cli](https://src.rnda.dev/hearthkey/hearthkey-cli).
+Hearthkey is self-hosted secrets management; the web UI lives beside it in `../frontend` and the CLI in [hearthkey/hearthkey-cli](https://github.com/hearthkey/hearthkey-cli).
 
 ## Layout
 
