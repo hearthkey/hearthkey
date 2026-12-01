@@ -425,7 +425,7 @@ That is the whole payload: the build version and the Go runtime's operating syst
 
 ## Releasing
 
-Push a tag like `v0.1.0` to the repository. The release workflow (`.github/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a GitHub release, and pushes a multi-arch image to `ghcr.io/hearthkey/hearthkey-server` tagged with the version, `major.minor`, and `latest`. The workflow's own job token does all three; no secrets are needed. One tag versions the server and the UI together.
+Push a tag like `v0.1.0` to the repository. The release workflow (`.github/workflows/release.yml` at the repository root) runs the server and UI tests, builds the UI from the root `Dockerfile`'s `ui` stage, publishes binaries for Linux and macOS with goreleaser to a GitHub release, and pushes a multi-arch image to `ghcr.io/hearthkey/hearthkey-server` tagged with the version, `major.minor`, and `latest`. A prerelease tag such as `v0.2.0-rc.1` makes a GitHub prerelease and an image tagged with its version only, so `latest` never moves to one. The workflow's own job token does all three; no secrets are needed. One tag versions the server and the UI together.
 
 Every push to `main` that touches the server or the UI also publishes a development image tagged `dev` and `sha-<commit>`, built from the same commit once the server and UI checks in `.github/workflows/ci.yml` have passed. `latest` is written only by tagged releases.
 
