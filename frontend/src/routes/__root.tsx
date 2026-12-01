@@ -6,7 +6,14 @@ import {
   useNavigate,
 } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
-import { DevPanel, Ember, RouteNotFound, Shell, StepUpProvider } from '@/components/platform';
+import {
+  DevPanel,
+  Ember,
+  RouteNotFound,
+  Shell,
+  SourceLink,
+  StepUpProvider,
+} from '@/components/platform';
 import { restoreSession } from '@/lib/guard';
 import { useSession } from '@/lib/session';
 
@@ -83,6 +90,9 @@ function RootLayout() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
         <Outlet />
       </main>
+      <footer className="px-6 py-4 text-xs text-accent">
+        <SourceLink />
+      </footer>
       <DevPanel />
     </div>
   );

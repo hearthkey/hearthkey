@@ -41,6 +41,7 @@ export * from './RuleCard';
 export * from './SecretField';
 export * from './Shell';
 export * from './SignInSteps';
+export * from './SourceLink';
 export * from './StatTile';
 export * from './StatusCard';
 export * from './StepUpDialog';

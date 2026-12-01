@@ -1664,5 +1664,6 @@
   "identities_field_owner": "Belongs to",
   "identities_owner_instance": "This instance",
   "identities_owner_hint": "An organization's identity is managed there and bound by its policy.",
-  "identities_owner_only": "It will belong to <org>{organization}</org>, where you may create identities."
+  "identities_owner_only": "It will belong to <org>{organization}</org>, where you may create identities.",
+  "source_link": "Source code"
 }

@@ -30,6 +30,7 @@ import {
 } from '@/components/primitive';
 import { Ember } from '../Ember';
 import { NavItem, NavSection, navItemVariants } from '../Nav';
+import { SourceLink } from '../SourceLink';
 import { cn } from '@/lib/cn';
 import {
   anyOrganizationQueryOptions,
@@ -261,7 +262,7 @@ function Sidebar({
             <StoriesLink className={navItemVariants()} />
           </div>
         ) : null}
-        <div className="border-t border-border px-4 py-3 text-xs text-accent">
+        <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-accent">
           {status.data ? (
             <span className="inline-flex items-center gap-2">
               <span
@@ -278,6 +279,7 @@ function Sidebar({
               {m.shell_server_unreachable()}
             </span>
           )}
+          <SourceLink />
         </div>
       </aside>
     </>
