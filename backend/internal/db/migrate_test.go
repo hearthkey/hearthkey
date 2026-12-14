@@ -49,7 +49,8 @@ func testDB(t *testing.T) (*sql.DB, string) {
 	})
 	q := u.Query()
 	q.Set("options", "-c search_path="+schema)
-	u.RawQuery = q.Encode()
+	// Encode writes a space as "+", which pgx, like libpq, reads as a literal plus.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 	dsn := u.String()
 
 	sqlDB, err := sql.Open("pgx", dsn)
