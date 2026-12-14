@@ -7,6 +7,9 @@ before:
   hooks:
     # Hooks run without a shell, hence sh -c.
     - sh -c 'test -f internal/web/dist/index.html || echo "warning, no web UI bundled (run make ui)"'
+    # The AGPL travels with the binary. GoReleaser cannot reach files outside this directory,
+    # so the root licence is copied in (and gitignored) first.
+    - cp ../LICENSE LICENSE
 
 builds:
   - id: hearthkey-server
@@ -26,7 +29,7 @@ builds:
 archives:
   - formats: [tar.gz]
     files:
-      - none*
+      - LICENSE
 
 checksum:
   name_template: checksums.txt

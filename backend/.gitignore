@@ -1,5 +1,7 @@
 /bin/
 /dist/
+# Copied from the root by GoReleaser's before hook
+/LICENSE
 
 # Bundled web UI (make ui); only the placeholder is tracked
 /internal/web/dist/*
