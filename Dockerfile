@@ -3,7 +3,7 @@
 # Both build stages run on the build platform, so multi-arch images need no emulation.
 # `--target ui --output type=local,dest=backend/internal/web/dist` exports just the UI,
 # which is how the release workflow bundles it for goreleaser.
-FROM --platform=$BUILDPLATFORM node:24-alpine AS ui-build
+FROM --platform=$BUILDPLATFORM node:25-alpine AS ui-build
 ARG VERSION=dev
 WORKDIR /src/frontend
 # The pnpm store lives on a cache mount, and install, build and the removal of
