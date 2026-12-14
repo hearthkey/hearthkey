@@ -88,7 +88,10 @@ jobs:
       - if: env.RUN == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: backend/go.mod
+          # The newest 1.26 patch, as the Dockerfile's golang:1.26-alpine gives. go.mod's go line
+          # is the oldest Go the module accepts; read as a version, it would pin 1.26.0.
+          go-version: "1.26"
+          check-latest: true
           cache-dependency-path: backend/go.sum
       - if: env.RUN == 'true'
         run: go vet ./...
