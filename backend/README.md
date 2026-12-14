@@ -47,7 +47,7 @@ make run      # migrates, then listens on :8080
 
 `make help` lists the rest (build, image, test, lint, migrate, psql, db-reset).
 
-**Upgrading a development database.** A sealed value is now bound to the secret's id and version rather than to its key name, and there is one scheme and no conversion: values written by an earlier build cannot be opened by this one. Nothing is released, so nothing migrates; reset the database and write them again with `make db-reset`, then `make db` and `make run`.
+**Upgrading a development database.** `make run` applies any new migrations at start. A database written by a development build from before v0.1.0 may hold values sealed under an earlier scheme, which this build cannot open; reset it with `make db-reset`, then `make db` and `make run`.
 
 **Organizations in development.** Set `HEARTHKEY_ORGANIZATIONS=true` in `.env` to turn them on for `make run`.
 
